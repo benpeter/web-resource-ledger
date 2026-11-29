@@ -15,6 +15,7 @@ export default {
         { title: "Link Rot in Supreme Court Opinions", url: "/supreme-court-link-rot/" },
         { title: "What Did Your Pricing Page Say?", url: "/pricing-page-history/" },
         { title: "A Signed History for Your Terms", url: "/terms-history/" },
+        { title: "Before and After a Relaunch", url: "/website-relaunch/" },
         { title: "Batch Captures", url: "/batch/" },
         { title: "Schedules", url: "/schedules/" },
         { title: "Sites and Page History", url: "/sites/" },
