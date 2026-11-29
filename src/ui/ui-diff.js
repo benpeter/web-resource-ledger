@@ -994,7 +994,10 @@ function mountDiff(id1, id2) {
         historyLink.className = 'detail-back-link';
         historyLink.textContent = '\u2190 ' + head.historyLabel;
         var firstBack = v.querySelector('.detail-back-link');
-        if (firstBack) v.insertBefore(historyLink, firstBack);
+        if (firstBack) {
+          v.insertBefore(historyLink, firstBack);
+          v.insertBefore(document.createTextNode(' \\u00b7 '), firstBack);
+        }
         if (typeof updateNavCurrent === 'function') updateNavCurrent('/sites');
       }
 
