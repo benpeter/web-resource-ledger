@@ -65,9 +65,10 @@ export function newHookToken() {
 
 /**
  * The URLs a hook call names: `{"urls": [...]}`, `{"urlList": [...]}` (the
- * IndexNow field) or one URL per line. Paths are resolved against the site.
- * Any other body (a deploy notification, nothing) names none: `urls` is null
- * and the call asks for a check.
+ * IndexNow field) or one URL per line, when every line is a path or an
+ * http(s) URL. Paths are resolved against the site. Any other body (a deploy
+ * notification, "status: done", nothing) names none: `urls` is null and the
+ * call asks for a check.
  *
  * @param {string} text  The request body
  * @param {string} host  The site
@@ -88,7 +89,9 @@ export function parseHookBody(text, host, { readMaxCaptures = true } = {}) {
     }
   } else if (trimmed && !trimmed.startsWith('[') && !trimmed.startsWith('<')) {
     const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (lines.every((l) => l.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(l))) list = lines;
+    // Sites PR 33: only paths and http(s) URLs are addresses, so a body such
+    // as "status: done" asks for a check instead of being rejected.
+    if (lines.every((l) => l.startsWith('/') || /^https?:\/\//i.test(l))) list = lines;
   }
   if (list === null && maxCaptures !== undefined) {
     // sites PR 17: a cap for this one check, e.g. a site's first run.
