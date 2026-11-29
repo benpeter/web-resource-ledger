@@ -10,6 +10,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-29
+
 ### Added
 
 - `GET /v1/sites` lists sites with settings first, with `keptCurrent` (`onPublish`, `dailyCheck`), `attention` and `ownership`, and includes sites with settings and no capture yet. The dashboard shows them under Your sites with a second line, the rest under Other websites you captured; MCP `list_sites` adds the same line.
@@ -439,7 +441,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ---
 
-[Unreleased]: https://github.com/benpeter/web-resource-ledger/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/benpeter/web-resource-ledger/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/benpeter/web-resource-ledger/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/benpeter/web-resource-ledger/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/benpeter/web-resource-ledger/compare/v1.4.1...v1.5.0
 [1.4.1]: https://github.com/benpeter/web-resource-ledger/compare/v1.4.0...v1.4.1
