@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- Dashboard: a Sites view lists the websites you have captures of and shows each one as a tree of pages, with captures, versions, last text change and the state of the latest capture per page, folder totals, filters for pages that need attention or changed, and a search by path.
 - Sites: `GET /v1/sites` lists the websites (hosts) you have captures of, `GET /v1/sites/{host}` gives a site's totals and pages per state, and `GET /v1/sites/{host}/pages` lists its pages with captures, versions of the page text, last change and the state of the latest capture. MCP has `list_sites` and `list_site_pages`. New docs page: [Sites and Page History](https://docs.webresourceledger.com/sites/).
 - Change detection for every capture, not only scheduled ones: each capture is compared with the previous complete capture of the same URL in the account. `changeSummary` gains `text.changed` (did the page's text change, ignoring markup, scripts and comments), the `capture.complete` webhook gains `changeDetection.summary.textChanged`, and the dashboard's Changed and Unchanged badges now follow the text. Captures with only a new script or a different response header now show Unchanged.
 - `GET /v1/captures` takes `host` to list the captures of one host, `http` and `https` together (`example.com`, or `example.com:8443` with a port that isn't the default). Unlike the `url` prefix filter, `example.com` doesn't match `example.com.evil.test`. MCP `list_captures` takes `host` too.

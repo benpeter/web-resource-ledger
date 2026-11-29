@@ -2578,6 +2578,20 @@ a.compare-picker-item:focus-visible {
 .sites-page-link {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.sites-host:hover,
+.sites-page-link:hover {
+  text-decoration: underline;
+}
+
+.sites-host:focus-visible,
+.sites-page-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 .sites-meta {
