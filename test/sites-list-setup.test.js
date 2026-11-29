@@ -52,7 +52,7 @@ describe('GET /v1/sites with settings', () => {
 
   it('lists a site with settings and no capture', async () => {
     const fresh = (await list()).find((s) => s.host === 'new.example.com');
-    expect(fresh).toEqual({ host: 'new.example.com', pages: 0, captures: 0, lastCaptureAt: null, keptCurrent: { onPublish: false, dailyCheck: false }, attention: 0, ownership: null });
+    expect(fresh).toEqual({ host: 'new.example.com', pages: 0, captures: 0, capturedPages: 0, sitemapPages: null, lastCaptureAt: null, keptCurrent: { onPublish: false, dailyCheck: false }, attention: 0, ownership: null });
   });
 
   it('gives sites without settings null for these fields', async () => {
