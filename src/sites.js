@@ -631,7 +631,7 @@ export function buildPageHistory(rows, origin, at = null) {
     };
     if (row.quarantined === 1) capture.quarantined = true;
     current.captures.push(capture);
-    complete.push({ id: row.id, createdAt: row.created_at, version: current.number, compared: Boolean(row.text_hash) });
+    complete.push({ id: row.id, createdAt: row.created_at, version: current.number, compared: Boolean(row.text_hash), httpStatus: row.http_status ?? null });
   }
   const out = {
     captures: complete.length,
@@ -651,7 +651,8 @@ export function buildPageHistory(rows, origin, at = null) {
     if (before && after && (!before.compared || !after.compared)) sameText = null;
     // Nothing on one side, nothing to compare (live test, P3-22).
     if (!before || !after) sameText = null;
-    const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, version: c.version } : null);
+    // httpStatus: a capture of an error answer is the site failing (final pass on staging).
+    const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, version: c.version, httpStatus: c.httpStatus } : null);
     out.at = { requested: at, before: strip(before), after: strip(after), sameText };
   }
   return out;

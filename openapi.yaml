@@ -1274,6 +1274,9 @@ components:
           format: date-time
         version:
           type: integer
+        httpStatus:
+          type: ['integer', 'null']
+          description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
     PageHistoryCapture:
       type: object
       required: [id, createdAt, source, renderQuality, httpStatus, bundleHash, verifyUrl]

@@ -52,6 +52,26 @@ describe('changes: HTTP status', () => {
   });
 });
 
+// Final pass on staging (2026-11-29, P2-2): the date answer's captures had
+// no HTTP status, and MCP get_page_history named a 429 capture like a page.
+describe('history at a date: HTTP status', () => {
+  it('gives the captures around the date their HTTP status', async () => {
+    const res = await SELF.fetch('https://worker.test/v1/sites/example.com/history?url=' + encodeURIComponent(URL_) + '&at=2026-11-28', { headers: { Authorization: AUTH } });
+    const body = await res.json();
+    expect(body.at.before).toMatchObject({ id: id(2), httpStatus: 429 });
+    expect(body.at.after).toBeNull();
+  });
+
+  it('MCP get_page_history names an error answer', async () => {
+    const res = await SELF.fetch('http://localhost/mcp', {
+      method: 'POST',
+      headers: { Authorization: AUTH, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_page_history', arguments: { url: URL_, at: '2026-11-28' } } }),
+    }).then((r) => r.json());
+    expect(res.result.content[0].text).toContain(`${id(2)} at 2026-11-27T17:21:00.000Z (version 2, error answer HTTP 429)`);
+  });
+});
+
 describe('dashboard: error answers', () => {
   const h = {
     url: URL_,

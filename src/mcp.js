@@ -1343,7 +1343,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const b = out.body;
       const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
       if (b.at) {
-        const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version})` : 'none');
+        const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
           if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
