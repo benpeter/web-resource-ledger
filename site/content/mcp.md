@@ -409,7 +409,7 @@ example.com: 1 capture(s) started.
 **Example output (without `urls`):**
 
 ```
-Check of example.com requested. WRL reads its sitemap within a few minutes and captures the pages that have no capture yet or changed since (by the sitemap's lastmod). list_site_pages shows the result.
+Check of example.com requested. WRL reads its sitemap within about a minute and captures the pages that have no capture yet or changed since (by the sitemap's lastmod). list_site_pages shows the result.
 ```
 
 A site gets at most one check every 5 minutes. The tool has no `maxCaptures`: a check it asks for captures up to the site's `maxCapturesPerCheck` pages. The first call for a host sets the site up with the default settings, and the site then counts toward the 10 an account can keep current.
