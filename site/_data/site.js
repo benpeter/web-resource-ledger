@@ -16,6 +16,7 @@ export default {
         { title: "Batch Captures", url: "/batch/" },
         { title: "Schedules", url: "/schedules/" },
         { title: "Sites and Page History", url: "/sites/" },
+        { title: "Capture on Publish", url: "/capture-on-publish/" },
         { title: "Zapier, Make and n8n", url: "/automation/" },
         { title: "Support", url: "/support/" },
       ],

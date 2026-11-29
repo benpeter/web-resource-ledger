@@ -96,14 +96,15 @@ function rowToCapture(row) {
  * @param {string} ip
  * @param {string} tenantId
  * @param {string|null} [scheduleId]  Optional originating schedule ID
+ * @param {string|null} [source]  'publish' or 'check' for captures a site started (phase 0224)
  */
-export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null) {
+export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null, source = null) {
   const createdAt = new Date().toISOString();
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId),
+      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId, source),
   ]);
 }
 
@@ -2747,4 +2748,150 @@ export async function listSitePages(db, tenantId, host, { state, prefixes, after
   ).bind(...params, limit + 1).all();
   const rows = results ?? [];
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
+}
+
+// ---------------------------------------------------------------------------
+// Site settings and the publish hook (phase 0224)
+// ---------------------------------------------------------------------------
+
+const parseJson = (v) => {
+  try { return v ? JSON.parse(v) : null; } catch { return null; }
+};
+
+function rowToSite(r) {
+  if (!r) return null;
+  return {
+    tenantId: r.tenant_id,
+    host: r.host,
+    sitemapUrl: r.sitemap_url,
+    dailyCheck: r.daily_check === 1,
+    maxCapturesPerCheck: r.max_captures_per_check,
+    hookDelaySeconds: r.hook_delay_seconds,
+    hook: r.hook_token_hash
+      ? { createdAt: r.hook_created_at, lastCallAt: r.hook_last_call_at ?? null, lastCall: parseJson(r.hook_last_call) }
+      : null,
+    checkRequestedAt: r.check_requested_at ?? null,
+    lastCheckAt: r.last_check_at ?? null,
+    lastCheck: parseJson(r.last_check),
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+export async function getSiteSettings(db, tenantId, host) {
+  return rowToSite(await db.prepare('SELECT * FROM sites WHERE tenant_id = ? AND host = ?').bind(tenantId, host).first());
+}
+
+export async function countSiteSettings(db, tenantId) {
+  const r = await db.prepare('SELECT COUNT(*) AS n FROM sites WHERE tenant_id = ?').bind(tenantId).first();
+  return r?.n ?? 0;
+}
+
+/**
+ * Creates or changes a site's settings. Fields left undefined keep their
+ * value (or the default for a new site).
+ */
+export async function upsertSiteSettings(db, tenantId, host, { sitemapUrl, dailyCheck, maxCapturesPerCheck, hookDelaySeconds }) {
+  const now = new Date().toISOString();
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
+    db.prepare(
+      `INSERT INTO sites (tenant_id, host, sitemap_url, daily_check, max_captures_per_check, hook_delay_seconds, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (tenant_id, host) DO UPDATE SET
+         sitemap_url = COALESCE(?, sitemap_url),
+         daily_check = COALESCE(?, daily_check),
+         max_captures_per_check = COALESCE(?, max_captures_per_check),
+         hook_delay_seconds = COALESCE(?, hook_delay_seconds),
+         updated_at = ?`,
+    ).bind(
+      tenantId, host,
+      sitemapUrl ?? `https://${host}/sitemap.xml`,
+      dailyCheck === undefined ? 0 : dailyCheck ? 1 : 0,
+      maxCapturesPerCheck ?? 100,
+      hookDelaySeconds ?? 60,
+      now, now,
+      sitemapUrl ?? null,
+      dailyCheck === undefined ? null : dailyCheck ? 1 : 0,
+      maxCapturesPerCheck ?? null,
+      hookDelaySeconds ?? null,
+      now,
+    ),
+  ]);
+  return getSiteSettings(db, tenantId, host);
+}
+
+export async function deleteSiteSettings(db, tenantId, host) {
+  const r = await db.prepare('DELETE FROM sites WHERE tenant_id = ? AND host = ?').bind(tenantId, host).run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+
+/** Sets (or with null, removes) the hash of a site's hook token. */
+export async function setSiteHookTokenHash(db, tenantId, host, tokenHash) {
+  const now = new Date().toISOString();
+  await db.prepare(
+    `UPDATE sites SET hook_token_hash = ?, hook_created_at = ?, hook_last_call_at = NULL, hook_last_call = NULL, updated_at = ?
+     WHERE tenant_id = ? AND host = ?`,
+  ).bind(tokenHash, tokenHash ? now : null, now, tenantId, host).run();
+}
+
+export async function getSiteByHookTokenHash(db, tokenHash) {
+  return rowToSite(await db.prepare('SELECT * FROM sites WHERE hook_token_hash = ?').bind(tokenHash).first());
+}
+
+export async function recordSiteHookCall(db, tenantId, host, at, summary) {
+  await db.prepare('UPDATE sites SET hook_last_call_at = ?, hook_last_call = ? WHERE tenant_id = ? AND host = ?')
+    .bind(at, JSON.stringify(summary), tenantId, host).run();
+}
+
+/** Asks for a check; keeps an earlier request that no check has served yet. */
+export async function requestSiteCheck(db, tenantId, host, at) {
+  await db.prepare(
+    `UPDATE sites SET check_requested_at = CASE
+       WHEN check_requested_at IS NOT NULL AND (last_check_at IS NULL OR check_requested_at > last_check_at) THEN check_requested_at
+       ELSE ? END
+     WHERE tenant_id = ? AND host = ?`,
+  ).bind(at, tenantId, host).run();
+}
+
+/**
+ * Sites with a check due at `now`: a check was requested after the last one
+ * and the last one is at least 5 minutes old, or the daily check is on and the
+ * last check is at least 24 hours old.
+ */
+export async function listSitesDueForCheck(db, now, limit = 5) {
+  const fiveMinAgo = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
+  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+  const { results } = await db.prepare(
+    `SELECT * FROM sites
+     WHERE (check_requested_at IS NOT NULL
+            AND (last_check_at IS NULL OR (check_requested_at > last_check_at AND last_check_at <= ?)))
+        OR (daily_check = 1 AND (last_check_at IS NULL OR last_check_at <= ?))
+     ORDER BY COALESCE(last_check_at, '') ASC LIMIT ?`,
+  ).bind(fiveMinAgo, dayAgo, limit).all();
+  return (results ?? []).map(rowToSite);
+}
+
+export async function recordSiteCheck(db, tenantId, host, at, result) {
+  await db.prepare('UPDATE sites SET last_check_at = ?, last_check = ? WHERE tenant_id = ? AND host = ?')
+    .bind(at, JSON.stringify(result), tenantId, host).run();
+}
+
+/** URLs of a host with a complete or pending capture in the account. */
+export async function listCapturedUrls(db, tenantId, host) {
+  const { results } = await db.prepare(
+    "SELECT DISTINCT url FROM captures WHERE tenant_id = ? AND host = ? AND status IN ('complete', 'pending')",
+  ).bind(tenantId, host).all();
+  return new Set((results ?? []).map((r) => r.url));
+}
+
+/** Of `urls`, the ones with a pending capture or one created since `sinceIso`. */
+export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIso) {
+  if (urls.length === 0) return new Set();
+  const { results } = await db.prepare(
+    `SELECT DISTINCT url FROM captures
+     WHERE tenant_id = ? AND host = ? AND (status = 'pending' OR created_at >= ?) AND status != 'failed'
+       AND url IN (SELECT value FROM json_each(?))`,
+  ).bind(tenantId, host, sinceIso, JSON.stringify(urls)).all();
+  return new Set((results ?? []).map((r) => r.url));
 }

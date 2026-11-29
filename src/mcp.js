@@ -2,11 +2,11 @@
 /*
  * mcp.js -- MCP server adapter for the Web Resource Ledger Worker
  *
- * Exposes fifteen tools via the MCP Streamable HTTP transport, stateless mode:
+ * Exposes sixteen tools via the MCP Streamable HTTP transport, stateless mode:
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
  *   list_schedules, create_schedule, delete_schedule, get_certificate,
- *   list_sites, list_site_pages
+ *   list_sites, list_site_pages, check_site
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
  * All tool handlers call existing business logic directly -- no HTTP self-calls.
@@ -25,7 +25,7 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { z } from 'zod';
 import { verifyApiKey, hasScope } from './auth.js';
 import { validateUrl } from './url-validation.js';
-import { parseHost, parsePagesQuery, publicPage } from './sites.js';
+import { parseHost, parsePagesQuery, publicPage, siteRequest } from './sites.js';
 import {
   createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
@@ -1289,6 +1289,42 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`More pages: pass after=${result.rows[result.rows.length - 1].url} to list_site_pages.`);
       }
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.tool(
+    'check_site',
+    "Capture pages of one of your sites (host) now, or ask WRL to check the site's sitemap and capture the pages that have no capture yet. Give urls to capture those pages (up to 100, all on the site; paths like '/pricing' work). Without urls WRL runs a check within a few minutes, at most one per site per 5 minutes. Use it after you publish or deploy. Requires capture scope.",
+    {
+      host: z.string().describe("The site's host, such as 'example.com'."),
+      urls: z.array(z.string()).max(100).optional().describe('Pages to capture now, on the site. Leave out to ask for a check of the sitemap.'),
+    },
+    async ({ host, urls }) => {
+      if (!hasScope(auth.scopes, 'capture')) {
+        return { isError: true, content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }] };
+      }
+      const key = parseHost(host);
+      if (!key) {
+        return { isError: true, content: [{ type: 'text', text: "Invalid host: give a host name with an optional port, such as 'example.com'." }] };
+      }
+      let out;
+      try {
+        out = await siteRequest(env, ctx, auth.tenantId, key, urls?.length ? JSON.stringify({ urls }) : '');
+      } catch (err) {
+        ctx.waitUntil(log(env, 5, 'site', { event: 'site.check_request_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
+        return { isError: true, content: [{ type: 'text', text: 'Could not start the check. Please try again.' }] };
+      }
+      if (out.error) return { isError: true, content: [{ type: 'text', text: out.error }] };
+      if (out.body.mode === 'check') {
+        return { content: [{ type: 'text', text: `Check of ${key} requested. WRL reads its sitemap within a few minutes and captures the pages that have no capture yet. list_site_pages shows the result.` }] };
+      }
+      const b = out.body;
+      const lines = [`${key}: ${b.accepted} capture(s) started.`];
+      for (const c of b.captures) lines.push(`  ${c.id}  ${c.url}`);
+      for (const x of b.skipped) lines.push(`  skipped ${x.url}: ${x.reason}`);
+      for (const x of b.rejected) lines.push(`  rejected ${x.url}: ${x.reason}`);
+      for (const x of b.leftOut) lines.push(`  left out ${x.url}: ${x.reason}`);
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },
   );

@@ -1,7 +1,11 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
 import { verifyApiKey, verifyAdminKey } from './auth.js';
 import { validateUrl } from './url-validation.js';
-import { parseHost, handleListSites, handleGetSite, handleListSitePages } from './sites.js';
+import {
+  parseHost, handleListSites, handleGetSite, handleListSitePages, handlePutSite, handleDeleteSite,
+  handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteHook, handleSiteHookMethodNotAllowed,
+} from './sites.js';
+import { runDueSiteChecks } from './site-check.js';
 import { detectChange } from './change-detection.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
@@ -132,6 +136,14 @@ const routes = [
   ['GET',    /^\/v1\/sites$/, handleListSites],
   ['GET',    /^\/v1\/sites\/([^/]{1,260})$/, handleGetSite],
   ['GET',    /^\/v1\/sites\/([^/]{1,260})\/pages$/, handleListSitePages],
+  // Site settings, publish hook and checks (phase 0224)
+  ['PUT',    /^\/v1\/sites\/([^/]{1,260})$/, handlePutSite],
+  ['DELETE', /^\/v1\/sites\/([^/]{1,260})$/, handleDeleteSite],
+  ['POST',   /^\/v1\/sites\/([^/]{1,260})\/hook$/, handleCreateSiteHook],
+  ['DELETE', /^\/v1\/sites\/([^/]{1,260})\/hook$/, handleDeleteSiteHook],
+  ['POST',   /^\/v1\/sites\/([^/]{1,260})\/check$/, handleSiteCheck],
+  ['POST',   /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHook],
+  ['GET',    /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHookMethodNotAllowed],
   // Schedule routes
   ['POST',   /^\/v1\/schedules$/, handleCreateSchedule],
   ['GET',    /^\/v1\/schedules$/, handleListSchedules],
@@ -508,6 +520,11 @@ export default {
       return;
     }
     await handleScheduledTick(controller, env, ctx);
+    // Site checks that are due: requested by a publish hook, or daily (phase 0224)
+    ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
+      event: 'site.checks_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
     if (new Date(controller.scheduledTime).getUTCMinutes() === 0) {
       ctx.waitUntil(reportPendingMeterEvents(env, ctx));
       ctx.waitUntil(failStaleCaptures(env, new Date(controller.scheduledTime)));

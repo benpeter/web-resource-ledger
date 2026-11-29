@@ -106,9 +106,13 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?state=attenti
 
 `GET /v1/captures?host=example.com` lists the captures of one site, newest first. The [API reference](/api-reference/) has every field.
 
+## Keep a site current
+
+A site's record only grows when its pages are captured again. [Capture on Publish](/capture-on-publish/) sets up a publish hook for your deploy platform or CMS and a daily check of your sitemap.
+
 ## Through MCP
 
-`list_sites` and `list_site_pages` answer the same questions for an AI agent; see [MCP](/mcp/#sites).
+`list_sites` and `list_site_pages` answer the same questions for an AI agent, and `check_site` captures pages of a site; see [MCP](/mcp/#sites).
 
 ## Related
 
