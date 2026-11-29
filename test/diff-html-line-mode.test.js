@@ -40,4 +40,12 @@ describe('diffHtml on large pages', () => {
     const r = diffHtml('<p>Price: 10</p>\n<p>Same</p>\n', '<p>Price: 12</p>\n<p>Same</p>\n');
     expect(r.stats).toEqual({ additions: 1, deletions: 1 });
   });
+
+  it('cuts very long lines in the hunks, so the answer stays small', () => {
+    const long = 'x'.repeat(300 * 1024);
+    const r = diffHtml(`<p>a</p>\n<script>${long}</script>\n`, `<p>b</p>\n<script>${long}y</script>\n`);
+    const contents = r.hunks.flatMap((h) => h.lines.map((l) => l.content));
+    expect(Math.max(...contents.map((c) => c.length))).toBeLessThanOrEqual(2002);
+    expect(contents.some((c) => c.endsWith('\u2026'))).toBe(true);
+  });
 });
