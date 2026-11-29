@@ -13,8 +13,8 @@
  *   - the daily check, when it is on.
  *
  * A check reads the sitemap and captures the pages of the site that have no
- * capture yet, up to the cap. Edited pages are captured when a hook call names
- * them; finding them from the sitemap's lastmod comes later.
+ * capture yet, then the pages whose <lastmod> is later than their latest
+ * capture, up to the cap. A hook call can also name edited pages.
  *
  * Captures go through the same steps as a scheduled capture: quota, URL
  * validation, threat check, a pending row, a queue message. They are paced at
@@ -232,7 +232,8 @@ export async function capturePages(env, ctx, { tenantId, host, urls, source, del
 
 /**
  * Runs one check of a site: reads the sitemap, captures the pages of the site
- * without a capture yet (up to the cap), and stores the result on the site.
+ * without a capture yet and those changed since (by <lastmod>), up to the cap,
+ * and stores the result on the site.
  *
  * @param {object} env
  * @param {ExecutionContext} ctx
@@ -250,7 +251,7 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
   });
   if (!read.ok) {
     result.error = read.detail;
-    const failures = await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+    const failures = await recordSiteCheck(env.DB, site.tenantId, site.host, at, result, site.checkRequestMax ?? null);
     if (failures >= SITEMAP_FAILURES_BEFORE_EMAIL) {
       ctx.waitUntil(notifySiteCheckProblems(env, site, {
         problem: 'sitemap', sitemapUrl: site.sitemapUrl, error: read.detail, failures,
@@ -297,7 +298,7 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     leftOutCount: job.leftOut.length + Math.max(0, wanted.length - cap),
     rejected: job.rejected.slice(0, 100),
   });
-  await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+  await recordSiteCheck(env.DB, site.tenantId, site.host, at, result, site.checkRequestMax ?? null);
   // A check with its own cap is a first run: report on it when it is done (sites PR 19).
   if (site.checkRequestMax && job.accepted.length > 0) {
     await setSiteRunReport(env.DB, site.tenantId, site.host, { at, ids: job.accepted.map((c) => c.id) });

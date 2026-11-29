@@ -248,3 +248,4 @@ software development.
 | [0239-site-pages-csv](0239-site-pages-csv/) | Sites PR 20: Download pages (CSV) on the site page |
 | [0240-text-hash-backfill](0240-text-hash-backfill/) | Sites PR 22: text hash backfill for old captures; `at.sameText` null before a comparison; verification links in the date answer |
 | [0241-site-check-button](0241-site-check-button/) | Sites PR 21: "Set up this site" for hosts without settings, "Check the sitemap now" with its cap, queued line and refresh |
+| [0243-site-check-race](0243-site-check-race/) | Sites PR 24: a check request that arrives while a check runs is kept, with its `maxCaptures` |

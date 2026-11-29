@@ -2856,14 +2856,16 @@ export async function recordSiteHookCall(db, tenantId, host, at, summary) {
     .bind(at, JSON.stringify(summary), tenantId, host).run();
 }
 
-/** Asks for a check; keeps an earlier request that no check has served yet. */
+/**
+ * Asks for a check. Stores the time of the newest request, so a request that
+ * arrives while a check runs stays later than that check's start time and the
+ * next check is due (sites PR 24). The 5-minute pace is in listSitesDueForCheck.
+ */
 export async function requestSiteCheck(db, tenantId, host, at, maxCaptures = null) {
   // maxCaptures (sites PR 17): a cap for the next check only; a later request
   // without one leaves an earlier one in place until a check has run.
   await db.prepare(
-    `UPDATE sites SET check_requested_at = CASE
-       WHEN check_requested_at IS NOT NULL AND (last_check_at IS NULL OR check_requested_at > last_check_at) THEN check_requested_at
-       ELSE ? END,
+    `UPDATE sites SET check_requested_at = ?,
        check_request_max = COALESCE(?, check_request_max)
      WHERE tenant_id = ? AND host = ?`,
   ).bind(at, maxCaptures, tenantId, host).run();
@@ -2887,14 +2889,22 @@ export async function listSitesDueForCheck(db, now, limit = 5) {
   return (results ?? []).map(rowToSite);
 }
 
-export async function recordSiteCheck(db, tenantId, host, at, result) {
+/**
+ * Stores a finished check. `usedMax` is the one-off cap the check ran with: it
+ * is cleared, unless a request that came in during the check (later than `at`)
+ * brought another number, which then stays for the next check (sites PR 24).
+ */
+export async function recordSiteCheck(db, tenantId, host, at, result, usedMax = null) {
   // sitemap_failures counts the checks in a row that could not read the
   // sitemap, for the "Site check problems" email (sites PR 11).
   const row = await db.prepare(
-    `UPDATE sites SET last_check_at = ?, last_check = ?, check_request_max = NULL,
+    `UPDATE sites SET last_check_at = ?, last_check = ?,
+       check_request_max = CASE
+         WHEN check_requested_at > ? AND check_request_max IS NOT ? THEN check_request_max
+         ELSE NULL END,
        sitemap_failures = CASE WHEN ? THEN sitemap_failures + 1 ELSE 0 END
      WHERE tenant_id = ? AND host = ? RETURNING sitemap_failures`,
-  ).bind(at, JSON.stringify(result), result.error ? 1 : 0, tenantId, host).first();
+  ).bind(at, JSON.stringify(result), at, usedMax, result.error ? 1 : 0, tenantId, host).first();
   return row?.sitemap_failures ?? 0;
 }
 
