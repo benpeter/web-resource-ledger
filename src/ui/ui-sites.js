@@ -951,18 +951,41 @@ function sites_folderRow(node) {
   return li;
 }
 
+// Names and paths with numbers in them by value: page2 before page10, ?a=2
+// before ?a=10 (sites PR 38).
+function sites_nameCompare(a, b) {
+  return a.localeCompare(b, 'en', { numeric: true });
+}
+
+// The one page under a node, however deep, or null when it holds more
+// (sites PR 38): such a folder is shown as that page.
+function sites_onlyPage(node) {
+  if (!node || node.sums.pages !== 1) return null;
+  while (node) {
+    if (node.pages.length === 1) return node.pages[0];
+    var next = null;
+    for (var k in node.children) {
+      if (node.children[k].sums.pages === 1) { next = node.children[k]; break; }
+    }
+    node = next;
+  }
+  return null;
+}
+
 // Rows of one node: its own pages first, then subfolders and single pages by
-// name. A child with no children and one page is shown as that page.
+// name. A child that holds one page, however deep, is shown as that page.
 function sites_fillNode(ul, node) {
-  node.pages.forEach(function(p) { ul.appendChild(sites_pageRow(p, true)); });
-  var names = Object.keys(node.children).sort();
+  node.pages.slice().sort(function(a, b) { return sites_nameCompare(a.path || '', b.path || ''); })
+    .forEach(function(p) { ul.appendChild(sites_pageRow(p, true)); });
+  var names = Object.keys(node.children).sort(sites_nameCompare);
   var shown = 0;
   function addRows(limit) {
     var end = Math.min(names.length, shown + limit);
     for (; shown < end; shown++) {
       var child = node.children[names[shown]];
-      if (Object.keys(child.children).length === 0 && child.pages.length === 1) {
-        ul.appendChild(sites_pageRow(child.pages[0], true));
+      var single = sites_onlyPage(child);
+      if (single) {
+        ul.appendChild(sites_pageRow(single, true));
       } else {
         ul.appendChild(sites_folderRow(child));
       }
