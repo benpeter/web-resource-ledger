@@ -735,7 +735,7 @@ function sites_addSiteForm() {
 
   function field(id, labelText, type, placeholder) {
     var row = document.createElement('div');
-    row.className = 'capture-form-row';
+    row.className = 'sites-field';
     var label = document.createElement('label');
     label.htmlFor = id;
     label.textContent = labelText;
@@ -907,7 +907,7 @@ function sites_buildSettings(host, settings) {
   form.noValidate = true;
   function row(id, labelText, input, hint) {
     var r = document.createElement('div');
-    r.className = 'capture-form-row';
+    r.className = 'sites-field';
     var label = document.createElement('label');
     label.htmlFor = id;
     label.textContent = labelText;
@@ -931,7 +931,7 @@ function sites_buildSettings(host, settings) {
   row('site-sitemap', 'Sitemap address', sitemap, 'Must be on ' + host + '. A sitemap index with child sitemaps works too.');
 
   var dailyRow = document.createElement('div');
-  dailyRow.className = 'capture-form-row';
+  dailyRow.className = 'sites-field sites-field--check';
   var daily = document.createElement('input');
   daily.type = 'checkbox';
   daily.id = 'site-daily';
