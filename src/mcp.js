@@ -6,7 +6,7 @@
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
  *   list_schedules, create_schedule, delete_schedule, get_certificate,
- *   list_sites, list_site_pages, check_site
+ *   list_sites, list_site_pages, check_site, get_page_history
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
  * All tool handlers call existing business logic directly -- no HTTP self-calls.
@@ -25,7 +25,8 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { z } from 'zod';
 import { verifyApiKey, hasScope } from './auth.js';
 import { validateUrl } from './url-validation.js';
-import { parseHost, parsePagesQuery, publicPage, siteRequest } from './sites.js';
+import { parseHost, parsePagesQuery, publicPage, siteRequest, pageHistory } from './sites.js';
+import { hostOf } from './host.js';
 import {
   createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
@@ -1289,6 +1290,49 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`More pages: pass after=${result.rows[result.rows.length - 1].url} to list_site_pages.`);
       }
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.tool(
+    'get_page_history',
+    "The history of one page this account has captured: its versions (a version is a run of captures with the same page text), newest first, each with when it was first and last seen, its captures with their verification links and how they were started (publish, check, schedule, request), and a comparison link to the version before. Give at (a date such as '2026-03-03', meaning the end of that day in UTC, or a time) to ask what the page said then: you get the last capture at or before it and the first after it, and whether both show the same text.",
+    {
+      url: z.string().describe("The page's full URL, as captured, such as 'https://example.com/pricing'."),
+      at: z.string().optional().describe("A date (2026-03-03) or ISO 8601 time to ask what the page said then."),
+    },
+    async ({ url, at }) => {
+      const host = hostOf(url);
+      if (!host) return { isError: true, content: [{ type: 'text', text: 'Invalid url: give the full URL of a captured page.' }] };
+      let out;
+      try {
+        out = await pageHistory(env, auth.tenantId, host, url, at, origin);
+      } catch (err) {
+        ctx.waitUntil(log(env, 5, 'site', { event: 'site.history_fail', tenantId: auth.tenantId, host, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
+        return { isError: true, content: [{ type: 'text', text: 'Could not read the page history. Please try again.' }] };
+      }
+      if (out.error) return { isError: out.status !== 404, content: [{ type: 'text', text: out.error }] };
+      const b = out.body;
+      const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
+      if (b.at) {
+        const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version})` : 'none');
+        lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
+        if (b.at.before && b.at.after) {
+          lines.push(b.at.sameText ? 'Both show the same text, so the page most likely said this in between.' : 'The text differs between the two: the page changed in between.');
+        }
+      }
+      for (const v of b.versions) {
+        lines.push('');
+        lines.push(`Version ${v.number}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
+        if (v.changeFromPrevious) lines.push(`  compare with version ${v.number - 1}: ${v.changeFromPrevious.diffUrl}`);
+        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.createdAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
+        if (v.captures.length > 10) lines.push(`  ... ${v.captures.length - 10} more`);
+      }
+      if (b.attempts.length) {
+        lines.push('');
+        lines.push(`${b.attempts.length} attempt(s) that did not complete, latest: ${b.attempts[0].id} ${b.attempts[0].status}${b.attempts[0].error ? ` (${b.attempts[0].error})` : ''}`);
+      }
+      if (b.truncated) lines.push('Only the latest 5,000 captures are included.');
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },
   );

@@ -354,6 +354,7 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/sites` | dual | — | public-api |
 | GET | `/v1/sites/{host}` | dual | — | public-api |
 | GET | `/v1/sites/{host}/pages` | dual | — | public-api |
+| GET | `/v1/sites/{host}/history` | dual | — | public-api |
 | PUT | `/v1/sites/{host}` | dual | capture | public-api |
 | DELETE | `/v1/sites/{host}` | dual | capture | public-api |
 | POST | `/v1/sites/{host}/hook` | dual | capture | public-api |

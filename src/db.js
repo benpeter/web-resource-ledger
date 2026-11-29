@@ -2895,3 +2895,22 @@ export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIs
   ).bind(tenantId, host, sinceIso, JSON.stringify(urls)).all();
   return new Set((results ?? []).map((r) => r.url));
 }
+
+/**
+ * The captures of one URL in an account, newest first, for the page history
+ * (sites PR 8). Up to `limit` + 1 rows, so the caller can tell it was cut.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} url
+ * @param {number} [limit]
+ */
+export async function listPageCaptures(db, tenantId, url, limit = 5000) {
+  const { results } = await db.prepare(
+    `SELECT id, created_at, status, error, source, schedule_id, render_quality, quarantined,
+            text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status
+     FROM captures WHERE tenant_id = ? AND url = ?
+     ORDER BY created_at DESC, id DESC LIMIT ?`,
+  ).bind(tenantId, url, limit + 1).all();
+  return results ?? [];
+}
