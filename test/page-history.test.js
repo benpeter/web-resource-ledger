@@ -93,8 +93,8 @@ describe('GET /v1/sites/{host}/history', () => {
       const body = await (await history({ url: URL_, at: '2026-10-05T00:00:00Z' })).json();
       expect(body.at).toEqual({
         requested: '2026-10-05T00:00:00.000Z',
-        before: { id: id(1), createdAt: '2026-10-01T06:00:00.000Z', version: 1 },
-        after: { id: id(2), createdAt: '2026-10-08T06:00:00.000Z', version: 1 },
+        before: { id: id(1), createdAt: '2026-10-01T06:00:00.000Z', version: 1, httpStatus: 200 },
+        after: { id: id(2), createdAt: '2026-10-08T06:00:00.000Z', version: 1, httpStatus: 200 },
         sameText: true,
       });
     });
