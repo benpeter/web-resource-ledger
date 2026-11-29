@@ -32,7 +32,7 @@ describe('sites_checkSummary with changed pages', () => {
   });
 
   it('says when the sitemap seems to stamp all pages', () => {
-    expect(checkSummary({ pagesRead: 6, newPages: 0, changedPages: 6, captured: 2, leftOutCount: 4, withLastmod: 6, allStamped: true }))
+    expect(checkSummary({ pagesRead: 6, newPages: 0, changedPages: 6, captured: 2, leftOutCount: 4, withLastmod: 6, allStamped: true }, true))
       .toBe('6 pages in the sitemap, 6 changed since their last capture, 2 captured, 4 left for the next check. The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.');
   });
 });

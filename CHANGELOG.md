@@ -63,6 +63,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Dashboard site header: once a check has read the sitemap it counts "36 pages in the sitemap · 2 captured" instead of "2 pages" above a tree of 36; a site that is not kept current says "34 not captured" instead of "left for the next check"; Not captured shows 100+ when the left-out list was cut at 100.
 - A publish-hook call or check request that arrived while a check of the site was running was lost: the check stored its own start time, which was later than the kept request, so no further check was due, and a `maxCaptures` sent with it was cleared. The newest request time is stored now, and a cap that came in during the check stays for the next one.
 - Docs for site owners checked against the code: WordPress and GitHub Actions pages no longer say a check skips updated pages (it captures pages whose `<lastmod>` is later than their latest capture), first runs use `maxCaptures`, `limits.md` has a Site Limits section, `leftOut` reasons, `changeDetection` for site captures, the hook's 404 and 405 answers, the MCP site tools in scope troubleshooting, missing 400 and 403 answers in the OpenAPI spec, and smaller corrections across 13 pages.
 - Dashboard dates on the Sites pages and in Compare are in UTC, like the page history and the capture records. The site tree showed the local day, so a capture late on Nov 25 (UTC) read Nov 26 there and Nov 25 in its history; Compare showed local time with no zone.
