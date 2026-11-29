@@ -39,6 +39,17 @@ describe('changes: HTTP status', () => {
     const body = await res.json();
     expect(body.changes.map((c) => [c.captureId, c.httpStatus])).toEqual([[id(2), 429]]);
   });
+
+  // Docs re-review (2026-11-29): an agent reading list_site_changes could not
+  // tell a site that answered 429 from an edited page.
+  it('MCP list_site_changes names the HTTP status of an error answer', async () => {
+    const res = await SELF.fetch('http://localhost/mcp', {
+      method: 'POST',
+      headers: { Authorization: AUTH, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_site_changes', arguments: { host: 'example.com' } } }),
+    }).then((r) => r.json());
+    expect(res.result.content[0].text).toContain('version 2  HTTP 429  ' + id(2));
+  });
 });
 
 describe('dashboard: error answers', () => {

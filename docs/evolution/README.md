@@ -282,3 +282,4 @@ software development.
 | [0273-sites-add-existing](0273-sites-add-existing/) | Add a site says a site is set up already, how, and links to it |
 | [0274-sites-live-polish](0274-sites-live-polish/) | Live test polish: settings errors, empty fields, verify links of failed captures, check_site urls [], sameText null, 413 title |
 | [0275-sites-docs-rereview](0275-sites-docs-rereview/) | Second Sites docs review against the code after 1.7.0: 17 fixes |
+| [0276-mcp-changes-status](0276-mcp-changes-status/) | MCP list_site_changes names the HTTP status of an error answer |

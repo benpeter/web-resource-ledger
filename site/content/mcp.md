@@ -371,7 +371,7 @@ A version with more than 10 captures lists the 10 latest, then `... N more`. Cap
 
 #### `list_site_changes`
 
-What changed on a site lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages, each with its version number and a comparison link.
+What changed on a site lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages, each with its version number and a comparison link. A change to an error answer of the site (HTTP 400 or above) carries its status, such as `HTTP 429`: the site failed, the page wasn't edited.
 
 **Requires:** `read` scope
 
@@ -385,7 +385,8 @@ What changed on a site lately: the captures whose page text differs from the cap
 **Example output:**
 
 ```
-2 text change(s) on example.com, newest first:
+3 text change(s) on example.com, newest first:
+2026-11-28T09:14:03.000Z  /blog/launch  version 3  HTTP 503  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 2026-11-27T15:02:10.000Z  /pricing  version 4  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 2026-11-20T06:00:12.000Z  /terms  version 2  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 ```

@@ -1393,7 +1393,8 @@ function createMcpServer(env, ctx, auth, origin) {
         return { content: [{ type: 'text', text: `No text changes on ${b.host}${since ? ` since ${since}` : ''}.` }] };
       }
       const lines = [`${b.changes.length} text change(s) on ${b.host}, newest first:`];
-      for (const c of b.changes) lines.push(`${c.at}  ${c.path}  version ${c.version}  ${c.captureId}  ${c.diffUrl}`);
+      // An error answer is the site failing, not an edit (as in the dashboard).
+      for (const c of b.changes) lines.push(`${c.at}  ${c.path}  version ${c.version}${c.httpStatus >= 400 ? `  HTTP ${c.httpStatus}` : ''}  ${c.captureId}  ${c.diffUrl}`);
       if (b.nextBefore) lines.push(`More: pass before=${b.nextBefore} to list_site_changes.`);
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },
