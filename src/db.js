@@ -3038,7 +3038,8 @@ export async function listSiteChanges(db, tenantId, host, { since = null, before
 export async function listPageCaptures(db, tenantId, url, limit = 5000) {
   const { results } = await db.prepare(
     `SELECT id, created_at, status, error, source, schedule_id, render_quality, quarantined,
-            text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status
+            text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
+            json_extract(wacz, '$.bundleHash') AS bundle_hash
      FROM captures WHERE tenant_id = ? AND url = ?
      ORDER BY created_at DESC, id DESC LIMIT ?`,
   ).bind(tenantId, url, limit + 1).all();
