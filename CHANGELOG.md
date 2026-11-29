@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Settings of a site without settings shows **Check the sitemap now** and the stop section right after the first save, not only after a reload.
 - Sites docs match the code again after the changes since 1.7.0: 24-hour times and current counts in the deploy article, the history's Capture again button, the first daily check in the WordPress guide, the third case of a partial capture, the HTML hunk shape in `diffCaptures`, and how Compare treats large pages.
 - MCP `list_site_changes` names the HTTP status of a change to an error answer (`HTTP 429`), as the dashboard does.
 - Sites and MCP details from the live test: Settings errors name the fields as the page does, emptied number fields are refused instead of saved as 0, `last.verifyUrl` in `GET /v1/sites/{host}/pages` is `null` for a capture that is not complete (it answered 404), MCP `check_site` with an empty `urls` list starts nothing as the API does, the history `sameText` is `null` when there is no capture on one side, a 413 answer has the title "Content Too Large", and the row button is renamed after a click.
