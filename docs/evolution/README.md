@@ -272,3 +272,4 @@ software development.
 | [0263-sites-rereview-small](0263-sites-rereview-small/) | Sites PR 44: home page label, honest status texts, wrapped headings at phone width |
 | [0264-sites-counts-times](0264-sites-counts-times/) | Sites PR 46: header counts captured pages and pages outside the sitemap; UTC on the capture page and in the date answer |
 | [0265-sites-error-answers](0265-sites-error-answers/) | Sites PR 47: error answers (HTTP 400 and above) are named in history, Recent changes, the date answer and the CSV |
+| [0266-sites-failed-why](0266-sites-failed-why/) | Sites PR 48: a failed page's history says Capture again with the reason and Why?; Why? leads to the verification docs |

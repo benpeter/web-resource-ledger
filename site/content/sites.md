@@ -83,16 +83,16 @@ The [page history](#page-history) answers it: with `at`, it names the last captu
 
 The state comes from the latest capture of the page, of any status:
 
-| State | Meaning |
-|---|---|
-| `on_record` | The latest capture is complete and in order |
-| `capturing` | A capture is still pending |
-| `failed` | The latest capture failed. [Why captures fail](/limits/#why-captures-fail) lists the reasons |
-| `error_status` | The site answered the latest capture with HTTP 400 or above, for example a 404 page |
-| `partial` | The latest capture is a partial render |
-| `quarantined` | The URL was flagged as unsafe |
-| `not_captured` | Dashboard only: the last site check listed the page in the sitemap and left it for a later check |
-| `out_of_date` | Dashboard only: the page's `<lastmod>` in the sitemap is later than its latest capture, and the last check left it for a later one |
+| State | Dashboard | Meaning |
+|---|---|---|
+| `on_record` | On record | The latest capture is complete and in order |
+| `capturing` | Capturing | A capture is still pending |
+| `failed` | Failed | The latest capture failed. [Why captures fail](/limits/#why-captures-fail) lists the reasons |
+| `error_status` | HTTP 404 (the status) | The site answered the latest capture with HTTP 400 or above, for example a 404 page. [Captures of an error answer](/verification/#captures-of-an-error-answer) explains what such a capture shows |
+| `partial` | Partial | The latest capture is a partial render. [Partial captures](/verification/#partial-captures) explains what is missing |
+| `quarantined` | Quarantined | The URL was flagged as unsafe |
+| `not_captured` | Not captured | Dashboard only: the last site check listed the page in the sitemap and left it for a later check |
+| `out_of_date` | Out of date | Dashboard only: the page's `<lastmod>` in the sitemap is later than its latest capture, and the last check left it for a later one |
 
 `failed`, `error_status` and `partial` together are the pages that need attention.
 
