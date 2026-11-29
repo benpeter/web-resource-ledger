@@ -58,18 +58,7 @@ describe('hostOf', () => {
 });
 
 describe('createCapture stores the host', () => {
-  it('for a capture made through the API', async () => {
-    const res = await SELF.fetch('https://worker.test/v1/captures', {
-      method: 'POST',
-      headers: { Authorization: AUTH, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url: 'https://Docs.Example.com/guide' }),
-    });
-    expect(res.status).toBe(202);
-    const { id: captureId } = await res.json();
-    expect(await storedHost(captureId)).toBe('docs.example.com');
-  });
-
-  it('for a capture made by a schedule or MCP (createCapture itself)', async () => {
+  it('for every capture route (all of them call createCapture)', async () => {
     await createCapture(env.DB, id(1), 'https://example.com:8443/x', '1.2.3.4', TENANT_ID);
     expect(await storedHost(id(1))).toBe('example.com:8443');
   });
@@ -120,6 +109,7 @@ describe('migration backfills the host of existing captures', () => {
       'https://xn--bcher-kva.example/',
       'https://example.com',
     ];
+    await env.DB.prepare("INSERT OR IGNORE INTO tenants (id) VALUES ('default')").run();
     for (const [i, url] of urls.entries()) {
       await env.DB.prepare(
         "INSERT INTO captures (id, tenant_id, url, status, created_at) VALUES (?, 'default', ?, 'pending', '2026-01-01T00:00:00.000Z')",

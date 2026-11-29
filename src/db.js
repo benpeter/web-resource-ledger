@@ -23,6 +23,7 @@
  * Tests: test/db.test.js
  */ // tva
 
+import { hostOf } from './sites.js';
 /** Regex for valid tenant IDs -- single source of truth, also exported from kv.js */
 export const TENANT_ID_RE = /^[a-z0-9_-]{1,64}$/;
 
@@ -101,8 +102,8 @@ export async function createCapture(db, captureId, url, ip, tenantId, scheduleId
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      'INSERT INTO captures (id, tenant_id, url, ip, status, created_at, schedule_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).bind(captureId, tenantId, url, ip, 'pending', createdAt, scheduleId),
+      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId),
   ]);
 }
 
@@ -283,7 +284,8 @@ export async function getCapture(db, captureId) {
  *   created_after?: string,
  *   created_before?: string,
  *   sort?: string,
- *   schedule_id?: string
+ *   schedule_id?: string,
+ *   host?: string
  * }} [opts]
  * @returns {Promise<{ data: object[], pagination: { total: number, offset: number, limit: number, hasMore: boolean } }>}
  */
@@ -296,6 +298,7 @@ export async function listCaptures(db, tenantId, {
   created_before,
   sort = '-created_at',
   schedule_id,
+  host,
 } = {}) {
   const conditions = ['tenant_id = ?'];
   const params = [tenantId];
@@ -337,6 +340,11 @@ export async function listCaptures(db, tenantId, {
   if (schedule_id) {
     conditions.push('schedule_id = ?');
     params.push(schedule_id);
+  }
+
+  if (host) {
+    conditions.push('host = ?');
+    params.push(host);
   }
 
   const where = 'WHERE ' + conditions.join(' AND ');

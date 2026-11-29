@@ -1,6 +1,7 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
 import { verifyApiKey, verifyAdminKey } from './auth.js';
 import { validateUrl } from './url-validation.js';
+import { parseHost } from './sites.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, getPreviousCaptureId, setChangeSummary, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
@@ -1795,6 +1796,16 @@ async function handleListCaptures(request, env, ctx) {
     scheduleIdParam = scheduleIdRaw;
   }
 
+  // host: optional site filter (phase 0220), any case, optional trailing dot
+  let hostParam;
+  const hostRaw = params.get('host');
+  if (hostRaw !== null) {
+    hostParam = parseHost(hostRaw);
+    if (!hostParam) {
+      return problemResponse(400, "Query parameter 'host' must be a host name with an optional port, such as 'example.com' or 'example.com:8443'.");
+    }
+  }
+
   // Step 4: Start timer
   const start = Date.now();
 
@@ -1810,6 +1821,7 @@ async function handleListCaptures(request, env, ctx) {
       created_before: createdBefore,
       sort,
       schedule_id: scheduleIdParam,
+      host: hostParam,
     });
   } catch (err) {
     const durationMs = Date.now() - start;

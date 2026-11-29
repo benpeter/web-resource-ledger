@@ -24,6 +24,7 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { z } from 'zod';
 import { verifyApiKey, hasScope } from './auth.js';
 import { validateUrl } from './url-validation.js';
+import { parseHost } from './sites.js';
 import {
   createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
@@ -496,7 +497,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_captures',
-    'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, date range, schedule, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
+    'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, host, date range, schedule, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
     {
       status: z.enum(['pending', 'complete', 'failed']).optional().describe('Filter by capture status.'),
       limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of captures to return (1-100, default 20).'),
@@ -506,8 +507,19 @@ function createMcpServer(env, ctx, auth, origin) {
       created_before: z.string().optional().describe('Filter captures created before this ISO 8601 timestamp.'),
       sort: z.enum(['created_at', '-created_at']).optional().describe('Sort order: -created_at (newest first, default) or created_at (oldest first).'),
       schedule_id: z.string().optional().describe('Only captures made by this schedule (sch_ followed by 32 hex characters). Use list_schedules to find schedule IDs.'),
+      host: z.string().optional().describe("Only captures of this host, http and https together, such as 'example.com' or 'example.com:8443'."),
     },
-    async ({ status, limit = 20, offset = 0, url, created_after, created_before, sort = '-created_at', schedule_id }) => {
+    async ({ status, limit = 20, offset = 0, url, created_after, created_before, sort = '-created_at', schedule_id, host }) => {
+      let hostKey;
+      if (host !== undefined) {
+        hostKey = parseHost(host);
+        if (!hostKey) {
+          return {
+            isError: true,
+            content: [{ type: 'text', text: "Invalid host: give a host name with an optional port, such as 'example.com'." }],
+          };
+        }
+      }
       if (schedule_id !== undefined && !/^sch_[a-f0-9]{32}$/.test(schedule_id)) {
         return {
           isError: true,
@@ -516,7 +528,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       let result;
       try {
-        result = await listCaptures(env.DB, auth.tenantId, { offset, limit, status, url, created_after, created_before, sort, schedule_id });
+        result = await listCaptures(env.DB, auth.tenantId, { offset, limit, status, url, created_after, created_before, sort, schedule_id, host: hostKey });
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'capture', {
           event: 'capture.list_fail',
