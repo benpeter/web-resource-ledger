@@ -6,7 +6,7 @@ import {
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteHook, handleSiteHookMethodNotAllowed,
   handleCreateSiteOwnership, handleCheckSiteOwnership, handleDeleteSiteOwnership,
 } from './sites.js';
-import { runDueSiteChecks } from './site-check.js';
+import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
 import { detectChange, pageText } from './change-detection.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
@@ -530,6 +530,11 @@ export default {
     // Site checks that are due: requested by a publish hook, or daily (phase 0224)
     ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.checks_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
+    // First runs of sites that are done: one email each (sites PR 19)
+    ctx.waitUntil(runSiteRunReports(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
+      event: 'site.run_report_error',
       errorMessage: String(err?.message ?? '').slice(0, 128),
     })));
     // Ownership rechecks of verified sites: every 30 days, daily after a miss (sites PR 13)

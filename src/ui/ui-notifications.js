@@ -37,7 +37,8 @@ function notificationLabel(key) {
     invoice_generated: 'Invoice generated',
     weekly_digest: 'Weekly digest',
     site_check_problems: 'Site check problems',
-    site_ownership: 'Site ownership'
+    site_ownership: 'Site ownership',
+    site_first_run: 'First run of a site'
   };
   return labels[key] || key;
 }
@@ -55,7 +56,8 @@ function notificationDescription(key) {
     invoice_generated: 'Notification when a new invoice is created',
     weekly_digest: 'Weekly summary of your captures, in weeks with captures',
     site_check_problems: 'When a site check left pages out or could not read the sitemap three times in a row; at most once a month per site',
-    site_ownership: 'When a 30-day ownership check does not find your token, and when a verification ends'
+    site_ownership: 'When a 30-day ownership check does not find your token, and when a verification ends',
+    site_first_run: 'When the first run of a site you added is done: how many pages were captured and how many failed'
   };
   return descriptions[key] || '';
 }
@@ -73,7 +75,8 @@ function defaultPreferences() {
     invoice_generated: true,
     weekly_digest: true,
     site_check_problems: true,
-    site_ownership: true
+    site_ownership: true,
+    site_first_run: true
   };
 }
 
@@ -206,7 +209,8 @@ function buildNotificationsContent(data) {
   ], prefs));
   view.appendChild(buildToggleSection('Summaries', [
     'invoice_generated',
-    'weekly_digest'
+    'weekly_digest',
+    'site_first_run'
   ], prefs));
 }
 

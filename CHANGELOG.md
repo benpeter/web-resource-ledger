@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- First-run email: when the first run of a site (Add a site, or `POST /v1/sites/{host}/check` with `maxCaptures`) is done, one email says how many pages were captured and how many failed. Switch `site_first_run` (migration 0029).
 - Recent changes across a site: `GET /v1/sites/{host}/changes` lists the captures whose text differs from the capture of the same page before, newest first, with version and comparison link; `since`, `limit` and `before` narrow it. MCP `list_site_changes` and a Recent changes list on the site's page in the dashboard show the same.
 - `POST /v1/sites/{host}/check` takes `{"maxCaptures": n}` (1 to 1,000) for the next check only. Add a site in the dashboard uses it for the first run, which used to save its page count as the site's `maxCapturesPerCheck`, so every later check could capture that many pages (migration 0028).
 - Site ownership emails: a 30-day check that doesn't find the token tells the owner what WRL saw at the file and the DNS record and when it looks again (check 1 or 2 of 3), and the third miss sends a last email that the verification ended. A check the owner starts sends nothing. The switch is `site_ownership` in the notification preferences (migration 0027).
