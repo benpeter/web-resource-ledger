@@ -3017,6 +3017,7 @@ export async function listSiteChanges(db, tenantId, host, { since = null, before
   const { results } = await db.prepare(
     `WITH c AS (
        SELECT id, url, created_at, text_changed,
+              CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
               ROW_NUMBER() OVER w AS rn,
               LAG(id) OVER w AS prev_id
        FROM captures
@@ -3027,7 +3028,7 @@ export async function listSiteChanges(db, tenantId, host, { since = null, before
                  OVER (PARTITION BY url ORDER BY created_at, id ROWS UNBOUNDED PRECEDING) AS version
        FROM c
      )
-     SELECT id, url, created_at, prev_id, version FROM v
+     SELECT id, url, created_at, prev_id, version, http_status FROM v
      WHERE text_changed IS 1 AND rn > 1
        AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?)
      ORDER BY created_at DESC, id DESC LIMIT ?`,

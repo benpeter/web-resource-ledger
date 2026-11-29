@@ -199,7 +199,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
 
-In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it, and whether both show the same text. "Download history (CSV)" gives one row per capture with the page URL, its version, text hash, bundle hash and verification link. "Compare with version 1" opens the two captures side by side, with the text changes first and a link back to the history.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it, and whether both show the same text. When a capture recorded an error answer of the site (HTTP 400 or above, for example a 429 "Too Many Requests" page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per capture with the page URL, its version, text hash, bundle hash, HTTP status and verification link. "Compare with version 1" opens the two captures side by side, with the text changes first and a link back to the history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
@@ -259,14 +259,15 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
       "version": 4,
       "previousCaptureId": "cap_...",
       "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...",
-      "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..."
+      "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_...",
+      "httpStatus": 200
     }
   ],
   "nextBefore": null
 }
 ```
 
-`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. A page holds more than `limit` changes when several share the time of its last one, so the next page misses none of them. `version` is the same number as in the page history. A page's first capture is never a change. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
+`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. A page holds more than `limit` changes when several share the time of its last one, so the next page misses none of them. `version` is the same number as in the page history. A page's first capture is never a change. `httpStatus` is the status the site answered the capture with; a change to an error answer (400 or above) is the site failing, not an edit, and the dashboard shows the status next to it. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
 
 ## Keep a site current
 

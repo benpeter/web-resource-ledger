@@ -271,3 +271,4 @@ software development.
 | [0262-compare-large-pages](0262-compare-large-pages/) | Sites PR 43: large HTML comparisons go line by line; Compare shows the text first and loads the HTML on its own |
 | [0263-sites-rereview-small](0263-sites-rereview-small/) | Sites PR 44: home page label, honest status texts, wrapped headings at phone width |
 | [0264-sites-counts-times](0264-sites-counts-times/) | Sites PR 46: header counts captured pages and pages outside the sitemap; UTC on the capture page and in the date answer |
+| [0265-sites-error-answers](0265-sites-error-answers/) | Sites PR 47: error answers (HTTP 400 and above) are named in history, Recent changes, the date answer and the CSV |

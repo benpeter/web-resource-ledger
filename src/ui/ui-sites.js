@@ -375,7 +375,38 @@ function sites_changeItem(c, host) {
     compareLabel: 'Compare with version ' + (c.version - 1),
     compareHash: '#/diff/' + c.previousCaptureId + '/' + c.captureId,
     historyHash: sites_historyHash(host, c.url),
+    // sites PR 47: an error answer of the site is no edit of the page.
+    status: c.httpStatus >= 400 ? 'HTTP ' + c.httpStatus : '',
   };
+}
+
+// A version whose captures are all error answers (HTTP 400 or above).
+function sites_versionLabel(v) {
+  var caps = v.captures || [];
+  var errors = caps.filter(function(c) { return c.httpStatus >= 400; });
+  if (caps.length && errors.length === caps.length) {
+    return 'Version ' + v.number + ' \\u00b7 error answer (HTTP ' + errors[0].httpStatus + ')';
+  }
+  return 'Version ' + v.number;
+}
+
+function sites_captureStatus(h, id) {
+  var found = null;
+  (h.versions || []).forEach(function(v) {
+    (v.captures || []).forEach(function(c) { if (c.id === id) found = c.httpStatus; });
+  });
+  return found;
+}
+
+// The latest capture before a time whose site answered below 400.
+function sites_lastPageBefore(h, at) {
+  var best = null;
+  (h.versions || []).forEach(function(v) {
+    (v.captures || []).forEach(function(c) {
+      if (c.createdAt < at && !(c.httpStatus >= 400) && (!best || c.createdAt > best.createdAt)) best = c;
+    });
+  });
+  return best;
 }
 
 var SITES_CHANGES_PAGE = 10;
@@ -401,7 +432,7 @@ function sites_loadChanges(host, list, more, before) {
       page.className = 'sites-change__page';
       page.textContent = sites_pathLabel(item.path);
       li.appendChild(page);
-      li.appendChild(document.createTextNode(' \\u00b7 ' + item.version + ' \\u00b7 '));
+      li.appendChild(document.createTextNode(' \\u00b7 ' + item.version + (item.status ? ' \\u00b7 ' + item.status : '') + ' \\u00b7 '));
       var cmp = document.createElement('a');
       cmp.href = item.compareHash;
       cmp.textContent = item.compareLabel;
@@ -423,12 +454,13 @@ function sites_historyCsv(h) {
   var rows = [];
   (h.versions || []).forEach(function(v) {
     (v.captures || []).forEach(function(c) {
-      rows.push([c.createdAt, c.id, h.url || '', v.number, c.source, v.textHash || '', c.bundleHash || '', c.verifyUrl]);
+      rows.push([c.createdAt, c.id, h.url || '', v.number, c.source, v.textHash || '', c.bundleHash || '',
+        c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl]);
     });
   });
   rows.sort(function(a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,verify_url'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
+  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
 // One row per page of the site, in URL order: the list for an audit of the
@@ -2237,7 +2269,7 @@ function sites_buildHistory(host, url, h, body) {
       return res && res.ok ? res.json() : null;
     }).then(function(d) {
       if (!d || !d.at) { answer.textContent = 'Could not answer that.'; return; }
-      sites_renderAt(answer, d.at, input.value, time);
+      sites_renderAt(answer, d.at, input.value, time, h);
     }).catch(function() { answer.textContent = 'Connection failed.'; });
   });
   if (h.versions.length) body.appendChild(form);
@@ -2248,7 +2280,7 @@ function sites_buildHistory(host, url, h, body) {
     var section = document.createElement('section');
     section.className = 'sites-version';
     var head = document.createElement('h2');
-    head.textContent = 'Version ' + v.number;
+    head.textContent = sites_versionLabel(v);
     section.appendChild(head);
     var line = document.createElement('p');
     line.className = 'sites-meta';
@@ -2313,7 +2345,7 @@ function sites_buildHistory(host, url, h, body) {
   sites_announce(sites_plural(h.versions.length, 'version') + '.');
 }
 
-function sites_renderAt(el, at, day, time) {
+function sites_renderAt(el, at, day, time, h) {
   el.textContent = '';
   var when = sites_atWhen(day, time);
   var b = at.before;
@@ -2328,6 +2360,16 @@ function sites_renderAt(el, at, day, time) {
   el.appendChild(document.createTextNode('The last capture by ' + when.by + ' is from '));
   el.appendChild(sites_timeEl(b.createdAt, true));
   el.appendChild(document.createTextNode(', version ' + b.version + '. '));
+  var bStatus = h ? sites_captureStatus(h, b.id) : null;
+  if (bStatus >= 400) {
+    el.appendChild(document.createTextNode('It shows an error answer of the site (HTTP ' + bStatus + '), not the page. '));
+    var good = sites_lastPageBefore(h, b.createdAt);
+    if (good) {
+      el.appendChild(document.createTextNode('The last capture of the page before it is from '));
+      el.appendChild(sites_timeEl(good.createdAt, true));
+      el.appendChild(document.createTextNode('. '));
+    }
+  }
   if (!a) {
     el.appendChild(document.createTextNode('There is no later capture. '));
   } else if (at.sameText === null) {

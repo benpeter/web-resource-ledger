@@ -46,8 +46,8 @@ describe('page history: bundle hash', () => {
       versions: [{ number: 1, textHash: 'sha256:t', captures: [{ id: 'cap_1', createdAt: 't', source: 'check', bundleHash: 'sha256:abc', verifyUrl: 'v' }] }],
     });
     expect(csv.split('\n')).toEqual([
-      'captured_at,capture_id,url,version,source,text_hash,bundle_hash,verify_url',
-      `t,cap_1,${URL_},1,check,sha256:t,sha256:abc,v`,
+      'captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url',
+      `t,cap_1,${URL_},1,check,sha256:t,sha256:abc,,,v`,
     ]);
   });
 });
