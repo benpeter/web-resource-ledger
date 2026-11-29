@@ -140,12 +140,14 @@ async function ensureSite(env, tenantId, host, fields = {}) {
  * What a hook call or POST /v1/sites/{host}/check does with its body: capture
  * the URLs it names, or ask for a check.
  */
-async function runSiteRequest(env, ctx, site, text, delaySeconds) {
-  const parsed = parseHookBody(text, site.host);
+async function runSiteRequest(env, ctx, site, text, delaySeconds, { readMaxCaptures = false } = {}) {
+  const parsed = parseHookBody(text, site.host, { readMaxCaptures });
   if (parsed.error) return { status: 400, error: parsed.error };
   if (parsed.urls === null) {
-    await requestSiteCheck(env.DB, site.tenantId, site.host, new Date().toISOString());
-    return { status: 202, body: { site: site.host, mode: 'check', status: 'queued' } };
+    await requestSiteCheck(env.DB, site.tenantId, site.host, new Date().toISOString(), parsed.maxCaptures ?? null);
+    const body = { site: site.host, mode: 'check', status: 'queued' };
+    if (parsed.maxCaptures) body.maxCaptures = parsed.maxCaptures;
+    return { status: 202, body };
   }
   const job = await capturePages(env, ctx, { tenantId: site.tenantId, host: site.host, urls: parsed.urls, source: 'publish', delaySeconds });
   return {
@@ -319,7 +321,7 @@ export async function handleSiteCheck(request, env, ctx, match) {
   if (text === null) return problemResponse(413, 'The body is larger than 256 KB.');
   const { site, response } = await ensureSite(env, auth.tenantId, host);
   if (response) return response;
-  const out = await runSiteRequest(env, ctx, site, text, 0);
+  const out = await runSiteRequest(env, ctx, site, text, 0, { readMaxCaptures: true });
   if (out.error) return problemResponse(out.status, out.error);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.check_request', tenantId: auth.tenantId, host, mode: out.body.mode, authMethod: auth.authMethod, responseStatus: out.status }) ?? Promise.resolve());
   return jsonResponse(out.body, out.status);

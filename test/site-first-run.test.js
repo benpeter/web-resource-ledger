@@ -1,7 +1,7 @@
 // tva
 // Sites, PR 17: the first run of a site is not held back by the cap per
 // check, and it doesn't change the cap. POST /v1/sites/{host}/check takes
-// {"maxCaptures": n} for that one check (1 to 5,000); the next check uses the
+// {"maxCaptures": n} for that one check (1 to 1,000, as for the cap); the next check uses the
 // site's maxCapturesPerCheck again. A publish hook can't raise it.
 
 import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
@@ -49,7 +49,7 @@ describe('maxCaptures for one check', () => {
     const res = await api('POST', '/v1/sites/example.com/check', { maxCaptures: 4 });
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ site: 'example.com', mode: 'check', status: 'queued', maxCaptures: 4 });
-    await runChecks(Date.now() + 60_000);
+    await runChecks(Date.now() - 20 * 60_000);
     const after = await getSiteSettings(env.DB, 'default', 'example.com');
     expect(after.lastCheck).toMatchObject({ captured: 4 });
     expect(after.lastCheck.leftOut).toEqual([{ url: 'https://example.com/e', reason: 'over the limit of 4 captures per check' }]);
@@ -57,12 +57,12 @@ describe('maxCaptures for one check', () => {
     expect(after.checkRequestMax).toBeNull();
 
     await api('POST', '/v1/sites/example.com/check');
-    await runChecks(Date.now() + 10 * 60_000);
+    await runChecks(Date.now() + 60_000);
     expect((await getSiteSettings(env.DB, 'default', 'example.com')).lastCheck).toMatchObject({ captured: 1 });
   });
 
-  it('refuses a number outside 1 to 5,000', async () => {
-    for (const bad of [0, 5001, 2.5, '10']) {
+  it('refuses a number outside 1 to 1,000', async () => {
+    for (const bad of [0, 1001, 2.5, '10']) {
       const res = await api('POST', '/v1/sites/example.com/check', { maxCaptures: bad });
       expect(res.status).toBe(400);
     }
@@ -80,7 +80,7 @@ describe('maxCaptures for one check', () => {
 
   it('parseHookBody reads maxCaptures from a JSON body without URLs', () => {
     expect(parseHookBody('{"maxCaptures": 300}', 'example.com')).toEqual({ urls: null, rejected: [], maxCaptures: 300 });
-    expect(parseHookBody('{"maxCaptures": 9000}', 'example.com').error).toMatch(/1 and 5,000/);
+    expect(parseHookBody('{"maxCaptures": 9000}', 'example.com').error).toMatch(/1 and 1,000/);
     expect(parseHookBody('', 'example.com')).toEqual({ urls: null, rejected: [] });
   });
 });

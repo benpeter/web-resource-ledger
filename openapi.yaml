@@ -1447,6 +1447,9 @@ components:
           type: string
           enum: [queued]
           description: For mode check.
+        maxCaptures:
+          type: integer
+          description: For mode check, when the call set a cap for this check.
         accepted:
           type: integer
         captures:
@@ -8386,7 +8389,10 @@ paths:
         one per line, up to 100, on the site) WRL captures those pages; with
         any other body or none it asks for a check of the sitemap, which runs
         within about a minute, at most once per site per 5 minutes. Sets the
-        site up with default settings if it has none.
+        site up with default settings if it has none. `maxCaptures` (1 to
+        1000) lets the next check capture that many pages instead of the
+        site's `maxCapturesPerCheck`, for example for a site's first run; the
+        check after it uses the site's cap again. The publish hook ignores it.
       tags: [sites]
       security:
         - bearerAuth: []
@@ -8406,7 +8412,15 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/SiteHookUrls'
+              allOf:
+                - $ref: '#/components/schemas/SiteHookUrls'
+                - type: object
+                  properties:
+                    maxCaptures:
+                      type: integer
+                      minimum: 1
+                      maximum: 1000
+                      description: Without URLs, the most pages the next check captures. Applies to that check only.
           text/plain:
             schema:
               type: string

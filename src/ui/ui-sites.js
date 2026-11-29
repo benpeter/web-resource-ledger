@@ -872,10 +872,12 @@ function sites_addSiteForm() {
     var p = plan;
     go.disabled = true;
     var path = '/v1/sites/' + encodeURIComponent(p.host);
-    sites_send(path, 'PUT', { sitemapUrl: p.sitemapUrl, dailyCheck: true, maxCapturesPerCheck: p.count }).then(function(r) {
+    // The first run captures the number on screen without raising the site's
+    // cap per check, which stays the guard for later checks (sites PR 17).
+    sites_send(path, 'PUT', { sitemapUrl: p.sitemapUrl, dailyCheck: true }).then(function(r) {
       if (!r.res) return null;
       if (!r.res.ok) throw new Error(sites_problem(r.res, r.data, 'Could not save the site'));
-      return sites_send(path + '/check', 'POST');
+      return sites_send(path + '/check', 'POST', { maxCaptures: p.count });
     }).then(function(r) {
       go.disabled = false;
       if (!r || !r.res) return;
