@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- Emails for sites: the weekly digest has a part per site with settings (captures, pages whose text changed with the first five named, new pages, pages that need attention), and the new "Site check problems" email says when a check left pages out or could not read the sitemap on three checks in a row, at most once a month per site, with its own switch (`site_check_problems`).
 - Text diff: `GET /v1/captures/{baseId}/diff/{targetId}?include=text` compares the page text without markup, scripts and styles, word by word, so a changed price shows as one removed and one added word. The dashboard comparison has a Text Changes section, and MCP `diff_captures` lists the changed words.
 - Webhook event `site.check_complete`: after each site check, what it read from the sitemap, how many pages were new or changed, how many captures it started and how many it left for the next check, or why the sitemap could not be read.
 - Site checks find edited pages: a page whose `<lastmod>` in the sitemap is later than its latest capture is captured again, after the pages with no capture and most recently changed first, within the cap. A date without a time counts from the start of that day in UTC. `lastCheck` gains `changedPages`, `withLastmod` and `allStamped` (the sitemap may stamp every page with the build time). The dashboard says when the sitemap has no last-modified dates and shows pages left for a later check as Out of date.

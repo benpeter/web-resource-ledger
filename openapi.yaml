@@ -2567,6 +2567,7 @@ components:
             - invoice_generated
             - payment_failure
             - weekly_digest
+            - site_check_problems
           properties:
             capture_failure:
               type: boolean
@@ -2585,7 +2586,10 @@ components:
               description: Alerts when a payment attempt fails.
             weekly_digest:
               type: boolean
-              description: Weekly summary of your captures, per active schedule plus one line for the other captures. Sent only in weeks with captures.
+              description: Weekly summary of your captures, per active schedule plus one line for the other captures, and a part per site with settings (captures, pages whose text changed, new pages, pages that need attention). Sent only in weeks with captures.
+            site_check_problems:
+              type: boolean
+              description: Tells you when a site check left pages out (the limit per check or the quota) or could not read the sitemap on three checks in a row. At most once a month per site.
         updatedAt:
           type: ["string", "null"]
           format: date-time
@@ -2624,6 +2628,8 @@ components:
             payment_failure:
               type: boolean
             weekly_digest:
+              type: boolean
+            site_check_problems:
               type: boolean
 
     TenantConfig:
@@ -7264,6 +7270,7 @@ paths:
                       invoice_generated: true
                       payment_failure: true
                       weekly_digest: true
+                      site_check_problems: true
                     updatedAt: null
                 configured:
                   summary: Tenant has configured a custom email
@@ -7278,6 +7285,7 @@ paths:
                       invoice_generated: true
                       payment_failure: true
                       weekly_digest: false
+                      site_check_problems: true
                     updatedAt: '2026-03-01T10:00:00.000Z'
         '401':
           $ref: '#/components/responses/Problem401'

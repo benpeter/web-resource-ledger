@@ -1456,6 +1456,7 @@ export const NOTIFICATION_TYPES = [
   'invoice_generated',
   'payment_failure',
   'weekly_digest',
+  'site_check_problems',
 ];
 
 /**
@@ -1494,6 +1495,7 @@ function rowToNotificationPreferences(row) {
       invoice_generated: Boolean(row.notify_invoice_generated),
       payment_failure:   Boolean(row.notify_payment_failure),
       weekly_digest:     Boolean(row.notify_weekly_digest),
+      site_check_problems: Boolean(row.notify_site_check_problems ?? 1),
     },
     pendingEmail: row.pending_email ?? null,
     verificationSentAt: row.verification_sent_at ?? null,
@@ -1578,6 +1580,7 @@ export async function upsertNotificationPreferences(db, tenantId, fields) {
       invoice_generated: 'notify_invoice_generated',
       payment_failure:   'notify_payment_failure',
       weekly_digest:     'notify_weekly_digest',
+      site_check_problems: 'notify_site_check_problems',
     };
     for (const [key, col] of Object.entries(colMap)) {
       if (Object.prototype.hasOwnProperty.call(fields.notifications, key)) {
@@ -2873,8 +2876,14 @@ export async function listSitesDueForCheck(db, now, limit = 5) {
 }
 
 export async function recordSiteCheck(db, tenantId, host, at, result) {
-  await db.prepare('UPDATE sites SET last_check_at = ?, last_check = ? WHERE tenant_id = ? AND host = ?')
-    .bind(at, JSON.stringify(result), tenantId, host).run();
+  // sitemap_failures counts the checks in a row that could not read the
+  // sitemap, for the "Site check problems" email (sites PR 11).
+  const row = await db.prepare(
+    `UPDATE sites SET last_check_at = ?, last_check = ?,
+       sitemap_failures = CASE WHEN ? THEN sitemap_failures + 1 ELSE 0 END
+     WHERE tenant_id = ? AND host = ? RETURNING sitemap_failures`,
+  ).bind(at, JSON.stringify(result), result.error ? 1 : 0, tenantId, host).first();
+  return row?.sitemap_failures ?? 0;
 }
 
 /** URLs of a host with a complete or pending capture in the account. */

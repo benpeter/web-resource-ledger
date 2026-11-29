@@ -35,7 +35,8 @@ function notificationLabel(key) {
     limit_reached: 'Limit reached',
     payment_failure: 'Payment failure',
     invoice_generated: 'Invoice generated',
-    weekly_digest: 'Weekly digest'
+    weekly_digest: 'Weekly digest',
+    site_check_problems: 'Site check problems'
   };
   return labels[key] || key;
 }
@@ -51,7 +52,8 @@ function notificationDescription(key) {
     limit_reached: 'Alert when your free capture limit is reached',
     payment_failure: 'Alert when a payment attempt fails',
     invoice_generated: 'Notification when a new invoice is created',
-    weekly_digest: 'Weekly summary of your captures, in weeks with captures'
+    weekly_digest: 'Weekly summary of your captures, in weeks with captures',
+    site_check_problems: 'When a site check left pages out or could not read the sitemap three times in a row; at most once a month per site'
   };
   return descriptions[key] || '';
 }
@@ -67,7 +69,8 @@ function defaultPreferences() {
     limit_reached: true,
     payment_failure: true,
     invoice_generated: true,
-    weekly_digest: true
+    weekly_digest: true,
+    site_check_problems: true
   };
 }
 
@@ -194,7 +197,8 @@ function buildNotificationsContent(data) {
     'capture_failure',
     'approaching_limit',
     'limit_reached',
-    'payment_failure'
+    'payment_failure',
+    'site_check_problems'
   ], prefs));
   view.appendChild(buildToggleSection('Summaries', [
     'invoice_generated',

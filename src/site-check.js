@@ -25,6 +25,7 @@
  */
 
 import { dispatchSiteCheckWebhooks } from './webhook-dispatch.js';
+import { dispatchNotification } from './email-dispatch.js';
 import {
   createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
   listLatestCaptureTimes, listRecentlyCapturedUrls,
@@ -239,7 +240,12 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
   });
   if (!read.ok) {
     result.error = read.detail;
-    await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+    const failures = await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+    if (failures >= SITEMAP_FAILURES_BEFORE_EMAIL) {
+      ctx.waitUntil(notifySiteCheckProblems(env, site, {
+        problem: 'sitemap', sitemapUrl: site.sitemapUrl, error: read.detail, failures,
+      }));
+    }
     ctx.waitUntil(log(env, 4, 'site', { event: 'site.check_fail', tenantId: site.tenantId, host: site.host, detail: read.detail }) ?? Promise.resolve());
     ctx.waitUntil(dispatchSiteCheckWebhooks(env, site.tenantId, site.host, result));
     return result;
@@ -281,8 +287,36 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     rejected: job.rejected.slice(0, 100),
   });
   await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+  if (result.leftOutCount > 0) {
+    ctx.waitUntil(notifySiteCheckProblems(env, site, {
+      problem: 'left_out', leftOutCount: result.leftOutCount, reasons: countReasons(result.leftOut),
+    }));
+  }
   ctx.waitUntil(dispatchSiteCheckWebhooks(env, site.tenantId, site.host, result));
   return result;
+}
+
+/** Checks in a row that could not read the sitemap before the owner hears of it. */
+const SITEMAP_FAILURES_BEFORE_EMAIL = 3;
+
+/** [{reason, count}] of the left-out pages listed, most common first. */
+function countReasons(leftOut) {
+  const counts = new Map();
+  for (const { reason } of leftOut) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+  return [...counts].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count);
+}
+
+/**
+ * The "Site check problems" email (sites PR 11): at most once a month per
+ * site, through the tenant's switch for it. Never throws.
+ */
+function notifySiteCheckProblems(env, site, data) {
+  const base = (env.VERIFICATION_BASE_URL ?? 'https://api.webresourceledger.com').replace(/\/$/, '');
+  return dispatchNotification(env, site.tenantId, 'site_check_problems', {
+    host: site.host,
+    siteUrl: `${base}/ui#/sites/${site.host}`,
+    ...data,
+  }, { dedupKey: `site_check_problems:${site.host}` });
 }
 
 /**
