@@ -106,13 +106,54 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?state=attenti
 
 `GET /v1/captures?host=example.com` lists the captures of one site, newest first. The [API reference](/api-reference/) has every field.
 
+## Page history
+
+The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
+
+In the dashboard, a page in the site tree opens its history. "What did this page say on" takes a day and names the last capture by the end of that day (UTC), the first one after it, and whether both show the same text. "Download history (CSV)" gives one row per capture with its version, text hash and verification link.
+
+```bash
+curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
+  -H "Authorization: Bearer $WRL_API_KEY"
+```
+
+```json
+{
+  "url": "https://example.com/pricing",
+  "host": "example.com",
+  "captures": 14,
+  "versions": [
+    {
+      "number": 4,
+      "textHash": "sha256:9f2c...",
+      "firstSeenAt": "2026-11-27T15:02:10.000Z",
+      "lastSeenAt": "2026-11-29T06:00:41.000Z",
+      "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
+      "captures": [
+        { "id": "cap_...", "createdAt": "2026-11-29T06:00:41.000Z", "source": "check", "renderQuality": "full", "httpStatus": 200, "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+      ]
+    }
+  ],
+  "attempts": [],
+  "truncated": false,
+  "at": {
+    "requested": "2026-10-05T23:59:59.999Z",
+    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "version": 3 },
+    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "version": 3 },
+    "sameText": true
+  }
+}
+```
+
+`at` takes a date (the end of that day in UTC) or an ISO 8601 time. The history covers the latest 5,000 captures of a page.
+
 ## Keep a site current
 
 A site's record only grows when its pages are captured again. [Capture on Publish](/capture-on-publish/) sets up a publish hook for your deploy platform or CMS and a daily check of your sitemap.
 
 ## Through MCP
 
-`list_sites` and `list_site_pages` answer the same questions for an AI agent, and `check_site` captures pages of a site; see [MCP](/mcp/#sites).
+`list_sites`, `list_site_pages` and `get_page_history` answer the same questions for an AI agent, and `check_site` captures pages of a site; see [MCP](/mcp/#sites).
 
 ## Related
 

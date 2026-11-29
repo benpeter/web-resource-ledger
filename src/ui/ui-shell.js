@@ -173,6 +173,18 @@ function route() {
     mountSites();
     return;
   }
+  var historyMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/history\\?url=(.+)$/);
+  if (historyMatch) {
+    var historyHost = '';
+    var historyUrl = '';
+    try { historyHost = decodeURIComponent(historyMatch[1]); historyUrl = decodeURIComponent(historyMatch[2]); } catch (e) { historyHost = ''; }
+    if (historyHost && historyUrl) {
+      updateNavCurrent('/sites');
+      renderPageHistory(historyHost, historyUrl);
+      mountPageHistory(historyHost, historyUrl);
+      return;
+    }
+  }
   var siteSettingsMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/settings$/);
   if (siteSettingsMatch) {
     var settingsHost = '';

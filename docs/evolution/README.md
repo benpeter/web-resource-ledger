@@ -232,3 +232,4 @@ software development.
 | [0223-sites-dashboard](0223-sites-dashboard/) | Sites PR 4: dashboard Sites list and site tree (`src/ui/ui-sites.js`) |
 | [0224-capture-on-publish](0224-capture-on-publish/) | Sites PR 5: site settings (`sites`, migration 0023), publish hook `POST /v1/hooks/site/{token}`, site checks from the sitemap, MCP `check_site`, docs page /capture-on-publish/ |
 | [0225-site-settings-ui](0225-site-settings-ui/) | Sites PR 6: dashboard Add a site with cost line, site settings and publish hook view, Check for changes now, Not captured pages |
+| [0226-page-history](0226-page-history/) | Sites PR 8: `GET /v1/sites/{host}/history` (versions, `at`), MCP `get_page_history`, dashboard page history with CSV and the date question |

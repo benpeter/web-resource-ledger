@@ -212,12 +212,31 @@ function sites_checkSummary(lc) {
     (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + ' left for the next check' : '') + '.';
 }
 
+// Page history (sites PR 8)
+function sites_historyHash(host, url) {
+  return '#/sites/' + encodeURIComponent(host) + '/history?url=' + encodeURIComponent(url);
+}
+
+// One row per capture, oldest first: the list an auditor or lawyer asks for.
+function sites_historyCsv(h) {
+  var rows = [];
+  (h.versions || []).forEach(function(v) {
+    (v.captures || []).forEach(function(c) {
+      rows.push([c.createdAt, c.id, v.number, c.source, v.textHash || '', c.verifyUrl]);
+    });
+  });
+  rows.sort(function(a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
+  var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  return ['captured_at,capture_id,version,source,text_hash,verify_url'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
+}
+
 // ---------------------------------------------------------------------------
 // View state
 // ---------------------------------------------------------------------------
 
 var _sitesLiveEl = null;
 var _sitesPages = [];
+var _sitesHost = '';
 var _sitesFilter = 'all';
 var _sitesQuery = '';
 var _sitesTreeSeq = 0;
@@ -378,6 +397,7 @@ function mountSites() {
 
 function renderSite(host) {
   var view = sites_view(host);
+  _sitesHost = host;
   _sitesPages = [];
   _sitesFilter = 'all';
   _sitesQuery = '';
@@ -493,9 +513,9 @@ function sites_pageRow(p, showFullPath) {
   li.className = 'sites-page';
   var a = document.createElement(p.last ? 'a' : 'span');
   a.className = 'sites-page-link';
-  if (p.last) a.href = '#/captures/' + encodeURIComponent(p.last.id);
+  if (p.last) a.href = sites_historyHash(_sitesHost, p.url);
   a.textContent = showFullPath ? p.path : (p.path.length > 1 ? p.path : '/');
-  a.setAttribute('aria-label', p.url + (p.last ? ', latest capture' : ', not captured yet'));
+  a.setAttribute('aria-label', p.url + (p.last ? ', page history' : ', not captured yet'));
   li.appendChild(a);
 
   var label = sites_stateLabel(p);
@@ -1145,5 +1165,254 @@ function sites_renderHook(host, box, hook, newUrl) {
   });
   box.appendChild(removeBtn);
   box.appendChild(msg);
+}
+// ---------------------------------------------------------------------------
+// #/sites/{host}/history?url= -- the versions of one page (sites PR 8)
+// ---------------------------------------------------------------------------
+
+var SITES_SOURCE_LABEL = { publish: 'on publish', check: 'site check', schedule: 'schedule', request: 'by request' };
+
+function renderPageHistory(host, url) {
+  var view = sites_view('Page history');
+  var back = document.createElement('a');
+  back.href = '#/sites/' + encodeURIComponent(host);
+  back.className = 'detail-back-link';
+  back.textContent = '\\u2190 ' + host;
+  view.appendChild(back);
+
+  var h1 = document.createElement('h1');
+  h1.className = 'captures-heading';
+  h1.tabIndex = -1;
+  h1.textContent = url.replace(/^https?:\\/\\//, '');
+  view.appendChild(h1);
+
+  var note = document.createElement('p');
+  note.className = 'sites-hint';
+  note.textContent = 'First and last seen are the times of captures. WRL knows nothing about the page between two captures.';
+  view.appendChild(note);
+
+  var body = document.createElement('div');
+  body.id = 'page-history';
+  body.setAttribute('aria-busy', 'true');
+  view.appendChild(body);
+  sites_message(body, 'Loading the history\\u2026');
+}
+
+function sites_historyPath(host, url, at) {
+  var q = '?url=' + encodeURIComponent(url) + (at ? '&at=' + encodeURIComponent(at) : '');
+  return '/v1/sites/' + encodeURIComponent(host) + '/history' + q;
+}
+
+function mountPageHistory(host, url) {
+  apiFetch(sites_historyPath(host, url, null)).then(function(res) {
+    if (!res) return null;
+    return res.json().catch(function() { return null; }).then(function(data) { return { res: res, data: data }; });
+  }).then(function(r) {
+    if (!r) return;
+    var body = document.getElementById('page-history');
+    if (!body) return;
+    body.textContent = '';
+    body.removeAttribute('aria-busy');
+    if (!r.res.ok || !r.data) {
+      sites_message(body, sites_problem(r.res, r.data, 'Could not load the history'));
+      return;
+    }
+    sites_buildHistory(host, url, r.data, body);
+  }).catch(function() {
+    var body = document.getElementById('page-history');
+    if (!body) return;
+    body.textContent = '';
+    body.removeAttribute('aria-busy');
+    sites_message(body, 'Could not load the history. Reload the page to try again.');
+  });
+}
+
+function sites_captureRow(c) {
+  var li = document.createElement('li');
+  li.className = 'sites-page';
+  var a = document.createElement('a');
+  a.className = 'sites-page-link';
+  a.href = '#/captures/' + encodeURIComponent(c.id);
+  a.appendChild(sites_timeEl(c.createdAt));
+  a.setAttribute('aria-label', 'Capture of ' + c.createdAt);
+  li.appendChild(a);
+  var meta = document.createElement('span');
+  meta.className = 'sites-meta';
+  meta.textContent = (SITES_SOURCE_LABEL[c.source] || c.source) +
+    (c.renderQuality ? ' \\u00b7 ' + c.renderQuality : '') +
+    (c.httpStatus ? ' \\u00b7 HTTP ' + c.httpStatus : '') +
+    (c.quarantined ? ' \\u00b7 quarantined' : '') + ' \\u00b7 ';
+  li.appendChild(meta);
+  var v = document.createElement('a');
+  v.href = c.verifyUrl;
+  v.target = '_blank';
+  v.rel = 'noopener';
+  v.textContent = 'Verification page';
+  li.appendChild(v);
+  return li;
+}
+
+function sites_buildHistory(host, url, h, body) {
+  var summary = document.createElement('p');
+  summary.className = 'sites-summary';
+  var first = h.versions.length ? h.versions[h.versions.length - 1].firstSeenAt : null;
+  summary.textContent = sites_plural(h.captures, 'capture') + ' \\u00b7 ' + sites_plural(h.versions.length, 'version');
+  if (first) {
+    summary.appendChild(document.createTextNode(' \\u00b7 since '));
+    summary.appendChild(sites_timeEl(first));
+  }
+  body.appendChild(summary);
+
+  var actions = document.createElement('div');
+  actions.className = 'sites-actions';
+  var csv = document.createElement('button');
+  csv.type = 'button';
+  csv.className = 'btn btn--ghost btn--sm';
+  csv.textContent = 'Download history (CSV)';
+  csv.addEventListener('click', function() {
+    var blob = new Blob([sites_historyCsv(h)], { type: 'text/csv' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'wrl-history-' + url.replace(/^https?:\\/\\//, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 80) + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+  });
+  actions.appendChild(csv);
+  body.appendChild(actions);
+
+  // The date question
+  var form = document.createElement('form');
+  form.className = 'sites-at';
+  form.noValidate = true;
+  var label = document.createElement('label');
+  label.htmlFor = 'history-at';
+  label.textContent = 'What did this page say on ';
+  form.appendChild(label);
+  var input = document.createElement('input');
+  input.type = 'date';
+  input.id = 'history-at';
+  input.className = 'input input--short';
+  form.appendChild(input);
+  var show = document.createElement('button');
+  show.type = 'submit';
+  show.className = 'btn btn--sm';
+  show.textContent = 'Show';
+  form.appendChild(show);
+  var answer = document.createElement('p');
+  answer.setAttribute('role', 'status');
+  answer.className = 'sites-at__answer';
+  form.appendChild(answer);
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    if (!input.value) { answer.textContent = 'Pick a day.'; return; }
+    apiFetch(sites_historyPath(host, url, input.value)).then(function(res) {
+      return res && res.ok ? res.json() : null;
+    }).then(function(d) {
+      if (!d || !d.at) { answer.textContent = 'Could not answer that.'; return; }
+      sites_renderAt(answer, d.at, input.value);
+    }).catch(function() { answer.textContent = 'Connection failed.'; });
+  });
+  body.appendChild(form);
+
+  if (h.truncated) sites_message(body, 'This page has more than 5,000 captures. The history shows the latest 5,000.');
+
+  h.versions.forEach(function(v, i) {
+    var section = document.createElement('section');
+    section.className = 'sites-version';
+    var head = document.createElement('h2');
+    head.textContent = 'Version ' + v.number;
+    section.appendChild(head);
+    var line = document.createElement('p');
+    line.className = 'sites-meta';
+    line.appendChild(document.createTextNode('First seen '));
+    line.appendChild(sites_timeEl(v.firstSeenAt));
+    line.appendChild(document.createTextNode(' \\u00b7 last seen '));
+    line.appendChild(sites_timeEl(v.lastSeenAt));
+    line.appendChild(document.createTextNode(' \\u00b7 ' + sites_plural(v.captures.length, 'capture')));
+    if (v.changeFromPrevious) {
+      line.appendChild(document.createTextNode(' \\u00b7 '));
+      var cmp = document.createElement('a');
+      cmp.href = '#/diff/' + v.changeFromPrevious.baseId + '/' + v.changeFromPrevious.targetId;
+      cmp.textContent = 'Compare with version ' + (v.number - 1);
+      line.appendChild(cmp);
+    }
+    section.appendChild(line);
+    var ul = document.createElement('ul');
+    ul.className = 'sites-rows';
+    var shown = i === 0 ? v.captures : [];
+    shown.forEach(function(c) { ul.appendChild(sites_captureRow(c)); });
+    if (i > 0) {
+      var more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'btn btn--ghost btn--sm';
+      more.setAttribute('aria-expanded', 'false');
+      more.textContent = 'Show ' + sites_plural(v.captures.length, 'capture');
+      more.addEventListener('click', function() {
+        v.captures.forEach(function(c) { ul.appendChild(sites_captureRow(c)); });
+        more.remove();
+      });
+      section.appendChild(more);
+    }
+    section.appendChild(ul);
+    body.appendChild(section);
+  });
+
+  if (h.attempts.length) {
+    var att = document.createElement('section');
+    att.className = 'sites-version';
+    var ah = document.createElement('h2');
+    ah.textContent = 'Attempts that did not complete';
+    att.appendChild(ah);
+    var aul = document.createElement('ul');
+    aul.className = 'sites-rows';
+    h.attempts.slice(0, 50).forEach(function(x) {
+      var li = document.createElement('li');
+      li.className = 'sites-page sites-page--attempt';
+      li.appendChild(sites_timeEl(x.createdAt));
+      li.appendChild(document.createTextNode(' ' + x.status + (x.error ? ': ' + x.error : '')));
+      aul.appendChild(li);
+    });
+    att.appendChild(aul);
+    body.appendChild(att);
+  }
+  sites_announce(sites_plural(h.versions.length, 'version') + '.');
+}
+
+function sites_renderAt(el, at, day) {
+  el.textContent = '';
+  var b = at.before;
+  var a = at.after;
+  if (!b && !a) { el.textContent = 'No capture.'; return; }
+  if (!b) {
+    el.appendChild(document.createTextNode('WRL has no capture of this page from before ' + day + '. The first one is from '));
+    el.appendChild(sites_timeEl(a.createdAt));
+    el.appendChild(document.createTextNode('.'));
+    return;
+  }
+  el.appendChild(document.createTextNode('The last capture by the end of ' + day + ' (UTC) is from '));
+  el.appendChild(sites_timeEl(b.createdAt));
+  el.appendChild(document.createTextNode(', version ' + b.version + '. '));
+  if (!a) {
+    el.appendChild(document.createTextNode('There is no later capture. '));
+  } else if (at.sameText) {
+    el.appendChild(document.createTextNode('The next one, from '));
+    el.appendChild(sites_timeEl(a.createdAt));
+    el.appendChild(document.createTextNode(', shows the same text. '));
+  } else {
+    el.appendChild(document.createTextNode('The page changed before the next capture, from '));
+    el.appendChild(sites_timeEl(a.createdAt));
+    el.appendChild(document.createTextNode('. '));
+    var cmp = document.createElement('a');
+    cmp.href = '#/diff/' + b.id + '/' + a.id;
+    cmp.textContent = 'Compare the two';
+    el.appendChild(cmp);
+    el.appendChild(document.createTextNode(' '));
+  }
+  var open = document.createElement('a');
+  open.href = '#/captures/' + encodeURIComponent(b.id);
+  open.textContent = 'Open that capture';
+  el.appendChild(open);
 }
 `;

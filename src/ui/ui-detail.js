@@ -208,6 +208,17 @@ function buildCompareSection(currentId, data) {
     section.appendChild(quickLink);
   }
 
+  // Page history of this URL (sites PR 8)
+  var historyHost = '';
+  try { historyHost = new URL(data.url).host.toLowerCase(); } catch (e) { historyHost = ''; }
+  if (historyHost && typeof sites_historyHash === 'function') {
+    var historyLink = document.createElement('a');
+    historyLink.href = sites_historyHash(historyHost, data.url);
+    historyLink.className = 'detail-url-link detail-history-link';
+    historyLink.textContent = 'Page history';
+    section.appendChild(historyLink);
+  }
+
   // Toggle button for the picker
   var pickerId = 'compare-picker-' + currentId;
   var toggleBtn = document.createElement('button');

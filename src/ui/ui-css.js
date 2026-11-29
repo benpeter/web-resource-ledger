@@ -2538,6 +2538,38 @@ a.compare-picker-item:focus-visible {
   }
 }
 
+/* Page history (sites PR 8) */
+
+.sites-version {
+  margin: var(--space-5) 0;
+}
+
+.sites-version h2 {
+  margin-bottom: var(--space-1);
+}
+
+.sites-at {
+  margin: var(--space-4) 0;
+}
+
+.sites-at .input {
+  display: inline-block;
+  margin: 0 var(--space-2);
+}
+
+.sites-at__answer {
+  margin-top: var(--space-2);
+}
+
+.sites-page--attempt {
+  color: var(--color-text-muted);
+}
+
+.detail-history-link {
+  display: block;
+  margin-top: var(--space-2);
+}
+
 /* Keeping a site current (sites PR 6) */
 
 /* .btn sets display, which would override the hidden attribute */
