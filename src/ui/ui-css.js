@@ -2554,6 +2554,8 @@ a.compare-picker-item:focus-visible {
 
 .sites-at .input {
   display: inline-block;
+  width: auto;
+  max-width: 12rem;
   margin: 0 var(--space-2);
 }
 
