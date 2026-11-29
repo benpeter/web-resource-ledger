@@ -237,7 +237,7 @@ export async function handleListSites(request, env, ctx) {
 }
 
 const EMPTY_SUMMARY = (host) => ({
-  host, pages: 0, captures: 0, firstCaptureAt: null, lastCaptureAt: null, lastChangeAt: null,
+  host, pages: 0, captures: 0, capturedPages: 0, firstCaptureAt: null, lastCaptureAt: null, lastChangeAt: null,
   states: Object.fromEntries([...SITE_PAGE_STATES, 'not_captured'].map((s) => [s, 0])), attention: 0,
 });
 
