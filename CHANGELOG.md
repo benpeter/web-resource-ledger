@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- An `http://` page and its `https://` twin no longer look the same: the site tree and MCP `list_site_pages` mark the http page "(http)", and its history heading keeps `http://`.
 - The site page keeps refreshing until a check's captures have completed (it stopped once the sitemap was read). Saving Settings with the daily check turned on says that the first check runs within a few minutes and how many pages it may capture. Add a site offers **Turn on the daily check** when every page is captured already. The queued line names the time of the next check when the last one is under 5 minutes old, the last check line says "2 captures started", Add a site forgets a sitemap address typed for another host, and Settings updates "Kept current" after the hook changes.
 - Captures of `http://` pages no longer fail with "Could not navigate to the target URL": the browser's move from `http://` to `https://` on the same host name is allowed, so a sitemap with `http://` addresses can be captured. Moves to other host names, downgrades and other ports stay blocked.
 - **Add a site** reads "Close the form" while the form is open, and its intro no longer touches the first field.
