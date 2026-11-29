@@ -49,6 +49,8 @@ describe('maxCaptures for one check', () => {
     const res = await api('POST', '/v1/sites/example.com/check', { maxCaptures: 4 });
     expect(res.status).toBe(202);
     expect(await res.json()).toEqual({ site: 'example.com', mode: 'check', status: 'queued', maxCaptures: 4 });
+    const shown = await (await api('GET', '/v1/sites/example.com')).json();
+    expect(shown.settings.checkRequestMax).toBe(4);
     await runChecks(Date.now() - 20 * 60_000);
     const after = await getSiteSettings(env.DB, 'default', 'example.com');
     expect(after.lastCheck).toMatchObject({ captured: 4 });

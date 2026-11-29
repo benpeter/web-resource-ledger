@@ -64,6 +64,7 @@ export function publicSettings(site) {
     hookDelaySeconds: site.hookDelaySeconds,
     hook: site.hook ? { createdAt: site.hook.createdAt, lastCallAt: site.hook.lastCallAt, lastCall: site.hook.lastCall } : null,
     checkRequestedAt: site.checkRequestedAt,
+    checkRequestMax: site.checkRequestMax ?? null,
     lastCheckAt: site.lastCheckAt,
     lastCheck: site.lastCheck,
   };

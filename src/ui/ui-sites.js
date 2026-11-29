@@ -204,6 +204,34 @@ function sites_keptCurrent(settings) {
   return hook ? 'Kept current: on publish.' : 'Kept current: by a daily check.';
 }
 
+// UX review, finding 2: a check on a host without settings would set it up
+// with a cap of 100 and capture without showing a number. Such a host goes to
+// Add a site, which reads the sitemap and shows the count and the cost first.
+function sites_checkControls(settings, host) {
+  if (!settings) {
+    return {
+      mode: 'setup',
+      label: 'Set up this site',
+      href: '#/sites?add=' + encodeURIComponent(host),
+      hint: 'WRL reads the sitemap and shows how many pages it lists and what capturing them costs before it captures anything.',
+    };
+  }
+  return {
+    mode: 'check',
+    label: 'Check the sitemap now',
+    href: null,
+    hint: 'Captures new and changed pages, at most ' + settings.maxCapturesPerCheck + ' per check.',
+  };
+}
+
+// UX review, finding 4: say that a requested check hasn't run yet.
+function sites_queuedLine(settings) {
+  if (!settings || !settings.checkRequestedAt) return '';
+  if (settings.lastCheckAt && settings.lastCheckAt >= settings.checkRequestedAt) return '';
+  var n = settings.checkRequestMax || settings.maxCapturesPerCheck;
+  return 'A check is queued. WRL reads the sitemap within about a minute and then captures up to ' + n + ' pages, about 10 a minute. This page updates by itself.';
+}
+
 function sites_checkSummary(lc) {
   if (!lc) return '';
   if (lc.error) return 'The sitemap could not be read: ' + lc.error;
@@ -396,7 +424,7 @@ function sites_message(parent, text) {
 // #/sites -- the list of sites
 // ---------------------------------------------------------------------------
 
-function renderSites() {
+function renderSites(addHost) {
   var view = sites_view('Sites');
   var h1 = document.createElement('h1');
   h1.className = 'captures-heading';
@@ -409,7 +437,7 @@ function renderSites() {
   intro.textContent = 'Your captures grouped by website. Every capture belongs to the site of its URL, however it was made.';
   view.appendChild(intro);
 
-  view.appendChild(sites_addSiteForm());
+  view.appendChild(sites_addSiteForm(addHost));
 
   var list = document.createElement('div');
   list.id = 'sites-list';
@@ -528,12 +556,20 @@ function renderSite(host) {
 
   var actions = document.createElement('div');
   actions.className = 'sites-actions';
+  // Hidden until the settings are known (sites_applyCheckControls).
   var checkBtn = document.createElement('button');
   checkBtn.type = 'button';
+  checkBtn.id = 'site-check-now';
   checkBtn.className = 'btn btn--sm';
-  checkBtn.textContent = 'Check for changes now';
+  checkBtn.textContent = 'Check the sitemap now';
+  checkBtn.hidden = true;
   checkBtn.addEventListener('click', function() { sites_requestCheck(host, checkBtn, current); });
   actions.appendChild(checkBtn);
+  var setupLink = document.createElement('a');
+  setupLink.id = 'site-setup';
+  setupLink.className = 'btn btn--sm';
+  setupLink.hidden = true;
+  actions.appendChild(setupLink);
   var settingsLink = document.createElement('a');
   settingsLink.className = 'btn btn--ghost btn--sm';
   settingsLink.href = '#/sites/' + encodeURIComponent(host) + '/settings';
@@ -555,6 +591,10 @@ function renderSite(host) {
   });
   actions.appendChild(pagesCsvBtn);
   view.appendChild(actions);
+  var checkHint = document.createElement('p');
+  checkHint.id = 'site-check-hint';
+  checkHint.className = 'sites-hint';
+  view.appendChild(checkHint);
 
   var changes = document.createElement('section');
   changes.id = 'site-changes';
@@ -767,6 +807,10 @@ function sites_renderPages() {
   el.removeAttribute('aria-busy');
   _sitesTreeSeq = 0;
   if (_sitesFilter === 'all' && !_sitesQuery.trim()) {
+    if (_sitesPages.length === 0) {
+      sites_message(el, 'No captures yet. They show up here as they complete.');
+      return;
+    }
     var ul = document.createElement('ul');
     ul.className = 'sites-tree sites-tree--root';
     sites_fillNode(ul, sites_buildTree(_sitesPages));
@@ -785,7 +829,7 @@ function sites_renderPages() {
   sites_announce(sites_plural(matches.length, 'page') + ' shown.');
 }
 
-function mountSite(host) {
+function mountSite(host, tries) {
   var path = '/v1/sites/' + encodeURIComponent(host);
   Promise.all([
     apiFetch(path),
@@ -807,6 +851,8 @@ function mountSite(host) {
     }
     sites_renderSummary(result[0]);
     sites_renderCurrent(result[0].settings);
+    sites_applyCheckControls(result[0].settings, host);
+    sites_pollWhileQueued(host, result[0].settings, tries || 0);
     _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
     var missing = sites_notCapturedPages(result[0].settings && result[0].settings.lastCheck, _sitesPages, host);
     if (missing.length > 0) {
@@ -849,11 +895,37 @@ function sites_send(path, method, body) {
   });
 }
 
+function sites_applyCheckControls(settings, host) {
+  var c = sites_checkControls(settings, host);
+  var btn = document.getElementById('site-check-now');
+  var link = document.getElementById('site-setup');
+  var hint = document.getElementById('site-check-hint');
+  if (btn) btn.hidden = c.mode !== 'check';
+  if (link) { link.hidden = c.mode !== 'setup'; link.textContent = c.label; link.href = c.href || '#'; }
+  if (hint) hint.textContent = c.hint;
+}
+
+// While a check is queued the site page reloads its data every 15 seconds,
+// for at most 10 minutes, and only while it is still on screen.
+var _sitesPoll = null;
+function sites_pollWhileQueued(host, settings, tries) {
+  if (_sitesPoll) { clearTimeout(_sitesPoll); _sitesPoll = null; }
+  if (!sites_queuedLine(settings) || tries >= 40) return;
+  _sitesPoll = setTimeout(function() {
+    _sitesPoll = null;
+    if (location.hash !== '#/sites/' + encodeURIComponent(host)) return;
+    mountSite(host, tries + 1);
+  }, 15000);
+}
+
 function sites_renderCurrent(settings) {
   var el = document.getElementById('site-current');
   if (!el) return;
   el.textContent = sites_keptCurrent(settings);
-  if (settings && settings.lastCheckAt) {
+  var queued = sites_queuedLine(settings);
+  if (queued) {
+    el.appendChild(document.createTextNode(' ' + queued));
+  } else if (settings && settings.lastCheckAt) {
     el.appendChild(document.createTextNode(' Last check '));
     el.appendChild(sites_timeEl(settings.lastCheckAt));
     el.appendChild(document.createTextNode(': ' + sites_checkSummary(settings.lastCheck)));
@@ -870,15 +942,16 @@ function sites_requestCheck(host, btn, statusEl) {
       sites_announce(statusEl.textContent);
       return;
     }
-    statusEl.textContent = 'Check started. WRL reads the sitemap within the next minutes and captures pages that have no capture yet or changed since. Reload the page to see the result.';
+    statusEl.textContent = 'Check started. WRL reads the sitemap within the next minutes and captures pages that have no capture yet or changed since. This page updates by itself.';
     sites_announce('Check started.');
+    sites_pollWhileQueued(host, { checkRequestedAt: new Date().toISOString(), lastCheckAt: null, maxCapturesPerCheck: 0 }, 0);
   }).catch(function() {
     btn.disabled = false;
     statusEl.textContent = 'Connection failed.';
   });
 }
 
-function sites_addSiteForm() {
+function sites_addSiteForm(addHost) {
   var details = document.createElement('details');
   details.className = 'sites-add';
   var summary = document.createElement('summary');
@@ -913,6 +986,8 @@ function sites_addSiteForm() {
   var hostField = field('sites-add-host', 'Website address', 'text', 'example.com');
   var sitemapField = field('sites-add-sitemap', 'Sitemap address', 'url', 'https://example.com/sitemap.xml');
   sitemapField.row.hidden = true;
+  // #/sites?add=host from "Set up this site" on a site page
+  if (addHost) { details.open = true; hostField.input.value = addHost; }
 
   var readBtn = document.createElement('button');
   readBtn.type = 'submit';
@@ -1162,9 +1237,10 @@ function sites_buildSettings(host, settings, ownership) {
   var checkBtn = document.createElement('button');
   checkBtn.type = 'button';
   checkBtn.className = 'btn btn--ghost btn--sm';
-  checkBtn.textContent = 'Check for changes now';
+  checkBtn.textContent = 'Check the sitemap now';
   checkBtn.addEventListener('click', function() { sites_requestCheck(host, checkBtn, last); });
-  checks.appendChild(checkBtn);
+  // Without settings a check would set the site up with defaults; Save first.
+  if (settings) checks.appendChild(checkBtn);
 
   // --- Capture on publish ---
   var hookSection = sites_section(body, 'Capture on publish');

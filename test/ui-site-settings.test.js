@@ -158,10 +158,10 @@ describe('dashboard shell', () => {
     expect(html).toMatch(/\\\/settings\$\//);
   });
 
-  it('has Add a site, Check for changes now and Settings', async () => {
+  it('has Add a site, Check the sitemap now and Settings', async () => {
     const html = await htmlDashboard().text();
     expect(html).toContain('Add a site');
-    expect(html).toContain('Check for changes now');
+    expect(html).toContain('Check the sitemap now');
     expect(html).toContain("'/hook'");
     expect(html).toContain("'/check'");
   });
