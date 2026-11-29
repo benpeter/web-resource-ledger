@@ -2,7 +2,8 @@ import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from 
 import { verifyApiKey, verifyAdminKey } from './auth.js';
 import { validateUrl } from './url-validation.js';
 import { parseHost } from './sites.js';
-import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, getPreviousCaptureId, setChangeSummary, checkNotificationSent } from './db.js';
+import { detectChange } from './change-detection.js';
+import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
@@ -325,8 +326,16 @@ async function handleCaptureMessage(msg, env, ctx) {
       })
     );
     msg.ack();
-    // Dispatch webhooks after ack -- must not block capture completion
+    // After ack: change detection against the previous capture of the same URL
+    // (every capture since phase 0221, not only scheduled ones), then the
+    // webhooks, so capture.complete carries the change detection result.
     ctx.waitUntil((async () => {
+      try {
+        await detectChange(env, captureId);
+      } catch (err) {
+        // Graceful degradation: change_summary stays NULL, badge just does not show
+        log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
+      }
       try {
         const captureRecord = await getCapture(env.DB, captureId);
         if (captureRecord) {
@@ -334,54 +343,6 @@ async function handleCaptureMessage(msg, env, ctx) {
         }
       } catch (err) {
         log(env, 4, 'webhook', { event: 'webhook.dispatch_error', captureId, tenantId, errorCategory: 'unexpected', error: err.message });
-      }
-    })());
-    // Compute change summary for scheduled captures (non-blocking)
-    ctx.waitUntil((async () => {
-      try {
-        if (!scheduleId) return; // Only for scheduled captures
-        const previousId = await getPreviousCaptureId(env.DB, scheduleId, captureId);
-        if (!previousId) return; // First capture in schedule
-
-        // Fetch artifacts for hash/diff comparison
-        const [baseHtmlObj, targetHtmlObj, baseHeadersObj, targetHeadersObj] = await Promise.all([
-          env.BUCKET.get(`captures/${previousId}/rendered.html`),
-          env.BUCKET.get(`captures/${captureId}/rendered.html`),
-          env.BUCKET.get(`captures/${previousId}/headers.json`),
-          env.BUCKET.get(`captures/${captureId}/headers.json`),
-        ]);
-
-        // Screenshot: hash comparison via R2 head
-        const [baseScreenHead, targetScreenHead] = await Promise.all([
-          env.BUCKET.head(`captures/${previousId}/screenshot.png`),
-          env.BUCKET.head(`captures/${captureId}/screenshot.png`),
-        ]);
-
-        const screenshotDiff = diffScreenshot(
-          baseScreenHead?.etag,
-          targetScreenHead?.etag,
-        );
-
-        // HTML: lightweight diff for summary stats
-        let htmlDiff = { changed: false, stats: { additions: 0, deletions: 0 } };
-        if (baseHtmlObj && targetHtmlObj) {
-          const baseHtml = await baseHtmlObj.text();
-          const targetHtml = await targetHtmlObj.text();
-          htmlDiff = diffHtml(baseHtml, targetHtml);
-        }
-
-        // Headers
-        let headerDiff = { changed: false, added: [], removed: [], modified: [], unchanged: 0 };
-        if (baseHeadersObj && targetHeadersObj) {
-          headerDiff = diffHeaders(await baseHeadersObj.json(), await targetHeadersObj.json());
-        }
-
-        const summary = computeChangeSummary(htmlDiff, headerDiff, screenshotDiff);
-        summary.previousCaptureId = previousId;
-        await setChangeSummary(env.DB, captureId, summary);
-      } catch (err) {
-        // Graceful degradation: change_summary stays NULL, badge just does not show
-        log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
       }
     })());
     // 3b: Approaching free tier limit notification

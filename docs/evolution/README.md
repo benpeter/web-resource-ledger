@@ -227,3 +227,4 @@ software development.
 | [0218-wacz-replay](0218-wacz-replay/) | WACZ index fixed for ReplayWeb.page: `filename` relative to `archive/`, the headers record no longer indexed under the page URL |
 | [0219-embedded-checkout](0219-embedded-checkout/) | "Set up billing" shows Stripe Embedded Checkout in the dashboard (`uiMode: embedded`, basil `ui_mode: embedded`), CSP allows Stripe, hosted redirect kept as fallback |
 | [0220-capture-host](0220-capture-host/) | Sites PR 1: `captures.host` (migration 0021, backfilled) and the `host` filter on `GET /v1/captures` and MCP `list_captures` |
+| [0221-change-detection](0221-change-detection/) | Sites PR 2: change detection for every capture against the previous capture of the URL, `text_hash`/`text_changed` (migration 0022), `changeSummary.text`, webhook `textChanged`, badges follow the text |

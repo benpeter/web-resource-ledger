@@ -81,7 +81,7 @@ Fired when a capture finishes successfully with all artifacts available. For a U
 
 #### Change detection (conditional)
 
-When a previous capture exists for the same URL, the payload includes a `changeDetection` object. This field is absent when no prior capture exists for comparison.
+When your account has an earlier complete capture of the same URL, the payload includes a `changeDetection` object that compares the two, for captures made by hand, by a schedule or through MCP. It is absent for the first capture of a URL. `textChanged` says whether the page's text changed; the other three flags are also true for changes a reader doesn't see, such as a new script or a response header that differs on each request.
 
 ```json
 {
@@ -106,7 +106,8 @@ When a previous capture exists for the same URL, the payload includes a `changeD
       "summary": {
         "htmlChanged": true,
         "screenshotChanged": true,
-        "headersChanged": false
+        "headersChanged": false,
+        "textChanged": true
       }
     }
   }

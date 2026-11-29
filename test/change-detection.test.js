@@ -140,7 +140,7 @@ describe('detectChange', () => {
     await seed(1, '<p>v1</p>', { at: '2026-11-01T00:00:00.000Z' });
     await seed(2, '<p>v2</p>', { at: '2026-11-02T00:00:00.000Z' });
     await detectChange(env, id(2));
-    const payload = buildWebhookPayload('capture.complete', await getCapture(env.DB, id(2)), env);
+    const payload = JSON.parse(buildWebhookPayload('capture.complete', await getCapture(env.DB, id(2)), env));
     expect(payload.data.changeDetection.summary.textChanged).toBe(true);
     expect(payload.data.changeDetection.previousCaptureId).toBe(id(1));
   });

@@ -454,14 +454,15 @@ function buildScheduleRow(schedule, listEl) {
   // Change badge: shown when schedule carries changeSummary from last capture
   if (schedule.changeSummary && schedule.lastCaptureId) {
     var cs = schedule.changeSummary;
-    if (cs.changed === true && cs.previousCaptureId) {
+    var changed = cs.text ? cs.text.changed : cs.changed;
+    if (changed === true && cs.previousCaptureId) {
       var changeBadge = document.createElement('a');
       changeBadge.className = 'badge badge--change-link';
       changeBadge.href = '#/diff/' + cs.previousCaptureId + '/' + schedule.lastCaptureId;
       changeBadge.textContent = 'Changed';
       changeBadge.setAttribute('aria-label', 'View changes from previous capture');
       badges.appendChild(changeBadge);
-    } else if (cs.changed === false) {
+    } else if (changed === false) {
       var unchangedBadge = document.createElement('span');
       unchangedBadge.className = 'badge badge--unchanged';
       unchangedBadge.textContent = 'Unchanged';
