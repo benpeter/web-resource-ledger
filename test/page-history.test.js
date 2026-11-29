@@ -106,9 +106,9 @@ describe('GET /v1/sites/{host}/history', () => {
 
     it('before the first capture and after the last', async () => {
       const early = await (await history({ url: URL_, at: '2026-09-01T00:00:00Z' })).json();
-      expect(early.at).toMatchObject({ before: null, after: { id: id(1) }, sameText: false });
+      expect(early.at).toMatchObject({ before: null, after: { id: id(1) }, sameText: null });
       const late = await (await history({ url: URL_, at: '2026-11-01T00:00:00Z' })).json();
-      expect(late.at).toMatchObject({ before: { id: id(5), version: 3 }, after: null, sameText: false });
+      expect(late.at).toMatchObject({ before: { id: id(5), version: 3 }, after: null, sameText: null });
     });
 
     it('a date means the end of that day in UTC', async () => {
