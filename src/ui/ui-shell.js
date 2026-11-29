@@ -173,6 +173,17 @@ function route() {
     mountSites();
     return;
   }
+  var siteSettingsMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/settings$/);
+  if (siteSettingsMatch) {
+    var settingsHost = '';
+    try { settingsHost = decodeURIComponent(siteSettingsMatch[1]); } catch (e) { settingsHost = ''; }
+    if (settingsHost) {
+      updateNavCurrent('/sites');
+      renderSiteSettings(settingsHost);
+      mountSiteSettings(settingsHost);
+      return;
+    }
+  }
   var siteMatch = path.match(/^\\/sites\\/([^/?#]{1,260})$/);
   if (siteMatch) {
     var siteHost = '';

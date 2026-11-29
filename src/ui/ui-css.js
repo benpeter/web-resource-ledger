@@ -2538,6 +2538,72 @@ a.compare-picker-item:focus-visible {
   }
 }
 
+/* Keeping a site current (sites PR 6) */
+
+.sites-current {
+  margin-bottom: var(--space-3);
+}
+
+.sites-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.sites-add {
+  margin-bottom: var(--space-5);
+}
+
+.sites-add__toggle {
+  display: inline-block;
+  list-style: none;
+  cursor: pointer;
+}
+
+.sites-add__toggle::-webkit-details-marker {
+  display: none;
+}
+
+.sites-add__form {
+  margin-top: var(--space-3);
+  max-width: 40rem;
+}
+
+.sites-add__form .btn {
+  margin-right: var(--space-2);
+}
+
+.sites-hint {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.sites-settings-section {
+  margin: var(--space-5) 0;
+  max-width: 40rem;
+}
+
+.sites-settings-section .btn {
+  margin-right: var(--space-2);
+}
+
+.input--short {
+  max-width: 8rem;
+}
+
+.sites-hook-url {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.sites-hook-url .input {
+  flex: 1;
+  font-family: var(--font-mono, monospace);
+}
+
 /* Sites view (phase 0223) */
 
 .sites-intro,

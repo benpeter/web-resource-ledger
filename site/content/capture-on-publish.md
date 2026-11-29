@@ -16,6 +16,10 @@ Each capture counts against your quota like any other and is signed and verifiab
 
 ## Set up a site
 
+In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check for changes now button.
+
+With the API:
+
 ```bash
 curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
   -H "Authorization: Bearer $WRL_API_KEY" \
@@ -32,7 +36,7 @@ curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
 
 Send only the fields you want to change. `GET /v1/sites/example.com` shows the settings with the result of the last check; `DELETE /v1/sites/example.com` removes them and the hook, and keeps the captures. Your account can have settings for 10 sites.
 
-To record all pages once at the start, capture them from the sitemap with the [batch API](/batch/) or the bulk form in the dashboard, or ask for a check (below) with a `maxCapturesPerCheck` large enough for the site.
+To record all pages once at the start with the API, ask for a check (below) with a `maxCapturesPerCheck` large enough for the site, or capture them with the [batch API](/batch/).
 
 ## Create the publish hook
 
