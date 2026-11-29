@@ -240,3 +240,4 @@ software development.
 | [0231-site-emails](0231-site-emails/) | Sites PR 11: sites part of the weekly digest; "Site check problems" email with its switch (migration 0024) |
 | [0232-site-ownership](0232-site-ownership/) | Sites PR 13: site ownership by a file or a DNS TXT record, rechecks every 30 days (migration 0025) |
 | [0233-ownership-spec](0233-ownership-spec/) | Sites PR 14: ownership in its own table, `wrlv_` token, states, reasons, DNS fallback, lenient 30-day checks; account deletion removes sites (migration 0026) |
+| [0234-ownership-ui](0234-ownership-ui/) | Sites PR 15: Ownership section on the Settings page of a site; `ownership.unreachableSince` in the API |

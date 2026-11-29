@@ -281,6 +281,17 @@ describe('the 30-day checks', () => {
     expect(await state()).toMatchObject({ status: 'confirmed', failedChecks: 0, method: 'file' });
   });
 
+  it('GET /v1/sites/{host} says since when the site could not be reached', async () => {
+    await confirmed();
+    const down = deps({ file: () => { throw new Error('timeout'); }, cloudflare: { Status: 3 } });
+    await runDueOwnershipRechecks(env, at(30), down);
+    const body = await (await api('/v1/sites/example.com')).json();
+    expect(body.ownership.unreachableSince).toBe(at(30).toISOString());
+    await runDueOwnershipRechecks(env, at(31), deps({ file: (await state()).token }));
+    const after = await (await api('/v1/sites/example.com')).json();
+    expect(after.ownership.unreachableSince).toBeNull();
+  });
+
   it('an owner check that finds the token brings back an ended verification', async () => {
     await confirmed();
     for (const d of [30, 60, 90]) await runDueOwnershipRechecks(env, at(d), deps({}));

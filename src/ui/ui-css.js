@@ -2706,6 +2706,88 @@ a.compare-picker-item:focus-visible {
   font-family: var(--font-mono, monospace);
 }
 
+/* Ownership on the Settings page (sites PR 15) */
+
+.sites-token code,
+.sites-dns code,
+.sites-tabpanel code {
+  font-family: var(--font-mono, monospace);
+  word-break: break-all;
+}
+
+.sites-token__label {
+  font-weight: 600;
+}
+
+.sites-tabs {
+  display: flex;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  margin: var(--space-3) 0 0;
+}
+
+.sites-tab {
+  background: none;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font: inherit;
+  margin-bottom: -1px;
+}
+
+.sites-tab[aria-selected="true"] {
+  background: var(--color-surface);
+  border-color: var(--color-border);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.sites-tab:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.sites-tabpanel {
+  border: 1px solid var(--color-border);
+  border-top: none;
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.sites-dns {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.sites-dns dt {
+  font-weight: 600;
+}
+
+.sites-dns dd {
+  margin: 0;
+}
+
+.sites-warning,
+.sites-alert {
+  border-radius: 4px;
+  padding: var(--space-2) var(--space-3);
+}
+
+.sites-warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.sites-alert {
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+}
+
 /* Sites view (phase 0223) */
 
 .sites-intro,
