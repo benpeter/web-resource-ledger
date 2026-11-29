@@ -12,7 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
-- A site check records the pages on record that the sitemap doesn't list (`lastCheck.notInSitemap`, up to 100, and `notInSitemapCount`); the dashboard notes them on their rows and offers a **Not in the sitemap** filter.
+- A site check records the pages on record that the sitemap doesn't list (`lastCheck.notInSitemap`, up to 100, and `notInSitemapCount`); the dashboard notes them on their rows and offers a **Not in the sitemap** filter. Pages whose captures all failed count too.
 
 ### Changed
 
