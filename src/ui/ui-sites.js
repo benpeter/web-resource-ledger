@@ -277,7 +277,25 @@ function sites_queuedLine(settings) {
   if (!settings || !settings.checkRequestedAt) return '';
   if (settings.lastCheckAt && settings.lastCheckAt >= settings.checkRequestedAt) return '';
   var n = settings.checkRequestMax || settings.maxCapturesPerCheck;
+  // A site gets one check every 5 minutes (live test, P2-5).
+  var next = settings.lastCheckAt ? new Date(Date.parse(settings.lastCheckAt) + 5 * 60000) : null;
+  if (next && next.getTime() > Date.parse(settings.checkRequestedAt)) {
+    return 'A check is queued. A site gets one check every 5 minutes, so WRL reads the sitemap at about ' + next.toISOString().slice(11, 16) + ' UTC and then captures up to ' + n + ' pages, about 10 a minute. This page updates by itself.';
+  }
   return 'A check is queued. WRL reads the sitemap within about a minute and then captures up to ' + n + ' pages, about 10 a minute. This page updates by itself.';
+}
+
+// The site page refreshes while a check is queued and while captures are
+// pending, every 15 seconds for up to an hour (live test, P1-1).
+function sites_shouldPoll(settings, states, tries) {
+  if (tries >= 240) return false;
+  return Boolean(sites_queuedLine(settings) || (states && states.capturing > 0));
+}
+
+// Turning on the daily check starts its first check within minutes (live test, P1-2).
+function sites_savedText(before, after) {
+  if (!after || !after.dailyCheck || after.lastCheckAt || (before && before.dailyCheck)) return 'Saved.';
+  return 'Saved. The first daily check reads the sitemap within a few minutes and captures up to ' + after.maxCapturesPerCheck + ' pages that have no capture yet or changed since.';
 }
 
 // A site is kept current when it has a publish hook or the daily check.
@@ -315,7 +333,7 @@ function sites_checkSummary(lc, keptCurrent) {
     line = head +
       (lc.newPages ? ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture' : '') +
       (lc.changedPages ? ', ' + lc.changedPages.toLocaleString('en-US') + ' changed since their last capture' : '') +
-      ', ' + (lc.captured || 0).toLocaleString('en-US') + ' captured' +
+      ', ' + sites_count(lc.captured || 0, 'capture') + ' started' +
       (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + (keptCurrent ? ' left for the next check' : ' not captured') + (reason ? ' (' + reason + ')' : '') : '') + '.';
   }
   if (lc.withLastmod === 0 && lc.pagesRead) line += ' The sitemap has no last-modified dates, so a check finds new pages but not edited ones.';
@@ -1206,7 +1224,7 @@ function mountSite(host, tries) {
     sites_renderSummary(result[0], result[0].settings && result[0].settings.lastCheck, capturedCount);
     sites_renderCurrent(result[0].settings, result[0].ownership || null);
     sites_applyCheckControls(result[0].settings, host);
-    sites_pollWhileQueued(host, result[0].settings, tries || 0);
+    sites_pollWhileQueued(host, result[0].settings, tries || 0, result[0].states);
     _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
     var lcNis = result[0].settings && result[0].settings.lastCheck;
     _sitesPages = sites_markNotInSitemap(_sitesPages, lcNis);
@@ -1268,12 +1286,12 @@ function sites_applyCheckControls(settings, host) {
   if (hint) hint.textContent = c.hint;
 }
 
-// While a check is queued the site page reloads its data every 15 seconds,
-// for at most 10 minutes, and only while it is still on screen.
+// While a check is queued or captures are pending the site page reloads its
+// data every 15 seconds, and only while it is still on screen.
 var _sitesPoll = null;
-function sites_pollWhileQueued(host, settings, tries) {
+function sites_pollWhileQueued(host, settings, tries, states) {
   if (_sitesPoll) { clearTimeout(_sitesPoll); _sitesPoll = null; }
-  if (!sites_queuedLine(settings) || tries >= 40) return;
+  if (!sites_shouldPoll(settings, states, tries)) return;
   _sitesPoll = setTimeout(function() {
     _sitesPoll = null;
     if (location.hash !== '#/sites/' + encodeURIComponent(host)) return;
@@ -1391,6 +1409,11 @@ function sites_addSiteForm(addHost) {
   var hostField = field('sites-add-host', 'Website address', 'text', 'example.com');
   var sitemapField = field('sites-add-sitemap', 'Sitemap address', 'url', 'https://example.com/sitemap.xml');
   sitemapField.row.hidden = true;
+  // A sitemap address entered for one host is not the next host's (live test, P2-7).
+  hostField.input.addEventListener('input', function() {
+    sitemapField.row.hidden = true;
+    sitemapField.input.value = '';
+  });
   // #/sites?add=host from "Set up this site" on a site page
   if (addHost) { details.open = true; hostField.input.value = addHost; }
 
@@ -1458,7 +1481,16 @@ function sites_addSiteForm(addHost) {
         useOther.textContent = 'Use ' + r.data.topOtherHost;
         useOther.hidden = false;
       }
-      if (total === 0) return;
+      if (total === 0) {
+        // Every page is captured already: set the site up without a first run (live test, P1-3).
+        if (r.data.pages > 0) {
+          status.textContent += ' Turn on the daily check to capture new and changed pages from now on.';
+          plan = { host: host, sitemapUrl: sitemapUrl, count: 0 };
+          go.textContent = 'Turn on the daily check';
+          go.hidden = false;
+        }
+        return;
+      }
       if (!run.label) {
         status.textContent += ' Add a payment method under Billing to capture them.';
         return;
@@ -1484,7 +1516,7 @@ function sites_addSiteForm(addHost) {
     sites_send(path, 'PUT', { sitemapUrl: p.sitemapUrl, dailyCheck: true }).then(function(r) {
       if (!r.res) return null;
       if (!r.res.ok) throw new Error(sites_problem(r.res, r.data, 'Could not save the site'));
-      return sites_send(path + '/check', 'POST', { maxCaptures: p.count });
+      return p.count > 0 ? sites_send(path + '/check', 'POST', { maxCaptures: p.count }) : { res: { ok: true } };
     }).then(function(r) {
       go.disabled = false;
       if (!r || !r.res) return;
@@ -1563,8 +1595,10 @@ function sites_buildSettings(host, settings, ownership) {
 
   var state = document.createElement('p');
   state.className = 'sites-current';
+  state.id = 'sites-settings-current';
   state.textContent = sites_keptCurrent(settings);
   body.appendChild(state);
+  _sitesSettingsNow = settings ? { dailyCheck: Boolean(settings.dailyCheck), hook: settings.hook || null, lastCheckAt: settings.lastCheckAt || null } : null;
 
   // --- Sitemap and checks ---
   var checks = sites_section(body, 'Sitemap and checks');
@@ -1645,8 +1679,10 @@ function sites_buildSettings(host, settings, ownership) {
       save.disabled = false;
       if (!r.res) return;
       if (!r.res.ok) { saveStatus.textContent = sites_problem(r.res, r.data, 'Could not save'); return; }
-      saveStatus.textContent = 'Saved.';
-      state.textContent = sites_keptCurrent(r.data && r.data.settings);
+      var saved = r.data && r.data.settings;
+      saveStatus.textContent = sites_savedText(_sitesSettingsNow, saved);
+      state.textContent = sites_keptCurrent(saved);
+      if (saved) _sitesSettingsNow = { dailyCheck: Boolean(saved.dailyCheck), hook: saved.hook || null, lastCheckAt: saved.lastCheckAt || null };
       sites_announce('Settings saved.');
     }).catch(function() { save.disabled = false; saveStatus.textContent = 'Connection failed.'; });
   });
@@ -2048,6 +2084,16 @@ function sites_removeOwnershipButton(host, box, path, status, label) {
 
 // The hook part of the settings. newUrl is set right after the hook was
 // created; WRL never returns it again, so a reload shows only its dates.
+// Settings as last saved, so the kept-current line follows hook changes (live test, P2-9).
+var _sitesSettingsNow = null;
+function sites_refreshKeptCurrent(hook) {
+  var el = document.getElementById('sites-settings-current');
+  if (!el) return;
+  _sitesSettingsNow = _sitesSettingsNow || { dailyCheck: false, hook: null, lastCheckAt: null };
+  _sitesSettingsNow.hook = hook;
+  el.textContent = sites_keptCurrent(_sitesSettingsNow);
+}
+
 function sites_renderHook(host, box, hook, newUrl) {
   box.textContent = '';
   var path = '/v1/sites/' + encodeURIComponent(host) + '/hook';
@@ -2058,6 +2104,7 @@ function sites_renderHook(host, box, hook, newUrl) {
       if (!r.res.ok) { msg.textContent = sites_problem(r.res, r.data, 'Could not create the hook'); return; }
       var created = { createdAt: new Date().toISOString(), lastCallAt: null, lastCall: null };
       sites_renderHook(host, box, created, r.data && r.data.hookUrl);
+      sites_refreshKeptCurrent(created);
       sites_announce('Hook URL created. Copy it now.');
     }).catch(function() { msg.textContent = 'Connection failed.'; });
   }
@@ -2144,6 +2191,7 @@ function sites_renderHook(host, box, hook, newUrl) {
       if (!r.res) return;
       if (!r.res.ok) { msg.textContent = sites_problem(r.res, r.data, 'Could not turn off the hook'); return; }
       sites_renderHook(host, box, null, null);
+      sites_refreshKeptCurrent(null);
       sites_announce('Hook turned off.');
     }).catch(function() { msg.textContent = 'Connection failed.'; });
   });
