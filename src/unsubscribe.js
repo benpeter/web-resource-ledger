@@ -197,6 +197,7 @@ const NOTIFICATION_LABELS = {
   invoice_generated: 'Invoice generated notifications',
   payment_failure:   'Payment failure alerts',
   weekly_digest:     'Weekly usage digest',
+  site_check_problems: 'Site check problems',
 };
 
 /**

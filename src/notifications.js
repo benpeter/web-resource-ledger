@@ -41,6 +41,7 @@ const DEFAULT_PREFS = {
     invoice_generated: true,
     payment_failure:   true,
     weekly_digest:     true,
+    site_check_problems: true,
   },
   updatedAt: null,
 };
@@ -502,6 +503,8 @@ async function sendWeeklyDigestForTenant(env, tenantId, periodStart, periodEnd, 
     return;
   }
 
+  const sites = await siteDigestParts(env, tenantId, periodStart, periodEnd, baseUrl);
+
   // The template shows the period as dates ("Nov 2"), not timestamps
   const day = (iso) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
   await dispatchNotification(env, tenantId, 'weekly_digest', {
@@ -509,6 +512,61 @@ async function sendWeeklyDigestForTenant(env, tenantId, periodStart, periodEnd, 
     periodEnd: day(periodEnd),
     schedules,
     other,
+    sites,
     dashboardUrl: `${baseUrl}/ui`,
   });
+}
+
+/** Changed pages named per site in the digest; the rest are counted. */
+const DIGEST_CHANGED_PAGES = 5;
+
+/**
+ * The sites part of the digest (sites PR 11): for each site with settings,
+ * the captures of the period, the pages whose text changed (first five
+ * named), the pages first captured in the period, and the pages whose latest
+ * capture in the period failed.
+ *
+ * @returns {Promise<Array<{host, captures, textChanged, changedUrls, newPages, needAttention, siteUrl}>>}
+ */
+async function siteDigestParts(env, tenantId, periodStart, periodEnd, baseUrl) {
+  const { results: siteRows } = await env.DB.prepare(
+    'SELECT host FROM sites WHERE tenant_id = ? ORDER BY host',
+  ).bind(tenantId).all();
+  const parts = [];
+  for (const { host } of siteRows ?? []) {
+    const counts = await env.DB.prepare(`
+      SELECT COUNT(*) AS captures,
+             COUNT(DISTINCT CASE WHEN text_changed = 1 THEN url END) AS text_changed
+      FROM captures WHERE tenant_id = ? AND host = ? AND created_at >= ? AND created_at < ?
+    `).bind(tenantId, host, periodStart, periodEnd).first();
+    if (!counts?.captures) continue;
+    const { results: changed } = await env.DB.prepare(`
+      SELECT url, MAX(created_at) AS at FROM captures
+      WHERE tenant_id = ? AND host = ? AND created_at >= ? AND created_at < ? AND text_changed = 1
+      GROUP BY url ORDER BY at DESC LIMIT ?
+    `).bind(tenantId, host, periodStart, periodEnd, DIGEST_CHANGED_PAGES).all();
+    const fresh = await env.DB.prepare(`
+      SELECT COUNT(*) AS n FROM (
+        SELECT url FROM captures WHERE tenant_id = ? AND host = ?
+        GROUP BY url HAVING MIN(created_at) >= ? AND MIN(created_at) < ?
+      )
+    `).bind(tenantId, host, periodStart, periodEnd).first();
+    const attention = await env.DB.prepare(`
+      SELECT COUNT(*) AS n FROM captures c
+      WHERE c.tenant_id = ? AND c.host = ? AND c.created_at >= ? AND c.created_at < ?
+        AND c.status = 'failed'
+        AND c.created_at = (SELECT MAX(created_at) FROM captures d
+                            WHERE d.tenant_id = c.tenant_id AND d.url = c.url)
+    `).bind(tenantId, host, periodStart, periodEnd).first();
+    parts.push({
+      host,
+      captures: counts.captures,
+      textChanged: counts.text_changed ?? 0,
+      changedUrls: (changed ?? []).map((r) => r.url),
+      newPages: fresh?.n ?? 0,
+      needAttention: attention?.n ?? 0,
+      siteUrl: `${baseUrl}/ui#/sites/${host}`,
+    });
+  }
+  return parts;
 }

@@ -41,6 +41,7 @@ import { limitReachedEmail } from './email/templates/limit-reached.js';
 import { invoiceGeneratedEmail } from './email/templates/invoice-generated.js';
 import { paymentFailureEmail } from './email/templates/payment-failure.js';
 import { weeklyDigestEmail } from './email/templates/weekly-digest.js';
+import { siteCheckProblemsEmail } from './email/templates/site-check-problems.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -54,7 +55,7 @@ const RESEND_ENDPOINT = 'https://api.resend.com/emails';
  * The notification_sent schema enforces YYYY-MM format -- hourly or daily keys are not supported.
  * capture_failure is included here to limit alerts to one per billing month.
  */
-const PERIOD_DEDUP_TYPES = new Set(['approaching_limit', 'limit_reached', 'capture_failure']);
+const PERIOD_DEDUP_TYPES = new Set(['approaching_limit', 'limit_reached', 'capture_failure', 'site_check_problems']);
 
 /**
  * Retry delay schedule in seconds (1-indexed by attempt number).
@@ -121,6 +122,7 @@ function renderTemplate(notificationType, templateData, unsubscribeUrl) {
     case 'invoice_generated': return invoiceGeneratedEmail(data);
     case 'payment_failure':   return paymentFailureEmail(data);
     case 'weekly_digest':     return weeklyDigestEmail(data);
+    case 'site_check_problems': return siteCheckProblemsEmail(data);
     default:
       throw new Error(`Unknown notification type: ${notificationType}`);
   }
@@ -138,7 +140,8 @@ function renderTemplate(notificationType, templateData, unsubscribeUrl) {
  *
  * All deduplication uses the notification_sent table with YYYY-MM period keys.
  * This limits capture_failure, approaching_limit, and limit_reached to one email
- * per tenant per billing month. invoice_generated, payment_failure, and
+ * per tenant per billing month, and site_check_problems (deduplicated per site
+ * with dedupKey site_check_problems:<host>) to one per site a month. invoice_generated, payment_failure, and
  * weekly_digest are not deduplicated (callers control dispatch frequency).
  *
  * @param {object} env

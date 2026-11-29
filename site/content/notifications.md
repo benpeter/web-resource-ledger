@@ -1,7 +1,7 @@
 ---
 layout: layouts/doc.njk
 title: Email Notifications
-description: Which emails WRL sends about captures, limits, invoices and weekly activity, when each one goes out, and how to change the address or turn them off.
+description: Which emails WRL sends about captures, sites, limits, invoices and weekly activity, when each one goes out, and how to change the address or turn them off.
 ---
 
 # Email Notifications
@@ -25,7 +25,8 @@ To use another address, enter it on the **Notifications** page. WRL sends a veri
 | **Limit reached** | An account without a payment method had a capture refused because the 200 free captures or the 10 GB of storage for the month are used up. Once a month. A batch that asks for more captures than are left is refused as a whole, and the email says how many are left; that one also comes once a month, apart from the other. See [Limits & Quotas](/limits/). |
 | **Invoice generated** | Stripe finalized an invoice for your account, with the amount due. |
 | **Payment failure** | A payment for an invoice failed. |
-| **Weekly digest** | Mondays at 09:00 UTC, for the seven days before, in weeks with at least one capture. It lists the results of each active schedule and of the other captures. |
+| **Weekly digest** | Mondays at 09:00 UTC, for the seven days before, in weeks with at least one capture. It lists the results of each active schedule and of the other captures. Each [site](/sites/) with settings gets a part: its captures, the pages whose text changed (the first five by name), the pages captured for the first time, and the pages whose latest capture failed. |
+| **Site check problems** | A [site check](/capture-on-publish/) left pages out because of the limit of captures per check or the monthly quota, or could not read the site's sitemap on three checks in a row. At most one a month per site. Pages left out are taken by the next check if there is room. |
 
 Sign-in links and address verification emails are always sent; they have no setting.
 

@@ -3,9 +3,11 @@
  *
  * Sent weekly to summarize capture activity. Includes a table of schedule
  * results, capped at 20 rows to keep the email under Gmail's 102KB clip limit,
- * and one row for the captures no active schedule made.
+ * and one row for the captures no active schedule made. Sites with settings get
+ * a part each: captures, pages whose text changed (five named), new pages,
+ * pages that need attention (sites PR 11).
  *
- * Data: { periodStart, periodEnd, schedules, other, dashboardUrl, unsubscribeUrl }
+ * Data: { periodStart, periodEnd, schedules, other, sites, dashboardUrl, unsubscribeUrl }
  */
 
 import { escapeHtml } from '../../verify-page.js';
@@ -45,6 +47,27 @@ function renderScheduleRow(schedule, isEven) {
 }
 
 /**
+ * Render the part of one site in the digest (sites PR 11).
+ *
+ * @param {{ host, captures, textChanged, changedUrls, newPages, needAttention, siteUrl }} site
+ * @returns {string}
+ */
+function renderSite(site) {
+  const named = (site.changedUrls ?? []).map((u) => `<li style="word-break:break-all;">${escapeHtml(u)}</li>`).join('');
+  const more = site.textChanged - (site.changedUrls ?? []).length;
+  return `
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:16px;border:1px solid ${colors.border};border-radius:4px;">
+            <tr>
+              <td style="padding:12px 16px;font-family:${fontSans};font-size:14px;color:${colors.text};line-height:1.5;">
+                <p style="margin:0 0 4px 0;font-weight:700;"><a href="${escapeHtml(site.siteUrl || '')}" style="color:${colors.info};">${escapeHtml(site.host)}</a></p>
+                <p style="margin:0;font-size:13px;color:${colors.textMuted};">${site.captures} captures &middot; text changed on ${site.textChanged} &middot; ${site.newPages} new &middot; <span style="color:${site.needAttention > 0 ? colors.errorText : colors.textMuted};">${site.needAttention} need attention</span></p>
+                ${named ? `<ul style="margin:8px 0 0 0;padding-left:18px;font-size:13px;">${named}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul>` : ''}
+              </td>
+            </tr>
+          </table>`;
+}
+
+/**
  * Render the weekly-digest email.
  *
  * @param {object} data
@@ -52,11 +75,13 @@ function renderScheduleRow(schedule, isEven) {
  * @param {string} data.periodEnd      End of the digest period, e.g. "Mar 23"
  * @param {Array}  data.schedules      Array of { url, total, succeeded, failed }
  * @param {object} [data.other]        { total, succeeded, failed } of the captures no active schedule made
+ * @param {Array}  [data.sites]        Parts per site with settings, see renderSite
  * @param {string} data.dashboardUrl   URL to the WRL dashboard
  * @param {string} data.unsubscribeUrl Unsubscribe URL for this notification type
  * @returns {{ html: string, text: string, subject: string }}
  */
-export function weeklyDigestEmail({ periodStart, periodEnd, schedules, other, dashboardUrl, unsubscribeUrl }) {
+export function weeklyDigestEmail({ periodStart, periodEnd, schedules, other, sites, dashboardUrl, unsubscribeUrl }) {
+  const siteParts = Array.isArray(sites) ? sites : [];
   const safePeriodStart = escapeHtml(periodStart || '');
   const safePeriodEnd = escapeHtml(periodEnd || '');
   const safeDashboardUrl = escapeHtml(dashboardUrl || '');
@@ -131,6 +156,8 @@ export function weeklyDigestEmail({ periodStart, periodEnd, schedules, other, da
             </tr>
             ${scheduleRows}${noSchedulesRow}${hasMoreRow}
           </table>
+${siteParts.length ? `
+          <p style="margin:24px 0 0 0;font-family:${fontSans};font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;color:${colors.textMuted};">Sites</p>${siteParts.map(renderSite).join('')}` : ''}
 
         </td>
       </tr>
@@ -180,6 +207,20 @@ export function weeklyDigestEmail({ periodStart, periodEnd, schedules, other, da
 
   if (displayedSchedules.length === 0 && !otherRow) {
     textLines.push('No scheduled captures ran during this period.');
+  }
+
+  if (siteParts.length) {
+    textLines.push('');
+    textLines.push('SITES');
+    textLines.push('-----');
+    for (const site of siteParts) {
+      textLines.push(site.host);
+      textLines.push(`  Captures: ${site.captures}  Text changed: ${site.textChanged}  New pages: ${site.newPages}  Need attention: ${site.needAttention}`);
+      for (const u of site.changedUrls ?? []) textLines.push(`  Text changed on ${u}`);
+      const more = site.textChanged - (site.changedUrls ?? []).length;
+      if (more > 0) textLines.push(`  and ${more} more`);
+      textLines.push(`  Overview: ${site.siteUrl}`);
+    }
   }
 
   textLines.push('');

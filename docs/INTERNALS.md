@@ -250,6 +250,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `notify_invoice_generated` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | |
 | `notify_payment_failure` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | |
 | `notify_weekly_digest` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | |
+| `notify_site_check_problems` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0024 |
 | `created_at` | TEXT | NOT NULL, default now | ISO 8601 |
 | `updated_at` | TEXT | nullable | ISO 8601 |
 | `pending_email` | TEXT | nullable | New address awaiting verification. NULL when no verification in flight |
