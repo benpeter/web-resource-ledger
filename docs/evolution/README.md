@@ -288,3 +288,4 @@ software development.
 | [0279-history-at-status](0279-history-at-status/) | The history answer for a date gives HTTP status; get_page_history names error answers |
 | [0280-sites-add-www-hint](0280-sites-add-www-hint/) | Add a site offers the www name when the bare host has no readable sitemap |
 | [0281-mcp-site-pages-summary](0281-mcp-site-pages-summary/) | MCP list_site_pages adds the sitemap counts; GET /v1/sites/{host} gives capturedPages |
+| [0282-pages-csv-status](0282-pages-csv-status/) | The pages CSV has the latest capture's HTTP status |

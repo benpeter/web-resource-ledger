@@ -104,7 +104,7 @@ A site's page starts with its totals: pages, captures, how many pages need atten
 
 A page that failed, answered with an HTTP error or rendered only in part has **Capture again** and a **Why?** link to the reasons; a page in the sitemap without a capture has **Capture now**. Both start one capture of that page, which counts like any other capture. The page history has **Capture again**, which does the same.
 
-**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its verification link. Pages a check left out are in it with empty capture fields.
+**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status and verification link. Pages a check left out are in it with empty capture fields.
 
 The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once, with their number) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`, or by a full URL of the site. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
 
