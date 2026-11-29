@@ -261,3 +261,4 @@ software development.
 | [0252-hook-body-lines](0252-hook-body-lines/) | Sites PR 33: a plain-text hook body counts as addresses only when every line is a path or an http(s) URL; other text asks for a check |
 | [0253-sites-announce-counts](0253-sites-announce-counts/) | Sites PR 34: the site page live region announces the header counts |
 | [0254-sites-pointers](0254-sites-pointers/) | Sites PR 35: Captures points site owners to Sites, `check_site` start time matches the API, `sites.md` on sites without settings |
+| [0255-site-not-in-sitemap](0255-site-not-in-sitemap/) | Sites PR 36: checks record pages on record that the sitemap does not list; the dashboard marks and filters them |
