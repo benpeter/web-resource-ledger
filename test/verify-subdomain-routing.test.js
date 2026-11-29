@@ -8,6 +8,9 @@ const ALLOWED_PATHS = [
   '/.well-known/signing-key',
   '/.well-known/signing-keys',
   '/v1/verify/cap_' + 'a'.repeat(32),
+  // The verification page loads the keyless capture record from its own
+  // origin for the screenshot and render details; it is public on api.* too.
+  '/v1/captures/cap_' + 'a'.repeat(32),
   '/v1/captures/cap_' + 'a'.repeat(32) + '/artifacts/screenshot',
   '/v1/captures/cap_' + 'a'.repeat(32) + '/artifacts/screenshot-before',
   '/v1/captures/cap_' + 'a'.repeat(32) + '/artifacts/html',
@@ -18,7 +21,6 @@ const ALLOWED_PATHS = [
 // Paths that must be blocked (404) on verify.* hostnames
 const BLOCKED_PATHS = [
   '/v1/captures',
-  '/v1/captures/cap_' + 'a'.repeat(32),
   '/v1/captures/cap_' + 'a'.repeat(32) + '/status',
   '/v1/captures/cap_' + 'a'.repeat(32) + '/certificate',
   '/v1/admin/keys',

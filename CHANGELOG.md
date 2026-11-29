@@ -54,6 +54,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A verification page opened on `verify.webresourceledger.com` showed no screenshot or render details: the verify host refused the keyless capture record (`GET /v1/captures/{id}`) the page loads from its own origin. It serves it now.
 - WACZ bundles open in ReplayWeb.page again: it showed "Archived Page Not Found" because `indexes/index.cdxj` named the WARC `archive/data.warc` instead of `data.warc` (WACZ names files relative to `archive/`), and because the record with the page's response headers, indexed under the page's URL and timestamp, took the page's place in the replay lookup. The headers record stays in the WARC and is no longer indexed. ReplayWeb.page shows the captured HTML without the page's stylesheets and images, which WRL doesn't store. Bundles made before this fix are signed as they are and still don't replay.
 - A file the browser receives as a download (a zip, for example) is fetched directly and signed, or fails at once with "The file is larger than 10 MB, more than WRL fetches in one capture", instead of being tried 4 times and failing with "Capture could not be completed". This happened when WRL's header check of the URL took more than 3 seconds.
 - A PDF that the browser opens in its viewer is recorded as a file even when the browser's navigation returns no response for it; a 24 MB PDF failed as "The page loaded but showed nothing (blank page)" instead of "larger than 10 MB". A file over 10 MB now fails before its bytes are read.
