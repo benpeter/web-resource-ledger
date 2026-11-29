@@ -2,7 +2,8 @@
 /**
  * Download pages (CSV) on the site page: one row per page of the tree, in URL
  * order, with its state, counts, dates and the latest capture's verification
- * link, for an audit of the whole site. Pages a check left out (not captured)
+ * link, for an audit of the whole site. Sites PR 64 adds the latest capture's
+ * HTTP status, so error answers show in the file. Pages a check left out (not captured)
  * have empty capture fields.
  */
 
@@ -24,7 +25,7 @@ describe('sites_pagesCsv', () => {
       {
         url: 'https://example.com/terms', path: '/terms', state: 'on_record', captures: 3, versions: 2,
         firstCaptureAt: '2026-10-01T06:00:00.000Z', lastCaptureAt: '2026-11-01T06:00:00.000Z', lastChangeAt: '2026-10-15T06:00:00.000Z',
-        last: { id: cap(3), status: 'complete', verifyUrl: `https://api.webresourceledger.com/v1/verify/${cap(3)}` },
+        last: { id: cap(3), status: 'complete', httpStatus: 200, verifyUrl: `https://api.webresourceledger.com/v1/verify/${cap(3)}` },
       },
       { url: 'https://example.com/a,b', path: '/a,b', state: 'not_captured', captures: 0, versions: 0 },
       {
@@ -34,10 +35,10 @@ describe('sites_pagesCsv', () => {
       },
     ]);
     expect(csv.split('\n')).toEqual([
-      'url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,verify_url',
-      `https://example.com/,/,failed,1,0,2026-10-01T06:00:00.000Z,2026-10-01T06:00:00.000Z,,${cap(1)},failed,https://api.webresourceledger.com/v1/verify/${cap(1)}`,
-      '"https://example.com/a,b","/a,b",not_captured,0,0,,,,,,',
-      `https://example.com/terms,/terms,on_record,3,2,2026-10-01T06:00:00.000Z,2026-11-01T06:00:00.000Z,2026-10-15T06:00:00.000Z,${cap(3)},complete,https://api.webresourceledger.com/v1/verify/${cap(3)}`,
+      'url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,latest_http_status,verify_url',
+      `https://example.com/,/,failed,1,0,2026-10-01T06:00:00.000Z,2026-10-01T06:00:00.000Z,,${cap(1)},failed,,https://api.webresourceledger.com/v1/verify/${cap(1)}`,
+      '"https://example.com/a,b","/a,b",not_captured,0,0,,,,,,,',
+      `https://example.com/terms,/terms,on_record,3,2,2026-10-01T06:00:00.000Z,2026-11-01T06:00:00.000Z,2026-10-15T06:00:00.000Z,${cap(3)},complete,200,https://api.webresourceledger.com/v1/verify/${cap(3)}`,
     ]);
   });
 });
