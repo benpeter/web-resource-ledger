@@ -267,3 +267,4 @@ software development.
 | [0258-add-site-rest-note](0258-add-site-rest-note/) | Sites PR 39: Add a site says the daily check captures the pages the first run leaves |
 | [0259-history-bundle-hash](0259-history-bundle-hash/) | Sites PR 40: page history captures carry `bundleHash`; the CSV gets `url` and `bundle_hash` |
 | [0260-history-at-time](0260-history-at-time/) | Sites PR 41: the page history question takes an optional time in UTC |
+| [0261-add-site-other-hosts](0261-add-site-other-hosts/) | Sites PR 42: Add a site and the last check name other host names, the daily check and the left-out reason |

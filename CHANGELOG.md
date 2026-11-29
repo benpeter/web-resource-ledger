@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- `POST /v1/sites/{host}/sitemap` returns `topOtherHost`, the host most of the left-out URLs are on.
 - "What did this page say on" in a page history takes an optional time in UTC besides the day.
 - `GET /v1/sites/{host}/history` gives each capture its `bundleHash`, and the page history CSV has `url` and `bundle_hash` columns.
 - A site check records the pages on record that the sitemap doesn't list (`lastCheck.notInSitemap`, up to 100, and `notInSitemapCount`); the dashboard notes them on their rows and offers a **Not in the sitemap** filter. Pages whose captures all failed count too.
@@ -24,6 +25,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Add a site no longer answers "The sitemap lists 0 pages" when the sitemap's pages are on another host name: it says so and offers that name. It also says that it turns on the daily check, and the last check line gives the reason pages were left out.
 - A plain-text publish hook body such as `status: done` now asks for a check instead of being rejected; only lines that start with `/`, `http://` or `https://` count as page addresses.
 - On a site page, screen readers now hear the same counts as the header (pages in the sitemap, captured, needing attention) instead of the number of captured pages alone.
 - The `check_site` MCP tool says a check starts within about a minute, as the API and dashboard do, instead of within a few minutes.

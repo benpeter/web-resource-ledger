@@ -148,10 +148,10 @@ curl -X POST https://api.webresourceledger.com/v1/sites/example.com/sitemap \
 ```
 
 ```json
-{ "host": "example.com", "sitemapUrl": "https://example.com/sitemap.xml", "pages": 312, "newPages": 298, "withLastmod": 312, "otherHosts": 0, "truncated": false }
+{ "host": "example.com", "sitemapUrl": "https://example.com/sitemap.xml", "pages": 312, "newPages": 298, "withLastmod": 312, "otherHosts": 0, "topOtherHost": null, "truncated": false }
 ```
 
-`newPages` are the pages your account has no capture of, which a first run captures. Send `{"sitemapUrl": "..."}` for another sitemap; without it WRL reads the site's sitemap from its settings, else `/sitemap.xml`. It counts toward the 10 sitemap reads a minute of `POST /v1/sitemap`.
+`newPages` are the pages your account has no capture of, which a first run captures. `otherHosts` counts the URLs on other host names, which a check leaves out, and `topOtherHost` names the most frequent of them: when a sitemap lists only `www.example.com` pages, Add a site offers to read it for that name. Send `{"sitemapUrl": "..."}` for another sitemap; without it WRL reads the site's sitemap from its settings, else `/sitemap.xml`. It counts toward the 10 sitemap reads a minute of `POST /v1/sitemap`.
 
 `GET /v1/sites/example.com` gives the totals of one site and the number of pages per state. List the pages of a site in URL order:
 

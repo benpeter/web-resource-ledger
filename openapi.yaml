@@ -8621,7 +8621,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [host, sitemapUrl, pages, newPages, withLastmod, otherHosts, truncated]
+                required: [host, sitemapUrl, pages, newPages, withLastmod, otherHosts, topOtherHost, truncated]
                 properties:
                   host:
                     type: string
@@ -8639,6 +8639,11 @@ paths:
                   otherHosts:
                     type: integer
                     description: URLs of other hosts in the sitemap, which a check leaves out.
+                  topOtherHost:
+                    type: ['string', 'null']
+                    description: >
+                      The host most of those other URLs are on, such as the www
+                      name of a bare domain. Null when there are none.
                   truncated:
                     type: boolean
                     description: The sitemap has more than 5,000 URLs or 50 child sitemaps, and only the first were read.
@@ -8649,6 +8654,7 @@ paths:
                 newPages: 298
                 withLastmod: 312
                 otherHosts: 0
+                topOtherHost: null
                 truncated: false
         '400':
           $ref: '#/components/responses/Problem400'
