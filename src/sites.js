@@ -14,8 +14,9 @@ import {
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES,
   getSiteSettings, countSiteSettings, upsertSiteSettings, deleteSiteSettings,
   setSiteHookTokenHash, getSiteByHookTokenHash, recordSiteHookCall, requestSiteCheck,
-  listPageCaptures,
+  listPageCaptures, setSiteOwnershipToken,
 } from './db.js';
+import { newOwnershipToken, verifySiteOwnership, publicOwnership } from './ownership.js';
 import { rateLimitCounter } from './kv.js';
 import {
   parseHookBody, capturePages, hashHookToken, newHookToken,
@@ -63,6 +64,7 @@ export function publicSettings(site) {
     checkRequestedAt: site.checkRequestedAt,
     lastCheckAt: site.lastCheckAt,
     lastCheck: site.lastCheck,
+    ownership: publicOwnership(site),
   };
 }
 
@@ -319,6 +321,47 @@ export async function handleSiteCheck(request, env, ctx, match) {
   if (out.error) return problemResponse(out.status, out.error);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.check_request', tenantId: auth.tenantId, host, mode: out.body.mode, authMethod: auth.authMethod, responseStatus: out.status }) ?? Promise.resolve());
   return jsonResponse(out.body, out.status);
+}
+
+/** POST /v1/sites/{host}/ownership: the site's ownership token, created once. */
+export async function handleCreateSiteOwnership(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  let { site, response } = await ensureSite(env, auth.tenantId, host);
+  if (response) return response;
+  if (!site.ownership) {
+    await setSiteOwnershipToken(env.DB, auth.tenantId, host, newOwnershipToken());
+    site = await getSiteSettings(env.DB, auth.tenantId, host);
+  }
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.ownership_token', tenantId: auth.tenantId, host, authMethod: auth.authMethod, responseStatus: 200 }) ?? Promise.resolve());
+  return jsonResponse({ host, ownership: publicOwnership(site) });
+}
+
+/** POST /v1/sites/{host}/ownership/check: looks for the token now. */
+export async function handleCheckSiteOwnership(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const site = await getSiteSettings(env.DB, auth.tenantId, host);
+  if (!site?.ownership) return problemResponse(404, `'${host}' has no ownership token. Create one with POST /v1/sites/${host}/ownership first.`);
+  const ownership = await verifySiteOwnership(env, site);
+  return jsonResponse({ host, ownership });
+}
+
+/** DELETE /v1/sites/{host}/ownership: drops the token and the proof. */
+export async function handleDeleteSiteOwnership(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const site = await getSiteSettings(env.DB, auth.tenantId, host);
+  if (!site?.ownership) return problemResponse(404, `'${host}' has no ownership token.`);
+  await setSiteOwnershipToken(env.DB, auth.tenantId, host, null);
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.ownership_delete', tenantId: auth.tenantId, host, authMethod: auth.authMethod, responseStatus: 204 }) ?? Promise.resolve());
+  return new Response(null, { status: 204 });
 }
 
 /** POST /v1/hooks/site/{token}: the publish hook. No API key; the token is the secret. */

@@ -4,8 +4,10 @@ import { validateUrl } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handlePutSite, handleDeleteSite,
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteHook, handleSiteHookMethodNotAllowed,
+  handleCreateSiteOwnership, handleCheckSiteOwnership, handleDeleteSiteOwnership,
 } from './sites.js';
 import { runDueSiteChecks } from './site-check.js';
+import { runDueOwnershipRechecks } from './ownership.js';
 import { detectChange, pageText } from './change-detection.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
@@ -143,6 +145,9 @@ const routes = [
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/hook$/, handleCreateSiteHook],
   ['DELETE', /^\/v1\/sites\/([^/]{1,260})\/hook$/, handleDeleteSiteHook],
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/check$/, handleSiteCheck],
+  ['POST',   /^\/v1\/sites\/([^/]{1,260})\/ownership$/, handleCreateSiteOwnership],
+  ['DELETE', /^\/v1\/sites\/([^/]{1,260})\/ownership$/, handleDeleteSiteOwnership],
+  ['POST',   /^\/v1\/sites\/([^/]{1,260})\/ownership\/check$/, handleCheckSiteOwnership],
   ['POST',   /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHook],
   ['GET',    /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHookMethodNotAllowed],
   // Schedule routes
@@ -524,6 +529,11 @@ export default {
     // Site checks that are due: requested by a publish hook, or daily (phase 0224)
     ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.checks_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
+    // Ownership rechecks of verified sites: every 30 days, daily after a miss (sites PR 13)
+    ctx.waitUntil(runDueOwnershipRechecks(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
+      event: 'site.ownership_recheck_error',
       errorMessage: String(err?.message ?? '').slice(0, 128),
     })));
     if (new Date(controller.scheduledTime).getUTCMinutes() === 0) {

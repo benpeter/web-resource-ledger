@@ -1301,6 +1301,60 @@ components:
             one check takes, and more than half of them), captured, leftOut
             (with reasons, up to 100), leftOutCount, rejected, or error when
             the sitemap couldn't be read.
+        ownership:
+          oneOf:
+            - $ref: '#/components/schemas/SiteOwnership'
+            - type: 'null'
+
+    SiteOwnership:
+      type: object
+      description: >
+        Proof that the account controls the site. Put `token` in the file at
+        `fileUrl`, or as a TXT record at `dnsName`, then check it. A verified
+        site is checked again every 30 days, daily after a miss, and loses its
+        proof after three misses in a row.
+      required: [status, token, fileUrl, dnsName]
+      properties:
+        status:
+          type: string
+          enum: [unverified, verified]
+        token:
+          type: string
+          example: wrl-site-verification=3f9a1c0e7b2d4a6f8e1c3b5d7f9a2c4e
+        fileUrl:
+          type: string
+          format: uri
+          example: https://example.com/.well-known/wrl-site-verification.txt
+        dnsName:
+          type: string
+          example: _wrl.example.com
+        method:
+          type: ['string', 'null']
+          enum: [file, dns, null]
+          description: Where the token was found the last time.
+        verifiedAt:
+          type: ['string', 'null']
+          format: date-time
+          description: When the token was first found since the site was last unverified.
+        checkedAt:
+          type: ['string', 'null']
+          format: date-time
+        failures:
+          type: integer
+          description: Rechecks in a row that missed the token, for a verified site.
+        lastError:
+          type: ['string', 'null']
+          description: What the last check looked at when it missed the token.
+
+    SiteOwnershipResponse:
+      type: object
+      required: [host, ownership]
+      properties:
+        host:
+          type: string
+          example: example.com
+        ownership:
+          $ref: '#/components/schemas/SiteOwnership'
 
     SiteHookUrls:
       type: object
@@ -8310,6 +8364,109 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
+  /v1/sites/{host}/ownership:
+    post:
+      operationId: createSiteOwnershipToken
+      summary: Get the token that proves you control a site
+      description: >
+        Creates the site's ownership token the first time and returns the same
+        one afterwards, with where to put it. Sets the site up with default
+        settings if it has none.
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      responses:
+        '200':
+          description: The token and the site's ownership status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteOwnershipResponse'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '409':
+          description: The account already has settings for 10 sites.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    delete:
+      operationId: deleteSiteOwnership
+      summary: Drop a site's ownership token and proof
+      description: The next token for the site is a new one.
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      responses:
+        '204':
+          description: Dropped.
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+  /v1/sites/{host}/ownership/check:
+    post:
+      operationId: checkSiteOwnership
+      summary: Look for a site's ownership token now
+      description: >
+        Fetches the file at `fileUrl` (redirects only on the same host), then
+        the TXT records at `dnsName`. Answers 200 either way; `status` and
+        `lastError` say what was found.
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      responses:
+        '200':
+          description: The site's ownership status after the check.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteOwnershipResponse'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
   /v1/hooks/site/{token}:
     post:
       operationId: callSiteHook
