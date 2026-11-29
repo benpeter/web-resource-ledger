@@ -1242,7 +1242,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_sites',
-    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Use list_site_pages to see the pages of one site.',
+    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
     {},
     async () => {
       let sites;
@@ -1258,6 +1258,11 @@ function createMcpServer(env, ctx, auth, origin) {
       const lines = [`${sites.length} site(s):`];
       for (const site of sites) {
         lines.push(`  ${site.host}: ${site.pages} page${site.pages === 1 ? '' : 's'}, ${site.captures} capture${site.captures === 1 ? '' : 's'}, last capture ${site.lastCaptureAt ?? 'none yet'}`);
+        if (site.keptCurrent) {
+          // Sites with settings come first (sites PR 28).
+          const how = [site.keptCurrent.onPublish && 'on publish', site.keptCurrent.dailyCheck && 'daily check'].filter(Boolean);
+          lines.push(`    kept current: ${how.length ? how.join(' and ') : 'no'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
+        }
       }
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },

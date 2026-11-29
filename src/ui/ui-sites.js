@@ -460,6 +460,28 @@ function renderSites(addHost) {
   sites_message(list, 'Loading sites\\u2026');
 }
 
+// Sites with settings first, under "Your sites" (sites PR 28).
+function sites_splitSites(sites) {
+  return {
+    own: sites.filter(function(s) { return Boolean(s.keptCurrent); }),
+    other: sites.filter(function(s) { return !s.keptCurrent; }),
+  };
+}
+
+function sites_siteSecondLine(site) {
+  var k = site.keptCurrent;
+  if (!k) return '';
+  var parts = [];
+  if (k.onPublish && k.dailyCheck) parts.push('Kept current: on publish and by a daily check.');
+  else if (k.onPublish) parts.push('Kept current: on publish.');
+  else if (k.dailyCheck) parts.push('Kept current: by a daily check.');
+  else parts.push('Not kept current.');
+  if (site.attention > 0) parts.push(site.attention + ' need' + (site.attention === 1 ? 's' : '') + ' attention.');
+  if (site.ownership === 'confirmed') parts.push('Ownership confirmed.');
+  else if (site.ownership === 'failing' || site.ownership === 'ended') parts.push('Ownership check failing.');
+  return parts.join(' ');
+}
+
 function sites_siteRow(site) {
   var li = document.createElement('li');
   li.className = 'sites-row';
@@ -475,7 +497,21 @@ function sites_siteRow(site) {
     (site.lastCaptureAt ? ' \\u00b7 last capture ' : '')));
   if (site.lastCaptureAt) meta.appendChild(sites_timeEl(site.lastCaptureAt));
   li.appendChild(meta);
+  var second = sites_siteSecondLine(site);
+  if (second) {
+    var line = document.createElement('span');
+    line.className = 'sites-meta sites-row__second';
+    line.textContent = second;
+    li.appendChild(line);
+  }
   return li;
+}
+
+function sites_groupHeading(list, text) {
+  var h2 = document.createElement('h2');
+  h2.className = 'sites-group-heading';
+  h2.textContent = text;
+  list.appendChild(h2);
 }
 
 function mountSites() {
@@ -495,7 +531,17 @@ function mountSites() {
       sites_announce('No sites yet.');
       return;
     }
-    var folded = sites_foldSites(sites);
+    var groups = sites_splitSites(sites);
+    if (groups.own.length > 0) {
+      sites_groupHeading(list, 'Your sites');
+      var ownUl = document.createElement('ul');
+      ownUl.className = 'sites-rows';
+      groups.own.forEach(function(s) { ownUl.appendChild(sites_siteRow(s)); });
+      list.appendChild(ownUl);
+      if (groups.other.length === 0) { sites_announce(sites_plural(sites.length, 'site') + '.'); return; }
+      sites_groupHeading(list, 'Other websites you captured');
+    }
+    var folded = sites_foldSites(groups.other);
     var ul = document.createElement('ul');
     ul.className = 'sites-rows';
     folded.main.forEach(function(s) { ul.appendChild(sites_siteRow(s)); });

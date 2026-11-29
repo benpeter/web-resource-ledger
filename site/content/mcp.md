@@ -302,7 +302,7 @@ A site is the captures your account has of one host. See [Sites](/sites/).
 
 #### `list_sites`
 
-List the hosts your account has captures of, most pages first.
+List the hosts your account has captures of. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status; then the others, most pages first.
 
 **Requires:** `read` scope
 
@@ -313,6 +313,7 @@ No parameters.
 ```
 2 site(s):
   example.com: 298 pages, 1204 captures, last capture 2026-11-29T06:00:41.000Z
+    kept current: on publish and daily check; 2 need attention; ownership confirmed
   docs.example.com: 41 pages, 41 captures, last capture 2026-10-12T08:14:11.000Z
 ```
 
