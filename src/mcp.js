@@ -2,7 +2,7 @@
 /*
  * mcp.js -- MCP server adapter for the Web Resource Ledger Worker
  *
- * Exposes eleven tools via the MCP Streamable HTTP transport, stateless mode:
+ * Exposes fifteen tools via the MCP Streamable HTTP transport, stateless mode:
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
  *   list_schedules, create_schedule, delete_schedule, get_certificate,
