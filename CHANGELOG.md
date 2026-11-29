@@ -16,6 +16,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- The site tree shows a folder with only one page under it as that page, and sorts numbers in paths by value (`/page2` before `/page10`).
 - The dashboard's list and sitemap import under Captures points site owners to Sites, which keeps a site's record current.
 
 ### Fixed
