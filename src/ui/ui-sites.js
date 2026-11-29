@@ -87,8 +87,20 @@ function sites_foldSites(sites) {
   return { main: main, small: sites.filter(function(s) { return s.pages < 3; }) };
 }
 
-function sites_filterPages(pages, filter, query) {
-  var q = (query || '').trim().toLowerCase();
+// "Find a page" takes a path or a pasted URL: drop the scheme and the site's
+// host (with or without www.) before matching against paths.
+function sites_queryPath(query, host) {
+  var q = (query || '').trim().toLowerCase().replace(/^https?:\\/\\//, '');
+  var h = (host || '').toLowerCase();
+  var bare = h.replace(/^www\\./, '');
+  [h, 'www.' + bare, bare].forEach(function(name) {
+    if (name && (q === name || q.indexOf(name + '/') === 0)) q = q.slice(name.length) || '/';
+  });
+  return q;
+}
+
+function sites_filterPages(pages, filter, query, host) {
+  var q = sites_queryPath(query, host);
   return pages.filter(function(p) {
     if (filter === 'attention' && !SITES_ATTENTION[p.state]) return false;
     if (filter === 'changed' && !(p.versions > 1)) return false;
@@ -436,7 +448,7 @@ function renderSites(addHost) {
 
   var intro = document.createElement('p');
   intro.className = 'sites-intro';
-  intro.textContent = 'Your captures grouped by website. Every capture belongs to the site of its URL, however it was made.';
+  intro.textContent = 'A record of your website, page by page. Add your site to keep it current.';
   view.appendChild(intro);
 
   view.appendChild(sites_addSiteForm(addHost));
@@ -479,12 +491,7 @@ function mountSites() {
     list.removeAttribute('aria-busy');
     var sites = body.data || [];
     if (sites.length === 0) {
-      var empty = sites_message(list, 'No captures yet. Capture the pages of your website from its sitemap under ');
-      var link = document.createElement('a');
-      link.href = '#/captures';
-      link.textContent = 'Captures';
-      empty.appendChild(link);
-      empty.appendChild(document.createTextNode(', and it shows up here.'));
+      sites_message(list, 'No sites yet. Choose Add a site and enter your website\\'s address. WRL reads its sitemap and tells you what capturing it costs.');
       sites_announce('No sites yet.');
       return;
     }
@@ -656,7 +663,7 @@ function renderSite(host) {
   search.type = 'search';
   search.id = 'sites-search';
   search.className = 'input sites-search';
-  search.placeholder = '/pricing';
+  search.placeholder = '/pricing or a full URL';
   search.autocomplete = 'off';
   search.addEventListener('input', function() {
     _sitesQuery = search.value;
@@ -691,6 +698,43 @@ function sites_renderSummary(site) {
   if (attentionBtn) attentionBtn.textContent = 'Needs attention (' + site.attention + ')';
 }
 
+var SITES_DOCS = 'https://docs.webresourceledger.com';
+
+// The next step for a page (UX review, finding 8): capture it again when it
+// needs attention, capture it now when the sitemap lists it without a capture.
+function sites_pageAction(p) {
+  if (p.state === 'failed') return { label: 'Capture again', why: SITES_DOCS + '/limits/#why-captures-fail' };
+  if (p.state === 'partial') return { label: 'Capture again', why: SITES_DOCS + '/sites/#page-states' };
+  if (p.state === 'error_status') return { label: 'Capture again', why: SITES_DOCS + '/sites/#page-states' };
+  if (p.state === 'not_captured') return { label: 'Capture now', why: null };
+  return null;
+}
+
+// One capture of one page through POST /v1/captures: a site check would create
+// settings for a site that has none.
+function sites_captureButton(url, label, statusEl) {
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn btn--ghost btn--sm sites-capture-one';
+  b.textContent = label;
+  b.setAttribute('aria-label', label + ': ' + url);
+  b.addEventListener('click', function() {
+    b.disabled = true;
+    sites_send('/v1/captures', 'POST', { url: url }).then(function(r) {
+      if (!r.res) { b.disabled = false; return; }
+      if (!r.res.ok) {
+        b.disabled = false;
+        statusEl.textContent = sites_problem(r.res, r.data, 'Could not start the capture');
+      } else {
+        b.textContent = 'Capture started';
+        statusEl.textContent = '1 capture started. It shows up here when it completes.';
+      }
+      sites_announce(statusEl.textContent);
+    }).catch(function() { b.disabled = false; statusEl.textContent = 'Connection failed.'; });
+  });
+  return b;
+}
+
 function sites_pageRow(p, showFullPath) {
   var li = document.createElement('li');
   li.className = 'sites-page';
@@ -720,6 +764,21 @@ function sites_pageRow(p, showFullPath) {
     meta.appendChild(sites_timeEl(p.lastCaptureAt));
   }
   li.appendChild(meta);
+  var action = sites_pageAction(p);
+  if (action) {
+    if (action.why) {
+      var why = document.createElement('a');
+      why.href = action.why;
+      why.className = 'sites-why';
+      why.textContent = 'Why?';
+      why.setAttribute('aria-label', 'Why: ' + label.text);
+      li.appendChild(why);
+    }
+    var rowStatus = document.createElement('span');
+    rowStatus.className = 'sites-hint sites-row-status';
+    li.appendChild(sites_captureButton(p.url, action.label, rowStatus));
+    li.appendChild(rowStatus);
+  }
   return li;
 }
 
@@ -820,7 +879,7 @@ function sites_renderPages() {
     el.appendChild(ul);
     return;
   }
-  var matches = sites_filterPages(_sitesPages, _sitesFilter, _sitesQuery);
+  var matches = sites_filterPages(_sitesPages, _sitesFilter, _sitesQuery, _sitesHost);
   if (matches.length === 0) {
     sites_message(el, _sitesFilter === 'attention' && !_sitesQuery.trim() ? 'No pages need attention.' : 'No pages match.');
   } else {
@@ -853,7 +912,7 @@ function mountSite(host, tries) {
       return;
     }
     sites_renderSummary(result[0]);
-    sites_renderCurrent(result[0].settings);
+    sites_renderCurrent(result[0].settings, result[0].ownership || null);
     sites_applyCheckControls(result[0].settings, host);
     sites_pollWhileQueued(host, result[0].settings, tries || 0);
     _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
@@ -921,10 +980,36 @@ function sites_pollWhileQueued(host, settings, tries) {
   }, 15000);
 }
 
-function sites_renderCurrent(settings) {
+// Ownership on the site page (UX review, finding 14): only the states an owner acts on.
+function sites_ownershipNote(own) {
+  if (!own) return '';
+  if (own.status === 'confirmed') return 'Ownership confirmed on ' + sites_formatDate(own.confirmedAt) + '.';
+  if (own.status === 'failing' || own.status === 'ended') return 'Ownership check failing.';
+  return '';
+}
+
+function sites_renderCurrent(settings, ownership) {
   var el = document.getElementById('site-current');
   if (!el) return;
-  el.textContent = sites_keptCurrent(settings);
+  el.textContent = '';
+  if (settings && !settings.hook && !settings.dailyCheck) {
+    el.appendChild(document.createTextNode('This record is not kept current. '));
+    var setUp = document.createElement('a');
+    setUp.href = '#/sites/' + encodeURIComponent(_sitesHost) + '/settings';
+    setUp.textContent = 'Set up a daily check or capture on publish';
+    el.appendChild(setUp);
+    el.appendChild(document.createTextNode('.'));
+  } else {
+    el.textContent = sites_keptCurrent(settings);
+  }
+  var ownNote = sites_ownershipNote(ownership);
+  if (ownNote) {
+    el.appendChild(document.createTextNode(' '));
+    var ownLink = document.createElement('a');
+    ownLink.href = '#/sites/' + encodeURIComponent(_sitesHost) + '/settings';
+    ownLink.textContent = ownNote;
+    el.appendChild(ownLink);
+  }
   var queued = sites_queuedLine(settings);
   if (queued) {
     el.appendChild(document.createTextNode(' ' + queued));
@@ -1406,7 +1491,11 @@ function sites_renderOwnership(host, box, own) {
 
   if (!own) {
     var intro = document.createElement('p');
-    intro.textContent = 'Show WRL that you control ' + host + '. Your captures work the same with or without it. WRL asks for this before it lets an account publish anything under the name of a site.';
+    intro.textContent = 'Show WRL that you control ' + host + '. Today this changes nothing about your captures. WRL will ask for it before an account can publish a page history under a site\\'s name. ';
+    var how = document.createElement('a');
+    how.href = 'https://docs.webresourceledger.com/site-ownership/';
+    how.textContent = 'How verification works';
+    intro.appendChild(how);
     box.appendChild(intro);
     var start = document.createElement('button');
     start.type = 'button';
@@ -1592,15 +1681,15 @@ function sites_renderOwnership(host, box, own) {
   box.appendChild(status);
   var remove = document.createElement('div');
   remove.className = 'sites-actions';
-  remove.appendChild(sites_removeOwnershipButton(host, box, path, status));
+  remove.appendChild(sites_removeOwnershipButton(host, box, path, status, 'Cancel verification'));
   box.appendChild(remove);
 }
 
-function sites_removeOwnershipButton(host, box, path, status) {
+function sites_removeOwnershipButton(host, box, path, status, label) {
   var b = document.createElement('button');
   b.type = 'button';
   b.className = 'btn btn--ghost btn--sm';
-  b.textContent = 'Remove verification';
+  b.textContent = label || 'Remove verification';
   b.addEventListener('click', function() {
     if (!confirm('Remove the ownership verification of ' + host + '? Your captures stay.')) return;
     b.disabled = true;
@@ -1840,7 +1929,11 @@ function sites_buildHistory(host, url, h, body) {
     link.remove();
     setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
   });
-  actions.appendChild(csv);
+  if (h.versions.length) actions.appendChild(csv);
+  var historyStatus = document.createElement('span');
+  historyStatus.className = 'sites-hint sites-row-status';
+  actions.appendChild(sites_captureButton(url, 'Capture now', historyStatus));
+  actions.appendChild(historyStatus);
   body.appendChild(actions);
 
   // The date question
@@ -1875,7 +1968,7 @@ function sites_buildHistory(host, url, h, body) {
       sites_renderAt(answer, d.at, input.value);
     }).catch(function() { answer.textContent = 'Connection failed.'; });
   });
-  body.appendChild(form);
+  if (h.versions.length) body.appendChild(form);
 
   if (h.truncated) sites_message(body, 'This page has more than 5,000 captures. The history shows the latest 5,000.');
 

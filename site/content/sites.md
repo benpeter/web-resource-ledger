@@ -102,9 +102,11 @@ The state comes from the latest capture of the page, of any status:
 
 A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
 
+A page that failed, answered with an HTTP error or rendered only in part has **Capture again** and a **Why?** link to the reasons; a page in the sitemap without a capture has **Capture now**. Both start one capture of that page, which counts like any other capture. The page history has **Capture now** too.
+
 **Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its verification link. Pages a check left out are in it with empty capture fields.
 
-The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
+The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`, or by a full URL of the site. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
 
 **Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check (or that a check is queued, and then updates by itself) and has a **Check the sitemap now** button with its cap. A site without settings has **Set up this site** in its place, which opens Add a site with the address filled in. **Not captured** lists the pages the last check left for later, up to 100 of them. `settings.lastCheck.leftOutCount` in `GET /v1/sites/{host}` has the full number.
 

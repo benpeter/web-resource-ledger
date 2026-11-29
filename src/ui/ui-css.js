@@ -2867,6 +2867,19 @@ a.compare-picker-item:focus-visible {
   text-decoration: underline;
 }
 
+/* A page in the sitemap without a capture is not a link (UX review, finding 8) */
+span.sites-page-link {
+  color: var(--color-text);
+}
+
+span.sites-page-link:hover {
+  text-decoration: none;
+}
+
+.sites-why {
+  font-size: var(--text-sm);
+}
+
 .sites-host:focus-visible,
 .sites-page-link:focus-visible {
   outline: 2px solid var(--color-primary);

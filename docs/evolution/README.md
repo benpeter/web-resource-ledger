@@ -252,3 +252,4 @@ software development.
 | [0242-sites-utc-dates](0242-sites-utc-dates/) | Sites PR 23: dates on the Sites pages and in Compare in UTC |
 | [0244-compare-for-owners](0244-compare-for-owners/) | Sites PR 25: Compare links back to the page history, h1, text result first, Earlier and Later capture |
 | [0245-sites-a11y](0245-sites-a11y/) | Sites PR 26: buttons, pressed filter, phone width, focus, link names and contrast in the Sites views |
+| [0246-sites-next-steps](0246-sites-next-steps/) | Sites PR 27: Capture again / Capture now, Why? links, Set up link, ownership note and copy, empty states, URL paste in Find a page |
