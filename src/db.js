@@ -2681,6 +2681,12 @@ const ATTENTION_STATES = "('failed', 'error_status', 'partial')";
  * @param {string} tenantId
  * @returns {Promise<Array<{ host: string, pages: number, captures: number, lastCaptureAt: string|null }>>}
  */
+/** Pages the last check read in the sitemap, or null without a readable check. */
+function sitemapPagesOf(set) {
+  const lc = set ? parseJson(set.last_check) : null;
+  return lc && !lc.error && Number.isInteger(lc.pagesRead) ? lc.pagesRead : null;
+}
+
 /**
  * The account's sites: hosts it has captures of, plus hosts with settings and
  * no capture yet. Sites with settings come first (sites PR 28), with how they
@@ -2691,18 +2697,19 @@ export async function listSites(db, tenantId) {
   const [caps, sets, owns] = await db.batch([
     db.prepare(
       `SELECT host, COUNT(DISTINCT url) AS pages, SUM(status = 'complete') AS captures,
+              COUNT(DISTINCT CASE WHEN status = 'complete' THEN url END) AS captured_pages,
               MAX(CASE WHEN status = 'complete' THEN created_at END) AS last_capture_at
        FROM captures WHERE tenant_id = ? AND host IS NOT NULL
        GROUP BY host ORDER BY pages DESC, host ASC LIMIT 1000`,
     ).bind(tenantId),
-    db.prepare('SELECT host, hook_token_hash, daily_check FROM sites WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('SELECT host, hook_token_hash, daily_check, last_check FROM sites WHERE tenant_id = ?').bind(tenantId),
     db.prepare('SELECT * FROM site_ownership WHERE tenant_id = ?').bind(tenantId),
   ]);
   const settings = new Map((sets.results ?? []).map((r) => [r.host, r]));
   const ownership = new Map((owns.results ?? []).map((r) => [r.host, rowToOwnership(r).status]));
   const byHost = new Map((caps.results ?? []).map((r) => [r.host, r]));
   for (const host of settings.keys()) {
-    if (!byHost.has(host)) byHost.set(host, { host, pages: 0, captures: 0, last_capture_at: null });
+    if (!byHost.has(host)) byHost.set(host, { host, pages: 0, captures: 0, captured_pages: 0, last_capture_at: null });
   }
   const sites = [...byHost.values()].map((r) => {
     const set = settings.get(r.host);
@@ -2710,6 +2717,9 @@ export async function listSites(db, tenantId) {
       host: r.host,
       pages: r.pages,
       captures: r.captures ?? 0,
+      // Sites PR 50: the list says what the site page says.
+      capturedPages: r.captured_pages ?? 0,
+      sitemapPages: sitemapPagesOf(set),
       lastCaptureAt: r.last_capture_at ?? null,
       keptCurrent: set ? { onPublish: Boolean(set.hook_token_hash), dailyCheck: set.daily_check === 1 } : null,
       attention: set ? 0 : null,

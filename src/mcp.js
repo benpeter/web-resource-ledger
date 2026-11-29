@@ -1262,6 +1262,7 @@ function createMcpServer(env, ctx, auth, origin) {
           // Sites with settings come first (sites PR 28).
           const how = [site.keptCurrent.onPublish && 'on publish', site.keptCurrent.dailyCheck && 'daily check'].filter(Boolean);
           lines.push(`    kept current: ${how.length ? how.join(' and ') : 'no'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
+          if (site.sitemapPages != null) lines.push(`    sitemap: ${site.sitemapPages} page${site.sitemapPages === 1 ? '' : 's'}, ${site.capturedPages} captured`);
         }
       }
       return { content: [{ type: 'text', text: lines.join('\n') }] };

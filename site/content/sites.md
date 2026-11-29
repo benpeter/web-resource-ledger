@@ -98,7 +98,7 @@ The state comes from the latest capture of the page, of any status:
 
 ## In the dashboard
 
-**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists your sites, each with the number of its pages and captures and the date of its last capture. Sites with settings come first under **Your sites**, each with a second line: how it is kept current, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
+**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists your sites, each with the date of its last capture. A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: how it is kept current, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
 
 A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Once a check has read the sitemap, the totals start with the pages in the sitemap, how many pages have a complete capture and how many pages with captures the sitemap doesn't list. When the server kept only the first 100 pages a check left out, the filter says **Not captured (100+)**. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A folder with only one page under it is shown as that page, and numbers in paths sort by value, so `/page2` comes before `/page10`. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
 
@@ -106,7 +106,7 @@ A page that failed, answered with an HTTP error or rendered only in part has **C
 
 **Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its verification link. Pages a check left out are in it with empty capture fields.
 
-The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`, or by a full URL of the site. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
+The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once, with their number) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`, or by a full URL of the site. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
 
 **Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check (or that a check is queued, and then updates by itself) and has a **Check the sitemap now** button with its cap. A site without settings says that its record is not kept current and has **Set up this site** in place of that button, which opens Add a site with the address filled in. **Not captured** lists the pages the last check left for later, up to 100 of them. `settings.lastCheck.leftOutCount` in `GET /v1/sites/{host}` has the full number. **Not in the sitemap** lists the pages with captures (failed ones too) that the last check's sitemap didn't list: removed or renamed pages, or pages captured by hand under another address. Their rows say "not in the sitemap", and their captures stay on record. `settings.lastCheck.notInSitemap` has up to 100 of them and `notInSitemapCount` the full number; both are null when the sitemap was longer than a check reads.
 
@@ -127,18 +127,20 @@ curl https://api.webresourceledger.com/v1/sites \
 {
   "data": [
     {
-      "host": "example.com", "pages": 298, "captures": 1204, "lastCaptureAt": "2026-11-29T06:00:41.000Z",
+      "host": "example.com", "pages": 298, "captures": 1204, "capturedPages": 297, "sitemapPages": 312,
+      "lastCaptureAt": "2026-11-29T06:00:41.000Z",
       "keptCurrent": { "onPublish": true, "dailyCheck": true }, "attention": 2, "ownership": "confirmed"
     },
     {
-      "host": "news.example.org", "pages": 3, "captures": 3, "lastCaptureAt": "2026-11-20T09:12:05.000Z",
+      "host": "news.example.org", "pages": 3, "captures": 3, "capturedPages": 3, "sitemapPages": null,
+      "lastCaptureAt": "2026-11-20T09:12:05.000Z",
       "keptCurrent": null, "attention": null, "ownership": null
     }
   ]
 }
 ```
 
-`keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages.
+`pages` counts every URL with a capture, failed ones too, and `capturedPages` those with a complete capture. `sitemapPages` is the number of pages on the host that the last site check read in the sitemap, or `null` when there was no check or it could not read the sitemap. `keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages.
 
 Before you set a site up, count the pages its sitemap lists, the way a check reads it (up to 50 child sitemaps and 5,000 URLs, only this host). It captures nothing and creates no settings:
 

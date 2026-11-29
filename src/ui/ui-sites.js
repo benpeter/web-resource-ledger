@@ -424,9 +424,11 @@ function sites_loadChanges(host, list, more, before) {
     if (!section) return;
     if (!before && data.changes.length === 0) { section.hidden = true; return; }
     section.hidden = false;
+    var firstNew = null;
     data.changes.forEach(function(c) {
       var item = sites_changeItem(c, host);
       var li = document.createElement('li');
+      if (!firstNew) { firstNew = li; li.tabIndex = -1; }
       li.appendChild(sites_timeEl(item.at, true));
       li.appendChild(document.createTextNode(' \\u00b7 '));
       var page = document.createElement('a');
@@ -443,6 +445,8 @@ function sites_loadChanges(host, list, more, before) {
     });
     more.hidden = !data.nextBefore;
     more.disabled = false;
+    // Focus would fall back to the page when the button hides itself (UX re-review, P3).
+    if (before && firstNew) firstNew.focus();
     more.onclick = function() { sites_loadChanges(host, list, more, data.nextBefore); };
   }).catch(function() {
     var section = document.getElementById('site-changes');
@@ -622,6 +626,20 @@ function sites_siteSecondLine(site) {
   return parts.join(' ');
 }
 
+// The list row says what the site page says (UX re-review, finding 5).
+function sites_siteCounts(site) {
+  var captured = site.capturedPages != null ? site.capturedPages : site.pages;
+  if (site.sitemapPages != null) {
+    return sites_count(site.sitemapPages, 'page') + ' in the sitemap \\u00b7 ' + captured.toLocaleString('en-US') + ' captured';
+  }
+  return sites_count(captured, 'page') + ' captured \\u00b7 ' + sites_count(site.captures, 'capture');
+}
+
+// "Changed" gets a count like "Needs attention" (UX re-review, P3).
+function sites_changedLabel(pages) {
+  return 'Changed (' + pages.filter(function(p) { return p.versions > 1; }).length + ')';
+}
+
 function sites_siteRow(site) {
   var li = document.createElement('li');
   li.className = 'sites-row';
@@ -633,7 +651,7 @@ function sites_siteRow(site) {
   var meta = document.createElement('span');
   meta.className = 'sites-meta';
   meta.appendChild(document.createTextNode(
-    sites_plural(site.pages, 'page') + ' \\u00b7 ' + sites_plural(site.captures, 'capture') +
+    sites_siteCounts(site) +
     (site.lastCaptureAt ? ' \\u00b7 last capture ' : '')));
   if (site.lastCaptureAt) meta.appendChild(sites_timeEl(site.lastCaptureAt));
   li.appendChild(meta);
@@ -1192,6 +1210,8 @@ function mountSite(host, tries) {
     _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
     var lcNis = result[0].settings && result[0].settings.lastCheck;
     _sitesPages = sites_markNotInSitemap(_sitesPages, lcNis);
+    var changedBtn = document.querySelector('.sites-filter[data-filter="changed"]');
+    if (changedBtn) changedBtn.textContent = sites_changedLabel(_sitesPages);
     var nisShown = _sitesPages.filter(function(p) { return p.notInSitemap; }).length;
     if (nisShown > 0) {
       var nisBtn = document.querySelector('.sites-filter[data-filter="notinsitemap"]');
