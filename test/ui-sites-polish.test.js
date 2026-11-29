@@ -74,6 +74,10 @@ describe('Sites polish', () => {
     expect(DIFF_VIEW_JS).toContain("box.tabIndex = 0;");
   });
 
+  it('separates the history link from Back to capture in Compare', () => {
+    expect(DIFF_VIEW_JS).toContain("v.insertBefore(document.createTextNode(' \\u00b7 '), firstBack);");
+  });
+
   it('caps the date field at today', () => {
     expect(SITES_JS).toContain('input.max = new Date().toISOString().slice(0, 10);');
   });
