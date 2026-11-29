@@ -13,6 +13,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 ### Fixed
 
 - A plain-text publish hook body such as `status: done` now asks for a check instead of being rejected; only lines that start with `/`, `http://` or `https://` count as page addresses.
+- On a site page, screen readers now hear the same counts as the header (pages in the sitemap, captured, needing attention) instead of the number of captured pages alone.
 
 ## [1.7.0] - 2026-11-29
 
