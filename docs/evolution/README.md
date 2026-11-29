@@ -268,3 +268,4 @@ software development.
 | [0259-history-bundle-hash](0259-history-bundle-hash/) | Sites PR 40: page history captures carry `bundleHash`; the CSV gets `url` and `bundle_hash` |
 | [0260-history-at-time](0260-history-at-time/) | Sites PR 41: the page history question takes an optional time in UTC |
 | [0261-add-site-other-hosts](0261-add-site-other-hosts/) | Sites PR 42: Add a site and the last check name other host names, the daily check and the left-out reason |
+| [0262-compare-large-pages](0262-compare-large-pages/) | Sites PR 43: large HTML comparisons go line by line; Compare shows the text first and loads the HTML on its own |

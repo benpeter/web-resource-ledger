@@ -25,6 +25,9 @@ var _wrlUser = null;    // { githubLogin | email, displayName, tenantId, tosAcce
 function apiFetch(path, options) {
   var opts = Object.assign({}, options);
   opts.headers = Object.assign({}, opts.headers);
+  // A longer limit for one slow request, such as an HTML comparison (sites PR 43).
+  var timeoutMs = opts.timeoutMs || FETCH_TIMEOUT_MS;
+  delete opts.timeoutMs;
 
   if (_authMethod === 'session') {
     opts.credentials = 'same-origin';
@@ -44,7 +47,7 @@ function apiFetch(path, options) {
   var timeoutPromise = new Promise(function(_, reject) {
     setTimeout(function() {
       reject(new TypeError('fetch_timeout'));
-    }, FETCH_TIMEOUT_MS);
+    }, timeoutMs);
   });
 
   return Promise.race([fetchPromise, timeoutPromise]).then(function(res) {

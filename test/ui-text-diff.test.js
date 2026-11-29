@@ -21,7 +21,7 @@ describe('text diff view', () => {
   });
 
   it('asks for the text section and shows it', () => {
-    expect(DIFF_VIEW_JS).toContain('include=summary,html,screenshot,headers,text');
+    expect(DIFF_VIEW_JS).toContain('include=summary,text,screenshot,headers');
     expect(DIFF_VIEW_JS).toContain('function buildTextDiffSection(');
     expect(DIFF_VIEW_JS).toContain('Text Changes');
   });
