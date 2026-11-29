@@ -20,6 +20,7 @@ import { validateUrl } from './url-validation.js';
 import { hostOf } from './host.js';
 import { log } from './log.js';
 import { getSiteOwnership, updateSiteOwnership, listOwnershipDue } from './db.js';
+import { dispatchNotification } from './email-dispatch.js';
 
 export const OWNERSHIP_FILE_PATH = '/.well-known/wrl-site-verification.txt';
 export const OWNERSHIP_MAX_FAILED_CHECKS = 3;
@@ -231,7 +232,30 @@ export async function verifySiteOwnership(env, rec, { method, deps = {}, now = n
     found: results.some((r) => r.reason === 'found'), reasons: results.map((r) => `${r.method}:${r.reason}`).join(','),
     status: after?.status,
   });
+  if (kind === 'scheduled' && after && after.failedChecks > rec.failedChecks) {
+    await notifyOwnershipMiss(env, rec, after, results);
+  }
   return publicOwnership(after);
+}
+
+/**
+ * The "Site ownership" email (sites PR 16) after a 30-day check that counted
+ * a miss: check 1 or 2 of 3, or the end of the verification. Never throws.
+ */
+async function notifyOwnershipMiss(env, rec, after, results) {
+  const counted = results.find((r) => r.method === rec.method) ?? results[0];
+  const base = (env.VERIFICATION_BASE_URL ?? 'https://api.webresourceledger.com').replace(/\/$/, '');
+  await dispatchNotification(env, rec.tenantId, 'site_ownership', {
+    host: rec.host,
+    kind: after.status === 'ended' ? 'ended' : 'failed',
+    check: after.failedChecks,
+    checkedAt: after.lastCheckedAt,
+    nextCheckAt: after.nextCheckAt,
+    results: results.map((r) => (r === counted && !DEFINITE.has(r.reason) ? { ...r, afterDays: UNREACHABLE_COUNTS_AFTER_DAYS } : r)),
+    fileUrl: ownershipFileUrl(rec.host),
+    dnsName: ownershipDnsName(rec.host),
+    siteUrl: `${base}/ui#/sites/${rec.host}/settings`,
+  });
 }
 
 /**

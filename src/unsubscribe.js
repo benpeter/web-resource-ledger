@@ -198,6 +198,7 @@ const NOTIFICATION_LABELS = {
   payment_failure:   'Payment failure alerts',
   weekly_digest:     'Weekly usage digest',
   site_check_problems: 'Site check problems',
+  site_ownership: 'Site ownership',
 };
 
 /**

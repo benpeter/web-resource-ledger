@@ -106,6 +106,8 @@ Leave the token online. WRL checks a confirmed host again every 30 days, the met
 - When the host can't be asked (`unreachable`, `blocked`, `dns_error`), nothing is counted and WRL tries again a day later. `unreachableSince` says when the run of unanswered checks began. After 7 days without an answer it counts one miss.
 - The third miss in a row ends the verification: `status` is `ended`.
 
+Each counted miss, and the end of a verification, sends an email to the account's notification address, with what WRL saw at the file and the DNS record and when it looks again. The switch is **Site ownership** on the [Notifications](/notifications/) page.
+
 From the day the token disappears to the end of the verification it takes 60 to 90 days. A check you start that finds the token confirms the host again at any time, also after it ended.
 
 ## Remove it

@@ -36,7 +36,8 @@ function notificationLabel(key) {
     payment_failure: 'Payment failure',
     invoice_generated: 'Invoice generated',
     weekly_digest: 'Weekly digest',
-    site_check_problems: 'Site check problems'
+    site_check_problems: 'Site check problems',
+    site_ownership: 'Site ownership'
   };
   return labels[key] || key;
 }
@@ -53,7 +54,8 @@ function notificationDescription(key) {
     payment_failure: 'Alert when a payment attempt fails',
     invoice_generated: 'Notification when a new invoice is created',
     weekly_digest: 'Weekly summary of your captures, in weeks with captures',
-    site_check_problems: 'When a site check left pages out or could not read the sitemap three times in a row; at most once a month per site'
+    site_check_problems: 'When a site check left pages out or could not read the sitemap three times in a row; at most once a month per site',
+    site_ownership: 'When a 30-day ownership check does not find your token, and when a verification ends'
   };
   return descriptions[key] || '';
 }
@@ -70,7 +72,8 @@ function defaultPreferences() {
     payment_failure: true,
     invoice_generated: true,
     weekly_digest: true,
-    site_check_problems: true
+    site_check_problems: true,
+    site_ownership: true
   };
 }
 
@@ -198,7 +201,8 @@ function buildNotificationsContent(data) {
     'approaching_limit',
     'limit_reached',
     'payment_failure',
-    'site_check_problems'
+    'site_check_problems',
+    'site_ownership'
   ], prefs));
   view.appendChild(buildToggleSection('Summaries', [
     'invoice_generated',
