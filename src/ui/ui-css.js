@@ -2538,6 +2538,39 @@ a.compare-picker-item:focus-visible {
   }
 }
 
+/* Text diff (sites PR 12) */
+
+.diff-text {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  max-height: 32rem;
+  overflow: auto;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  background: var(--color-surface, #fff);
+}
+
+.diff-text ins {
+  background: #dafbe1;
+  text-decoration: underline;
+}
+
+.diff-text del {
+  background: #ffebe9;
+  text-decoration: line-through;
+}
+
+.diff-text-skip {
+  color: var(--color-text-muted);
+  font-style: italic;
+}
+
+.diff-text-intro {
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-2);
+}
+
 /* Page history (sites PR 8) */
 
 .sites-version {

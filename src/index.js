@@ -6,9 +6,9 @@ import {
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteHook, handleSiteHookMethodNotAllowed,
 } from './sites.js';
 import { runDueSiteChecks } from './site-check.js';
-import { detectChange } from './change-detection.js';
+import { detectChange, pageText } from './change-detection.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
-import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
+import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
 import { rateLimitCounter } from './kv.js';
@@ -2306,13 +2306,13 @@ async function handleDiffCaptures(request, env, ctx, match) {
 
   // Step 4: Parse ?include query param
   const url = new URL(request.url);
-  const VALID_SECTIONS = new Set(['summary', 'html', 'screenshot', 'headers']);
+  const VALID_SECTIONS = new Set(['summary', 'html', 'screenshot', 'headers', 'text']);
   const rawInclude = url.searchParams.get('include') || 'summary,html,screenshot,headers';
   const include = new Set(rawInclude.split(',').map((s) => s.trim()).filter(Boolean));
 
   for (const section of include) {
     if (!VALID_SECTIONS.has(section)) {
-      return problemResponse(400, `Unknown section: '${section}'. Valid values: summary, html, screenshot, headers.`);
+      return problemResponse(400, `Unknown section: '${section}'. Valid values: summary, html, screenshot, headers, text.`);
     }
   }
   // summary is always included
@@ -2351,7 +2351,7 @@ async function handleDiffCaptures(request, env, ctx, match) {
 
   const SIZE_GUARD = 2 * 1024 * 1024; // 2 MB
 
-  if (include.has('html')) {
+  if (include.has('html') || include.has('text')) {
     const baseHtmlKey = base.artifacts?.html;
     const targetHtmlKey = target.artifacts?.html;
 
@@ -2426,6 +2426,13 @@ async function handleDiffCaptures(request, env, ctx, match) {
     ? diffScreenshot(baseScreenshotHash, targetScreenshotHash)
     : null;
 
+  // Text diff (sites PR 12): the text the change detection hashes
+  const textDiff = include.has('text')
+    ? (htmlTruncated
+        ? { changed: true, stats: { addedWords: 0, removedWords: 0 }, segments: [], truncated: true }
+        : diffText(pageText(baseHtml ?? ''), pageText(targetHtml ?? '')))
+    : null;
+
   // Step 8: Build summary using effective diffs for all sections (null = not included)
   const summaryHtmlDiff = htmlDiff ?? { changed: false, stats: { additions: 0, deletions: 0 } };
   const summaryHeadersDiff = headersDiff ?? { changed: false, added: [], removed: [], modified: [] };
@@ -2462,6 +2469,10 @@ async function handleDiffCaptures(request, env, ctx, match) {
   }
   if (include.has('headers') && headersDiff !== null) {
     responseBody.headers = headersDiff;
+  }
+  if (textDiff !== null) {
+    responseBody.text = textDiff;
+    responseBody.summary.sections.text = { changed: textDiff.changed };
   }
 
   ctx.waitUntil(log(env, 3, 'diff', {
