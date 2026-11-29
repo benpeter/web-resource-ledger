@@ -2619,7 +2619,8 @@ a.compare-picker-item:focus-visible {
 .sites-filters [hidden],
 .sites-add [hidden],
 #site-changes [hidden],
-#site-settings [hidden] {
+#site-settings [hidden],
+.sites-controls[hidden] {
   display: none !important;
 }
 

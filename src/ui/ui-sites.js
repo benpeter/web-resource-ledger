@@ -845,11 +845,13 @@ function renderSite(host) {
   setupLink.hidden = true;
   actions.appendChild(setupLink);
   var settingsLink = document.createElement('a');
+  settingsLink.id = 'site-settings-link';
   settingsLink.className = 'btn btn--ghost btn--sm';
   settingsLink.href = '#/sites/' + encodeURIComponent(host) + '/settings';
   settingsLink.textContent = 'Settings';
   actions.appendChild(settingsLink);
   var pagesCsvBtn = document.createElement('button');
+  pagesCsvBtn.id = 'site-pages-csv';
   pagesCsvBtn.type = 'button';
   pagesCsvBtn.className = 'btn btn--ghost btn--sm';
   pagesCsvBtn.textContent = 'Download pages (CSV)';
@@ -894,6 +896,7 @@ function renderSite(host) {
   sites_loadChanges(host, changesList, changesMore, null);
 
   var controls = document.createElement('div');
+  controls.id = 'site-controls';
   controls.className = 'sites-controls';
 
   var group = document.createElement('div');
@@ -1253,6 +1256,7 @@ function mountSite(host, tries) {
     var el = document.getElementById('site-pages');
     if (!el) return;
     if (result.notFound) {
+      sites_showUnknownSite(host);
       el.textContent = '';
       el.removeAttribute('aria-busy');
       var none = sites_message(el, 'Your account has no captures of ' + host + '. A site is one host name, so ');
@@ -1327,6 +1331,17 @@ function sites_applyCheckControls(settings, host) {
   if (btn) btn.hidden = c.mode !== 'check';
   if (link) { link.hidden = c.mode !== 'setup'; link.textContent = c.label; link.href = c.href || '#'; }
   if (hint) hint.textContent = c.hint;
+}
+
+// A site the account has no captures of and no settings for (final staging
+// pass, P3 14): Settings, the pages CSV, the filters and the search have
+// nothing to work on, and Set up this site is the next step.
+function sites_showUnknownSite(host) {
+  ['site-settings-link', 'site-pages-csv', 'site-controls'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.hidden = true;
+  });
+  sites_applyCheckControls(null, host);
 }
 
 // While a check is queued or captures are pending the site page reloads its
