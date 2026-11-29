@@ -216,6 +216,15 @@ function sites_sitemapLead(data, usage) {
 }
 
 // Add a site turns the daily check on (UX re-review, finding 3): say so.
+// Add a site for a site with settings says how it is set up (live test, P2-10).
+function sites_alreadySetUpText(settings) {
+  var how = [];
+  if (settings.dailyCheck) how.push('a daily check');
+  if (settings.hook) how.push('a publish hook');
+  var withWhat = how.length ? 'with ' + how.join(' and ') : 'without a daily check or a publish hook';
+  return 'This site is set up already, ' + withWhat + ', at most ' + sites_count(settings.maxCapturesPerCheck, 'capture') + ' per check. Its page checks the sitemap; its Settings change this.';
+}
+
 function sites_dailyNote() {
   return 'WRL then checks the sitemap once a day and captures new and changed pages, at most 100 per check.';
 }
@@ -1444,6 +1453,11 @@ function sites_addSiteForm(addHost) {
   go.className = 'btn btn--primary btn--sm';
   go.hidden = true;
   form.appendChild(go);
+  var openSite = document.createElement('a');
+  openSite.className = 'btn btn--primary btn--sm';
+  openSite.textContent = 'Open the site';
+  openSite.hidden = true;
+  form.appendChild(openSite);
 
   // sites PR 42: the sitemap's pages are on another host name; read again
   // for that name.
@@ -1463,6 +1477,7 @@ function sites_addSiteForm(addHost) {
   form.addEventListener('submit', function(e) {
     e.preventDefault();
     go.hidden = true;
+    openSite.hidden = true;
     useOther.hidden = true;
     otherHost = null;
     plan = null;
@@ -1474,6 +1489,7 @@ function sites_addSiteForm(addHost) {
     Promise.all([
       sites_send('/v1/sites/' + encodeURIComponent(host) + '/sitemap', 'POST', { sitemapUrl: sitemapUrl }),
       apiFetch('/v1/account/usage').then(function(res) { return res && res.ok ? res.json() : null; }).catch(function() { return null; }),
+      apiFetch('/v1/sites/' + encodeURIComponent(host)).then(function(res) { return res && res.ok ? res.json() : null; }).catch(function() { return null; }),
     ]).then(function(results) {
       readBtn.disabled = false;
       var r = results[0];
@@ -1491,6 +1507,13 @@ function sites_addSiteForm(addHost) {
         otherHost = r.data.topOtherHost;
         useOther.textContent = 'Use ' + r.data.topOtherHost;
         useOther.hidden = false;
+      }
+      var existing = results[2] && results[2].settings;
+      if (existing) {
+        status.textContent += ' ' + sites_alreadySetUpText(existing);
+        openSite.href = '#/sites/' + encodeURIComponent(host);
+        openSite.hidden = false;
+        return;
       }
       if (total === 0) {
         // Every page is captured already: set the site up without a first run (live test, P1-3).
