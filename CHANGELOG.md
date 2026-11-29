@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- `GET /v1/sites` gives each site `capturedPages` (pages with a complete capture) and `sitemapPages` (the pages the last check read in the sitemap, or null). The dashboard's Sites list and MCP `list_sites` show them, so a site reads "36 pages in the sitemap · 2 captured" as on its own page.
 - `POST /v1/sites/{host}/sitemap` returns `topOtherHost`, the host most of the left-out URLs are on.
 - "What did this page say on" in a page history takes an optional time in UTC besides the day.
 - `GET /v1/sites/{host}/history` gives each capture its `bundleHash`, and the page history CSV has `url` and `bundle_hash` columns.
@@ -26,6 +27,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 ### Fixed
 
 - Sites polish: an ended verification says "Ownership verification ended.", the Sites list writes "1 page needs attention.", times use a 24-hour clock, a version with one capture shows it in place, the date answer's second link is "Verification page of the later capture", back links and the unknown-site hint use the theme colour, text links get the dashboard's focus ring, and Add a site no longer repeats the page count before anything is captured.
+- The **Changed** filter shows its number, and after **Show older changes** focus moves to the first new change.
 - A site's header counts as captured only pages with a complete capture and says how many are not in the sitemap; the capture page shows times in UTC like the Sites pages, and the page history's date answer writes the day as "Nov 20, 2026 (UTC)".
 - A capture of an error answer (HTTP 400 or above) is named as such in the page history, Recent changes and the answer to "What did this page say on"; `GET /v1/sites/{host}/changes` gives each change its `httpStatus`, and the history CSV has an `http_status` column.
 - The history of a page whose captures failed offers "Capture again", as the site tree does, lists each attempt's reason with a "Why?" link and tells screen readers "No capture yet."; "Why?" for Partial and HTTP errors leads to the verification docs, and docs links from the Sites views open in a new tab.
