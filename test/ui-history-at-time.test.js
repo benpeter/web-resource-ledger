@@ -20,12 +20,12 @@ const atWhen = evalFromSource(SITES_JS, 'sites_atWhen');
 describe('history: a day or a time', () => {
   it('asks for the end of the day without a time', () => {
     expect(atQuery('2026-10-05', '')).toBe('2026-10-05');
-    expect(atWhen('2026-10-05', '')).toEqual({ before: '2026-10-05', by: 'the end of 2026-10-05 (UTC)' });
+    expect(atWhen('2026-10-05', '')).toEqual({ before: 'the end of Oct 5, 2026 (UTC)', by: 'the end of Oct 5, 2026 (UTC)' });
   });
 
   it('asks for that minute in UTC with a time', () => {
     expect(atQuery('2026-10-05', '12:30')).toBe('2026-10-05T12:30:00Z');
-    expect(atWhen('2026-10-05', '12:30')).toEqual({ before: '2026-10-05 12:30 UTC', by: '2026-10-05 12:30 UTC' });
+    expect(atWhen('2026-10-05', '12:30')).toEqual({ before: 'Oct 5, 2026, 12:30 UTC', by: 'Oct 5, 2026, 12:30 UTC' });
   });
 
   it('has an optional time field', () => {
