@@ -211,3 +211,26 @@ describe('empty captures list -- what a capture gives and where to start', () =>
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// Sites PR 2: the Changed and Unchanged badges follow the page's text when the
+// change summary has a text level, and the old overall flag otherwise
+// ---------------------------------------------------------------------------
+
+describe('pageChanged -- what the change badge says', () => {
+  const pageChanged = evalFromSource(SUBMIT_VIEW_JS, 'pageChanged');
+
+  it('follows the text level when there is one', () => {
+    expect(pageChanged({ changed: true, text: { changed: false } })).toBe(false);
+    expect(pageChanged({ changed: true, text: { changed: true } })).toBe(true);
+  });
+
+  it('falls back to the overall flag for summaries made before the text level', () => {
+    expect(pageChanged({ changed: true })).toBe(true);
+    expect(pageChanged({ changed: false })).toBe(false);
+  });
+
+  it('is null without a summary', () => {
+    expect(pageChanged(null)).toBeNull();
+  });
+});

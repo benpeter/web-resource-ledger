@@ -133,6 +133,7 @@ export function buildWebhookPayload(eventType, captureRecord, env) {
           htmlChanged: captureRecord.changeSummary.html?.changed ?? false,
           screenshotChanged: captureRecord.changeSummary.screenshot?.changed ?? false,
           headersChanged: captureRecord.changeSummary.headers?.changed ?? false,
+          ...(captureRecord.changeSummary.text ? { textChanged: captureRecord.changeSummary.text.changed } : {}),
         },
       };
     }

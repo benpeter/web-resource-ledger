@@ -197,12 +197,12 @@ function buildCompareSection(currentId, data) {
   h2.textContent = 'Compare Captures';
   section.appendChild(h2);
 
-  // Quick-compare link (when changeSummary exists from scheduled capture)
+  // Quick-compare link (when the capture has a change summary; the page text decides since phase 0221)
   if (data.changeSummary && data.changeSummary.previousCaptureId) {
     var quickLink = document.createElement('a');
     quickLink.href = '#/diff/' + data.changeSummary.previousCaptureId + '/' + currentId;
     quickLink.className = 'detail-url-link';
-    quickLink.textContent = data.changeSummary.changed === true
+    quickLink.textContent = (data.changeSummary.text ? data.changeSummary.text.changed : data.changeSummary.changed) === true
       ? 'Compare with previous capture (changes detected)'
       : 'Compare with previous capture (no changes)';
     section.appendChild(quickLink);

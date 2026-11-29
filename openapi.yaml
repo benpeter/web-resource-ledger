@@ -1013,17 +1013,34 @@ components:
         changeSummary:
           $ref: '#/components/schemas/ChangeSummary'
           description: >
-            Summary of what changed compared to the previous scheduled capture of
-            the same URL. Present only on captures produced by a schedule that has
-            a prior capture to compare against.
+            Summary of what changed compared to the previous complete capture of
+            the same URL in your account, whether it was made by hand, by a
+            schedule or through MCP. Absent for the first capture of a URL.
 
     ChangeSummary:
       type: object
-      description: What changed between a scheduled capture and the schedule's previous capture.
+      description: >
+        What changed between a capture and the previous complete capture of the
+        same URL in your account.
       properties:
         changed:
           type: boolean
-          description: True if any artifact changed.
+          description: >
+            True if any artifact changed: one character of the HTML, one
+            response header or the screenshot. Response headers often differ on
+            each request, so `text.changed` is the better signal that the page
+            changed.
+        text:
+          type: object
+          description: >
+            Whether the page's text changed: comments and script, style,
+            noscript and template elements removed, tags read as spaces, common
+            entities decoded and whitespace collapsed, then compared by SHA-256.
+            For a file capture, the file's bytes are compared. Absent on
+            summaries made before November 2026 and when an artifact was missing.
+          properties:
+            changed:
+              type: boolean
         previousCaptureId:
           $ref: '#/components/schemas/CaptureId'
         html:

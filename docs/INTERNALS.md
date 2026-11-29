@@ -130,7 +130,9 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `quarantined_at` | TEXT | nullable | ISO 8601 |
 | `last_threat_check_at` | TEXT | nullable | ISO 8601. Used by re-scan cron |
 | `threat_check` | TEXT | nullable | Pre-capture URL check result: `'pass'`, `'unavailable'`, or NULL (pre-0009 rows) |
-| `change_summary` | TEXT | nullable | JSON: change detection vs. previous scheduled capture. NULL for non-scheduled or first-in-schedule |
+| `change_summary` | TEXT | nullable | JSON: change detection vs. the previous complete capture of the same URL in the account (any source since phase 0221; scheduled only before). NULL for a first capture. `text.changed` since 0221 |
+| `text_hash` | TEXT | nullable | Added in 0022 (phase 0221). `sha256:` + hex SHA-256 of the page text (`pageText` in `src/change-detection.js`) or of the file. Older captures get it when compared |
+| `text_changed` | INTEGER | nullable, 0/1 | Added in 0022. 1 when `text_hash` differs from the previous capture of the URL, NULL for a first capture |
 | `host` | TEXT | nullable | Added in 0021 (phase 0220). The URL's host for sites: lower case, punycode, port only when not the default, no trailing dot (`hostOf` in `src/sites.js`). Index `(tenant_id, host, url, created_at)` |
 
 #### `api_keys`

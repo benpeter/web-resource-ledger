@@ -239,3 +239,9 @@ describe('who sees the schedule nudge', () => {
     expect(submit_showScheduleNudge('apikey', 0)).toBe(false);
   });
 });
+
+describe('SCHEDULES_JS -- change badge follows the text level (sites PR 2)', () => {
+  it('reads changeSummary.text before the overall flag', () => {
+    expect(SCHEDULES_JS).toContain('cs.text ? cs.text.changed : cs.changed');
+  });
+});

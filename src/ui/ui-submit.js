@@ -161,7 +161,8 @@ function buildCaptureItem(capture) {
   // Change badge: shown when changeSummary is present and status is complete
   if (capture.status === 'complete' && capture.changeSummary) {
     var cs = capture.changeSummary;
-    if (cs.changed === true && cs.previousCaptureId) {
+    var changed = pageChanged(cs);
+    if (changed === true && cs.previousCaptureId) {
       var changeBadge = document.createElement('a');
       changeBadge.className = 'badge badge--change-link';
       changeBadge.href = '#/diff/' + cs.previousCaptureId + '/' + capture.id;
@@ -170,7 +171,7 @@ function buildCaptureItem(capture) {
       // Prevent capture item link navigation when clicking the badge
       changeBadge.addEventListener('click', function(e) { e.stopPropagation(); });
       badgeCell.appendChild(changeBadge);
-    } else if (cs.changed === false) {
+    } else if (changed === false) {
       var unchangedBadge = document.createElement('span');
       unchangedBadge.className = 'badge badge--unchanged';
       unchangedBadge.textContent = 'Unchanged';
@@ -187,6 +188,13 @@ function buildCaptureItem(capture) {
 }
 
 // Why a capture failed, for the capture list. null when it did not fail.
+// Did the page change since the previous capture? The text level when the
+// change summary has one (since phase 0221), else the overall flag.
+function pageChanged(cs) {
+  if (!cs) return null;
+  return cs.text ? cs.text.changed : cs.changed;
+}
+
 function submit_failReason(capture) {
   if (!capture || capture.status !== 'failed') return null;
   return capture.error || 'No reason was recorded.';
