@@ -1021,7 +1021,7 @@ components:
 
     SiteListItem:
       type: object
-      required: [host, pages, captures, lastCaptureAt, keptCurrent, attention, ownership]
+      required: [host, pages, captures, capturedPages, sitemapPages, lastCaptureAt, keptCurrent, attention, ownership]
       properties:
         host:
           type: string
@@ -1032,6 +1032,15 @@ components:
         captures:
           type: integer
           description: Complete captures.
+        capturedPages:
+          type: integer
+          description: Distinct URLs with at least one complete capture.
+        sitemapPages:
+          type: ['integer', 'null']
+          description: >
+            Pages on the host that the last site check read in the sitemap,
+            or null when the site has no check or the last one could not read
+            the sitemap.
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
@@ -8087,6 +8096,8 @@ paths:
                   - host: example.com
                     pages: 298
                     captures: 1204
+                    capturedPages: 297
+                    sitemapPages: 312
                     lastCaptureAt: '2026-11-29T06:00:41.000Z'
                     keptCurrent:
                       onPublish: true
@@ -8096,6 +8107,8 @@ paths:
                   - host: news.example.org
                     pages: 3
                     captures: 3
+                    capturedPages: 3
+                    sitemapPages: null
                     lastCaptureAt: '2026-11-20T09:12:05.000Z'
                     keptCurrent: null
                     attention: null
