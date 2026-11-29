@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 ### Fixed
 
 - A site's header counts as captured only pages with a complete capture and says how many are not in the sitemap; the capture page shows times in UTC like the Sites pages, and the page history's date answer writes the day as "Nov 20, 2026 (UTC)".
+- A capture of an error answer (HTTP 400 or above) is named as such in the page history, Recent changes and the answer to "What did this page say on"; `GET /v1/sites/{host}/changes` gives each change its `httpStatus`, and the history CSV has an `http_status` column.
 - Add a site no longer answers "The sitemap lists 0 pages" when the sitemap's pages are on another host name: it says so and offers that name. It also says that it turns on the daily check, and the last check line gives the reason pages were left out.
 - Compare no longer times out on large pages: the HTML comparison of two captures over 200 KB goes line by line (milliseconds instead of over a minute for two 1.5 MB pages) and cuts lines at 2,000 characters, and the dashboard shows the text, screenshots and headers first and loads the HTML on its own.
 - The Sites views name the home page "/ (home page)" instead of a 4 px "/" link, say only what will happen after a capture or a check starts, and wrap long addresses in the headings of a page history and of Compare.
