@@ -1487,6 +1487,11 @@ components:
               verifyUrl:
                 type: string
                 format: uri
+              httpStatus:
+                type: ['integer', 'null']
+                description: >
+                  The HTTP status the site answered this capture with. 400 or
+                  above means the new text is an error answer, not the page.
         nextBefore:
           type: ['string', 'null']
           format: date-time

@@ -558,6 +558,7 @@ export async function siteChanges(env, tenantId, host, { since, before, limit } 
         previousCaptureId: r.prev_id,
         diffUrl: `${origin}/v1/captures/${r.prev_id}/diff/${r.id}`,
         verifyUrl: `${origin}/v1/verify/${r.id}`,
+        httpStatus: r.http_status ?? null,
       })),
       nextBefore: more ? page[page.length - 1].created_at : null,
     },
