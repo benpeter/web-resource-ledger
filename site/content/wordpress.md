@@ -34,7 +34,7 @@ curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
   -d '{"sitemapUrl": "https://example.com/wp-sitemap.xml", "dailyCheck": true}'
 ```
 
-Once a day WRL reads the sitemap and captures the pages your account has no capture of, then the pages whose `<lastmod>` is later than their latest capture, up to 100 per check. To record the pages you already have, ask for the first check yourself with `POST /v1/sites/example.com/check`. For more than 100 pages, send `{"maxCaptures": 300}` as its body with your number of pages (1,000 at most), or let the daily check record the next 100 each day.
+Once a day WRL reads the sitemap and captures the pages your account has no capture of, then the pages whose `<lastmod>` is later than their latest capture, up to 100 per check. The first check runs within a few minutes of this call, so the first 100 pages you already have are recorded without another call. For more than 100 pages, send `POST /v1/sites/example.com/check` with the body `{"maxCaptures": 300}`, with your number of pages in place of 300 (1,000 at most), or let the daily check record the next 100 each day.
 
 **Add a site** under **Sites** in the dashboard sets this up too and captures the pages you already have. It asks for the sitemap's address if it can't read one at `/sitemap.xml`.
 

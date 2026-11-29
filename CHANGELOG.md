@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Sites docs match the code again after the changes since 1.7.0: 24-hour times and current counts in the deploy article, the history's Capture again button, the first daily check in the WordPress guide, the third case of a partial capture, the HTML hunk shape in `diffCaptures`, and how Compare treats large pages.
 - Sites and MCP details from the live test: Settings errors name the fields as the page does, emptied number fields are refused instead of saved as 0, `last.verifyUrl` in `GET /v1/sites/{host}/pages` is `null` for a capture that is not complete (it answered 404), MCP `check_site` with an empty `urls` list starts nothing as the API does, the history `sameText` is `null` when there is no capture on one side, a 413 answer has the title "Content Too Large", and the row button is renamed after a click.
 - An `http://` page and its `https://` twin no longer look the same: the site tree and MCP `list_site_pages` mark the http page "(http)", and its history heading keeps `http://`.
 - Add a site no longer treats a site that is set up already like a new one (it offered a first run with a cap of 100 and turned the daily check on): it says how the site is set up and links to its page.

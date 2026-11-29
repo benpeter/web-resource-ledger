@@ -131,34 +131,34 @@ That makes 67 captures in the month: 46 on the first day, the post that a check 
 
 ```
 example.com
-49 pages · 67 captures · 0 need attention
+49 pages in the sitemap · 49 captured · 0 need attention
 · last text change Dec 29, 2026 · last capture Dec 29, 2026
 
 Kept current: on publish and by a daily check. Last check Dec 30, 2026:
 49 pages in the sitemap, all of them captured before. The sitemap has no
 last-modified dates, so a check finds new pages but not edited ones.
 
-All pages   Needs attention (0)   Changed
+All pages   Needs attention (0)   Changed (16)
 
-/             On record   2 captures · 2 versions
-              · changed Dec 10, 2026 · last capture Dec 10, 2026
-/about/       On record   1 capture · 1 version · last capture Dec 1, 2026
-blog/         13 pages · 16 captures · last capture Dec 17, 2026
-/contact/     On record   1 capture · 1 version · last capture Dec 1, 2026
-/customers/   On record   1 capture · 1 version · last capture Dec 1, 2026
-docs/         28 pages · 39 captures · last capture Dec 29, 2026
-/pricing/     On record   4 captures · 3 versions
-              · changed Dec 22, 2026 · last capture Dec 22, 2026
-/privacy/     On record   1 capture · 1 version · last capture Dec 1, 2026
-/security/    On record   1 capture · 1 version · last capture Dec 1, 2026
-/terms/       On record   1 capture · 1 version · last capture Dec 1, 2026
+/ (home page)   On record   2 captures · 2 versions
+                · changed Dec 10, 2026 · last capture Dec 10, 2026
+/about/         On record   1 capture · 1 version · last capture Dec 1, 2026
+blog/           13 pages · 16 captures · last capture Dec 17, 2026
+/contact/       On record   1 capture · 1 version · last capture Dec 1, 2026
+/customers/     On record   1 capture · 1 version · last capture Dec 1, 2026
+docs/           28 pages · 39 captures · last capture Dec 29, 2026
+/pricing/       On record   4 captures · 3 versions
+                · changed Dec 22, 2026 · last capture Dec 22, 2026
+/privacy/       On record   1 capture · 1 version · last capture Dec 1, 2026
+/security/      On record   1 capture · 1 version · last capture Dec 1, 2026
+/terms/         On record   1 capture · 1 version · last capture Dec 1, 2026
 ```
 
 A folder adds up the pages below it and opens when you select it. A page row has the path, the state of the latest capture, the number of captures and versions, the date the text last changed and the date of the last capture. "Changed" lists only the pages whose text changed at least once. "Needs attention" lists the pages whose latest capture failed, is partial or got an error status from the site. A wrong `sed` mapping shows up there: WRL captures your "not found" page for each wrong path, with the state "HTTP 404".
 
 Inside `blog/`, the latest capture of the listing page `/blog/` is from 14 December, when its own file was last edited. The post of 17 December is on that page too, and no capture shows it there. That is the limit from the section above.
 
-A month like this one adds about 20 captures, and 200 a month are free. On Mondays the [weekly digest](/notifications/) email has a part for the site: how many captures it got in the past week, how many pages are new, and on how many the text changed, with the first five by name.
+A month like this one adds about 20 captures, and 200 a month are free. On Mondays the [weekly digest](/notifications/) email has a part for the site: how many captures it got in the past week, how many pages are new, and on how many the text changed, with the five most recent by name.
 
 ## One page's history
 
@@ -166,9 +166,9 @@ Select `/pricing/` in the tree. Its history starts with "4 captures · 3 version
 
 | Version | First seen | Last seen | Captures |
 |---|---|---|---|
-| 3 | Dec 22, 2026, 10:14 AM UTC | Dec 22, 2026, 10:14 AM UTC | 1 (on publish) |
-| 2 | Dec 7, 2026, 10:05 AM UTC | Dec 14, 2026, 03:22 PM UTC | 2 (by request, on publish) |
-| 1 | Dec 1, 2026, 09:41 AM UTC | Dec 1, 2026, 09:41 AM UTC | 1 (site check) |
+| 3 | Dec 22, 2026, 10:14 UTC | Dec 22, 2026, 10:14 UTC | 1 (on publish) |
+| 2 | Dec 7, 2026, 10:05 UTC | Dec 14, 2026, 15:22 UTC | 2 (by request, on publish) |
+| 1 | Dec 1, 2026, 09:41 UTC | Dec 1, 2026, 09:41 UTC | 1 (site check) |
 
 Versions 2 and 3 each have a link, "Compare with version 1" and "Compare with version 2". A capture is listed with its time, how it was started and a link to its verification page. Above the versions the page says: "First and last seen are the times of captures. WRL knows nothing about the page between two captures."
 
@@ -178,7 +178,7 @@ Anyone can open a verification page without an account. That link is what you se
 
 Now enter 5 December under "What did this page say on":
 
-> The last capture by the end of 2026-12-05 (UTC) is from Dec 1, 2026, 09:41 AM UTC, version 1. The page changed before the next capture, from Dec 7, 2026, 10:05 AM UTC.
+> The last capture by the end of Dec 5, 2026 (UTC) is from Dec 1, 2026, 09:41 UTC, version 1. The page changed before the next capture, from Dec 7, 2026, 10:05 UTC.
 
 WRL can't say on which side of 5 December the text changed. Your workflow history says the edit was deployed on the 3rd. That is your own record, though, and the capture that would have shown it was never made, because in that week the step only asked for a check. For 10 December the answer is version 2 before and after, with the same text.
 

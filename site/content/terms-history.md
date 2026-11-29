@@ -65,7 +65,7 @@ curl -X POST https://api.webresourceledger.com/v1/schedules \
   }'
 ```
 
-Three pages a day are about 90 captures a month, and 200 a month are free. The daily capture also catches a change that nobody published on purpose, such as a plugin update or a colleague's fix in the database. The [weekly digest](/notifications/) email says on how many pages of the site the text changed in the past week and names the first five, so you hear about such a change.
+Three pages a day are about 90 captures a month, and 200 a month are free. The daily capture also catches a change that nobody published on purpose, such as a plugin update or a colleague's fix in the database. The [weekly digest](/notifications/) email says on how many pages of the site the text changed in the past week and names the five most recent, so you hear about such a change.
 
 WRL compares the text of each capture with the one before it. A day without a change adds a capture to the current version. A new wording starts the next version. After a year with two changes, the refund policy has about 365 captures in three versions.
 
@@ -73,7 +73,7 @@ WRL compares the text of each capture with the one before it. A day without a ch
 
 In the dashboard, open Sites, then the site, then the page. Its history lists the versions and when each was first and last seen. Enter the day under "What did this page say on". WRL names the last capture by the end of that day and the first one after it, and says whether both show the same text.
 
-For an order you know the time too, and the API takes one:
+For an order you know the time too. Enter it in the time field next to the day, in UTC, or pass it to the API:
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Frefunds&at=2027-02-27T16:40:00Z" \
@@ -143,7 +143,7 @@ Terms are long, and a screenshot covers the top 8,000 CSS pixels of a page. The 
 
 The word-by-word comparison needs your API key or your dashboard sign-in, so only you can use it. The other side can compare the HTML of the two captures themselves, or recompute the text hash of each with the [script on the Sites page](/sites/#recompute-a-hash).
 
-For a lawyer or an auditor who wants the whole history, "Download history (CSV)" in the page's history gives one row per capture, with its time, version, text hash and verification link.
+For a lawyer or an auditor who wants the whole history, "Download history (CSV)" in the page's history gives one row per capture, with its time, version, text hash, bundle hash, HTTP status and verification link. The bundle hash is the capture's `wacz.bundleHash`, which ties each row to its signed WACZ file.
 
 If the dispute may end up before a court in the EU, turn on Qualified Timestamps (eIDAS) in Settings before you start recording. Captures then also have a timestamp from a qualified trust service provider, and Article 41(2) of the eIDAS Regulation gives such a timestamp "the presumption of the accuracy of the date and the time it indicates and the integrity of the data to which the date and time are bound." The DigiCert timestamp on each capture is not a qualified one. The first 50 qualified timestamps each month are free, then they cost €0.10 each. [Legal Evidence](/legal-evidence/) explains how captures map to the US Federal Rules of Evidence and to eIDAS.
 

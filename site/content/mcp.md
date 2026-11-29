@@ -342,6 +342,8 @@ example.com: 298 pages, 1204 captures, 3 need attention. Last capture 2026-11-29
     latest: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 (complete, HTTP 200) https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
 ```
 
+A page captured at an `http://` address has "(http)" after its path. It is a different page from its `https://` twin and has its own history. The `latest` line ends without a link when that capture is not complete, since only a complete capture has a verification page.
+
 #### `get_page_history`
 
 The versions of one page, newest first: when each was first and last seen, its captures with how they were started and their verification links, and a comparison link to the version before. With `at`, it says what the page showed then: the last capture at or before that time, the first after it, and whether both have the same text.
@@ -365,7 +367,7 @@ Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.00
   2026-11-29T06:00:41.000Z  cap_...  check  https://api.webresourceledger.com/v1/verify/cap_...
 ```
 
-A version with more than 10 captures lists the 10 latest, then `... N more`. Captures that did not complete are counted in one line at the end, which names the latest of them. For a page with more than 5,000 captures the output ends with "Only the latest 5,000 captures are included."
+A version with more than 10 captures lists the 10 latest, then `... N more`. Captures that did not complete are counted in one line at the end, which names the latest of them. For a page with more than 5,000 captures the output ends with "Only the latest 5,000 captures are included." When one of the two captures around `at` has no text hash yet, the output says that WRL has not compared them and points to `diff_captures`.
 
 #### `list_site_changes`
 
