@@ -7,6 +7,7 @@ import { WELCOME_JS } from './ui-welcome.js';
 import { TOS_JS } from './ui-tos.js';
 import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
+import { SITES_JS } from './ui-sites.js';
 import { BILLING_JS } from './ui-billing.js';
 import { NOTIFICATIONS_JS } from './ui-notifications.js';
 import { SUBMIT_VIEW_JS } from './ui-submit.js';
@@ -63,6 +64,9 @@ ${NOTIFICATIONS_JS}
 
 // === SCHEDULES ===
 ${SCHEDULES_JS}
+
+// === SITES ===
+${SITES_JS}
 
 // === POLL ===
 ${POLL_JS}
@@ -160,6 +164,25 @@ function route() {
       location.replace('#/captures');
     }
     return;
+  }
+
+  // /sites and /sites/:host (phase 0223); read scope, so API-key sign-ins too
+  if (path === '/sites') {
+    updateNavCurrent('/sites');
+    renderSites();
+    mountSites();
+    return;
+  }
+  var siteMatch = path.match(/^\\/sites\\/([^/?#]{1,260})$/);
+  if (siteMatch) {
+    var siteHost = '';
+    try { siteHost = decodeURIComponent(siteMatch[1]); } catch (e) { siteHost = ''; }
+    if (siteHost) {
+      updateNavCurrent('/sites');
+      renderSite(siteHost);
+      mountSite(siteHost);
+      return;
+    }
   }
 
   // /diff/:id1/:id2

@@ -44,7 +44,7 @@ describe('sites_buildTree', () => {
 
   it('sums each folder: pages, captures, attention, latest capture and change', () => {
     const tree = buildTree([
-      page('/blog/a', { captures: 3, lastCaptureAt: '2026-11-03T00:00:00.000Z', lastChangeAt: '2026-11-02T00:00:00.000Z' }),
+      page('/blog/a', { captures: 3, versions: 2, lastCaptureAt: '2026-11-03T00:00:00.000Z', lastChangeAt: '2026-11-02T00:00:00.000Z' }),
       page('/blog/b', { captures: 2, state: 'failed', lastCaptureAt: '2026-11-01T00:00:00.000Z' }),
       page('/blog/2026/c', { state: 'partial' }),
     ]);
