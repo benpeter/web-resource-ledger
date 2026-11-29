@@ -19,7 +19,7 @@ describe('Add a site quote', () => {
   it('names the pages in the sitemap and the ones to capture', () => {
     expect(lead({ pages: 312, newPages: 298, truncated: false }, null))
       .toBe('The sitemap lists 312 pages, 14 already captured. To capture: 298 pages.');
-    expect(lead({ pages: 5, newPages: 5, truncated: false }, null)).toBe('The sitemap lists 5 pages. To capture: 5 pages.');
+    expect(lead({ pages: 5, newPages: 5, truncated: false }, null)).toBe('The sitemap lists 5 pages.');
   });
 
   it('says when every page is captured already', () => {
