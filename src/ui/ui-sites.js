@@ -832,18 +832,26 @@ function renderSite(host) {
 
 // The header's counts (UX review, finding 6): from the sitemap once a check
 // has read it, so the header and the tree of sitemap pages agree.
-function sites_summaryCounts(site, lc) {
+// Pages with at least one complete capture (UX re-review, finding 5): a page
+// with only failed attempts is not captured.
+function sites_capturedPages(pages) {
+  return (pages || []).filter(function(p) { return p.captures > 0; }).length;
+}
+
+function sites_summaryCounts(site, lc, captured) {
   var attention = sites_attentionText(site.attention);
   if (lc && !lc.error && lc.pagesRead) {
-    return sites_count(lc.pagesRead, 'page') + ' in the sitemap \\u00b7 ' + site.pages.toLocaleString('en-US') + ' captured \\u00b7 ' + attention;
+    var done = typeof captured === 'number' ? captured : site.pages;
+    var outside = lc.notInSitemapCount ? lc.notInSitemapCount.toLocaleString('en-US') + ' not in the sitemap \\u00b7 ' : '';
+    return sites_count(lc.pagesRead, 'page') + ' in the sitemap \\u00b7 ' + done.toLocaleString('en-US') + ' captured \\u00b7 ' + outside + attention;
   }
   return sites_plural(site.pages, 'page') + ' \\u00b7 ' + sites_plural(site.captures, 'capture') + ' \\u00b7 ' + attention;
 }
 
 // The live region reads the header's counts (sites PR 34), with commas in
 // place of the separators.
-function sites_announceCounts(site, lc) {
-  return sites_summaryCounts(site, lc).split(' \\u00b7 ').join(', ') + '.';
+function sites_announceCounts(site, lc, captured) {
+  return sites_summaryCounts(site, lc, captured).split(' \\u00b7 ').join(', ') + '.';
 }
 
 // The server keeps 100 of the pages a check left out: say when there are more.
@@ -852,11 +860,11 @@ function sites_notCapturedLabel(shown, lc) {
   return 'Not captured (' + shown + (more ? '+' : '') + ')';
 }
 
-function sites_renderSummary(site, lastCheck) {
+function sites_renderSummary(site, lastCheck, captured) {
   var el = document.getElementById('site-summary');
   if (!el) return;
   el.textContent = '';
-  el.appendChild(document.createTextNode(sites_summaryCounts(site, lastCheck)));
+  el.appendChild(document.createTextNode(sites_summaryCounts(site, lastCheck, captured)));
   if (site.lastChangeAt) {
     el.appendChild(document.createTextNode(' \\u00b7 last text change '));
     el.appendChild(sites_timeEl(site.lastChangeAt));
@@ -1111,7 +1119,8 @@ function mountSite(host, tries) {
       none.appendChild(document.createTextNode(' is another site.'));
       return;
     }
-    sites_renderSummary(result[0], result[0].settings && result[0].settings.lastCheck);
+    var capturedCount = sites_capturedPages(result[1].data || []);
+    sites_renderSummary(result[0], result[0].settings && result[0].settings.lastCheck, capturedCount);
     sites_renderCurrent(result[0].settings, result[0].ownership || null);
     sites_applyCheckControls(result[0].settings, host);
     sites_pollWhileQueued(host, result[0].settings, tries || 0);
@@ -1133,7 +1142,7 @@ function mountSite(host, tries) {
     if (result[1].next) {
       sites_message(el, 'This site has more than 5,000 pages. The tree shows the first 5,000 in URL order.');
     }
-    sites_announce(sites_announceCounts(result[0], result[0].settings && result[0].settings.lastCheck));
+    sites_announce(sites_announceCounts(result[0], result[0].settings && result[0].settings.lastCheck, capturedCount));
   }).catch(function() {
     var el = document.getElementById('site-pages');
     if (!el) return;
@@ -2083,8 +2092,10 @@ function sites_atQuery(day, time) {
 }
 
 function sites_atWhen(day, time) {
-  if (!time) return { before: day, by: 'the end of ' + day + ' (UTC)' };
-  var t = day + ' ' + time + ' UTC';
+  // The day as the rest of the page writes dates (UX re-review, finding 9).
+  var d = sites_formatDate(day + 'T00:00:00Z');
+  if (!time) { var end = 'the end of ' + d + ' (UTC)'; return { before: end, by: end }; }
+  var t = d + ', ' + time + ' UTC';
   return { before: t, by: t };
 }
 
@@ -2309,7 +2320,7 @@ function sites_renderAt(el, at, day, time) {
   var a = at.after;
   if (!b && !a) { el.textContent = 'No capture.'; return; }
   if (!b) {
-    el.appendChild(document.createTextNode('WRL has no capture of this page from before ' + when.before + '. The first one is from '));
+    el.appendChild(document.createTextNode('WRL has no capture of this page by ' + when.by + '. The first one is from '));
     el.appendChild(sites_timeEl(a.createdAt, true));
     el.appendChild(document.createTextNode('.'));
     return;

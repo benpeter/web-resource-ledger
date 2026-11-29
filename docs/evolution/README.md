@@ -270,3 +270,4 @@ software development.
 | [0261-add-site-other-hosts](0261-add-site-other-hosts/) | Sites PR 42: Add a site and the last check name other host names, the daily check and the left-out reason |
 | [0262-compare-large-pages](0262-compare-large-pages/) | Sites PR 43: large HTML comparisons go line by line; Compare shows the text first and loads the HTML on its own |
 | [0263-sites-rereview-small](0263-sites-rereview-small/) | Sites PR 44: home page label, honest status texts, wrapped headings at phone width |
+| [0264-sites-counts-times](0264-sites-counts-times/) | Sites PR 46: header counts captured pages and pages outside the sitemap; UTC on the capture page and in the date answer |

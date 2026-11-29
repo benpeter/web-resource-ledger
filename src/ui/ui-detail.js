@@ -10,10 +10,11 @@ function formatDatetime(isoStr) {
   if (!isoStr) return '';
   try {
     var d = new Date(isoStr);
+    // UTC, as on the Sites pages that link here (UX re-review, finding 9).
     return d.toLocaleString(undefined, {
       year: 'numeric', month: 'short', day: 'numeric',
-      hour: '2-digit', minute: '2-digit', second: '2-digit',
-    });
+      hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC',
+    }) + ' UTC';
   } catch (e) {
     return isoStr;
   }
