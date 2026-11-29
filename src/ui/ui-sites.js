@@ -74,6 +74,7 @@ function sites_stateLabel(p) {
     case 'error_status': return { text: 'HTTP ' + ((p.last && p.last.httpStatus) || 'error'), cls: 'badge--fail' };
     case 'partial': return { text: 'Partial', cls: 'badge--skip' };
     case 'quarantined': return { text: 'Quarantined', cls: 'badge--fail' };
+    case 'not_captured': return { text: 'Not captured', cls: 'badge--skip' };
     default: return { text: 'On record', cls: 'badge--pass' };
   }
 }
@@ -90,9 +91,125 @@ function sites_filterPages(pages, filter, query) {
   return pages.filter(function(p) {
     if (filter === 'attention' && !SITES_ATTENTION[p.state]) return false;
     if (filter === 'changed' && !(p.versions > 1)) return false;
+    if (filter === 'notcaptured' && p.state !== 'not_captured') return false;
     if (q && (p.path || '').toLowerCase().indexOf(q) === -1) return false;
     return true;
   });
+}
+
+// Pages a site check left out (up to 100, from lastCheck.leftOut) that still
+// have no capture, as rows of state not_captured (sites PR 6).
+function sites_notCapturedPages(lastCheck, pages, host) {
+  if (!lastCheck || !Array.isArray(lastCheck.leftOut)) return [];
+  var have = {};
+  (pages || []).forEach(function(p) { have[p.url] = true; });
+  var out = [];
+  lastCheck.leftOut.forEach(function(item) {
+    var u;
+    try { u = new URL(item.url); } catch (e) { return; }
+    if (u.host.toLowerCase() !== host || have[item.url]) return;
+    have[item.url] = true;
+    out.push({ url: item.url, path: u.pathname + u.search, state: 'not_captured', captures: 0, versions: 0, lastCaptureAt: null, lastChangeAt: null, last: null });
+  });
+  return out;
+}
+
+// What a host field holds: a host name or a URL. Returns the lowercase host
+// (with a port that isn't the default), or null.
+function sites_normalizeHost(input) {
+  var s = (input || '').trim();
+  if (!s) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\\/\\//i.test(s)) s = 'https://' + s;
+  var u;
+  try { u = new URL(s); } catch (e) { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  var host = u.host.toLowerCase();
+  if (u.hostname.indexOf('.') === -1 || !/^[a-z0-9.:\\[\\]-]+$/.test(host)) return null;
+  return host;
+}
+
+function sites_count(n, word) {
+  return n.toLocaleString('en-US') + ' ' + word + (n === 1 ? '' : 's');
+}
+
+function sites_eur(amount) {
+  return '\\u20ac' + amount.toFixed(2);
+}
+
+// Charge for the first count captures of a month, by the graduated tiers.
+function sites_chargeFor(count, tiers) {
+  var amount = 0;
+  for (var i = 0; i < tiers.length; i++) {
+    var t = tiers[i];
+    if (count < t.from) break;
+    var end = t.to === null ? count : Math.min(count, t.to);
+    amount += (end - (t.from - 1)) * t.unitPrice;
+    if (t.to === null || count <= t.to) break;
+  }
+  return amount;
+}
+
+function sites_captureCost(used, n, tiers) {
+  return Math.round((sites_chargeFor(used + n, tiers) - sites_chargeFor(used, tiers)) * 100) / 100;
+}
+
+// Free captures left this month by the tiers (for accounts with a payment method).
+function sites_freeByTiers(used, tiers) {
+  var free = tiers.length && tiers[0].unitPrice === 0 ? tiers[0].to : 0;
+  return Math.max(0, free - used);
+}
+
+// "312 pages. 200 are free this month. With a payment method the other 112
+// cost EUR 5.60." for Add a site, from GET /v1/account/usage.
+function sites_costLine(n, usage) {
+  var head = sites_count(n, 'page') + '.';
+  if (!usage || !usage.captures || !usage.billing || !Array.isArray(usage.billing.tiers)) return head;
+  var tiers = usage.billing.tiers;
+  var used = usage.captures.used || 0;
+  var paid = usage.hasPaymentMethod || usage.captures.remaining === null;
+  var free = paid ? sites_freeByTiers(used, tiers) : usage.captures.remaining;
+  if (n <= free) return head + (n === 1 ? ' It is free this month.' : ' All ' + n.toLocaleString('en-US') + ' are free this month.');
+  var rest = n - free;
+  var cost = sites_eur(sites_captureCost(used + free, rest, tiers));
+  if (paid) {
+    return free > 0
+      ? head + ' ' + free.toLocaleString('en-US') + ' are free this month, the other ' + rest.toLocaleString('en-US') + ' cost ' + cost + '.'
+      : head + ' They cost ' + cost + ' this month.';
+  }
+  return free > 0
+    ? head + ' ' + free.toLocaleString('en-US') + ' are free this month. With a payment method the other ' + rest.toLocaleString('en-US') + ' cost ' + cost + '.'
+    : head + ' The free captures of this month are used up. With a payment method they cost ' + cost + '.';
+}
+
+var SITES_MAX_CAPTURES_PER_CHECK = 1000;
+
+// How many pages the first run of Add a site captures, and the button text.
+function sites_firstRun(total, usage) {
+  var count = total;
+  if (usage && usage.captures && !usage.hasPaymentMethod && usage.captures.remaining !== null) {
+    count = Math.min(count, usage.captures.remaining);
+  }
+  count = Math.min(count, SITES_MAX_CAPTURES_PER_CHECK);
+  if (count <= 0) return { count: 0, label: null };
+  if (count === total) return { count: count, label: total === 1 ? 'Capture the page' : 'Capture all ' + total.toLocaleString('en-US') + ' pages' };
+  return { count: count, label: 'Capture the first ' + count.toLocaleString('en-US') };
+}
+
+function sites_keptCurrent(settings) {
+  var hook = Boolean(settings && settings.hook);
+  var daily = Boolean(settings && settings.dailyCheck);
+  if (!hook && !daily) return 'This record is not kept current. Set up a daily check or capture on publish.';
+  if (hook && daily) return 'Kept current: on publish and by a daily check.';
+  return hook ? 'Kept current: on publish.' : 'Kept current: by a daily check.';
+}
+
+function sites_checkSummary(lc) {
+  if (!lc) return '';
+  if (lc.error) return 'The sitemap could not be read: ' + lc.error;
+  var head = sites_count(lc.pagesRead || 0, 'page') + ' in the sitemap';
+  if (!lc.newPages) return head + ', all of them captured before.';
+  return head + ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture, ' + (lc.captured || 0).toLocaleString('en-US') + ' captured' +
+    (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + ' left for the next check' : '') + '.';
 }
 
 // ---------------------------------------------------------------------------
@@ -170,6 +287,8 @@ function renderSites() {
   intro.className = 'sites-intro';
   intro.textContent = 'Your captures grouped by website. Every capture belongs to the site of its URL, however it was made.';
   view.appendChild(intro);
+
+  view.appendChild(sites_addSiteForm());
 
   var list = document.createElement('div');
   list.id = 'sites-list';
@@ -280,6 +399,26 @@ function renderSite(host) {
   summary.className = 'sites-summary';
   view.appendChild(summary);
 
+  var current = document.createElement('p');
+  current.id = 'site-current';
+  current.className = 'sites-current';
+  view.appendChild(current);
+
+  var actions = document.createElement('div');
+  actions.className = 'sites-actions';
+  var checkBtn = document.createElement('button');
+  checkBtn.type = 'button';
+  checkBtn.className = 'btn btn--sm';
+  checkBtn.textContent = 'Check for changes now';
+  checkBtn.addEventListener('click', function() { sites_requestCheck(host, checkBtn, current); });
+  actions.appendChild(checkBtn);
+  var settingsLink = document.createElement('a');
+  settingsLink.className = 'btn btn--ghost btn--sm';
+  settingsLink.href = '#/sites/' + encodeURIComponent(host) + '/settings';
+  settingsLink.textContent = 'Settings';
+  actions.appendChild(settingsLink);
+  view.appendChild(actions);
+
   var controls = document.createElement('div');
   controls.className = 'sites-controls';
 
@@ -287,13 +426,14 @@ function renderSite(host) {
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', 'Show');
   group.className = 'sites-filters';
-  [['all', 'All pages'], ['attention', 'Needs attention'], ['changed', 'Changed']].forEach(function(f) {
+  [['all', 'All pages'], ['attention', 'Needs attention'], ['changed', 'Changed'], ['notcaptured', 'Not captured']].forEach(function(f) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'btn btn--ghost btn--sm sites-filter';
     b.dataset.filter = f[0];
     b.setAttribute('aria-pressed', f[0] === 'all' ? 'true' : 'false');
     b.textContent = f[1];
+    if (f[0] === 'notcaptured') b.hidden = true;
     b.addEventListener('click', function() {
       _sitesFilter = f[0];
       var all = group.querySelectorAll('button');
@@ -351,11 +491,11 @@ function sites_renderSummary(site) {
 function sites_pageRow(p, showFullPath) {
   var li = document.createElement('li');
   li.className = 'sites-page';
-  var a = document.createElement('a');
+  var a = document.createElement(p.last ? 'a' : 'span');
   a.className = 'sites-page-link';
-  a.href = '#/captures/' + encodeURIComponent(p.last.id);
+  if (p.last) a.href = '#/captures/' + encodeURIComponent(p.last.id);
   a.textContent = showFullPath ? p.path : (p.path.length > 1 ? p.path : '/');
-  a.setAttribute('aria-label', p.url + ', latest capture');
+  a.setAttribute('aria-label', p.url + (p.last ? ', latest capture' : ', not captured yet'));
   li.appendChild(a);
 
   var label = sites_stateLabel(p);
@@ -366,7 +506,7 @@ function sites_pageRow(p, showFullPath) {
 
   var meta = document.createElement('span');
   meta.className = 'sites-meta';
-  var parts = [sites_plural(p.captures, 'capture'), sites_plural(p.versions, 'version')];
+  var parts = p.last ? [sites_plural(p.captures, 'capture'), sites_plural(p.versions, 'version')] : ['in the sitemap, no capture yet'];
   meta.appendChild(document.createTextNode(parts.join(' \\u00b7 ')));
   if (p.versions > 1 && p.lastChangeAt) {
     meta.appendChild(document.createTextNode(' \\u00b7 changed '));
@@ -506,7 +646,14 @@ function mountSite(host) {
       return;
     }
     sites_renderSummary(result[0]);
+    sites_renderCurrent(result[0].settings);
     _sitesPages = result[1].data || [];
+    var missing = sites_notCapturedPages(result[0].settings && result[0].settings.lastCheck, _sitesPages, host);
+    if (missing.length > 0) {
+      _sitesPages = _sitesPages.concat(missing).sort(function(a, b) { return a.url < b.url ? -1 : (a.url > b.url ? 1 : 0); });
+      var ncBtn = document.querySelector('.sites-filter[data-filter="notcaptured"]');
+      if (ncBtn) { ncBtn.hidden = false; ncBtn.textContent = 'Not captured (' + missing.length + ')'; }
+    }
     sites_renderPages();
     if (result[1].next) {
       sites_message(el, 'This site has more than 5,000 pages. The tree shows the first 5,000 in URL order.');
@@ -519,5 +666,484 @@ function mountSite(host) {
     el.removeAttribute('aria-busy');
     sites_message(el, 'Could not load this site. Reload the page to try again.');
   });
+}
+// ---------------------------------------------------------------------------
+// Keeping a site current (sites PR 6): header line, check button, Add a site
+// ---------------------------------------------------------------------------
+
+function sites_problem(res, data, fallback) {
+  if (data && data.detail) return data.detail;
+  return fallback + ' (HTTP ' + (res ? res.status : '?') + ').';
+}
+
+function sites_send(path, method, body) {
+  var opts = { method: method, headers: {} };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  return apiFetch(path, opts).then(function(res) {
+    if (!res) return { res: null, data: null };
+    if (res.status === 204) return { res: res, data: null };
+    return res.json().catch(function() { return null; }).then(function(data) { return { res: res, data: data }; });
+  });
+}
+
+function sites_renderCurrent(settings) {
+  var el = document.getElementById('site-current');
+  if (!el) return;
+  el.textContent = sites_keptCurrent(settings);
+  if (settings && settings.lastCheckAt) {
+    el.appendChild(document.createTextNode(' Last check '));
+    el.appendChild(sites_timeEl(settings.lastCheckAt));
+    el.appendChild(document.createTextNode(': ' + sites_checkSummary(settings.lastCheck)));
+  }
+}
+
+function sites_requestCheck(host, btn, statusEl) {
+  btn.disabled = true;
+  sites_send('/v1/sites/' + encodeURIComponent(host) + '/check', 'POST').then(function(r) {
+    btn.disabled = false;
+    if (!r.res) return;
+    if (!r.res.ok) {
+      statusEl.textContent = sites_problem(r.res, r.data, 'Could not start a check');
+      sites_announce(statusEl.textContent);
+      return;
+    }
+    statusEl.textContent = 'Check started. WRL reads the sitemap within the next minutes and captures pages that have no capture yet. Reload the page to see the result.';
+    sites_announce('Check started.');
+  }).catch(function() {
+    btn.disabled = false;
+    statusEl.textContent = 'Connection failed.';
+  });
+}
+
+function sites_addSiteForm() {
+  var details = document.createElement('details');
+  details.className = 'sites-add';
+  var summary = document.createElement('summary');
+  summary.className = 'btn btn--sm sites-add__toggle';
+  summary.textContent = 'Add a site';
+  details.appendChild(summary);
+
+  var form = document.createElement('form');
+  form.className = 'sites-add__form';
+  form.noValidate = true;
+  var intro = document.createElement('p');
+  intro.textContent = 'Enter your website\\u2019s address. WRL reads its sitemap, tells you how many pages it lists and what capturing them costs, and then captures them in the background. WRL doesn\\u2019t follow links, so the site needs a sitemap.';
+  form.appendChild(intro);
+
+  function field(id, labelText, type, placeholder) {
+    var row = document.createElement('div');
+    row.className = 'sites-field';
+    var label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = labelText;
+    var input = document.createElement('input');
+    input.type = type;
+    input.id = id;
+    input.className = 'input';
+    input.placeholder = placeholder;
+    input.autocomplete = 'off';
+    row.appendChild(label);
+    row.appendChild(input);
+    form.appendChild(row);
+    return { row: row, input: input };
+  }
+  var hostField = field('sites-add-host', 'Website address', 'text', 'example.com');
+  var sitemapField = field('sites-add-sitemap', 'Sitemap address', 'url', 'https://example.com/sitemap.xml');
+  sitemapField.row.hidden = true;
+
+  var readBtn = document.createElement('button');
+  readBtn.type = 'submit';
+  readBtn.className = 'btn btn--sm';
+  readBtn.textContent = 'Read the sitemap';
+  form.appendChild(readBtn);
+
+  var status = document.createElement('p');
+  status.className = 'sites-add__status';
+  status.setAttribute('role', 'status');
+  form.appendChild(status);
+
+  var go = document.createElement('button');
+  go.type = 'button';
+  go.className = 'btn btn--sm';
+  go.hidden = true;
+  form.appendChild(go);
+
+  var plan = null;
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    go.hidden = true;
+    plan = null;
+    var host = sites_normalizeHost(hostField.input.value);
+    if (!host) { status.textContent = 'Enter a website address such as example.com.'; return; }
+    var sitemapUrl = (!sitemapField.row.hidden && sitemapField.input.value.trim()) || ('https://' + host + '/sitemap.xml');
+    readBtn.disabled = true;
+    status.textContent = 'Reading ' + sitemapUrl + '\\u2026';
+    Promise.all([
+      sites_send('/v1/sitemap', 'POST', { url: sitemapUrl }),
+      apiFetch('/v1/account/usage').then(function(res) { return res && res.ok ? res.json() : null; }).catch(function() { return null; }),
+    ]).then(function(results) {
+      readBtn.disabled = false;
+      var r = results[0];
+      if (!r.res) return;
+      if (!r.res.ok || !r.data || !Array.isArray(r.data.urls)) {
+        status.textContent = 'WRL could not read a sitemap at ' + sitemapUrl + ': ' + sites_problem(r.res, r.data, 'no sitemap') + ' Enter the sitemap\\u2019s address and try again.';
+        sitemapField.row.hidden = false;
+        sitemapField.input.value = sitemapUrl;
+        return;
+      }
+      var total = r.data.total || r.data.urls.length;
+      var run = sites_firstRun(total, results[1]);
+      status.textContent = 'The sitemap lists ' + sites_costLine(total, results[1]) +
+        (total > 5000 ? ' A check reads the first 5,000.' : '');
+      if (!run.label) {
+        status.textContent += ' Add a payment method under Billing to capture them.';
+        return;
+      }
+      plan = { host: host, sitemapUrl: sitemapUrl, count: run.count };
+      go.textContent = run.label;
+      go.hidden = false;
+    }).catch(function() {
+      readBtn.disabled = false;
+      status.textContent = 'Connection failed.';
+    });
+  });
+
+  go.addEventListener('click', function() {
+    if (!plan) return;
+    var p = plan;
+    go.disabled = true;
+    var path = '/v1/sites/' + encodeURIComponent(p.host);
+    sites_send(path, 'PUT', { sitemapUrl: p.sitemapUrl, dailyCheck: true, maxCapturesPerCheck: p.count }).then(function(r) {
+      if (!r.res) return null;
+      if (!r.res.ok) throw new Error(sites_problem(r.res, r.data, 'Could not save the site'));
+      return sites_send(path + '/check', 'POST');
+    }).then(function(r) {
+      go.disabled = false;
+      if (!r || !r.res) return;
+      if (!r.res.ok) throw new Error(sites_problem(r.res, r.data, 'Could not start the check'));
+      location.hash = '#/sites/' + encodeURIComponent(p.host);
+    }).catch(function(err) {
+      go.disabled = false;
+      status.textContent = err && err.message ? err.message : 'Connection failed.';
+    });
+  });
+
+  details.appendChild(form);
+  return details;
+}
+
+// ---------------------------------------------------------------------------
+// #/sites/{host}/settings -- sitemap, daily check, hook, cap, delay
+// ---------------------------------------------------------------------------
+
+function renderSiteSettings(host) {
+  var view = sites_view('Settings for ' + host);
+  var back = document.createElement('a');
+  back.href = '#/sites/' + encodeURIComponent(host);
+  back.className = 'detail-back-link';
+  back.textContent = '\\u2190 ' + host;
+  view.appendChild(back);
+
+  var h1 = document.createElement('h1');
+  h1.className = 'captures-heading';
+  h1.tabIndex = -1;
+  h1.textContent = 'Keep ' + host + ' current';
+  view.appendChild(h1);
+
+  var body = document.createElement('div');
+  body.id = 'site-settings';
+  body.setAttribute('aria-busy', 'true');
+  view.appendChild(body);
+  sites_message(body, 'Loading settings\\u2026');
+}
+
+function mountSiteSettings(host) {
+  apiFetch('/v1/sites/' + encodeURIComponent(host)).then(function(res) {
+    if (!res) return null;
+    if (res.status === 404) return { host: host, settings: null };
+    if (!res.ok) throw new Error('status');
+    return res.json();
+  }).then(function(site) {
+    if (!site) return;
+    sites_buildSettings(host, site.settings);
+  }).catch(function() {
+    var body = document.getElementById('site-settings');
+    if (!body) return;
+    body.textContent = '';
+    body.removeAttribute('aria-busy');
+    sites_message(body, 'Could not load the settings. Reload the page to try again.');
+  });
+}
+
+function sites_section(parent, title) {
+  var section = document.createElement('section');
+  section.className = 'sites-settings-section';
+  var h2 = document.createElement('h2');
+  h2.textContent = title;
+  section.appendChild(h2);
+  parent.appendChild(section);
+  return section;
+}
+
+function sites_buildSettings(host, settings) {
+  var body = document.getElementById('site-settings');
+  if (!body) return;
+  body.textContent = '';
+  body.removeAttribute('aria-busy');
+  var path = '/v1/sites/' + encodeURIComponent(host);
+  var s = settings || { sitemapUrl: 'https://' + host + '/sitemap.xml', dailyCheck: false, maxCapturesPerCheck: 100, hookDelaySeconds: 60, hook: null, lastCheck: null, lastCheckAt: null };
+
+  var state = document.createElement('p');
+  state.className = 'sites-current';
+  state.textContent = sites_keptCurrent(settings);
+  body.appendChild(state);
+
+  // --- Sitemap and checks ---
+  var checks = sites_section(body, 'Sitemap and checks');
+  var form = document.createElement('form');
+  form.noValidate = true;
+  function row(id, labelText, input, hint) {
+    var r = document.createElement('div');
+    r.className = 'sites-field';
+    var label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = labelText;
+    input.id = id;
+    r.appendChild(label);
+    r.appendChild(input);
+    if (hint) {
+      var h = document.createElement('p');
+      h.className = 'sites-hint';
+      h.id = id + '-hint';
+      h.textContent = hint;
+      input.setAttribute('aria-describedby', h.id);
+      r.appendChild(h);
+    }
+    form.appendChild(r);
+  }
+  var sitemap = document.createElement('input');
+  sitemap.type = 'url';
+  sitemap.className = 'input';
+  sitemap.value = s.sitemapUrl;
+  row('site-sitemap', 'Sitemap address', sitemap, 'Must be on ' + host + '. A sitemap index with child sitemaps works too.');
+
+  var dailyRow = document.createElement('div');
+  dailyRow.className = 'sites-field sites-field--check';
+  var daily = document.createElement('input');
+  daily.type = 'checkbox';
+  daily.id = 'site-daily';
+  daily.checked = Boolean(s.dailyCheck);
+  var dailyLabel = document.createElement('label');
+  dailyLabel.htmlFor = 'site-daily';
+  dailyLabel.textContent = ' Check the sitemap once a day and capture pages that have no capture yet';
+  dailyRow.appendChild(daily);
+  dailyRow.appendChild(dailyLabel);
+  form.appendChild(dailyRow);
+
+  var cap = document.createElement('input');
+  cap.type = 'number';
+  cap.min = '1';
+  cap.max = '1000';
+  cap.className = 'input input--short';
+  cap.value = String(s.maxCapturesPerCheck);
+  row('site-cap', 'Captures per check, at most', cap, 'Pages over this number wait for the next check. 1 to 1,000.');
+
+  var delay = document.createElement('input');
+  delay.type = 'number';
+  delay.min = '0';
+  delay.max = '600';
+  delay.className = 'input input--short';
+  delay.value = String(s.hookDelaySeconds);
+  row('site-delay', 'Wait before capturing a published page, in seconds', delay, 'Gives caches and CDNs time to serve the new page. 0 to 600.');
+
+  var save = document.createElement('button');
+  save.type = 'submit';
+  save.className = 'btn btn--sm';
+  save.textContent = 'Save';
+  form.appendChild(save);
+  var saveStatus = document.createElement('p');
+  saveStatus.setAttribute('role', 'status');
+  saveStatus.className = 'sites-hint';
+  form.appendChild(saveStatus);
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    save.disabled = true;
+    sites_send(path, 'PUT', {
+      sitemapUrl: sitemap.value.trim(),
+      dailyCheck: daily.checked,
+      maxCapturesPerCheck: Number(cap.value),
+      hookDelaySeconds: Number(delay.value),
+    }).then(function(r) {
+      save.disabled = false;
+      if (!r.res) return;
+      if (!r.res.ok) { saveStatus.textContent = sites_problem(r.res, r.data, 'Could not save'); return; }
+      saveStatus.textContent = 'Saved.';
+      state.textContent = sites_keptCurrent(r.data && r.data.settings);
+      sites_announce('Settings saved.');
+    }).catch(function() { save.disabled = false; saveStatus.textContent = 'Connection failed.'; });
+  });
+  checks.appendChild(form);
+
+  var last = document.createElement('p');
+  last.className = 'sites-hint';
+  if (s.lastCheckAt) {
+    last.appendChild(document.createTextNode('Last check '));
+    last.appendChild(sites_timeEl(s.lastCheckAt));
+    last.appendChild(document.createTextNode(': ' + sites_checkSummary(s.lastCheck)));
+  } else {
+    last.textContent = 'No check has run yet.';
+  }
+  checks.appendChild(last);
+  var checkBtn = document.createElement('button');
+  checkBtn.type = 'button';
+  checkBtn.className = 'btn btn--ghost btn--sm';
+  checkBtn.textContent = 'Check for changes now';
+  checkBtn.addEventListener('click', function() { sites_requestCheck(host, checkBtn, last); });
+  checks.appendChild(checkBtn);
+
+  // --- Capture on publish ---
+  var hookSection = sites_section(body, 'Capture on publish');
+  var hookIntro = document.createElement('p');
+  hookIntro.appendChild(document.createTextNode('Your CMS or deploy pipeline calls the hook URL after each publish: with the changed URLs, WRL captures those pages; without URLs, it checks the sitemap. '));
+  var docsLink = document.createElement('a');
+  docsLink.href = 'https://docs.webresourceledger.com/capture-on-publish/';
+  docsLink.textContent = 'How to call it';
+  hookIntro.appendChild(docsLink);
+  hookSection.appendChild(hookIntro);
+  var hookBox = document.createElement('div');
+  hookSection.appendChild(hookBox);
+  sites_renderHook(host, hookBox, s.hook, null);
+
+  // --- Stop ---
+  if (settings) {
+    var stop = sites_section(body, 'Stop keeping this site current');
+    var stopText = document.createElement('p');
+    stopText.textContent = 'Turns off the hook and the daily check. The captures of ' + host + ' stay in your account.';
+    stop.appendChild(stopText);
+    var stopBtn = document.createElement('button');
+    stopBtn.type = 'button';
+    stopBtn.className = 'btn btn--ghost btn--sm';
+    stopBtn.textContent = 'Stop keeping it current';
+    stopBtn.addEventListener('click', function() {
+      if (!confirm('Turn off the hook and the daily check for ' + host + '? The captures stay.')) return;
+      stopBtn.disabled = true;
+      sites_send(path, 'DELETE').then(function(r) {
+        stopBtn.disabled = false;
+        if (!r.res) return;
+        if (!r.res.ok) { stopText.textContent = sites_problem(r.res, r.data, 'Could not stop'); return; }
+        location.hash = '#/sites/' + encodeURIComponent(host);
+      }).catch(function() { stopBtn.disabled = false; stopText.textContent = 'Connection failed.'; });
+    });
+    stop.appendChild(stopBtn);
+  }
+  var h1 = document.querySelector('#view h1');
+  if (h1) h1.focus();
+}
+
+// The hook part of the settings. newUrl is set right after the hook was
+// created; WRL never returns it again, so a reload shows only its dates.
+function sites_renderHook(host, box, hook, newUrl) {
+  box.textContent = '';
+  var path = '/v1/sites/' + encodeURIComponent(host) + '/hook';
+  function create(replace) {
+    if (replace && !confirm('Replace the hook URL? The old URL stops working at once, so update your CMS or pipeline with the new one.')) return;
+    sites_send(path, 'POST').then(function(r) {
+      if (!r.res) return;
+      if (!r.res.ok) { msg.textContent = sites_problem(r.res, r.data, 'Could not create the hook'); return; }
+      var created = { createdAt: new Date().toISOString(), lastCallAt: null, lastCall: null };
+      sites_renderHook(host, box, created, r.data && r.data.hookUrl);
+      sites_announce('Hook URL created. Copy it now.');
+    }).catch(function() { msg.textContent = 'Connection failed.'; });
+  }
+  var msg = document.createElement('p');
+  msg.className = 'sites-hint';
+  msg.setAttribute('role', 'status');
+
+  if (!hook) {
+    var none = document.createElement('p');
+    none.textContent = 'No hook yet.';
+    box.appendChild(none);
+    var createBtn = document.createElement('button');
+    createBtn.type = 'button';
+    createBtn.className = 'btn btn--sm';
+    createBtn.textContent = 'Create a hook URL';
+    createBtn.addEventListener('click', function() { create(false); });
+    box.appendChild(createBtn);
+    box.appendChild(msg);
+    return;
+  }
+
+  if (newUrl) {
+    var label = document.createElement('label');
+    label.htmlFor = 'site-hook-url';
+    label.textContent = 'Hook URL';
+    box.appendChild(label);
+    var urlRow = document.createElement('div');
+    urlRow.className = 'sites-hook-url';
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.readOnly = true;
+    input.id = 'site-hook-url';
+    input.className = 'input';
+    input.value = newUrl;
+    urlRow.appendChild(input);
+    var copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'btn btn--sm';
+    copy.textContent = 'Copy';
+    copy.addEventListener('click', function() {
+      input.select();
+      var done = function() { copy.textContent = 'Copied'; sites_announce('Hook URL copied.'); };
+      if (navigator.clipboard) navigator.clipboard.writeText(newUrl).then(done, function() { document.execCommand('copy'); done(); });
+      else { document.execCommand('copy'); done(); }
+    });
+    urlRow.appendChild(copy);
+    box.appendChild(urlRow);
+    var warn = document.createElement('p');
+    warn.className = 'alert alert--warning';
+    warn.textContent = 'Copy it now: WRL shows it only this once. Keep it like a password, because anyone who has it can capture pages of ' + host + ' on your account.';
+    box.appendChild(warn);
+  }
+
+  var info = document.createElement('p');
+  info.appendChild(document.createTextNode('Hook created '));
+  info.appendChild(sites_timeEl(hook.createdAt));
+  info.appendChild(document.createTextNode('. '));
+  if (hook.lastCallAt) {
+    info.appendChild(document.createTextNode('Last call '));
+    info.appendChild(sites_timeEl(hook.lastCallAt));
+    var lc = hook.lastCall || {};
+    info.appendChild(document.createTextNode(lc.mode === 'urls'
+      ? ': ' + sites_count(lc.accepted || 0, 'page') + ' to capture' + (lc.rejected ? ', ' + lc.rejected + ' rejected' : '') + '.'
+      : ': asked for a check.'));
+  } else {
+    info.appendChild(document.createTextNode('Not called yet.'));
+  }
+  box.appendChild(info);
+
+  var replaceBtn = document.createElement('button');
+  replaceBtn.type = 'button';
+  replaceBtn.className = 'btn btn--ghost btn--sm';
+  replaceBtn.textContent = 'Replace the hook URL';
+  replaceBtn.addEventListener('click', function() { create(true); });
+  box.appendChild(replaceBtn);
+  var removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'btn btn--ghost btn--sm';
+  removeBtn.textContent = 'Turn off the hook';
+  removeBtn.addEventListener('click', function() {
+    if (!confirm('Turn off the hook? Calls to its URL then fail.')) return;
+    sites_send(path, 'DELETE').then(function(r) {
+      if (!r.res) return;
+      if (!r.res.ok) { msg.textContent = sites_problem(r.res, r.data, 'Could not turn off the hook'); return; }
+      sites_renderHook(host, box, null, null);
+      sites_announce('Hook turned off.');
+    }).catch(function() { msg.textContent = 'Connection failed.'; });
+  });
+  box.appendChild(removeBtn);
+  box.appendChild(msg);
 }
 `;
