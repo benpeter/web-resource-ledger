@@ -42,6 +42,7 @@ const DEFAULT_PREFS = {
     payment_failure:   true,
     weekly_digest:     true,
     site_check_problems: true,
+    site_ownership: true,
   },
   updatedAt: null,
 };

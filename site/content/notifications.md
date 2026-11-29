@@ -27,6 +27,7 @@ To use another address, enter it on the **Notifications** page. WRL sends a veri
 | **Payment failure** | A payment for an invoice failed. |
 | **Weekly digest** | Mondays at 09:00 UTC, for the seven days before, in weeks with at least one capture. It lists the results of each active schedule and of the other captures. Each [site](/sites/) with settings gets a part: its captures, the pages whose text changed (the first five by name), the pages captured for the first time, and the pages whose latest capture failed. |
 | **Site check problems** | A [site check](/capture-on-publish/) left pages out because of the limit of captures per check or the monthly quota, or could not read the site's sitemap on three checks in a row. At most one a month per site. Pages left out are taken by the next check if there is room. |
+| **Site ownership** | A 30-day check of a site whose [ownership](/site-ownership/) you verified did not find your token. The email says what WRL saw at the file and the DNS record and when it looks again (check 1 or 2 of 3). A third miss ends the verification, and a last email says so. A check you start yourself sends nothing. |
 
 Sign-in links and address verification emails are always sent; they have no setting.
 

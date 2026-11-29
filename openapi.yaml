@@ -2684,6 +2684,7 @@ components:
             - payment_failure
             - weekly_digest
             - site_check_problems
+            - site_ownership
           properties:
             capture_failure:
               type: boolean
@@ -2706,6 +2707,9 @@ components:
             site_check_problems:
               type: boolean
               description: Tells you when a site check left pages out (the limit per check or the quota) or could not read the sitemap on three checks in a row. At most once a month per site.
+            site_ownership:
+              type: boolean
+              description: Tells you when a 30-day ownership check of a site did not find your token (check 1 or 2 of 3), and when the third miss ended the verification.
         updatedAt:
           type: ["string", "null"]
           format: date-time
@@ -2746,6 +2750,8 @@ components:
             weekly_digest:
               type: boolean
             site_check_problems:
+              type: boolean
+            site_ownership:
               type: boolean
 
     TenantConfig:
@@ -7387,6 +7393,7 @@ paths:
                       payment_failure: true
                       weekly_digest: true
                       site_check_problems: true
+                      site_ownership: true
                     updatedAt: null
                 configured:
                   summary: Tenant has configured a custom email
@@ -7402,6 +7409,7 @@ paths:
                       payment_failure: true
                       weekly_digest: false
                       site_check_problems: true
+                      site_ownership: true
                     updatedAt: '2026-03-01T10:00:00.000Z'
         '401':
           $ref: '#/components/responses/Problem401'
