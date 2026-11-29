@@ -77,7 +77,7 @@ These are capture times. WRL doesn't know when you published a text or took it d
 
 ### What a page said on a date
 
-The [page history](#page-history) answers it: with `at`, it names the last capture by that time and the first one after it, and says whether both show the same text. When they do, you can state that the page had this text before the date and after it; WRL has nothing from the time between them. When they don't, the text changed somewhere between the two captures, and WRL can't say on which side of your date. When one of the two has no text hash yet, `sameText` is `null` and the dashboard says WRL has not compared them; compare the two captures yourself. It is `null` too when there is no capture on one side of the date.
+The [page history](#page-history) answers it: with `at`, it names the last capture by that time and the first one after it, and says whether both show the same text. When they do, you can state that the page had this text before the date and after it; WRL has nothing from the time between them. When they don't, the text changed somewhere between the two captures, and WRL can't say on which side of your date. When one of the two has no text hash yet, `sameText` is `null` and the dashboard says WRL has not compared them; compare the two captures yourself. It is `null` too when there is no capture on one side of the date. `before` and `after` carry the `httpStatus` the site answered with; 400 or above is an error answer of the site, not the page, and MCP `get_page_history` says so.
 
 ## Page states
 
@@ -231,8 +231,8 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
   "truncated": false,
   "at": {
     "requested": "2026-10-05T23:59:59.999Z",
-    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "version": 3 },
-    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "version": 3 },
+    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "version": 3, "httpStatus": 200 },
+    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "version": 3, "httpStatus": 200 },
     "sameText": true
   }
 }

@@ -285,3 +285,4 @@ software development.
 | [0276-mcp-changes-status](0276-mcp-changes-status/) | MCP list_site_changes names the HTTP status of an error answer |
 | [0277-sites-settings-first-save](0277-sites-settings-first-save/) | Settings of a new site gains its check button and stop section after the first save |
 | [0278-sites-out-of-date-after-capture](0278-sites-out-of-date-after-capture/) | A page captured after the last check is not marked out of date |
+| [0279-history-at-status](0279-history-at-status/) | The history answer for a date gives HTTP status; get_page_history names error answers |

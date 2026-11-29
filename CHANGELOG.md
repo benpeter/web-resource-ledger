@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The page history's answer for a date gives both captures their `httpStatus`, and MCP `get_page_history` names a capture of an error answer (`error answer HTTP 429`), as the dashboard does.
 - A page that the last check left for later and that was captured since no longer shows "Out of date".
 - Settings of a site without settings shows **Check the sitemap now** and the stop section right after the first save, not only after a reload.
 - Sites docs match the code again after the changes since 1.7.0: 24-hour times and current counts in the deploy article, the history's Capture again button, the first daily check in the WordPress guide, the third case of a partial capture, the HTML hunk shape in `diffCaptures`, and how Compare treats large pages.
