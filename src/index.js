@@ -594,6 +594,8 @@ export default {
     if (url.hostname.startsWith('verify')) {
       const VERIFY_ALLOWLIST = [
         /^\/v1\/verify\/cap_[a-f0-9]{32}$/,
+        // The verification page loads the keyless capture record from its own origin.
+        /^\/v1\/captures\/cap_[a-f0-9]{32}$/,
         /^\/\.well-known\/signing-keys?$/,
         /^\/\.well-known\/security\.txt$/,
         /^\/health$/,
