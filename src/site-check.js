@@ -251,6 +251,14 @@ export async function previewSiteSitemap(env, tenantId, host, sitemapUrl, deps =
   const onSite = read.urls.filter((u) => hostOf(u) === host);
   const lastmod = read.lastmod ?? {};
   const latest = await listLatestCaptureTimes(env.DB, tenantId, host);
+  // The host name most of the other URLs are on (sites PR 42), so Add a site
+  // can offer it when the owner typed example.com and the sitemap lists www.
+  const others = {};
+  for (const u of read.urls) {
+    const h = hostOf(u);
+    if (h && h !== host) others[h] = (others[h] ?? 0) + 1;
+  }
+  const topOtherHost = Object.keys(others).sort((a, b) => others[b] - others[a] || (a < b ? -1 : 1))[0] ?? null;
   return {
     ok: true,
     body: {
@@ -260,6 +268,7 @@ export async function previewSiteSitemap(env, tenantId, host, sitemapUrl, deps =
       newPages: onSite.filter((u) => !latest.has(u)).length,
       withLastmod: onSite.filter((u) => lastmod[u]).length,
       otherHosts: read.urls.length - onSite.length,
+      topOtherHost,
       truncated: Boolean(read.truncated),
     },
   };

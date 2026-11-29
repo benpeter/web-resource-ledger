@@ -200,10 +200,22 @@ function sites_costLine(n, usage) {
 function sites_sitemapLead(data, usage) {
   var already = data.pages - data.newPages;
   var cut = data.truncated ? ' A check reads the first 5,000 URLs.' : '';
-  if (data.pages > 0 && data.newPages === 0) return 'The sitemap lists ' + sites_count(data.pages, 'page') + ', all of them captured already.' + cut;
+  // sites PR 42: pages on other host names (the www twin) are left out.
+  if (data.pages === 0) {
+    if (!data.otherHosts) return 'The sitemap lists no pages.' + cut;
+    return 'The sitemap lists ' + sites_count(data.otherHosts, 'page') + ', none of them on ' + data.host + '. For WRL a site is one host name.' +
+      (data.topOtherHost ? ' Did you mean ' + data.topOtherHost + '?' : '') + cut;
+  }
+  var others = data.otherHosts ? ' ' + data.otherHosts.toLocaleString('en-US') + ' more ' + (data.otherHosts === 1 ? 'is' : 'are') + ' on other host names and ' + (data.otherHosts === 1 ? 'is' : 'are') + ' left out.' : '';
+  if (data.newPages === 0) return 'The sitemap lists ' + sites_count(data.pages, 'page') + ', all of them captured already.' + others + cut;
   return 'The sitemap lists ' + sites_count(data.pages, 'page') +
     (already > 0 ? ', ' + already.toLocaleString('en-US') + ' already captured' : '') +
-    '. To capture: ' + sites_costLine(data.newPages, usage) + cut;
+    '. To capture: ' + sites_costLine(data.newPages, usage) + others + cut;
+}
+
+// Add a site turns the daily check on (UX re-review, finding 3): say so.
+function sites_dailyNote() {
+  return 'WRL then checks the sitemap once a day and captures new and changed pages, at most 100 per check.';
 }
 
 var SITES_MAX_CAPTURES_PER_CHECK = 1000;
@@ -271,9 +283,28 @@ function sites_isKeptCurrent(settings) {
   return Boolean(settings && (settings.hook || settings.dailyCheck));
 }
 
+// The most frequent reason among the pages a check left out (re-review 10).
+function sites_leftOutReason(lc) {
+  if (!lc || !Array.isArray(lc.leftOut) || lc.leftOut.length === 0) return '';
+  var n = {};
+  var best = '';
+  lc.leftOut.forEach(function(x) {
+    if (!x || !x.reason) return;
+    n[x.reason] = (n[x.reason] || 0) + 1;
+    if (!best || n[x.reason] > n[best]) best = x.reason;
+  });
+  return best;
+}
+
 function sites_checkSummary(lc, keptCurrent) {
   if (!lc) return '';
   if (lc.error) return 'The sitemap could not be read: ' + lc.error;
+  if (!lc.pagesRead) {
+    return lc.otherHosts
+      ? 'The sitemap lists ' + sites_count(lc.otherHosts, 'page') + ', none of them on this host name. For WRL a site is one host name.'
+      : 'The sitemap lists no pages.';
+  }
+  var reason = sites_leftOutReason(lc);
   var head = sites_count(lc.pagesRead || 0, 'page') + ' in the sitemap';
   var line;
   if (!lc.newPages && !lc.changedPages) {
@@ -283,7 +314,7 @@ function sites_checkSummary(lc, keptCurrent) {
       (lc.newPages ? ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture' : '') +
       (lc.changedPages ? ', ' + lc.changedPages.toLocaleString('en-US') + ' changed since their last capture' : '') +
       ', ' + (lc.captured || 0).toLocaleString('en-US') + ' captured' +
-      (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + (keptCurrent ? ' left for the next check' : ' not captured') : '') + '.';
+      (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + (keptCurrent ? ' left for the next check' : ' not captured') + (reason ? ' (' + reason + ')' : '') : '') + '.';
   }
   if (lc.withLastmod === 0 && lc.pagesRead) line += ' The sitemap has no last-modified dates, so a check finds new pages but not edited ones.';
   if (lc.allStamped) line += ' The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.';
@@ -1265,10 +1296,26 @@ function sites_addSiteForm(addHost) {
   go.hidden = true;
   form.appendChild(go);
 
+  // sites PR 42: the sitemap's pages are on another host name; read again
+  // for that name.
+  var otherHost = null;
+  var useOther = document.createElement('button');
+  useOther.type = 'button';
+  useOther.className = 'btn btn--ghost btn--sm';
+  useOther.hidden = true;
+  form.appendChild(useOther);
+  useOther.addEventListener('click', function() {
+    if (!otherHost) return;
+    hostField.input.value = otherHost;
+    readBtn.click();
+  });
+
   var plan = null;
   form.addEventListener('submit', function(e) {
     e.preventDefault();
     go.hidden = true;
+    useOther.hidden = true;
+    otherHost = null;
     plan = null;
     var host = sites_normalizeHost(hostField.input.value);
     if (!host) { status.textContent = 'Enter a website address such as example.com.'; return; }
@@ -1291,13 +1338,18 @@ function sites_addSiteForm(addHost) {
       var total = r.data.newPages;
       var run = sites_firstRun(total, results[1]);
       status.textContent = sites_sitemapLead(r.data, results[1]);
+      if (r.data.pages === 0 && r.data.topOtherHost) {
+        otherHost = r.data.topOtherHost;
+        useOther.textContent = 'Use ' + r.data.topOtherHost;
+        useOther.hidden = false;
+      }
       if (total === 0) return;
       if (!run.label) {
         status.textContent += ' Add a payment method under Billing to capture them.';
         return;
       }
       var restNote = sites_firstRunNote(total, run, results[1]);
-      if (restNote) status.textContent += ' ' + restNote;
+      status.textContent += ' ' + (restNote || sites_dailyNote());
       plan = { host: host, sitemapUrl: sitemapUrl, count: run.count };
       go.textContent = run.label;
       go.hidden = false;
