@@ -2979,6 +2979,14 @@ export async function listLatestCaptureTimes(db, tenantId, host) {
   return new Map((results ?? []).map((r) => [r.url, r.at]));
 }
 
+/** Every URL of a host with a capture of any status (sites PR 37). */
+export async function listSiteUrls(db, tenantId, host) {
+  const { results } = await db.prepare(
+    'SELECT DISTINCT url FROM captures WHERE tenant_id = ? AND host = ?',
+  ).bind(tenantId, host).all();
+  return (results ?? []).map((r) => r.url);
+}
+
 /** Of `urls`, the ones with a pending capture or one created since `sinceIso`. */
 export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIso) {
   if (urls.length === 0) return new Set();
