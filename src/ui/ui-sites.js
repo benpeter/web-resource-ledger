@@ -367,10 +367,11 @@ function sites_announce(message) {
   setTimeout(function() { if (_sitesLiveEl) _sitesLiveEl.textContent = message; }, 50);
 }
 
+// Day in UTC, like the capture records, the emails and the page history.
 function sites_formatDate(isoStr) {
   if (!isoStr) return '';
   try {
-    return new Date(isoStr).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    return new Date(isoStr).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
   } catch (e) {
     return isoStr;
   }
