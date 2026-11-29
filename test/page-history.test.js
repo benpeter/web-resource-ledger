@@ -8,7 +8,7 @@
 
 import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createCapture, completeCapture, failCapture } from '../src/db.js';
+import { createCapture, completeCapture, failCapture, createSchedule } from '../src/db.js';
 import { cleanDb } from './fixtures.js';
 
 const AUTH = 'Bearer test-api-key-for-vitest';
@@ -76,7 +76,9 @@ describe('GET /v1/sites/{host}/history', () => {
   });
 
   it('calls a capture a schedule started a schedule capture', async () => {
-    await env.DB.prepare('UPDATE captures SET schedule_id = ? WHERE id = ?').bind('sch_x', id(4)).run();
+    const sch = 'sch_' + 'a'.repeat(32);
+    await createSchedule(env.DB, sch, 'default', URL_, 'Pricing', '0 6 * * *', '2026-12-01T06:00:00.000Z');
+    await env.DB.prepare('UPDATE captures SET schedule_id = ? WHERE id = ?').bind(sch, id(4)).run();
     const body = await (await history({ url: URL_ })).json();
     expect(body.versions[1].captures[0].source).toBe('schedule');
   });

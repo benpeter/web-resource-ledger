@@ -14,6 +14,7 @@ import {
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES,
   getSiteSettings, countSiteSettings, upsertSiteSettings, deleteSiteSettings,
   setSiteHookTokenHash, getSiteByHookTokenHash, recordSiteHookCall, requestSiteCheck,
+  listPageCaptures,
 } from './db.js';
 import { rateLimitCounter } from './kv.js';
 import {
@@ -369,4 +370,120 @@ export async function handleListSitePages(request, env, ctx, match) {
   const data = rows.map((r) => publicPage(r, origin));
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.pages', tenantId: auth.tenantId, host, count: data.length, authMethod: auth.authMethod, responseStatus: 200 }) ?? Promise.resolve());
   return jsonResponse({ host, data, next: hasMore ? data[data.length - 1].url : null });
+}
+
+// ---------------------------------------------------------------------------
+// Page history (sites PR 8): GET /v1/sites/{host}/history?url=
+// ---------------------------------------------------------------------------
+
+export const MAX_HISTORY_CAPTURES = 5000;
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/** `at` as an ISO time; a date means the end of that day in UTC. Null when invalid. */
+export function parseAt(raw) {
+  if (DATE_ONLY.test(raw)) {
+    const d = new Date(`${raw}T23:59:59.999Z`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  if (!ISO_TIME.test(raw)) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+function captureSource(row) {
+  if (row.source) return row.source;
+  return row.schedule_id ? 'schedule' : 'request';
+}
+
+/**
+ * Versions of a page from its captures (newest first, as listPageCaptures
+ * returns them). A version starts at the first complete capture and at each
+ * complete capture whose text changed; captures that aren't complete are
+ * attempts and belong to no version.
+ */
+export function buildPageHistory(rows, origin, at = null) {
+  const oldestFirst = [...rows].reverse();
+  const versions = [];
+  const attempts = [];
+  const complete = [];
+  for (const row of oldestFirst) {
+    if (row.status !== 'complete') {
+      attempts.push({ id: row.id, createdAt: row.created_at, status: row.status, error: row.error ?? null, source: captureSource(row) });
+      continue;
+    }
+    let current = versions[versions.length - 1];
+    if (!current || row.text_changed === 1) {
+      const previous = current;
+      current = {
+        number: versions.length + 1,
+        textHash: row.text_hash ?? null,
+        firstSeenAt: row.created_at,
+        lastSeenAt: row.created_at,
+        changeFromPrevious: previous ? {
+          baseId: previous.captures[previous.captures.length - 1].id,
+          targetId: row.id,
+          diffUrl: `${origin}/v1/captures/${previous.captures[previous.captures.length - 1].id}/diff/${row.id}`,
+        } : null,
+        captures: [],
+      };
+      versions.push(current);
+    }
+    current.lastSeenAt = row.created_at;
+    if (!current.textHash && row.text_hash) current.textHash = row.text_hash;
+    const capture = {
+      id: row.id,
+      createdAt: row.created_at,
+      source: captureSource(row),
+      renderQuality: row.render_quality ?? null,
+      httpStatus: row.http_status ?? null,
+      verifyUrl: `${origin}/v1/verify/${row.id}`,
+    };
+    if (row.quarantined === 1) capture.quarantined = true;
+    current.captures.push(capture);
+    complete.push({ id: row.id, createdAt: row.created_at, version: current.number });
+  }
+  const out = {
+    captures: complete.length,
+    versions: versions.reverse().map((v) => ({ ...v, captures: v.captures.reverse() })),
+    attempts: attempts.reverse(),
+  };
+  if (at) {
+    let before = null;
+    let after = null;
+    for (const c of complete) {
+      if (c.createdAt <= at) before = c;
+      else { after = c; break; }
+    }
+    out.at = { requested: at, before, after, sameText: Boolean(before && after && before.version === after.version) };
+  }
+  return out;
+}
+
+/** Shared by the route and MCP get_page_history: { status, body } or { status, error }. */
+export async function pageHistory(env, tenantId, host, url, atRaw, origin) {
+  if (typeof url !== 'string' || !url) return { status: 400, error: "Query parameter 'url' is required: the page's full URL." };
+  if (hostOf(url) !== host) return { status: 400, error: `The url must be a page of ${host}.` };
+  let at = null;
+  if (atRaw) {
+    at = parseAt(atRaw);
+    if (!at) return { status: 400, error: "Parameter 'at' must be an ISO 8601 date (2026-10-05) or time (2026-10-05T12:00:00Z)." };
+  }
+  const rows = await listPageCaptures(env.DB, tenantId, url, MAX_HISTORY_CAPTURES);
+  if (rows.length === 0) return { status: 404, error: `Your account has no captures of ${url}.` };
+  const truncated = rows.length > MAX_HISTORY_CAPTURES;
+  const history = buildPageHistory(truncated ? rows.slice(0, MAX_HISTORY_CAPTURES) : rows, origin, at);
+  return { status: 200, body: { url, host, ...history, truncated } };
+}
+
+export async function handleSiteHistory(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env);
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const params = new URL(request.url).searchParams;
+  const out = await pageHistory(env, auth.tenantId, host, params.get('url'), params.get('at'), new URL(request.url).origin);
+  if (out.error) return problemResponse(out.status, out.error);
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.history', tenantId: auth.tenantId, host, captures: out.body.captures, authMethod: auth.authMethod, responseStatus: 200 }) ?? Promise.resolve());
+  return jsonResponse(out.body);
 }

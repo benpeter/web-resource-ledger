@@ -142,6 +142,7 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `get_certificate` | Get evidence certificate metadata | `read` |
 | `list_sites` | List the websites you have captures of | `read` |
 | `list_site_pages` | List the pages of one site, with versions and state | `read` |
+| `get_page_history` | The versions of one page, and what it said on a date | `read` |
 | `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
 
 ---
@@ -336,6 +337,29 @@ example.com: 298 pages, 1204 captures, 3 need attention. Last capture 2026-11-29
   /pricing  [on_record]
     14 capture(s), 4 version(s), last capture 2026-11-29T06:00:41.000Z, last change 2026-11-27T15:02:10.000Z
     latest: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 (complete, HTTP 200) https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+```
+
+#### `get_page_history`
+
+The versions of one page, newest first: when each was first and last seen, its captures with how they were started and their verification links, and a comparison link to the version before. With `at`, it says what the page showed then: the last capture at or before that time, the first after it, and whether both have the same text.
+
+**Requires:** `read` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `url` | string | yes | The page's full URL, as captured, such as `https://example.com/pricing` |
+| `at` | string | no | A date (`2026-03-03`, the end of that day in UTC) or an ISO 8601 time |
+
+**Example output:**
+
+```
+https://example.com/pricing: 14 capture(s), 4 version(s).
+At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:12.000Z (version 3), first after cap_9a... at 2026-10-08T06:00:09.000Z (version 3).
+Both show the same text, so the page most likely said this in between.
+
+Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.000Z, 3 capture(s), text sha256:9f2c...
+  compare with version 3: https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
+  2026-11-29T06:00:41.000Z  cap_...  check  https://api.webresourceledger.com/v1/verify/cap_...
 ```
 
 #### `check_site`

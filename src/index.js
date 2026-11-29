@@ -2,7 +2,7 @@ import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from 
 import { verifyApiKey, verifyAdminKey } from './auth.js';
 import { validateUrl } from './url-validation.js';
 import {
-  parseHost, handleListSites, handleGetSite, handleListSitePages, handlePutSite, handleDeleteSite,
+  parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handlePutSite, handleDeleteSite,
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteHook, handleSiteHookMethodNotAllowed,
 } from './sites.js';
 import { runDueSiteChecks } from './site-check.js';
@@ -136,6 +136,7 @@ const routes = [
   ['GET',    /^\/v1\/sites$/, handleListSites],
   ['GET',    /^\/v1\/sites\/([^/]{1,260})$/, handleGetSite],
   ['GET',    /^\/v1\/sites\/([^/]{1,260})\/pages$/, handleListSitePages],
+  ['GET',    /^\/v1\/sites\/([^/]{1,260})\/history$/, handleSiteHistory],
   // Site settings, publish hook and checks (phase 0224)
   ['PUT',    /^\/v1\/sites\/([^/]{1,260})$/, handlePutSite],
   ['DELETE', /^\/v1\/sites\/([^/]{1,260})$/, handleDeleteSite],
