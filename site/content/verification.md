@@ -129,12 +129,13 @@ For how these technical properties map to legal authentication standards (FRE 90
 
 ### Partial captures
 
-WRL captures a page as it stands, instead of failing, in two cases:
+WRL captures a page as it stands, instead of failing, when one of these happens:
 
 - The page has not finished loading after 20 seconds but its HTML has (the browser fired `DOMContentLoaded`).
 - The page made more than 2000 requests. WRL lets the first 2000 through and blocks the rest (see [Requests and Page Size](/limits/#requests-and-page-size)).
+- The page's responses added up to more than 50 MB. WRL blocks the requests after that point (see the same section).
 
-Either way the capture has `"renderQuality": "partial"`. Images, fonts or content that would have loaded later may be missing from the screenshot and the HTML.
+In each case the capture has `"renderQuality": "partial"`. Images, fonts or content that would have loaded later may be missing from the screenshot and the HTML.
 
 A page that ran into the 20 seconds still gets every step a loaded page gets: WRL waits up to 3 seconds for open requests, scrolls the page so lazy images load, and handles the cookie banner, so the capture has `captureSettings.consent` and, when a banner was dismissed, the screenshot from before it. It also fails for the same reasons: a blank page or a Cloudflare bot check is not stored as a capture. Until 15 November 2026 WRL took one screenshot the moment the 20 seconds were up, without those steps, so older partial captures can show a cookie banner or unloaded images, and their `render.stages.settleMs` and `consentMs` are `null`.
 

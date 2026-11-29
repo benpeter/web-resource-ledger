@@ -1163,7 +1163,10 @@ components:
           description: On the site's host. Default `https://{host}/sitemap.xml`.
         dailyCheck:
           type: boolean
-          description: Check the sitemap once a day. Default false.
+          description: >
+            Check the sitemap once a day. Default false. After you turn it on,
+            the first check runs within a few minutes, unless the site was
+            checked in the last 24 hours.
         maxCapturesPerCheck:
           type: integer
           minimum: 1
@@ -1198,7 +1201,7 @@ components:
                 description: 1 for the oldest version.
               textHash:
                 type: ['string', 'null']
-                description: The text hash of the version, null for captures made before change detection.
+                description: The text hash of the version. Null for captures made before November 2026 until WRL has computed their hash in the background.
               firstSeenAt:
                 type: string
                 format: date-time
@@ -1471,7 +1474,7 @@ components:
           type: array
           items:
             type: object
-            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl]
+            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl, httpStatus]
             properties:
               url:
                 type: string
@@ -4647,9 +4650,13 @@ paths:
       operationId: diffCaptures
       summary: Compare two captures
       description: >
-        Returns structured differences between two captures of the same URL.
-        Compares HTML content (text-level diff with line context), screenshots
+        Returns structured differences between two complete captures of your
+        account, usually of the same URL, the older one first.
+        Compares the HTML (changed lines with three lines of context), screenshots
         (hash-based similarity), and HTTP response headers (added, removed, modified).
+        Two captures whose HTML is over 200 KB together are compared line by
+        line, smaller ones character by character. A line in the answer is
+        cut at 2,000 characters.
         With `include=text` it also compares the page text word by word, without markup.
         Both captures must belong to the requesting tenant. The `include` query
         parameter controls which diff sections are computed; omitted sections
@@ -4771,7 +4778,10 @@ paths:
                         type: boolean
                       truncated:
                         type: boolean
-                        description: True if HTML was too large and diff was skipped.
+                        description: >
+                          True when the HTML of a capture is over 2 MB and the diff
+                          was skipped, or when the diff has more than 200 hunks and
+                          only the first 200 are returned.
                       stats:
                         type: object
                         properties:
@@ -4781,21 +4791,27 @@ paths:
                             type: integer
                       hunks:
                         type: array
+                        description: Up to 200 runs of changed lines, each with up to three unchanged lines around them.
                         items:
                           type: object
                           properties:
-                            type:
-                              type: string
-                              enum: [addition, deletion]
-                            value:
-                              type: string
-                            context:
-                              type: object
-                              properties:
-                                before:
-                                  type: string
-                                after:
-                                  type: string
+                            baseLine:
+                              type: integer
+                              description: Line number of the hunk's first line in the base HTML.
+                            targetLine:
+                              type: integer
+                              description: Line number of the hunk's first line in the target HTML.
+                            lines:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  type:
+                                    type: string
+                                    enum: [context, addition, deletion]
+                                  content:
+                                    type: string
+                                    description: The line, cut at 2,000 characters.
                   text:
                     type: object
                     description: >
@@ -4889,7 +4905,7 @@ paths:
                     base: {id: 'cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6', url: 'https://example.com', createdAt: '2025-01-01T00:00:00.000Z'}
                     target: {id: 'cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7', url: 'https://example.com', createdAt: '2025-01-02T00:00:00.000Z'}
                     summary: {changed: true, sections: {html: {changed: true, additions: 3, deletions: 1}, screenshot: {changed: true}, headers: {changed: false, added: 0, removed: 0, modified: 0}}}
-                    html: {changed: true, truncated: false, stats: {additions: 3, deletions: 1}, hunks: [{type: addition, value: '<p>New paragraph</p>', context: {before: '<div>', after: '</div>'}}]}
+                    html: {changed: true, truncated: false, stats: {additions: 3, deletions: 1}, hunks: [{baseLine: 12, targetLine: 12, lines: [{type: context, content: '<div>'}, {type: deletion, content: '<p>Old paragraph</p>'}, {type: addition, content: '<p>New paragraph</p>'}, {type: addition, content: '<p>A second one</p>'}, {type: addition, content: '<p>A third one</p>'}, {type: context, content: '</div>'}]}]}
                     screenshot: {changed: true, method: hash}
                     headers: {changed: false, added: [], removed: [], modified: [], unchanged: 12, statusChanged: false}
                 unchanged:
@@ -8175,7 +8191,10 @@ paths:
         Keeps a site current: where its sitemap is, whether WRL checks it once
         a day, and how many captures one check may start. Only the fields you
         send change; a new site gets the defaults. Your account can have
-        settings for 10 sites. See [Capture on Publish](/capture-on-publish/).
+        settings for 10 sites. Turning `dailyCheck` on starts captures without
+        another call: the first check runs within a few minutes, unless the
+        site was checked in the last 24 hours, and captures up to
+        `maxCapturesPerCheck` pages. See [Capture on Publish](/capture-on-publish/).
       tags: [sites]
       security:
         - bearerAuth: []
@@ -8395,6 +8414,7 @@ paths:
             example: '2026-10-05'
           description: >
             An ISO 8601 date or time. A date means the end of that day in UTC.
+            A time needs `Z` or an offset, such as `2026-10-05T12:00:00Z`.
       responses:
         '200':
           description: The page's versions.
@@ -8453,7 +8473,7 @@ paths:
             example: '2026-11-01'
           description: >
             An ISO 8601 date or time. Only changes from then on. A date means
-            the start of that day in UTC.
+            the start of that day in UTC. A time needs `Z` or an offset.
         - name: limit
           in: query
           required: false

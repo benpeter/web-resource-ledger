@@ -39,6 +39,8 @@ curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
 
 WRL expects the sitemap at `https://example.com/sitemap.xml`. If yours is somewhere else on the host, send its address as `sitemapUrl`. A site is one host, so `www.example.com` and `example.com` are two sites. Use the host your pages are served from.
 
+With `dailyCheck` on, the first check runs within a few minutes of this call and captures up to 100 pages (`maxCapturesPerCheck`).
+
 ### 2. Record all pages once
 
 ```bash
@@ -52,7 +54,7 @@ curl -X POST https://api.webresourceledger.com/v1/sites/example.com/check \
 { "site": "example.com", "mode": "check", "status": "queued", "maxCaptures": 300 }
 ```
 
-The check starts within about a minute. It reads the sitemap and captures the pages your account has no capture of yet. `maxCaptures` is the most pages this one check captures, 1,000 at most: set it to the number of pages in your sitemap. Without it the check captures up to `maxCapturesPerCheck` pages (100 by default), and the daily check records the next 100 each day. WRL makes the captures at your account's rate limit, 10 a minute by default, so 300 pages take about half an hour.
+The check starts within about a minute. If the first daily check from step 1 has run by then, it starts 5 minutes after that check and captures the pages it left. It reads the sitemap and captures the pages your account has no capture of yet. `maxCaptures` is the most pages this one check captures, 1,000 at most: set it to the number of pages in your sitemap. Without it the check captures up to `maxCapturesPerCheck` pages (100 by default), and the daily check records the next 100 each day. WRL makes the captures at your account's rate limit, 10 a minute by default, so 300 pages take about half an hour.
 
 `GET /v1/sites/example.com` shows what the check did under `settings.lastCheck`: how many pages it read from the sitemap, how many were new, how many captures it started and which pages it left out.
 
@@ -75,7 +77,7 @@ Some changes come without a publish, such as a plugin update or a colleague's ed
 
 ### 4. When someone asks
 
-Under **Sites**, open the site and select the page: its history lists the versions with the times they were first and last seen. Enter the day in **What did this page say on** and WRL names the last capture by the end of that day and the first one after it, and says whether both show the same text. Send their verification links. **Download history (CSV)** gives the full list with a verification link per capture, for a lawyer or an auditor.
+Under **Sites**, open the site and select the page: its history lists the versions with the times they were first and last seen. Enter the day in **What did this page say on**, and a time in UTC if you know it. WRL names the last capture by the end of that day (or by that time) and the first one after it, and says whether both show the same text. Send their verification links. **Download history (CSV)** gives the full list with a verification link per capture, for a lawyer or an auditor.
 
 With the API:
 

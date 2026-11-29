@@ -160,7 +160,7 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 | What | Default per tenant |
 |---|---|
 | Captures (each URL in a batch counts) | 10 a minute |
-| Sitemap reads (`POST /v1/sitemap`) | 10 a minute |
+| Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 

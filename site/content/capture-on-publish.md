@@ -9,14 +9,14 @@ description: Have WRL capture the pages of your website when you publish or depl
 If you own a website, WRL can keep a signed record of it: each page captured when it is published or updated, so you can show what it said on a given day. You set up a [site](/sites/) once; after that, three things start captures:
 
 - **The publish hook**: a secret URL your deploy platform, CMS or workflow calls after a change.
-- **The daily check**: once a day WRL reads your sitemap and captures the pages it has no capture of yet, and the pages whose last-modified date is later than their latest capture. The first daily check runs within a few minutes of turning it on, and captures up to the cap per check.
+- **The daily check**: once a day WRL reads your sitemap and captures the pages it has no capture of yet, and the pages whose last-modified date is later than their latest capture. A daily check runs once the site's last check is 24 hours old, so the first one runs within a few minutes of turning it on, unless the site was checked in the last 24 hours. It captures up to `maxCapturesPerCheck` pages.
 - **The API or MCP**: `POST /v1/sites/{host}/check` or the `check_site` tool, for scripts and agents.
 
 Each capture counts against your quota like any other and is signed and verifiable the same way.
 
 ## Set up a site
 
-In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. When every page is captured already, it offers Turn on the daily check instead, which captures nothing at once. For a site that is set up already, it says how (daily check, hook, cap per check) and links to the site's page instead of offering a first run. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check the sitemap now button.
+In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. When every page is captured already, it offers Turn on the daily check instead. That starts no first run, but the first daily check runs within a few minutes and captures the pages whose `<lastmod>` is later than their latest capture. For a site that is set up already, it says how (daily check, hook, cap per check) and links to the site's page instead of offering a first run. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check the sitemap now button.
 
 With the API:
 
@@ -69,7 +69,7 @@ curl -X POST "$WRL_HOOK_URL"
 { "site": "example.com", "mode": "check", "status": "queued" }
 ```
 
-A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keeps the URLs on your host, and captures the pages your account has no capture of yet, then the pages whose `<lastmod>` is later than their latest capture, most recently changed first, up to `maxCapturesPerCheck`. The cron that runs checks starts within about a minute. A site gets at most one check every 5 minutes: ten deploys in a row cost one or two checks, and the next check covers the calls in between.
+A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keeps the URLs on your host, and captures the pages your account has no capture of yet, then the pages whose `<lastmod>` is later than their latest capture, most recently changed first, up to `maxCapturesPerCheck`. A check starts within about a minute of the call. A site gets at most one check every 5 minutes, so a call that comes sooner after the last check waits until then: ten deploys in a row cost one or two checks, and the next check covers the calls in between.
 
 A [webhook](/webhooks/#site-check-complete) for `site.check_complete` tells you the result of each check.
 
