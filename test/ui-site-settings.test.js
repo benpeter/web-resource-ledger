@@ -113,7 +113,7 @@ describe('sites_keptCurrent', () => {
 describe('sites_checkSummary', () => {
   it('sums up a check', () => {
     expect(checkSummary({ pagesRead: 7, newPages: 6, captured: 3, leftOutCount: 3, maxCaptures: 3 }, true))
-      .toBe('7 pages in the sitemap, 6 without a capture, 3 captured, 3 left for the next check.');
+      .toBe('7 pages in the sitemap, 6 without a capture, 3 captures started, 3 left for the next check.');
     expect(checkSummary({ pagesRead: 7, newPages: 0, captured: 0, leftOutCount: 0 }))
       .toBe('7 pages in the sitemap, all of them captured before.');
   });

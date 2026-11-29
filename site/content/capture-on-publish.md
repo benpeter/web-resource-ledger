@@ -9,14 +9,14 @@ description: Have WRL capture the pages of your website when you publish or depl
 If you own a website, WRL can keep a signed record of it: each page captured when it is published or updated, so you can show what it said on a given day. You set up a [site](/sites/) once; after that, three things start captures:
 
 - **The publish hook**: a secret URL your deploy platform, CMS or workflow calls after a change.
-- **The daily check**: once a day WRL reads your sitemap and captures the pages it has no capture of yet, and the pages whose last-modified date is later than their latest capture.
+- **The daily check**: once a day WRL reads your sitemap and captures the pages it has no capture of yet, and the pages whose last-modified date is later than their latest capture. The first daily check runs within a few minutes of turning it on, and captures up to the cap per check.
 - **The API or MCP**: `POST /v1/sites/{host}/check` or the `check_site` tool, for scripts and agents.
 
 Each capture counts against your quota like any other and is signed and verifiable the same way.
 
 ## Set up a site
 
-In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check the sitemap now button.
+In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. When every page is captured already, it offers Turn on the daily check instead, which captures nothing at once. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check the sitemap now button.
 
 With the API:
 

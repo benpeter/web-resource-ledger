@@ -21,7 +21,7 @@ const stateLabel = evalFromSource(SITES_JS, 'sites_stateLabel');
 describe('sites_checkSummary with changed pages', () => {
   it('names new and changed pages', () => {
     expect(checkSummary({ pagesRead: 7, newPages: 1, changedPages: 2, captured: 3, leftOutCount: 0, withLastmod: 7 }))
-      .toBe('7 pages in the sitemap, 1 without a capture, 2 changed since their last capture, 3 captured.');
+      .toBe('7 pages in the sitemap, 1 without a capture, 2 changed since their last capture, 3 captures started.');
     expect(checkSummary({ pagesRead: 7, newPages: 0, changedPages: 0, captured: 0, leftOutCount: 0, withLastmod: 7 }))
       .toBe('7 pages in the sitemap, all of them captured before.');
   });
@@ -33,7 +33,7 @@ describe('sites_checkSummary with changed pages', () => {
 
   it('says when the sitemap seems to stamp all pages', () => {
     expect(checkSummary({ pagesRead: 6, newPages: 0, changedPages: 6, captured: 2, leftOutCount: 4, withLastmod: 6, allStamped: true }, true))
-      .toBe('6 pages in the sitemap, 6 changed since their last capture, 2 captured, 4 left for the next check. The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.');
+      .toBe('6 pages in the sitemap, 6 changed since their last capture, 2 captures started, 4 left for the next check. The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.');
   });
 });
 
