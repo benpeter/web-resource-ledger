@@ -27,6 +27,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 - Add a site no longer answers "The sitemap lists 0 pages" when the sitemap's pages are on another host name: it says so and offers that name. It also says that it turns on the daily check, and the last check line gives the reason pages were left out.
 - Compare no longer times out on large pages: the HTML comparison of two captures over 200 KB goes line by line (milliseconds instead of over a minute for two 1.5 MB pages) and cuts lines at 2,000 characters, and the dashboard shows the text, screenshots and headers first and loads the HTML on its own.
+- The Sites views name the home page "/ (home page)" instead of a 4 px "/" link, say only what will happen after a capture or a check starts, and wrap long addresses in the headings of a page history and of Compare.
 - A plain-text publish hook body such as `status: done` now asks for a check instead of being rejected; only lines that start with `/`, `http://` or `https://` count as page addresses.
 - On a site page, screen readers now hear the same counts as the header (pages in the sitemap, captured, needing attention) instead of the number of captured pages alone.
 - The `check_site` MCP tool says a check starts within about a minute, as the API and dashboard do, instead of within a few minutes.
