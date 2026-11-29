@@ -90,6 +90,7 @@ The state comes from the latest capture of the page, of any status:
 | `partial` | The latest capture is a partial render |
 | `quarantined` | The URL was flagged as unsafe |
 | `not_captured` | Dashboard only: the last site check listed the page in the sitemap and left it for a later check |
+| `out_of_date` | Dashboard only: the page's `<lastmod>` in the sitemap is later than its latest capture, and the last check left it for a later one |
 
 `failed`, `error_status` and `partial` together are the pages that need attention.
 

@@ -364,7 +364,7 @@ Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.00
 
 #### `check_site`
 
-Capture pages of one of your sites now, or ask WRL to check its sitemap and capture the pages that have no capture yet. Tell your agent to call it after a deploy. See [Capture on Publish](/capture-on-publish/).
+Capture pages of one of your sites now, or ask WRL to check its sitemap and capture the pages that have no capture yet or whose last-modified date is later than their latest capture. Tell your agent to call it after a deploy. See [Capture on Publish](/capture-on-publish/).
 
 **Requires:** `capture` scope
 

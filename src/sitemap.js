@@ -41,7 +41,35 @@ export function parseSitemap(xml) {
     const value = m[1] !== undefined ? m[1] : decodeXml(m[2]);
     if (value.trim()) locs.push(value.trim());
   }
-  return { type, locs };
+  const entries = [];
+  const urlRe = /<url>([\s\S]*?)<\/url>/gi;
+  while ((m = urlRe.exec(xml)) !== null) {
+    const block = m[1];
+    const loc = /<loc>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?))\s*<\/loc>/i.exec(block);
+    if (!loc) continue;
+    const value = (loc[1] !== undefined ? loc[1] : decodeXml(loc[2])).trim();
+    if (!value) continue;
+    const lm = /<lastmod>\s*([^<]*?)\s*<\/lastmod>/i.exec(block);
+    entries.push({ loc: value, lastmod: lm ? parseLastmod(lm[1]) : null });
+  }
+  return { type, locs, entries };
+}
+
+const LASTMOD_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const LASTMOD_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * A sitemap <lastmod> (W3C datetime) as an ISO time in UTC, or null. A date
+ * without a time counts from the start of that day in UTC.
+ */
+export function parseLastmod(raw) {
+  const s = String(raw ?? '').trim();
+  let iso = null;
+  if (LASTMOD_DATE.test(s)) iso = `${s}T00:00:00Z`;
+  else if (LASTMOD_TIME.test(s)) iso = s;
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
 
 function httpUrl(value) {
@@ -131,17 +159,25 @@ export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrl
   }
 
   const urls = [];
+  const lastmod = {};
   const seen = new Set();
   let total = 0;
   let sitemapsRead = 1;
   let unread = 0;
 
-  const add = (loc) => {
+  const add = (loc, mod = null) => {
     const u = httpUrl(loc);
     if (!u || seen.has(u)) return;
     seen.add(u);
     total++;
-    if (urls.length < maxUrls) urls.push(u);
+    if (urls.length < maxUrls) {
+      urls.push(u);
+      if (mod) lastmod[u] = mod;
+    }
+  };
+  const addAll = (p) => {
+    const mods = new Map(p.entries.map((e) => [e.loc, e.lastmod]));
+    for (const loc of p.locs) add(loc, mods.get(loc) ?? null);
   };
 
   if (parsed.type === 'index') {
@@ -150,11 +186,11 @@ export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrl
       const res = await fetchChecked(child, opts);
       sitemapsRead++;
       if (!res.ok) { unread++; continue; }
-      for (const loc of parseSitemap(res.text).locs) add(loc);
+      addAll(parseSitemap(res.text));
     }
   } else {
-    for (const loc of parsed.locs) add(loc);
+    addAll(parsed);
   }
 
-  return { ok: true, urls, total, truncated: total > urls.length || unread > 0, sitemapsRead };
+  return { ok: true, urls, lastmod, total, truncated: total > urls.length || unread > 0, sitemapsRead };
 }

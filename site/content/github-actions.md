@@ -108,7 +108,7 @@ The docs of Netlify and Cloudflare Pages describe commit statuses and check runs
 
 ## Send the pages that changed
 
-A check finds new pages. For a page you edited, the call has to name it. In a site built from files, `git diff` lists the files a push changed, and one `sed` line turns file names into page paths:
+A check finds an edited page only when the sitemap's `<lastmod>` for it changes, and many generated sitemaps leave that date out or give every page the time of the build. Naming the pages in the call is exact. In a site built from files, `git diff` lists the files a push changed, and one `sed` line turns file names into page paths:
 
 {% raw %}
 ```yaml

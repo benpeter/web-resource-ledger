@@ -9,7 +9,7 @@ description: Have WRL capture the pages of your website when you publish or depl
 If you own a website, WRL can keep a signed record of it: each page captured when it is published or updated, so you can show what it said on a given day. You set up a [site](/sites/) once; after that, three things start captures:
 
 - **The publish hook**: a secret URL your deploy platform, CMS or workflow calls after a change.
-- **The daily check**: once a day WRL reads your sitemap and captures the pages it has no capture of yet.
+- **The daily check**: once a day WRL reads your sitemap and captures the pages it has no capture of yet, and the pages whose last-modified date is later than their latest capture.
 - **The API or MCP**: `POST /v1/sites/{host}/check` or the `check_site` tool, for scripts and agents.
 
 Each capture counts against your quota like any other and is signed and verifiable the same way.
@@ -69,9 +69,9 @@ curl -X POST "$WRL_HOOK_URL"
 { "site": "example.com", "mode": "check", "status": "queued" }
 ```
 
-A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keeps the URLs on your host, and captures the pages your account has no capture of yet, up to `maxCapturesPerCheck`. The cron that runs checks starts within about a minute. A site gets at most one check every 5 minutes: ten deploys in a row cost one or two checks, and the next check covers the calls in between.
+A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keeps the URLs on your host, and captures the pages your account has no capture of yet, then the pages whose `<lastmod>` is later than their latest capture, most recently changed first, up to `maxCapturesPerCheck`. The cron that runs checks starts within about a minute. A site gets at most one check every 5 minutes: ten deploys in a row cost one or two checks, and the next check covers the calls in between.
 
-A check finds new pages, not edited ones. To record an edited page, name it in the call.
+A check finds an edited page only through its `<lastmod>`. A date without a time counts from the start of that day in UTC, so an edit made later on the day of a capture waits for the next date. When your sitemap has no `<lastmod>`, or stamps every page with the time of the build, name the edited pages in the call instead. `GET /v1/sites/{host}` shows what the last check found under `settings.lastCheck`: `newPages`, `changedPages`, `withLastmod` (pages with a date) and `allStamped` (more pages changed at once than one check takes, and more than half of them).
 
 ## Call it with URLs
 

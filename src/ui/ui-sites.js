@@ -75,6 +75,7 @@ function sites_stateLabel(p) {
     case 'partial': return { text: 'Partial', cls: 'badge--skip' };
     case 'quarantined': return { text: 'Quarantined', cls: 'badge--fail' };
     case 'not_captured': return { text: 'Not captured', cls: 'badge--skip' };
+    case 'out_of_date': return { text: 'Out of date', cls: 'badge--skip' };
     default: return { text: 'On record', cls: 'badge--pass' };
   }
 }
@@ -207,9 +208,34 @@ function sites_checkSummary(lc) {
   if (!lc) return '';
   if (lc.error) return 'The sitemap could not be read: ' + lc.error;
   var head = sites_count(lc.pagesRead || 0, 'page') + ' in the sitemap';
-  if (!lc.newPages) return head + ', all of them captured before.';
-  return head + ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture, ' + (lc.captured || 0).toLocaleString('en-US') + ' captured' +
-    (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + ' left for the next check' : '') + '.';
+  var line;
+  if (!lc.newPages && !lc.changedPages) {
+    line = head + ', all of them captured before.';
+  } else {
+    line = head +
+      (lc.newPages ? ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture' : '') +
+      (lc.changedPages ? ', ' + lc.changedPages.toLocaleString('en-US') + ' changed since their last capture' : '') +
+      ', ' + (lc.captured || 0).toLocaleString('en-US') + ' captured' +
+      (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + ' left for the next check' : '') + '.';
+  }
+  if (lc.withLastmod === 0 && lc.pagesRead) line += ' The sitemap has no last-modified dates, so a check finds new pages but not edited ones.';
+  if (lc.allStamped) line += ' The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.';
+  return line;
+}
+
+// Pages on record that the last check left for later: their sitemap lastmod
+// is newer than their latest capture (sites PR 9).
+function sites_markOutOfDate(pages, lastCheck) {
+  if (!lastCheck || !Array.isArray(lastCheck.leftOut)) return pages;
+  var left = {};
+  lastCheck.leftOut.forEach(function(x) { left[x.url] = true; });
+  return pages.map(function(p) {
+    if (p.state !== 'on_record' || !left[p.url]) return p;
+    var q = {};
+    for (var k in p) q[k] = p[k];
+    q.state = 'out_of_date';
+    return q;
+  });
 }
 
 // Page history (sites PR 8)
@@ -677,7 +703,7 @@ function mountSite(host) {
     }
     sites_renderSummary(result[0]);
     sites_renderCurrent(result[0].settings);
-    _sitesPages = result[1].data || [];
+    _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
     var missing = sites_notCapturedPages(result[0].settings && result[0].settings.lastCheck, _sitesPages, host);
     if (missing.length > 0) {
       _sitesPages = _sitesPages.concat(missing).sort(function(a, b) { return a.url < b.url ? -1 : (a.url > b.url ? 1 : 0); });
@@ -740,7 +766,7 @@ function sites_requestCheck(host, btn, statusEl) {
       sites_announce(statusEl.textContent);
       return;
     }
-    statusEl.textContent = 'Check started. WRL reads the sitemap within the next minutes and captures pages that have no capture yet. Reload the page to see the result.';
+    statusEl.textContent = 'Check started. WRL reads the sitemap within the next minutes and captures pages that have no capture yet or changed since. Reload the page to see the result.';
     sites_announce('Check started.');
   }).catch(function() {
     btn.disabled = false;
@@ -968,7 +994,7 @@ function sites_buildSettings(host, settings) {
   daily.checked = Boolean(s.dailyCheck);
   var dailyLabel = document.createElement('label');
   dailyLabel.htmlFor = 'site-daily';
-  dailyLabel.textContent = ' Check the sitemap once a day and capture pages that have no capture yet';
+  dailyLabel.textContent = ' Check the sitemap once a day and capture pages that are new or have a later last-modified date';
   dailyRow.appendChild(daily);
   dailyRow.appendChild(dailyLabel);
   form.appendChild(dailyRow);
