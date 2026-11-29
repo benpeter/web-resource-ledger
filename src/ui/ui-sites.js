@@ -194,6 +194,17 @@ function sites_costLine(n, usage) {
     : head + ' The free captures of this month are used up. With a payment method they cost ' + cost + '.';
 }
 
+// Add a site's quote from POST /v1/sites/{host}/sitemap (sites PR 32): the
+// sitemap read as a check reads it; the first run captures the new pages.
+function sites_sitemapLead(data, usage) {
+  var already = data.pages - data.newPages;
+  var cut = data.truncated ? ' A check reads the first 5,000 URLs.' : '';
+  if (data.pages > 0 && data.newPages === 0) return 'The sitemap lists ' + sites_count(data.pages, 'page') + ', all of them captured already.' + cut;
+  return 'The sitemap lists ' + sites_count(data.pages, 'page') +
+    (already > 0 ? ', ' + already.toLocaleString('en-US') + ' already captured' : '') +
+    '. To capture: ' + sites_costLine(data.newPages, usage) + cut;
+}
+
 var SITES_MAX_CAPTURES_PER_CHECK = 1000;
 
 // How many pages the first run of Add a site captures, and the button text.
@@ -1197,22 +1208,22 @@ function sites_addSiteForm(addHost) {
     readBtn.disabled = true;
     status.textContent = 'Reading ' + sitemapUrl + '\\u2026';
     Promise.all([
-      sites_send('/v1/sitemap', 'POST', { url: sitemapUrl }),
+      sites_send('/v1/sites/' + encodeURIComponent(host) + '/sitemap', 'POST', { sitemapUrl: sitemapUrl }),
       apiFetch('/v1/account/usage').then(function(res) { return res && res.ok ? res.json() : null; }).catch(function() { return null; }),
     ]).then(function(results) {
       readBtn.disabled = false;
       var r = results[0];
       if (!r.res) return;
-      if (!r.res.ok || !r.data || !Array.isArray(r.data.urls)) {
+      if (!r.res.ok || !r.data || typeof r.data.pages !== 'number') {
         status.textContent = 'WRL could not read a sitemap at ' + sitemapUrl + ': ' + sites_problem(r.res, r.data, 'no sitemap') + ' Enter the sitemap\\u2019s address and try again.';
         sitemapField.row.hidden = false;
         sitemapField.input.value = sitemapUrl;
         return;
       }
-      var total = r.data.total || r.data.urls.length;
+      var total = r.data.newPages;
       var run = sites_firstRun(total, results[1]);
-      status.textContent = 'The sitemap lists ' + sites_costLine(total, results[1]) +
-        (total > 5000 ? ' A check reads the first 5,000.' : '');
+      status.textContent = sites_sitemapLead(r.data, results[1]);
+      if (total === 0) return;
       if (!run.label) {
         status.textContent += ' Add a payment method under Billing to capture them.';
         return;

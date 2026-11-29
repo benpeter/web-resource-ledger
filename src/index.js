@@ -3,7 +3,7 @@ import { verifyApiKey, verifyAdminKey } from './auth.js';
 import { validateUrl } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
-  handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteHook, handleSiteHookMethodNotAllowed,
+  handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteSitemap, handleSiteHook, handleSiteHookMethodNotAllowed,
   handleCreateSiteOwnership, handleCheckSiteOwnership, handleDeleteSiteOwnership,
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
@@ -146,6 +146,7 @@ const routes = [
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/hook$/, handleCreateSiteHook],
   ['DELETE', /^\/v1\/sites\/([^/]{1,260})\/hook$/, handleDeleteSiteHook],
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/check$/, handleSiteCheck],
+  ['POST',   /^\/v1\/sites\/([^/]{1,260})\/sitemap$/, handleSiteSitemap],
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/ownership$/, handleCreateSiteOwnership],
   ['DELETE', /^\/v1\/sites\/([^/]{1,260})\/ownership$/, handleDeleteSiteOwnership],
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/ownership\/check$/, handleCheckSiteOwnership],

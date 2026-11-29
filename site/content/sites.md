@@ -140,6 +140,19 @@ curl https://api.webresourceledger.com/v1/sites \
 
 `keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages.
 
+Before you set a site up, count the pages its sitemap lists, the way a check reads it (up to 50 child sitemaps and 5,000 URLs, only this host). It captures nothing and creates no settings:
+
+```bash
+curl -X POST https://api.webresourceledger.com/v1/sites/example.com/sitemap \
+  -H "Authorization: Bearer $WRL_API_KEY"
+```
+
+```json
+{ "host": "example.com", "sitemapUrl": "https://example.com/sitemap.xml", "pages": 312, "newPages": 298, "withLastmod": 312, "otherHosts": 0, "truncated": false }
+```
+
+`newPages` are the pages your account has no capture of, which a first run captures. Send `{"sitemapUrl": "..."}` for another sitemap; without it WRL reads the site's sitemap from its settings, else `/sitemap.xml`. It counts toward the 10 sitemap reads a minute of `POST /v1/sitemap`.
+
 `GET /v1/sites/example.com` gives the totals of one site and the number of pages per state. List the pages of a site in URL order:
 
 ```bash

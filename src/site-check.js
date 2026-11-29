@@ -231,6 +231,38 @@ export async function capturePages(env, ctx, { tenantId, host, urls, source, del
 }
 
 /**
+ * Reads a site's sitemap the way a check does (50 child sitemaps, 5,000 URLs,
+ * only the site's host) and counts its pages, without capturing anything or
+ * creating settings (sites PR 32). Add a site quotes its first run from it.
+ *
+ * @returns {Promise<{ ok: true, body: object } | { ok: false, status: number, detail: string }>}
+ */
+export async function previewSiteSitemap(env, tenantId, host, sitemapUrl, deps = {}) {
+  const read = await readSitemap(sitemapUrl, {
+    fetchImpl: deps.fetchImpl,
+    resolvers: deps.resolvers,
+    maxUrls: MAX_CHECK_SITEMAP_URLS,
+    maxChildSitemaps: MAX_CHECK_CHILD_SITEMAPS,
+  });
+  if (!read.ok) return { ok: false, status: read.status, detail: read.detail };
+  const onSite = read.urls.filter((u) => hostOf(u) === host);
+  const lastmod = read.lastmod ?? {};
+  const latest = await listLatestCaptureTimes(env.DB, tenantId, host);
+  return {
+    ok: true,
+    body: {
+      host,
+      sitemapUrl,
+      pages: onSite.length,
+      newPages: onSite.filter((u) => !latest.has(u)).length,
+      withLastmod: onSite.filter((u) => lastmod[u]).length,
+      otherHosts: read.urls.length - onSite.length,
+      truncated: Boolean(read.truncated),
+    },
+  };
+}
+
+/**
  * Runs one check of a site: reads the sitemap, captures the pages of the site
  * without a capture yet and those changed since (by <lastmod>), up to the cap,
  * and stores the result on the site.

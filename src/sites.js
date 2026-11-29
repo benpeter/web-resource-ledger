@@ -21,9 +21,10 @@ import {
 } from './ownership.js';
 import { rateLimitCounter } from './kv.js';
 import {
-  parseHookBody, capturePages, hashHookToken, newHookToken,
+  parseHookBody, capturePages, hashHookToken, newHookToken, previewSiteSitemap,
   MAX_SITES_WITH_SETTINGS, MAX_HOOK_BODY_BYTES, HOOK_CALLS_PER_HOUR,
 } from './site-check.js';
+import { RATE_LIMITS } from './rate-limits.js';
 import { hostOf, parseHost } from './host.js';
 
 export { hostOf, parseHost };
@@ -326,6 +327,46 @@ export async function handleSiteCheck(request, env, ctx, match) {
   if (out.error) return problemResponse(out.status, out.error);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.check_request', tenantId: auth.tenantId, host, mode: out.body.mode, authMethod: auth.authMethod, responseStatus: out.status }) ?? Promise.resolve());
   return jsonResponse(out.body, out.status);
+}
+
+/**
+ * POST /v1/sites/{host}/sitemap (sites PR 32): the site's sitemap read as a
+ * check reads it, counted; captures nothing and creates no settings. Body:
+ * optional {"sitemapUrl": "..."}, else the site's sitemap or /sitemap.xml.
+ * Shares the per-minute limit of POST /v1/sitemap.
+ */
+export async function handleSiteSitemap(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const text = await readBodyCapped(request, 4096);
+  if (text === null) return problemResponse(413, 'The body is larger than 4 KB.');
+  let sitemapUrl = null;
+  if (text.trim()) {
+    let body;
+    try { body = JSON.parse(text); } catch { return problemResponse(400, 'The body must be JSON, such as {"sitemapUrl": "https://example.com/sitemap.xml"}.'); }
+    if (body && body.sitemapUrl !== undefined) {
+      if (typeof body.sitemapUrl !== 'string' || !/^https?:\/\//i.test(body.sitemapUrl.trim())) {
+        return problemResponse(400, "Field 'sitemapUrl' must be an http or https URL.");
+      }
+      sitemapUrl = body.sitemapUrl.trim();
+    }
+  }
+  if (!sitemapUrl) {
+    const site = await getSiteSettings(env.DB, auth.tenantId, host);
+    sitemapUrl = site?.sitemapUrl ?? `https://${host}/sitemap.xml`;
+  }
+  const { limit, period } = RATE_LIMITS.sitemap;
+  const counter = await rateLimitCounter(env.KV, auth.tenantId, 'sitemap', limit, period, 1);
+  if (counter.writePromise) ctx.waitUntil(counter.writePromise);
+  if (counter.exceeded) {
+    return problemResponse(429, `Sitemap rate limit exceeded (${limit} per minute).`, { 'Retry-After': String(counter.resetIn || period) });
+  }
+  const out = await previewSiteSitemap(env, auth.tenantId, host, sitemapUrl);
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.sitemap_preview', tenantId: auth.tenantId, host, ok: out.ok, pages: out.body?.pages, authMethod: auth.authMethod, responseStatus: out.ok ? 200 : out.status }) ?? Promise.resolve());
+  if (!out.ok) return problemResponse(out.status, out.detail);
+  return jsonResponse(out.body);
 }
 
 /** POST /v1/sites/{host}/ownership: the host's ownership token, created once (sites PR 14). */

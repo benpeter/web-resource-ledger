@@ -114,6 +114,7 @@ const EXCLUDED_OPERATIONS = {
   checkSiteOwnership: 'settings concern (run once after the token is online; rechecks are automatic)',
   deleteSiteOwnership: 'settings concern (set up once in the dashboard or API)',
   callSiteHook: 'called by deploy platforms and CMSes with its secret URL; agents use check_site',
+  previewSiteSitemap: 'dashboard helper for Add a site; agents use read_sitemap',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {
