@@ -1329,8 +1329,10 @@ components:
             withLastmod (pages with a lastmod), newPages, changedPages (lastmod
             later than the latest capture), allStamped (more pages changed than
             one check takes, and more than half of them), captured, leftOut
-            (with reasons, up to 100), leftOutCount, rejected, or error when
-            the sitemap couldn't be read.
+            (with reasons, up to 100), leftOutCount, rejected,
+            notInSitemap (pages on record that the sitemap doesn't list, up to
+            100) and notInSitemapCount (both null when the sitemap was cut
+            off), or error when the sitemap couldn't be read.
 
     SiteOwnership:
       type: object

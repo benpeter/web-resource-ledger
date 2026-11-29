@@ -105,6 +105,7 @@ function sites_filterPages(pages, filter, query, host) {
     if (filter === 'attention' && !SITES_ATTENTION[p.state]) return false;
     if (filter === 'changed' && !(p.versions > 1)) return false;
     if (filter === 'notcaptured' && p.state !== 'not_captured') return false;
+    if (filter === 'notinsitemap' && !p.notInSitemap) return false;
     if (q && (p.path || '').toLowerCase().indexOf(q) === -1) return false;
     return true;
   });
@@ -292,6 +293,26 @@ function sites_markOutOfDate(pages, lastCheck) {
     q.state = 'out_of_date';
     return q;
   });
+}
+
+// Pages on record that the last check's sitemap didn't list (sites PR 36),
+// from lastCheck.notInSitemap (up to 100).
+function sites_markNotInSitemap(pages, lastCheck) {
+  if (!lastCheck || !Array.isArray(lastCheck.notInSitemap) || lastCheck.notInSitemap.length === 0) return pages;
+  var gone = {};
+  lastCheck.notInSitemap.forEach(function(u) { gone[u] = true; });
+  return pages.map(function(p) {
+    if (!gone[p.url]) return p;
+    var q = {};
+    for (var k in p) q[k] = p[k];
+    q.notInSitemap = true;
+    return q;
+  });
+}
+
+function sites_notInSitemapLabel(shown, lc) {
+  var more = lc && Array.isArray(lc.notInSitemap) && lc.notInSitemapCount > lc.notInSitemap.length;
+  return 'Not in the sitemap (' + shown + (more ? '+' : '') + ')';
 }
 
 // Page history (sites PR 8)
@@ -720,14 +741,14 @@ function renderSite(host) {
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', 'Show');
   group.className = 'sites-filters';
-  [['all', 'All pages'], ['attention', 'Needs attention'], ['changed', 'Changed'], ['notcaptured', 'Not captured']].forEach(function(f) {
+  [['all', 'All pages'], ['attention', 'Needs attention'], ['changed', 'Changed'], ['notcaptured', 'Not captured'], ['notinsitemap', 'Not in the sitemap']].forEach(function(f) {
     var b = document.createElement('button');
     b.type = 'button';
     b.className = 'btn btn--ghost btn--sm sites-filter';
     b.dataset.filter = f[0];
     b.setAttribute('aria-pressed', f[0] === 'all' ? 'true' : 'false');
     b.textContent = f[1];
-    if (f[0] === 'notcaptured') b.hidden = true;
+    if (f[0] === 'notcaptured' || f[0] === 'notinsitemap') b.hidden = true;
     b.addEventListener('click', function() {
       _sitesFilter = f[0];
       var all = group.querySelectorAll('button');
@@ -867,6 +888,7 @@ function sites_pageRow(p, showFullPath) {
     meta.appendChild(document.createTextNode(' \\u00b7 last capture '));
     meta.appendChild(sites_timeEl(p.lastCaptureAt));
   }
+  if (p.notInSitemap) meta.appendChild(document.createTextNode(' \\u00b7 ' + 'not in the sitemap'));
   li.appendChild(meta);
   var action = sites_pageAction(p);
   if (action) {
@@ -1025,6 +1047,13 @@ function mountSite(host, tries) {
     sites_applyCheckControls(result[0].settings, host);
     sites_pollWhileQueued(host, result[0].settings, tries || 0);
     _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
+    var lcNis = result[0].settings && result[0].settings.lastCheck;
+    _sitesPages = sites_markNotInSitemap(_sitesPages, lcNis);
+    var nisShown = _sitesPages.filter(function(p) { return p.notInSitemap; }).length;
+    if (nisShown > 0) {
+      var nisBtn = document.querySelector('.sites-filter[data-filter="notinsitemap"]');
+      if (nisBtn) { nisBtn.hidden = false; nisBtn.textContent = sites_notInSitemapLabel(nisShown, lcNis); }
+    }
     var missing = sites_notCapturedPages(result[0].settings && result[0].settings.lastCheck, _sitesPages, host);
     if (missing.length > 0) {
       _sitesPages = _sitesPages.concat(missing).sort(function(a, b) { return a.url < b.url ? -1 : (a.url > b.url ? 1 : 0); });

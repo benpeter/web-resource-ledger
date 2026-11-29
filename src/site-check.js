@@ -306,6 +306,10 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     .filter((u) => latest.has(u) && lastmod[u] && lastmod[u] > latest.get(u))
     .sort((a, b) => (lastmod[a] < lastmod[b] ? 1 : lastmod[a] > lastmod[b] ? -1 : 0));
   const wanted = [...fresh, ...changed];
+  // Pages on record the sitemap doesn't list (sites PR 36): removed, renamed
+  // or captured by hand. Unknown when the sitemap was cut off.
+  const listed = new Set(onSite);
+  const notInSitemap = read.truncated ? null : [...latest.keys()].filter((u) => !listed.has(u)).sort();
   // A cap set for this one check (sites PR 17) wins over the site's cap.
   const cap = site.checkRequestMax ?? site.maxCapturesPerCheck;
   const job = await capturePages(env, ctx, {
@@ -332,6 +336,8 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     ].slice(0, 100),
     leftOutCount: job.leftOut.length + Math.max(0, wanted.length - cap),
     rejected: job.rejected.slice(0, 100),
+    notInSitemap: notInSitemap ? notInSitemap.slice(0, 100) : null,
+    notInSitemapCount: notInSitemap ? notInSitemap.length : null,
   });
   await recordSiteCheck(env.DB, site.tenantId, site.host, at, result, site.checkRequestMax ?? null);
   // A check with its own cap is a first run: report on it when it is done (sites PR 19).

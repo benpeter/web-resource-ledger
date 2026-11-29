@@ -10,6 +10,10 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ## [Unreleased]
 
+### Added
+
+- A site check records the pages on record that the sitemap doesn't list (`lastCheck.notInSitemap`, up to 100, and `notInSitemapCount`); the dashboard notes them on their rows and offers a **Not in the sitemap** filter.
+
 ### Changed
 
 - The dashboard's list and sitemap import under Captures points site owners to Sites, which keeps a site's record current.
