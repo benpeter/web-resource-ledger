@@ -2779,6 +2779,7 @@ function rowToSite(r) {
       ? { createdAt: r.hook_created_at, lastCallAt: r.hook_last_call_at ?? null, lastCall: parseJson(r.hook_last_call) }
       : null,
     checkRequestedAt: r.check_requested_at ?? null,
+    checkRequestMax: r.check_request_max ?? null,
     lastCheckAt: r.last_check_at ?? null,
     lastCheck: parseJson(r.last_check),
     createdAt: r.created_at,
@@ -2853,13 +2854,16 @@ export async function recordSiteHookCall(db, tenantId, host, at, summary) {
 }
 
 /** Asks for a check; keeps an earlier request that no check has served yet. */
-export async function requestSiteCheck(db, tenantId, host, at) {
+export async function requestSiteCheck(db, tenantId, host, at, maxCaptures = null) {
+  // maxCaptures (sites PR 17): a cap for the next check only; a later request
+  // without one leaves an earlier one in place until a check has run.
   await db.prepare(
     `UPDATE sites SET check_requested_at = CASE
        WHEN check_requested_at IS NOT NULL AND (last_check_at IS NULL OR check_requested_at > last_check_at) THEN check_requested_at
-       ELSE ? END
+       ELSE ? END,
+       check_request_max = COALESCE(?, check_request_max)
      WHERE tenant_id = ? AND host = ?`,
-  ).bind(at, tenantId, host).run();
+  ).bind(at, maxCaptures, tenantId, host).run();
 }
 
 /**
@@ -2884,7 +2888,7 @@ export async function recordSiteCheck(db, tenantId, host, at, result) {
   // sitemap_failures counts the checks in a row that could not read the
   // sitemap, for the "Site check problems" email (sites PR 11).
   const row = await db.prepare(
-    `UPDATE sites SET last_check_at = ?, last_check = ?,
+    `UPDATE sites SET last_check_at = ?, last_check = ?, check_request_max = NULL,
        sitemap_failures = CASE WHEN ? THEN sitemap_failures + 1 ELSE 0 END
      WHERE tenant_id = ? AND host = ? RETURNING sitemap_failures`,
   ).bind(at, JSON.stringify(result), result.error ? 1 : 0, tenantId, host).first();

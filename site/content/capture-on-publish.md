@@ -36,7 +36,7 @@ curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
 
 Send only the fields you want to change. `GET /v1/sites/example.com` shows the settings with the result of the last check; `DELETE /v1/sites/example.com` removes them and the hook, and keeps the captures. Your account can have settings for 10 sites.
 
-To record all pages once at the start with the API, ask for a check (below) with a `maxCapturesPerCheck` large enough for the site, or capture them with the [batch API](/batch/).
+To record all pages once at the start with the API, ask for a check with `POST /v1/sites/{host}/check` and the body `{"maxCaptures": 300}` (up to 1,000), or capture them with the [batch API](/batch/). `maxCaptures` applies to that one check; later checks go back to `maxCapturesPerCheck`. Add a site in the dashboard does the same.
 
 ## Create the publish hook
 
@@ -124,7 +124,7 @@ Someone who has the hook URL can start captures of pages on your site, on your a
 
 ## From an API key or an agent
 
-`POST /v1/sites/{host}/check` takes the same bodies as the hook, with an API key with the `capture` scope. The MCP tool `check_site` does the same for AI agents; see [MCP](/mcp/#check_site).
+`POST /v1/sites/{host}/check` takes the same bodies as the hook, with an API key with the `capture` scope. Without URLs it also takes `maxCaptures` (1 to 1,000), the most pages the next check captures; the answer repeats it. The hook ignores `maxCaptures`, so a leaked hook URL can't raise what a check costs. The MCP tool `check_site` does the same for AI agents; see [MCP](/mcp/#check_site).
 
 ## Related
 

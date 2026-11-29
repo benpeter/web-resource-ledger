@@ -40,6 +40,8 @@ import { log } from './log.js';
 
 export const MAX_SITES_WITH_SETTINGS = 10;
 export const MAX_HOOK_URLS = 100;
+/** The most a single check may capture when a call sets maxCaptures, as for maxCapturesPerCheck. */
+export const MAX_CHECK_CAPTURES = 1000;
 export const MAX_HOOK_BODY_BYTES = 256 * 1024;
 export const HOOK_CALLS_PER_HOUR = 60;
 export const MAX_CHECK_SITEMAP_URLS = 5000;
@@ -72,20 +74,29 @@ export function newHookToken() {
  * @param {string} host  The site
  * @returns {{ urls: string[]|null, rejected: Array<{url: string, reason: string}>, error?: string }}
  */
-export function parseHookBody(text, host) {
+export function parseHookBody(text, host, { readMaxCaptures = true } = {}) {
   let list = null;
+  let maxCaptures;
   const trimmed = (text ?? '').trim();
   if (trimmed.startsWith('{')) {
     try {
       const body = JSON.parse(trimmed);
       const named = Array.isArray(body?.urls) ? body.urls : Array.isArray(body?.urlList) ? body.urlList : null;
       if (named) list = named.filter((u) => typeof u === 'string');
+      if (!named && readMaxCaptures && body && 'maxCaptures' in body) maxCaptures = body.maxCaptures;
     } catch {
       list = null;
     }
   } else if (trimmed && !trimmed.startsWith('[') && !trimmed.startsWith('<')) {
     const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (lines.every((l) => l.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(l))) list = lines;
+  }
+  if (list === null && maxCaptures !== undefined) {
+    // sites PR 17: a cap for this one check, e.g. a site's first run.
+    if (!Number.isInteger(maxCaptures) || maxCaptures < 1 || maxCaptures > MAX_CHECK_CAPTURES) {
+      return { urls: null, rejected: [], error: `maxCaptures must be a whole number between 1 and 1,000.` };
+    }
+    return { urls: null, rejected: [], maxCaptures };
   }
   if (list === null) return { urls: null, rejected: [] };
   if (list.length > MAX_HOOK_URLS) return { urls: null, rejected: [], error: `A call can name at most ${MAX_HOOK_URLS} URLs.` };
@@ -260,7 +271,8 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     .filter((u) => latest.has(u) && lastmod[u] && lastmod[u] > latest.get(u))
     .sort((a, b) => (lastmod[a] < lastmod[b] ? 1 : lastmod[a] > lastmod[b] ? -1 : 0));
   const wanted = [...fresh, ...changed];
-  const cap = site.maxCapturesPerCheck;
+  // A cap set for this one check (sites PR 17) wins over the site's cap.
+  const cap = site.checkRequestMax ?? site.maxCapturesPerCheck;
   const job = await capturePages(env, ctx, {
     tenantId: site.tenantId,
     host: site.host,

@@ -242,3 +242,4 @@ software development.
 | [0233-ownership-spec](0233-ownership-spec/) | Sites PR 14: ownership in its own table, `wrlv_` token, states, reasons, DNS fallback, lenient 30-day checks; account deletion removes sites (migration 0026) |
 | [0234-ownership-ui](0234-ownership-ui/) | Sites PR 15: Ownership section on the Settings page of a site; `ownership.unreachableSince` in the API |
 | [0235-ownership-emails](0235-ownership-emails/) | Sites PR 16: emails for a missed 30-day ownership check and an ended verification (migration 0027) |
+| [0236-first-run-cap](0236-first-run-cap/) | Sites PR 17: `maxCaptures` on `POST /v1/sites/{host}/check` for one check; Add a site no longer raises the cap per check (migration 0028) |
