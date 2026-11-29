@@ -71,6 +71,6 @@ describe('Last check line', () => {
     expect(checkSummary({
       pagesRead: 36, newPages: 36, captured: 2, leftOutCount: 34,
       leftOut: [{ url: 'u1', reason: 'over the limit of 2 captures per check' }, { url: 'u2', reason: 'over the limit of 2 captures per check' }],
-    }, false)).toBe('36 pages in the sitemap, 36 without a capture, 2 captured, 34 not captured (over the limit of 2 captures per check).');
+    }, false)).toBe('36 pages in the sitemap, 36 without a capture, 2 captures started, 34 not captured (over the limit of 2 captures per check).');
   });
 });
