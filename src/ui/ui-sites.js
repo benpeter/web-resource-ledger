@@ -220,6 +220,16 @@ function sites_firstRun(total, usage) {
   return { count: count, label: 'Capture the first ' + count.toLocaleString('en-US') };
 }
 
+// What happens to the pages the first run leaves (sites PR 39): Add a site
+// turns the daily check on, and each check captures pages without a capture
+// up to the site's cap (100 for a new site).
+function sites_firstRunNote(total, run, usage) {
+  if (!run || !run.count || run.count >= total) return '';
+  var head = 'The daily check captures the other ' + sites_count(total - run.count, 'page') + ', up to 100 per check';
+  var quota = usage && usage.captures && !usage.hasPaymentMethod && usage.captures.remaining !== null && run.count >= usage.captures.remaining;
+  return head + (quota ? ', once next month\u2019s free captures start or after you add a payment method.' : '.');
+}
+
 function sites_keptCurrent(settings) {
   var hook = Boolean(settings && settings.hook);
   var daily = Boolean(settings && settings.dailyCheck);
@@ -1286,6 +1296,8 @@ function sites_addSiteForm(addHost) {
         status.textContent += ' Add a payment method under Billing to capture them.';
         return;
       }
+      var restNote = sites_firstRunNote(total, run, results[1]);
+      if (restNote) status.textContent += ' ' + restNote;
       plan = { host: host, sitemapUrl: sitemapUrl, count: run.count };
       go.textContent = run.label;
       go.hidden = false;
