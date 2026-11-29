@@ -624,6 +624,7 @@ export function buildPageHistory(rows, origin, at = null) {
       source: captureSource(row),
       renderQuality: row.render_quality ?? null,
       httpStatus: row.http_status ?? null,
+      bundleHash: row.bundle_hash ?? null,
       verifyUrl: `${origin}/v1/verify/${row.id}`,
     };
     if (row.quarantined === 1) capture.quarantined = true;

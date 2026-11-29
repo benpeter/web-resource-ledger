@@ -1263,7 +1263,7 @@ components:
           type: integer
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, source, renderQuality, httpStatus, verifyUrl]
+      required: [id, createdAt, source, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
@@ -1276,6 +1276,12 @@ components:
           type: ['string', 'null']
         httpStatus:
           type: ['integer', 'null']
+        bundleHash:
+          type: ['string', 'null']
+          description: >
+            The capture's `wacz.bundleHash`, the SHA-256 hash of the canonical
+            JSON of its WACZ datapackage.json, in the form "sha256:{hex}".
+            Null for a capture without a bundle.
         verifyUrl:
           type: string
           format: uri

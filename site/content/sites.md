@@ -199,7 +199,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
 
-In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day and names the last capture by the end of that day (UTC), the first one after it, and whether both show the same text. "Download history (CSV)" gives one row per capture with its version, text hash and verification link. "Compare with version 1" opens the two captures side by side, with the text changes first and a link back to the history.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day and names the last capture by the end of that day (UTC), the first one after it, and whether both show the same text. "Download history (CSV)" gives one row per capture with the page URL, its version, text hash, bundle hash and verification link. "Compare with version 1" opens the two captures side by side, with the text changes first and a link back to the history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
@@ -219,7 +219,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:41.000Z", "source": "check", "renderQuality": "full", "httpStatus": 200, "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "createdAt": "2026-11-29T06:00:41.000Z", "source": "check", "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],
@@ -234,7 +234,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
 }
 ```
 
-`at` takes a date (the end of that day in UTC) or an ISO 8601 time with `Z` or an offset, such as `2026-10-05T12:00:00Z`. The history covers the latest 5,000 captures of a page.
+`at` takes a date (the end of that day in UTC) or an ISO 8601 time with `Z` or an offset, such as `2026-10-05T12:00:00Z`. The history covers the latest 5,000 captures of a page. Each capture has its `bundleHash`, the same value as `wacz.bundleHash` of the capture, so each row of the history ties to its signed WACZ file.
 
 To see what changed between two versions, add `?include=text` to the `diffUrl`. The answer then has a `text` section that compares the page text word by word, without markup: a changed price shows as one removed and one added word. In the dashboard, "Compare with version 3" opens the same comparison with a "Text Changes" section.
 

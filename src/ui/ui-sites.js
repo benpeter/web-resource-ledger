@@ -387,12 +387,12 @@ function sites_historyCsv(h) {
   var rows = [];
   (h.versions || []).forEach(function(v) {
     (v.captures || []).forEach(function(c) {
-      rows.push([c.createdAt, c.id, v.number, c.source, v.textHash || '', c.verifyUrl]);
+      rows.push([c.createdAt, c.id, h.url || '', v.number, c.source, v.textHash || '', c.bundleHash || '', c.verifyUrl]);
     });
   });
   rows.sort(function(a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['captured_at,capture_id,version,source,text_hash,verify_url'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
+  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,verify_url'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
 // One row per page of the site, in URL order: the list for an audit of the
