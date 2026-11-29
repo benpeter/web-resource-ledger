@@ -140,6 +140,8 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `update_schedule` | Rename, retarget, reschedule, pause or resume a schedule | `capture` |
 | `delete_schedule` | Delete a capture schedule | `capture` |
 | `get_certificate` | Get evidence certificate metadata | `read` |
+| `list_sites` | List the websites you have captures of | `read` |
+| `list_site_pages` | List the pages of one site, with versions and state | `read` |
 
 ---
 
@@ -263,6 +265,7 @@ List recent captures with optional filters. Returns summaries in reverse chronol
 | `created_before` | string | no | ISO 8601 datetime; only captures before this time |
 | `sort` | string | no | Sort order: `-created_at` (default, newest first) or `created_at` |
 | `schedule_id` | string | no | Only captures made by this schedule (`sch_` followed by 32 hex characters); `list_schedules` shows the IDs |
+| `host` | string | no | Only captures of this host, `http` and `https` together, such as `example.com` |
 
 **Example output (with `limit` 2):**
 
@@ -287,6 +290,52 @@ Next page: pass offset=2 to list_captures for the next page.
 ```
 
 A failed capture shows `Failed:` and `Error:` instead of `Completed:` and `Render quality:`.
+
+---
+
+### Sites
+
+A site is the captures your account has of one host. See [Sites](/sites/).
+
+#### `list_sites`
+
+List the hosts your account has captures of, most pages first.
+
+**Requires:** `read` scope
+
+No parameters.
+
+**Example output:**
+
+```
+2 site(s):
+  example.com: 298 pages, 1204 captures, last capture 2026-11-29T06:00:41.000Z
+  docs.example.com: 41 pages, 41 captures, last capture 2026-10-12T08:14:11.000Z
+```
+
+#### `list_site_pages`
+
+List the pages of one site in URL order: per page the captures, the versions (a version is a run of captures with the same page text), when its text last changed, and the state of its latest capture with its verification link.
+
+**Requires:** `read` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `host` | string | yes | The site's host, such as `example.com` |
+| `state` | string | no | `on_record`, `capturing`, `failed`, `error_status`, `partial`, `quarantined`, `attention` (failed, error status or partial) or `changed` (the text changed at least once) |
+| `prefix` | string | no | Only pages whose path starts with this, such as `/blog/` |
+| `limit` | integer | no | Number of pages (1-500, default 100) |
+| `after` | string | no | Return pages after this URL, from the previous answer |
+
+**Example output:**
+
+```
+example.com: 298 pages, 1204 captures, 3 need attention. Last capture 2026-11-29T06:00:41.000Z, last text change 2026-11-27T15:02:10.000Z.
+
+  /pricing  [on_record]
+    14 capture(s), 4 version(s), last capture 2026-11-29T06:00:41.000Z, last change 2026-11-27T15:02:10.000Z
+    latest: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 (complete, HTTP 200) https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+```
 
 ---
 

@@ -23,7 +23,7 @@
  * Tests: test/db.test.js
  */ // tva
 
-import { hostOf } from './sites.js';
+import { hostOf } from './host.js';
 /** Regex for valid tenant IDs -- single source of truth, also exported from kv.js */
 export const TENANT_ID_RE = /^[a-z0-9_-]{1,64}$/;
 
@@ -2612,4 +2612,139 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM email_users WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM tenants WHERE id = ?').bind(tenantId),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Sites (phase 0222): an account's captures of one host, grouped by URL
+// ---------------------------------------------------------------------------
+
+/**
+ * Per-URL rows of one host: complete captures, versions (1 + text changes among
+ * complete captures), first and last complete capture, the latest text change,
+ * and the latest capture of any status with the page state derived from it.
+ * Used by listSitePages and getSiteSummary.
+ */
+const SITE_PAGES_CTE = `
+  WITH c AS (
+    SELECT url, id, status, created_at, quarantined, render_quality, text_changed,
+           CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
+           ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn
+    FROM captures
+    WHERE tenant_id = ? AND host = ?
+  ),
+  pages AS (
+    SELECT agg.url, agg.captures, agg.versions, agg.first_capture_at, agg.last_capture_at,
+           COALESCE(agg.last_change_at, agg.first_capture_at) AS last_change_at, agg.changes,
+           l.id AS last_id, l.status AS last_status, l.http_status AS last_http_status,
+           l.render_quality AS last_render_quality,
+           CASE
+             WHEN l.status = 'pending' THEN 'capturing'
+             WHEN l.status = 'failed' THEN 'failed'
+             WHEN l.quarantined = 1 THEN 'quarantined'
+             WHEN l.http_status >= 400 THEN 'error_status'
+             WHEN l.render_quality = 'partial' THEN 'partial'
+             ELSE 'on_record'
+           END AS state
+    FROM (
+      SELECT url,
+             SUM(status = 'complete') AS captures,
+             CASE WHEN SUM(status = 'complete') = 0 THEN 0
+                  ELSE 1 + SUM(status = 'complete' AND text_changed IS 1) END AS versions,
+             SUM(status = 'complete' AND text_changed IS 1) AS changes,
+             MIN(CASE WHEN status = 'complete' THEN created_at END) AS first_capture_at,
+             MAX(CASE WHEN status = 'complete' THEN created_at END) AS last_capture_at,
+             MAX(CASE WHEN status = 'complete' AND text_changed IS 1 THEN created_at END) AS last_change_at
+      FROM c GROUP BY url
+    ) agg
+    JOIN c l ON l.url = agg.url AND l.rn = 1
+  )`;
+
+export const SITE_PAGE_STATES = ['on_record', 'capturing', 'failed', 'error_status', 'partial', 'quarantined'];
+const ATTENTION_STATES = "('failed', 'error_status', 'partial')";
+
+/**
+ * The hosts an account has captures of, most pages first.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<Array<{ host: string, pages: number, captures: number, lastCaptureAt: string|null }>>}
+ */
+export async function listSites(db, tenantId) {
+  const { results } = await db.prepare(
+    `SELECT host, COUNT(DISTINCT url) AS pages, SUM(status = 'complete') AS captures,
+            MAX(CASE WHEN status = 'complete' THEN created_at END) AS last_capture_at
+     FROM captures WHERE tenant_id = ? AND host IS NOT NULL
+     GROUP BY host ORDER BY pages DESC, host ASC LIMIT 1000`,
+  ).bind(tenantId).all();
+  return (results ?? []).map((r) => ({
+    host: r.host,
+    pages: r.pages,
+    captures: r.captures ?? 0,
+    lastCaptureAt: r.last_capture_at ?? null,
+  }));
+}
+
+/**
+ * Totals of one host, or null when the account has no capture of it.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} host
+ */
+export async function getSiteSummary(db, tenantId, host) {
+  const [totals, states] = await db.batch([
+    db.prepare(
+      `${SITE_PAGES_CTE}
+       SELECT COUNT(*) AS pages, SUM(captures) AS captures, MIN(first_capture_at) AS first_capture_at,
+              MAX(last_capture_at) AS last_capture_at,
+              MAX(CASE WHEN changes > 0 THEN last_change_at END) AS last_change_at,
+              SUM(state IN ${ATTENTION_STATES}) AS attention
+       FROM pages`,
+    ).bind(tenantId, host),
+    db.prepare(`${SITE_PAGES_CTE} SELECT state, COUNT(*) AS n FROM pages GROUP BY state`).bind(tenantId, host),
+  ]);
+  const t = totals.results?.[0];
+  if (!t || !t.pages) return null;
+  const byState = Object.fromEntries([...SITE_PAGE_STATES, 'not_captured'].map((s) => [s, 0]));
+  for (const r of states.results ?? []) byState[r.state] = r.n;
+  return {
+    host,
+    pages: t.pages,
+    captures: t.captures ?? 0,
+    firstCaptureAt: t.first_capture_at ?? null,
+    lastCaptureAt: t.last_capture_at ?? null,
+    lastChangeAt: t.last_change_at ?? null,
+    states: byState,
+    attention: t.attention ?? 0,
+  };
+}
+
+/**
+ * The pages of one host in URL order, after the `after` cursor.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} host
+ * @param {{ state?: string, prefixes?: string[], after?: string, limit?: number }} [opts]
+ *   state: a page state, 'attention' or 'changed'; prefixes: URL prefixes (one
+ *   per scheme) the page URL must start with
+ * @returns {Promise<{ rows: object[], hasMore: boolean }>}
+ */
+export async function listSitePages(db, tenantId, host, { state, prefixes, after, limit = 1000 } = {}) {
+  const conditions = [];
+  const params = [tenantId, host];
+  if (state === 'attention') conditions.push(`state IN ${ATTENTION_STATES}`);
+  else if (state === 'changed') conditions.push('changes > 0');
+  else if (state) { conditions.push('state = ?'); params.push(state); }
+  if (prefixes?.length) {
+    conditions.push('(' + prefixes.map(() => "substr(url, 1, length(?)) = ?").join(' OR ') + ')');
+    for (const p of prefixes) params.push(p, p);
+  }
+  if (after) { conditions.push('url > ?'); params.push(after); }
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+  const { results } = await db.prepare(
+    `${SITE_PAGES_CTE} SELECT * FROM pages ${where} ORDER BY url LIMIT ?`,
+  ).bind(...params, limit + 1).all();
+  const rows = results ?? [];
+  return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
 }

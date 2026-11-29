@@ -38,6 +38,8 @@ const TOOL_TO_OPERATION = {
   delete_schedule: 'deleteSchedule',
   update_schedule: 'updateSchedule',
   get_certificate: 'getCaptureCertificate',
+  list_sites: 'listSites',
+  list_site_pages: 'listSitePages',
 };
 
 // OperationIds intentionally not exposed as MCP tools, with the reason why.
@@ -98,6 +100,7 @@ const EXCLUDED_OPERATIONS = {
   // Other -- list_schedules already returns full schedule objects, so a
   // separate single-schedule getter is redundant in the MCP surface.
   getSchedule: 'redundant (list_schedules returns full objects; single getter adds no agent value)',
+  getSite: 'redundant (list_site_pages starts with the same site totals)',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {

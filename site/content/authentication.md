@@ -69,6 +69,9 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `GET /v1/schedules/{id}` | `capture` |
 | `PATCH /v1/schedules/{id}` | `capture` |
 | `DELETE /v1/schedules/{id}` | `capture` |
+| `GET /v1/sites` | `read` |
+| `GET /v1/sites/{host}` | `read` |
+| `GET /v1/sites/{host}/pages` | `read` |
 | `GET /v1/account/usage` | `read` |
 | `POST /v1/admin/keys` | Admin credential |
 | `GET /v1/admin/keys` | Admin credential |

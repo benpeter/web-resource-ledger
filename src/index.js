@@ -1,7 +1,7 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
 import { verifyApiKey, verifyAdminKey } from './auth.js';
 import { validateUrl } from './url-validation.js';
-import { parseHost } from './sites.js';
+import { parseHost, handleListSites, handleGetSite, handleListSitePages } from './sites.js';
 import { detectChange } from './change-detection.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
@@ -128,6 +128,10 @@ const routes = [
   ['POST',   /^\/v1\/webhooks\/(whk_[a-f0-9]{32})\/ping$/, handlePingWebhook],
   ['PATCH',  /^\/v1\/webhooks\/(whk_[a-f0-9]{32})$/, handleUpdateWebhook],
   ['POST',   /^\/v1\/webhooks\/(whk_[a-f0-9]{32})\/redeliver$/, handleRedeliverWebhook],
+  // Sites (phase 0222): an account's captures of one host
+  ['GET',    /^\/v1\/sites$/, handleListSites],
+  ['GET',    /^\/v1\/sites\/([^/]{1,260})$/, handleGetSite],
+  ['GET',    /^\/v1\/sites\/([^/]{1,260})\/pages$/, handleListSitePages],
   // Schedule routes
   ['POST',   /^\/v1\/schedules$/, handleCreateSchedule],
   ['GET',    /^\/v1\/schedules$/, handleListSchedules],
