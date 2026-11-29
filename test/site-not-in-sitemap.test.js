@@ -8,7 +8,7 @@
 
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createCapture, completeCapture, upsertSiteSettings, getSiteSettings } from '../src/db.js';
+import { createCapture, completeCapture, failCapture, upsertSiteSettings, getSiteSettings } from '../src/db.js';
 import { runSiteCheck } from '../src/site-check.js';
 import { SITES_JS } from '../src/ui/ui-sites.js';
 import { cleanDb } from './fixtures.js';
@@ -60,6 +60,17 @@ describe('check: pages on record that the sitemap does not list', () => {
     expect(result.notInSitemapCount).toBe(2);
     const saved = await getSiteSettings(env.DB, TENANT, 'example.com');
     expect(saved.lastCheck.notInSitemapCount).toBe(2);
+  });
+
+  // Sites PR 37: on staging the page outside the sitemap had only a failed
+  // capture, and the check left it out.
+  it('counts a page whose captures all failed', async () => {
+    await seed(1, 'https://example.com/a');
+    await createCapture(env.DB, id(2), 'https://example.com/pricing', '1.2.3.4', TENANT);
+    await failCapture(env.DB, id(2), 'HTTP 404');
+    const result = await check(['https://example.com/a']);
+    expect(result.notInSitemap).toEqual(['https://example.com/pricing']);
+    expect(result.notInSitemapCount).toBe(1);
   });
 
   it('records none when the sitemap lists every page on record', async () => {

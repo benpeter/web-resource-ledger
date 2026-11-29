@@ -28,7 +28,7 @@ import { dispatchSiteCheckWebhooks } from './webhook-dispatch.js';
 import { dispatchNotification } from './email-dispatch.js';
 import {
   createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
-  listLatestCaptureTimes, listRecentlyCapturedUrls, setSiteRunReport, listSiteRunReports, countCaptureStatuses } from './db.js';
+  listLatestCaptureTimes, listSiteUrls, listRecentlyCapturedUrls, setSiteRunReport, listSiteRunReports, countCaptureStatuses } from './db.js';
 import { checkQuota } from './quotas.js';
 import { validateUrl } from './url-validation.js';
 import { checkUrl } from './threat-check.js';
@@ -307,9 +307,12 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     .sort((a, b) => (lastmod[a] < lastmod[b] ? 1 : lastmod[a] > lastmod[b] ? -1 : 0));
   const wanted = [...fresh, ...changed];
   // Pages on record the sitemap doesn't list (sites PR 36): removed, renamed
-  // or captured by hand. Unknown when the sitemap was cut off.
+  // or captured by hand, also when their captures all failed (sites PR 37).
+  // Unknown when the sitemap was cut off.
   const listed = new Set(onSite);
-  const notInSitemap = read.truncated ? null : [...latest.keys()].filter((u) => !listed.has(u)).sort();
+  const notInSitemap = read.truncated
+    ? null
+    : (await listSiteUrls(env.DB, site.tenantId, site.host)).filter((u) => !listed.has(u)).sort();
   // A cap set for this one check (sites PR 17) wins over the site's cap.
   const cap = site.checkRequestMax ?? site.maxCapturesPerCheck;
   const job = await capturePages(env, ctx, {
