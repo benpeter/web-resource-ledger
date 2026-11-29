@@ -362,6 +362,11 @@ function sites_historyHash(host, url) {
 }
 
 // Recent changes (sites PR 18): what one line of the list shows and links.
+// The home page's path "/" is a 4 px link (UX re-review, finding 6): name it.
+function sites_pathLabel(path) {
+  return path === '/' ? '/ (home page)' : path;
+}
+
 function sites_changeItem(c, host) {
   return {
     at: c.at,
@@ -394,7 +399,7 @@ function sites_loadChanges(host, list, more, before) {
       var page = document.createElement('a');
       page.href = item.historyHash;
       page.className = 'sites-change__page';
-      page.textContent = item.path;
+      page.textContent = sites_pathLabel(item.path);
       li.appendChild(page);
       li.appendChild(document.createTextNode(' \\u00b7 ' + item.version + ' \\u00b7 '));
       var cmp = document.createElement('a');
@@ -893,7 +898,7 @@ function sites_captureButton(url, label, statusEl) {
         statusEl.textContent = sites_problem(r.res, r.data, 'Could not start the capture');
       } else {
         b.textContent = 'Capture started';
-        statusEl.textContent = '1 capture started. It shows up here when it completes.';
+        statusEl.textContent = '1 capture started. Reload the page in about a minute to see it.';
       }
       sites_announce(statusEl.textContent);
     }).catch(function() { b.disabled = false; statusEl.textContent = 'Connection failed.'; });
@@ -907,7 +912,7 @@ function sites_pageRow(p, showFullPath) {
   var a = document.createElement(p.last ? 'a' : 'span');
   a.className = 'sites-page-link';
   if (p.last) a.href = sites_historyHash(_sitesHost, p.url);
-  a.textContent = showFullPath ? p.path : (p.path.length > 1 ? p.path : '/');
+  a.textContent = sites_pathLabel(showFullPath ? p.path : (p.path.length > 1 ? p.path : '/'));
   a.setAttribute('aria-label', p.url + (p.last ? ', page history' : ', not captured yet'));
   li.appendChild(a);
 
@@ -1222,7 +1227,13 @@ function sites_renderCurrent(settings, ownership) {
   }
 }
 
-function sites_requestCheck(host, btn, statusEl) {
+// Settings doesn't refresh itself, the site's page does (re-review, finding 7).
+function sites_checkStartedText(onSettings) {
+  return 'Check started. WRL reads the sitemap within about a minute and captures pages that have no capture yet or changed since. ' +
+    (onSettings ? 'Open the site\u2019s page to follow it.' : 'This page updates by itself.');
+}
+
+function sites_requestCheck(host, btn, statusEl, onSettings) {
   btn.disabled = true;
   sites_send('/v1/sites/' + encodeURIComponent(host) + '/check', 'POST').then(function(r) {
     btn.disabled = false;
@@ -1232,7 +1243,7 @@ function sites_requestCheck(host, btn, statusEl) {
       sites_announce(statusEl.textContent);
       return;
     }
-    statusEl.textContent = 'Check started. WRL reads the sitemap within the next minutes and captures pages that have no capture yet or changed since. This page updates by itself.';
+    statusEl.textContent = sites_checkStartedText(onSettings);
     sites_announce('Check started.');
     sites_pollWhileQueued(host, { checkRequestedAt: new Date().toISOString(), lastCheckAt: null, maxCapturesPerCheck: 0 }, 0);
   }).catch(function() {
@@ -1551,7 +1562,7 @@ function sites_buildSettings(host, settings, ownership) {
   checkBtn.type = 'button';
   checkBtn.className = 'btn btn--ghost btn--sm';
   checkBtn.textContent = 'Check the sitemap now';
-  checkBtn.addEventListener('click', function() { sites_requestCheck(host, checkBtn, last); });
+  checkBtn.addEventListener('click', function() { sites_requestCheck(host, checkBtn, last, true); });
   // Without settings a check would set the site up with defaults; Save first.
   if (settings) checks.appendChild(checkBtn);
 
