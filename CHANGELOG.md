@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- "What did this page say on" in a page history takes an optional time in UTC besides the day.
 - `GET /v1/sites/{host}/history` gives each capture its `bundleHash`, and the page history CSV has `url` and `bundle_hash` columns.
 - A site check records the pages on record that the sitemap doesn't list (`lastCheck.notInSitemap`, up to 100, and `notInSitemapCount`); the dashboard notes them on their rows and offers a **Not in the sitemap** filter. Pages whose captures all failed count too.
 
