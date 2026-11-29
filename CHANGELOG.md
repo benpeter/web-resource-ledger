@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- The pages CSV of a site has a `latest_http_status` column, so error answers show in the file.
 - `GET /v1/sites/{host}` gives `capturedPages`, the pages with a complete capture. MCP `list_site_pages` adds a sitemap line with the counts of the last check and says "1 needs attention".
 - `GET /v1/sites` gives each site `capturedPages` (pages with a complete capture) and `sitemapPages` (the pages the last check read in the sitemap, or null). The dashboard's Sites list and MCP `list_sites` show them, so a site reads "36 pages in the sitemap · 2 captured" as on its own page.
 - `POST /v1/sites/{host}/sitemap` returns `topOtherHost`, the host most of the left-out URLs are on.

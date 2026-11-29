@@ -536,10 +536,10 @@ function sites_pagesCsv(pages) {
     var last = p.last || {};
     return [p.url, p.path || '/', p.state, p.captures || 0, p.versions || 0,
       p.firstCaptureAt || '', p.lastCaptureAt || '', p.lastChangeAt || '',
-      last.id || '', last.status || '', last.verifyUrl || ''];
+      last.id || '', last.status || '', last.httpStatus || '', last.verifyUrl || ''];
   });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,verify_url']
+  return ['url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,latest_http_status,verify_url']
     .concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
