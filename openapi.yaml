@@ -1149,8 +1149,9 @@ components:
             renderQuality:
               type: ['string', 'null']
             verifyUrl:
-              type: string
+              type: ['string', 'null']
               format: uri
+              description: Verification page of the latest capture; null when it is not complete, since only a complete capture has one.
 
     SiteSettingsInput:
       type: object
@@ -1258,7 +1259,7 @@ components:
               $ref: '#/components/schemas/PageHistoryPoint'
             sameText:
               type: ['boolean', 'null']
-              description: True when both captures exist and belong to the same version. Null when one of the two has no text hash yet, so WRL has not compared them.
+              description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
       required: [id, createdAt, version]
