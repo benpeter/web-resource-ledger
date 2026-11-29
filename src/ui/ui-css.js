@@ -2688,6 +2688,7 @@ a.compare-picker-item:focus-visible {
 .sites-field--check > label {
   display: inline;
   font-weight: normal;
+  margin-left: var(--space-2);
 }
 
 .sites-settings-section h2 {
@@ -2852,6 +2853,16 @@ a.compare-picker-item:focus-visible {
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2) var(--space-3);
+}
+
+/* Links inside the Sites views use the theme, not browser blue (UX review, P3) */
+#site-changes a,
+#site-current a,
+.sites-version a,
+.sites-at__answer a,
+.sites-settings-section a:not(.btn),
+.sites-why {
+  color: var(--color-accent-hover);
 }
 
 .sites-host,

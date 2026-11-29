@@ -658,6 +658,10 @@ function buildTextDiffSection(text) {
   // SECURITY: captured text, rendered with textContent only
   var box = document.createElement('div');
   box.className = 'diff-text';
+  // Scrolls inside a fixed height: focusable so a keyboard can scroll it.
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', 'Text changes');
+  box.tabIndex = 0;
   text.segments.forEach(function(seg) {
     var el;
     // Screen readers rarely announce ins and del: a hidden prefix says it, and a
@@ -990,7 +994,10 @@ function mountDiff(id1, id2) {
         historyLink.className = 'detail-back-link';
         historyLink.textContent = '\u2190 ' + head.historyLabel;
         var firstBack = v.querySelector('.detail-back-link');
-        if (firstBack) v.insertBefore(historyLink, firstBack);
+        if (firstBack) {
+          v.insertBefore(historyLink, firstBack);
+          v.insertBefore(document.createTextNode(' \\u00b7 '), firstBack);
+        }
         if (typeof updateNavCurrent === 'function') updateNavCurrent('/sites');
       }
 
