@@ -244,7 +244,12 @@ function sites_queuedLine(settings) {
   return 'A check is queued. WRL reads the sitemap within about a minute and then captures up to ' + n + ' pages, about 10 a minute. This page updates by itself.';
 }
 
-function sites_checkSummary(lc) {
+// A site is kept current when it has a publish hook or the daily check.
+function sites_isKeptCurrent(settings) {
+  return Boolean(settings && (settings.hook || settings.dailyCheck));
+}
+
+function sites_checkSummary(lc, keptCurrent) {
   if (!lc) return '';
   if (lc.error) return 'The sitemap could not be read: ' + lc.error;
   var head = sites_count(lc.pagesRead || 0, 'page') + ' in the sitemap';
@@ -256,7 +261,7 @@ function sites_checkSummary(lc) {
       (lc.newPages ? ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture' : '') +
       (lc.changedPages ? ', ' + lc.changedPages.toLocaleString('en-US') + ' changed since their last capture' : '') +
       ', ' + (lc.captured || 0).toLocaleString('en-US') + ' captured' +
-      (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + ' left for the next check' : '') + '.';
+      (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + (keptCurrent ? ' left for the next check' : ' not captured') : '') + '.';
   }
   if (lc.withLastmod === 0 && lc.pagesRead) line += ' The sitemap has no last-modified dates, so a check finds new pages but not edited ones.';
   if (lc.allStamped) line += ' The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.';
@@ -725,13 +730,27 @@ function renderSite(host) {
   sites_message(pagesEl, 'Loading pages\\u2026');
 }
 
-function sites_renderSummary(site) {
+// The header's counts (UX review, finding 6): from the sitemap once a check
+// has read it, so the header and the tree of sitemap pages agree.
+function sites_summaryCounts(site, lc) {
+  var attention = site.attention + ' need' + (site.attention === 1 ? 's' : '') + ' attention';
+  if (lc && !lc.error && lc.pagesRead) {
+    return sites_count(lc.pagesRead, 'page') + ' in the sitemap \\u00b7 ' + site.pages.toLocaleString('en-US') + ' captured \\u00b7 ' + attention;
+  }
+  return sites_plural(site.pages, 'page') + ' \\u00b7 ' + sites_plural(site.captures, 'capture') + ' \\u00b7 ' + attention;
+}
+
+// The server keeps 100 of the pages a check left out: say when there are more.
+function sites_notCapturedLabel(shown, lc) {
+  var more = lc && Array.isArray(lc.leftOut) && lc.leftOutCount > lc.leftOut.length;
+  return 'Not captured (' + shown + (more ? '+' : '') + ')';
+}
+
+function sites_renderSummary(site, lastCheck) {
   var el = document.getElementById('site-summary');
   if (!el) return;
   el.textContent = '';
-  el.appendChild(document.createTextNode(
-    sites_plural(site.pages, 'page') + ' \\u00b7 ' + sites_plural(site.captures, 'capture') +
-    ' \\u00b7 ' + site.attention + ' need' + (site.attention === 1 ? 's' : '') + ' attention'));
+  el.appendChild(document.createTextNode(sites_summaryCounts(site, lastCheck)));
   if (site.lastChangeAt) {
     el.appendChild(document.createTextNode(' \\u00b7 last text change '));
     el.appendChild(sites_timeEl(site.lastChangeAt));
@@ -957,7 +976,7 @@ function mountSite(host, tries) {
       sites_message(el, 'Your account has no captures of ' + host + '.');
       return;
     }
-    sites_renderSummary(result[0]);
+    sites_renderSummary(result[0], result[0].settings && result[0].settings.lastCheck);
     sites_renderCurrent(result[0].settings, result[0].ownership || null);
     sites_applyCheckControls(result[0].settings, host);
     sites_pollWhileQueued(host, result[0].settings, tries || 0);
@@ -966,7 +985,7 @@ function mountSite(host, tries) {
     if (missing.length > 0) {
       _sitesPages = _sitesPages.concat(missing).sort(function(a, b) { return a.url < b.url ? -1 : (a.url > b.url ? 1 : 0); });
       var ncBtn = document.querySelector('.sites-filter[data-filter="notcaptured"]');
-      if (ncBtn) { ncBtn.hidden = false; ncBtn.textContent = 'Not captured (' + missing.length + ')'; }
+      if (ncBtn) { ncBtn.hidden = false; ncBtn.textContent = sites_notCapturedLabel(missing.length, result[0].settings.lastCheck); }
     }
     sites_renderPages();
     if (result[1].next) {
@@ -1062,7 +1081,7 @@ function sites_renderCurrent(settings, ownership) {
   } else if (settings && settings.lastCheckAt) {
     el.appendChild(document.createTextNode(' Last check '));
     el.appendChild(sites_timeEl(settings.lastCheckAt));
-    el.appendChild(document.createTextNode(': ' + sites_checkSummary(settings.lastCheck)));
+    el.appendChild(document.createTextNode(': ' + sites_checkSummary(settings.lastCheck, sites_isKeptCurrent(settings))));
   }
 }
 
@@ -1363,7 +1382,7 @@ function sites_buildSettings(host, settings, ownership) {
   if (s.lastCheckAt) {
     last.appendChild(document.createTextNode('Last check '));
     last.appendChild(sites_timeEl(s.lastCheckAt));
-    last.appendChild(document.createTextNode(': ' + sites_checkSummary(s.lastCheck)));
+    last.appendChild(document.createTextNode(': ' + sites_checkSummary(s.lastCheck, sites_isKeptCurrent(s))));
   } else {
     last.textContent = 'No check has run yet.';
   }
