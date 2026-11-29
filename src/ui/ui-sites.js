@@ -906,7 +906,7 @@ function renderSiteSettings(host) {
   var h1 = document.createElement('h1');
   h1.className = 'captures-heading';
   h1.tabIndex = -1;
-  h1.textContent = 'Keep ' + host + ' current';
+  h1.textContent = 'Settings for ' + host;
   view.appendChild(h1);
 
   var body = document.createElement('div');
@@ -919,12 +919,12 @@ function renderSiteSettings(host) {
 function mountSiteSettings(host) {
   apiFetch('/v1/sites/' + encodeURIComponent(host)).then(function(res) {
     if (!res) return null;
-    if (res.status === 404) return { host: host, settings: null };
+    if (res.status === 404) return { host: host, settings: null, ownership: null };
     if (!res.ok) throw new Error('status');
     return res.json();
   }).then(function(site) {
     if (!site) return;
-    sites_buildSettings(host, site.settings);
+    sites_buildSettings(host, site.settings, site.ownership || null);
   }).catch(function() {
     var body = document.getElementById('site-settings');
     if (!body) return;
@@ -944,7 +944,7 @@ function sites_section(parent, title) {
   return section;
 }
 
-function sites_buildSettings(host, settings) {
+function sites_buildSettings(host, settings, ownership) {
   var body = document.getElementById('site-settings');
   if (!body) return;
   body.textContent = '';
@@ -1073,6 +1073,12 @@ function sites_buildSettings(host, settings) {
   hookSection.appendChild(hookBox);
   sites_renderHook(host, hookBox, s.hook, null);
 
+  // --- Ownership (sites PR 15) ---
+  var ownSection = sites_section(body, 'Ownership');
+  var ownBox = document.createElement('div');
+  ownSection.appendChild(ownBox);
+  sites_renderOwnership(host, ownBox, ownership);
+
   // --- Stop ---
   if (settings) {
     var stop = sites_section(body, 'Stop keeping this site current');
@@ -1097,6 +1103,331 @@ function sites_buildSettings(host, settings) {
   }
   var h1 = document.querySelector('#view h1');
   if (h1) h1.focus();
+}
+
+// --- Ownership (sites PR 15): texts from the public-history spec's copy, in
+// the form for the time before a public history can be turned on.
+function sites_httpStatus(detail) {
+  var m = new RegExp('HTTP ([0-9]{3})').exec(detail || '');
+  return m ? m[1] : '?';
+}
+
+function sites_after(detail, marker) {
+  var i = (detail || '').indexOf(marker);
+  return i < 0 ? '' : detail.slice(i + marker.length);
+}
+
+function sites_ownershipReason(result, own, host) {
+  var d = result.detail || '';
+  var fileUrl = own.file.url;
+  var dnsName = own.dns.name;
+  if (result.method === 'dns') {
+    switch (result.reason) {
+      case 'found': return 'Ownership confirmed. WRL found the token in the DNS record.';
+      case 'no_record': return 'WRL found no TXT record at ' + dnsName + '. If you just added it, wait a few minutes and check again. Some providers add the domain themselves, and the name field then takes only _wrl.';
+      case 'no_token': return 'There is a TXT record at ' + dnsName + ', but its value is not the token. WRL found: ' + sites_after(d, 'has another value: ');
+      default: return 'The DNS lookup failed. Try again in a few minutes.';
+    }
+  }
+  switch (result.reason) {
+    case 'found': return 'Ownership confirmed. WRL found the token in the file.';
+    case 'not_found': return 'WRL found no file at ' + fileUrl + ' (HTTP ' + sites_httpStatus(d) + '). Check the folder name: it starts with a dot.';
+    case 'http_status': return fileUrl + ' answered with HTTP ' + sites_httpStatus(d) + '. WRL needs HTTP 200 and the token.';
+    case 'no_token': return 'The file is there, but the token is not in it. It needs this line, with nothing else on the line: ' + own.token;
+    case 'html_page': return fileUrl + ' answered with a web page, not with the file. Some sites send their "page not found" page with HTTP 200. Check that the file is where the address says.';
+    case 'redirect_other_host':
+      var other = sites_after(d, ' redirects to ').replace(new RegExp('[.]$'), '');
+      return host + ' sends this address on to ' + other + '. For WRL a site is one host name. Verify ' + other + ' as its own site, serve the file on ' + host + ' without the redirect, or use the DNS record.';
+    case 'blocked': return "Your site refused WRL's request (HTTP " + sites_httpStatus(d) + '). A firewall or bot protection may be in the way. Let requests for /.well-known/wrl-site-verification.txt through, or use the DNS record.';
+    case 'too_large': return 'The file is larger than 64 KB. It needs only the token.';
+    default: return 'WRL could not reach ' + host + ': ' + (sites_after(d, 'could not be reached: ') || d) + '. Try again in a few minutes.';
+  }
+}
+
+// The lines under "Ownership" for a confirmed site, and the box above them.
+function sites_ownershipState(own, host) {
+  var out = { lines: [], warning: null };
+  if (own.status === 'ended') {
+    out.warning = 'Verification ended on ' + sites_formatDate(own.endedAt) + ': the token was missing on three checks in a row. Put the file or the DNS record back and check again.';
+    return out;
+  }
+  if (own.status !== 'confirmed' && own.status !== 'failing') return out;
+  var byFile = own.method !== 'dns';
+  out.lines = [
+    'Ownership confirmed on ' + sites_formatDate(own.confirmedAt) + ', ' + (byFile ? 'by the file on the site.' : 'by the DNS record.'),
+    'Last checked ' + sites_formatDate(own.lastCheckedAt) + '. Next check by ' + sites_formatDate(own.nextCheckAt) + '.',
+    'Leave the ' + (byFile ? 'file' : 'record') + " where it is. When WRL can't find the token on three checks in a row, 30 days apart, verification ends.",
+  ];
+  if (own.status === 'failing') {
+    var when = sites_formatDate(own.lastCheckedAt);
+    var next = sites_formatDate(own.nextCheckAt);
+    out.warning = own.failedChecks >= 2
+      ? 'WRL did not find the token on ' + when + ' (check 2 of 3). The next check is on ' + next + '. If the token is still missing then, verification ends. Put the file or the DNS record back and check now.'
+      : 'WRL did not find the token on ' + when + ' (check 1 of 3). The next check is on ' + next + '. After three misses, verification ends. Put the file or the DNS record back and check now.';
+  } else if (own.unreachableSince) {
+    out.warning = 'WRL could not reach ' + host + ' for its 30-day check on ' + sites_formatDate(own.unreachableSince) + '. It tries again each day. If that lasts 7 days it counts as one missed check.';
+  }
+  return out;
+}
+
+function sites_copyButton(text, label) {
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn btn--ghost btn--sm';
+  b.textContent = 'Copy';
+  b.setAttribute('aria-label', label);
+  b.addEventListener('click', function() {
+    var done = function() { b.textContent = 'Copied'; sites_announce('Token copied.'); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function() {});
+  });
+  return b;
+}
+
+// The Ownership section of the Settings page.
+function sites_renderOwnership(host, box, own) {
+  box.textContent = '';
+  var path = '/v1/sites/' + encodeURIComponent(host) + '/ownership';
+  var status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.className = 'sites-hint';
+
+  function check(method, btn, label) {
+    btn.disabled = true;
+    btn.textContent = 'Checking...';
+    sites_send(path + '/check', 'POST', method ? { method: method } : undefined).then(function(r) {
+      btn.disabled = false;
+      btn.textContent = label;
+      if (!r.res) return;
+      if (!r.res.ok) { status.textContent = sites_problem(r.res, r.data, 'Could not check'); return; }
+      var after = r.data.ownership;
+      var lc = after.lastCheck;
+      var found = lc && lc.ok;
+      if (found && own.status !== 'confirmed' && own.status !== 'failing') {
+        sites_renderOwnership(host, box, after);
+        sites_announce('Ownership of ' + host + ' confirmed.');
+        return;
+      }
+      if (found) {
+        sites_renderOwnership(host, box, after);
+        var s2 = box.querySelector('[role="status"]');
+        if (s2) s2.textContent = 'WRL found the token. Next check by ' + sites_formatDate(after.nextCheckAt) + '.';
+        sites_announce('WRL found the token.');
+        return;
+      }
+      status.textContent = (lc ? lc.results : []).map(function(res) { return sites_ownershipReason(res, after, host); }).join(' ');
+      sites_announce('WRL did not find the token.');
+    }).catch(function() { btn.disabled = false; btn.textContent = label; status.textContent = 'Connection failed.'; });
+  }
+
+  if (!own) {
+    var intro = document.createElement('p');
+    intro.textContent = 'Show WRL that you control ' + host + '. Your captures work the same with or without it. WRL asks for this before it lets an account publish anything under the name of a site.';
+    box.appendChild(intro);
+    var start = document.createElement('button');
+    start.type = 'button';
+    start.className = 'btn btn--sm';
+    start.textContent = 'Verify ownership';
+    start.addEventListener('click', function() {
+      start.disabled = true;
+      sites_send(path, 'POST').then(function(r) {
+        start.disabled = false;
+        if (!r.res) return;
+        if (!r.res.ok) { status.textContent = sites_problem(r.res, r.data, 'Could not start'); return; }
+        sites_renderOwnership(host, box, r.data.ownership);
+      }).catch(function() { start.disabled = false; status.textContent = 'Connection failed.'; });
+    });
+    box.appendChild(start);
+    box.appendChild(status);
+    return;
+  }
+
+  var state = sites_ownershipState(own, host);
+  if (state.warning) {
+    var warn = document.createElement('p');
+    warn.className = own.status === 'ended' ? 'sites-alert' : 'sites-warning';
+    warn.setAttribute('role', own.status === 'ended' ? 'alert' : 'note');
+    warn.textContent = state.warning;
+    box.appendChild(warn);
+  }
+  var confirmed = own.status === 'confirmed' || own.status === 'failing';
+  if (confirmed) {
+    state.lines.forEach(function(l) {
+      var p = document.createElement('p');
+      p.textContent = l;
+      box.appendChild(p);
+    });
+    var actions = document.createElement('div');
+    actions.className = 'sites-actions';
+    var now = document.createElement('button');
+    now.type = 'button';
+    now.className = 'btn btn--sm';
+    now.textContent = 'Check now';
+    now.addEventListener('click', function() { check(null, now, 'Check now'); });
+    var show = document.createElement('button');
+    show.type = 'button';
+    show.className = 'btn btn--ghost btn--sm';
+    show.textContent = 'Show the token';
+    show.setAttribute('aria-expanded', 'false');
+    var tokenLine = document.createElement('p');
+    tokenLine.className = 'sites-hint sites-token-line';
+    tokenLine.hidden = true;
+    tokenLine.textContent = 'Token: ' + own.token + '. File: ' + own.file.url + '. DNS: a TXT record at ' + own.dns.name + '.';
+    show.addEventListener('click', function() {
+      tokenLine.hidden = !tokenLine.hidden;
+      show.setAttribute('aria-expanded', String(!tokenLine.hidden));
+    });
+    actions.appendChild(now);
+    actions.appendChild(show);
+    actions.appendChild(sites_removeOwnershipButton(host, box, path, status));
+    box.appendChild(actions);
+    box.appendChild(tokenLine);
+    box.appendChild(status);
+    return;
+  }
+
+  // Pending or ended: the token and the two ways to put it online.
+  var lead = document.createElement('p');
+  lead.textContent = 'Put this token on ' + host + ' in one of two ways, then let WRL check.';
+  box.appendChild(lead);
+  var tokenRow = document.createElement('p');
+  tokenRow.className = 'sites-token';
+  var tokenLabel = document.createElement('span');
+  tokenLabel.className = 'sites-token__label';
+  tokenLabel.textContent = 'Token ';
+  var tokenCode = document.createElement('code');
+  tokenCode.textContent = own.token;
+  tokenRow.appendChild(tokenLabel);
+  tokenRow.appendChild(tokenCode);
+  tokenRow.appendChild(document.createTextNode(' '));
+  tokenRow.appendChild(sites_copyButton(own.token, 'Copy the token'));
+  box.appendChild(tokenRow);
+
+  var tabs = document.createElement('div');
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Where to put the token');
+  tabs.className = 'sites-tabs';
+  box.appendChild(tabs);
+  var panels = [];
+  var buttons = [];
+  function tab(id, label) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'own-tab-' + id;
+    b.className = 'sites-tab';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-controls', 'own-panel-' + id);
+    b.textContent = label;
+    tabs.appendChild(b);
+    var panel = document.createElement('div');
+    panel.id = 'own-panel-' + id;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', b.id);
+    panel.className = 'sites-tabpanel';
+    box.appendChild(panel);
+    buttons.push(b);
+    panels.push(panel);
+    return panel;
+  }
+  function select(i, focus) {
+    buttons.forEach(function(b, j) {
+      b.setAttribute('aria-selected', String(i === j));
+      b.tabIndex = i === j ? 0 : -1;
+      panels[j].hidden = i !== j;
+    });
+    if (focus) buttons[i].focus();
+  }
+  function step(panel, text, extra) {
+    var p = document.createElement('p');
+    p.textContent = text;
+    if (extra) { p.appendChild(document.createTextNode(' ')); p.appendChild(extra); }
+    panel.appendChild(p);
+  }
+
+  var filePanel = tab('file', 'File on the site');
+  var download = document.createElement('a');
+  download.className = 'btn btn--ghost btn--sm';
+  download.textContent = 'Download the file';
+  download.download = 'wrl-site-verification.txt';
+  download.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(own.token + String.fromCharCode(10));
+  step(filePanel, '1. Create a text file with the token as its only line.', download);
+  var where = document.createElement('code');
+  where.textContent = own.file.url;
+  step(filePanel, '2. Put it online at', where);
+  step(filePanel, '3. Open that address in your browser. You should see the token.');
+  var checkFile = document.createElement('button');
+  checkFile.type = 'button';
+  checkFile.className = 'btn btn--sm';
+  checkFile.textContent = 'Check the file';
+  checkFile.addEventListener('click', function() { check('file', checkFile, 'Check the file'); });
+  filePanel.appendChild(checkFile);
+  var fileHint = document.createElement('p');
+  fileHint.className = 'sites-hint';
+  fileHint.textContent = 'Leave the file in place afterwards. WRL looks again every 30 days.';
+  filePanel.appendChild(fileHint);
+
+  var dnsPanel = tab('dns', 'DNS record');
+  step(dnsPanel, '1. Add this record at your DNS provider:');
+  var dl = document.createElement('dl');
+  dl.className = 'sites-dns';
+  [['Name', own.dns.name], ['Type', 'TXT'], ['Value', own.dns.value]].forEach(function(pair) {
+    var dt = document.createElement('dt');
+    dt.textContent = pair[0];
+    var dd = document.createElement('dd');
+    var code = document.createElement('code');
+    code.textContent = pair[1];
+    dd.appendChild(code);
+    if (pair[0] === 'Name') dd.appendChild(document.createTextNode(' (some providers want only _wrl)'));
+    if (pair[0] === 'Value') { dd.appendChild(document.createTextNode(' ')); dd.appendChild(sites_copyButton(own.dns.value, 'Copy the record value')); }
+    dl.appendChild(dt);
+    dl.appendChild(dd);
+  });
+  dnsPanel.appendChild(dl);
+  step(dnsPanel, '2. Wait until the record is live. That takes from a minute to an hour.');
+  var checkDns = document.createElement('button');
+  checkDns.type = 'button';
+  checkDns.className = 'btn btn--sm';
+  checkDns.textContent = 'Check the record';
+  checkDns.addEventListener('click', function() { check('dns', checkDns, 'Check the record'); });
+  dnsPanel.appendChild(checkDns);
+  var dnsHint = document.createElement('p');
+  dnsHint.className = 'sites-hint';
+  dnsHint.textContent = 'Leave the record in place afterwards. WRL looks again every 30 days.';
+  dnsPanel.appendChild(dnsHint);
+
+  buttons.forEach(function(b, i) {
+    b.addEventListener('click', function() { select(i, false); });
+    b.addEventListener('keydown', function(e) {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        select((i + 1) % buttons.length, true);
+      }
+    });
+  });
+  select(own.method === 'dns' ? 1 : 0, false);
+  box.appendChild(status);
+  var remove = document.createElement('div');
+  remove.className = 'sites-actions';
+  remove.appendChild(sites_removeOwnershipButton(host, box, path, status));
+  box.appendChild(remove);
+}
+
+function sites_removeOwnershipButton(host, box, path, status) {
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn btn--ghost btn--sm';
+  b.textContent = 'Remove verification';
+  b.addEventListener('click', function() {
+    if (!confirm('Remove the ownership verification of ' + host + '? Your captures stay.')) return;
+    b.disabled = true;
+    sites_send(path, 'DELETE').then(function(r) {
+      b.disabled = false;
+      if (!r.res) return;
+      if (!r.res.ok) { status.textContent = sites_problem(r.res, r.data, 'Could not remove'); return; }
+      sites_renderOwnership(host, box, null);
+      sites_announce('Verification removed.');
+    }).catch(function() { b.disabled = false; status.textContent = 'Connection failed.'; });
+  });
+  return b;
 }
 
 // The hook part of the settings. newUrl is set right after the hook was

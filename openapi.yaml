@@ -1381,6 +1381,10 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/SiteOwnershipCheckResult'
+        unreachableSince:
+          type: ['string', 'null']
+          format: date-time
+          description: Start of a run of 30-day checks that got no answer from the site. WRL tries again each day, and the run counts as one missed check after 7 days.
         endedAt:
           type: ['string', 'null']
           format: date-time

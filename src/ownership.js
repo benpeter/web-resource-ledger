@@ -261,6 +261,7 @@ export function publicOwnership(rec) {
     nextCheckAt: rec.nextCheckAt,
     failedChecks: rec.failedChecks,
     lastCheck: rec.lastCheck,
+    unreachableSince: rec.unreachableSince ?? null,
     endedAt: rec.endedAt,
   };
 }

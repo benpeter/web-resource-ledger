@@ -8,6 +8,10 @@ description: Prove that your WRL account controls a host with a token in a file 
 
 Anyone can capture a public page, so a site in your WRL account says nothing about who runs it. Ownership verification shows that someone using your account could put a file on the host, or change its DNS, at the time of the check. It says nothing about the content of the site, and it changes nothing about capturing.
 
+## In the dashboard
+
+Open the site under Sites, choose Settings and go to Ownership. Start verification shows the token, a tab for the file (with a Download the file button) and a tab for the DNS record, each with its own check button. After a check the section says what WRL found, in the words of the reason table below. Once the host is confirmed, the section shows when WRL checked last and when it checks next, with Check now, Show the token and Remove verification.
+
 ## Get the token
 
 ```bash
@@ -33,6 +37,7 @@ curl -X POST https://api.webresourceledger.com/v1/sites/example.com/ownership \
     "nextCheckAt": null,
     "failedChecks": 0,
     "lastCheck": null,
+    "unreachableSince": null,
     "endedAt": null
   }
 }
@@ -98,7 +103,7 @@ Leave the token online. WRL checks a confirmed host again every 30 days, the met
 
 - When either method finds the token, the count of misses goes back to 0.
 - When the file answers without the token, or the TXT record is gone, the check counts as a miss and `status` is `failing`. The next check is 30 days later.
-- When the host can't be asked (`unreachable`, `blocked`, `dns_error`), nothing is counted and WRL tries again a day later. After 7 days without an answer it counts one miss.
+- When the host can't be asked (`unreachable`, `blocked`, `dns_error`), nothing is counted and WRL tries again a day later. `unreachableSince` says when the run of unanswered checks began. After 7 days without an answer it counts one miss.
 - The third miss in a row ends the verification: `status` is `ended`.
 
 From the day the token disappears to the end of the verification it takes 60 to 90 days. A check you start that finds the token confirms the host again at any time, also after it ended.
