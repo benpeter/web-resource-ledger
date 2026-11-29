@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The site page keeps refreshing until a check's captures have completed (it stopped once the sitemap was read). Saving Settings with the daily check turned on says that the first check runs within a few minutes and how many pages it may capture. Add a site offers **Turn on the daily check** when every page is captured already. The queued line names the time of the next check when the last one is under 5 minutes old, the last check line says "2 captures started", Add a site forgets a sitemap address typed for another host, and Settings updates "Kept current" after the hook changes.
 - **Add a site** reads "Close the form" while the form is open, and its intro no longer touches the first field.
 - Sites polish: an ended verification says "Ownership verification ended.", the Sites list writes "1 page needs attention.", times use a 24-hour clock, a version with one capture shows it in place, the date answer's second link is "Verification page of the later capture", back links and the unknown-site hint use the theme colour, text links get the dashboard's focus ring, and Add a site no longer repeats the page count before anything is captured.
 - The **Changed** filter shows its number, and after **Show older changes** focus moves to the first new change.
