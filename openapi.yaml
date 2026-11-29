@@ -4424,6 +4424,7 @@ paths:
         Returns structured differences between two captures of the same URL.
         Compares HTML content (text-level diff with line context), screenshots
         (hash-based similarity), and HTTP response headers (added, removed, modified).
+        With `include=text` it also compares the page text word by word, without markup.
         Both captures must belong to the requesting tenant. The `include` query
         parameter controls which diff sections are computed; omitted sections
         still appear in the summary with cached or default values.
@@ -4451,7 +4452,9 @@ paths:
             default: html,screenshot,headers
           description: >
             Comma-separated list of diff sections to compute. Valid values:
-            `html`, `screenshot`, `headers`. Sections not listed are omitted
+            `html`, `screenshot`, `headers`, `text`. Without the parameter, `html`,
+            `screenshot` and `headers` are computed; `text` (the page text compared
+            word by word) only when listed. Sections not listed are omitted
             from the response body but still reflected in the summary.
       responses:
         '200':
@@ -4517,6 +4520,12 @@ paths:
                             properties:
                               changed:
                                 type: boolean
+                          text:
+                            type: object
+                            description: Present only when `text` is in the `include` parameter.
+                            properties:
+                              changed:
+                                type: boolean
                           headers:
                             type: object
                             properties:
@@ -4561,6 +4570,42 @@ paths:
                                   type: string
                                 after:
                                   type: string
+                  text:
+                    type: object
+                    description: >
+                      Present only when `text` is in the `include` parameter. Compares
+                      the page text without markup, scripts and styles, word by word, so a
+                      changed price shows as one removed and one added word. Long unchanged
+                      runs are shortened to `skip` segments that give the number of characters left out.
+                    properties:
+                      changed:
+                        type: boolean
+                      truncated:
+                        type: boolean
+                        description: True if a page text was over 500 KB (no segments) or the output was cut at 100 KB.
+                      stats:
+                        type: object
+                        properties:
+                          addedWords:
+                            type: integer
+                          removedWords:
+                            type: integer
+                      segments:
+                        type: array
+                        description: The text in order. Joining the `equal` and `insert` texts gives the target text, apart from `skip` segments.
+                        items:
+                          type: object
+                          required: [op]
+                          properties:
+                            op:
+                              type: string
+                              enum: [equal, insert, delete, skip]
+                            text:
+                              type: string
+                              description: The words of this segment. Absent for `skip`.
+                            chars:
+                              type: integer
+                              description: Only for `skip`, the number of unchanged characters left out.
                   screenshot:
                     type: object
                     description: Present only when `screenshot` is in the `include` parameter.

@@ -422,7 +422,7 @@ Signing metadata:
 
 #### `diff_captures`
 
-Compare two complete captures owned by this account and return a structured diff of HTML, screenshot, and HTTP headers. Both captures must be in `complete` status. Use the summary to quickly see whether the page changed, then inspect the HTML or headers sections for details.
+Compare two complete captures owned by this account and return a structured diff of HTML, page text (word by word, without markup), screenshot, and HTTP headers. Both captures must be in `complete` status. Use the summary to quickly see whether the page changed, then inspect the HTML or headers sections for details.
 
 **Requires:** `read` scope
 
@@ -443,11 +443,18 @@ Summary:
   HTML:       changed (+1 -1)
   Screenshot: changed
   Headers:    changed (1 field(s))
+  Text:       changed (+1 word(s) -1 word(s))
 
 Headers modified:
   ~ last-modified
       was: Mon, 01 Jun 2025 10:00:00 GMT
       now: Tue, 02 Jun 2025 14:00:00 GMT
+
+Text changes (page text without markup; - removed, + added):
+    Plans From
+  - 19
+  + 24
+    EUR a month
 
 HTML hunks (1):
   @@ base:118 target:118 @@
@@ -458,7 +465,7 @@ HTML hunks (1):
   + From 24 EUR a month
 ```
 
-The HTML section shows up to 10 changed places, each with at most 5 lines; `+` marks a line added in the target, `-` a line removed from the base.
+The text section compares what a reader sees: markup, scripts and styles are left out, so a changed price shows as one removed and one added word, and a new tracking script doesn't show at all. It lists up to 40 pieces of text; long unchanged stretches appear as a count of characters. The HTML section shows up to 10 changed places, each with at most 5 lines; `+` marks a line added in the target, `-` a line removed from the base.
 
 ---
 

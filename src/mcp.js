@@ -42,7 +42,8 @@ import { readSitemap } from './sitemap.js';
 import { checkQuota, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData, batchRefusedEmailData, readTenantUsage, formatStorage, computeQuotaReset } from './quotas.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { dispatchNotification } from './email-dispatch.js';
-import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
+import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
+import { pageText } from './change-detection.js';
 import { validateCron, nextRun } from './cron.js';
 import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
@@ -928,7 +929,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'diff_captures',
-    'Compare two complete captures owned by this account and return a structured diff of HTML, screenshot, and HTTP headers. Both captures must be in complete status; pending or failed captures are not eligible. Use the summary to quickly see whether the page changed, then inspect the html or headers sections for details.',
+    'Compare two complete captures owned by this account and return a structured diff of HTML, page text (word by word, without markup), screenshot, and HTTP headers. Both captures must be in complete status; pending or failed captures are not eligible. Use the summary to quickly see whether the page changed, then inspect the html or headers sections for details.',
     {
       base_id: z.string().describe('Capture ID of the base (earlier) capture (format: cap_ followed by 32 hex characters).'),
       target_id: z.string().describe('Capture ID of the target (later) capture to compare against the base.'),
@@ -1042,6 +1043,9 @@ function createMcpServer(env, ctx, auth, origin) {
       const headersDiff = diffHeaders(baseHeadersRaw, targetHeadersRaw);
       const screenshotDiff = diffScreenshot(baseScreenshotHash, targetScreenshotHash);
       const summary = computeChangeSummary(htmlDiff, headersDiff, screenshotDiff);
+      const textDiff = htmlTruncated || !baseHtmlKey || !targetHtmlKey
+        ? null
+        : diffText(pageText(baseHtml), pageText(targetHtml));
 
       // Format text output
       const lines = [
@@ -1055,6 +1059,9 @@ function createMcpServer(env, ctx, auth, origin) {
         `  Screenshot: ${summary.screenshot.changed ? 'changed' : 'unchanged'}`,
         `  Headers:    ${summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
       ];
+      if (textDiff) {
+        lines.push(`  Text:       ${textDiff.changed ? `changed (+${textDiff.stats.addedWords} word(s) -${textDiff.stats.removedWords} word(s)${textDiff.truncated ? ', truncated' : ''})` : 'unchanged'}`);
+      }
 
       if (headersDiff.statusChanged) {
         lines.push(`  Status code changed.`);
@@ -1076,6 +1083,21 @@ function createMcpServer(env, ctx, auth, origin) {
           lines.push(`  ~ ${h.name}`);
           lines.push(`      was: ${h.baseValue}`);
           lines.push(`      now: ${h.targetValue}`);
+        }
+      }
+
+      if (textDiff?.changed && textDiff.segments.length > 0) {
+        lines.push('');
+        lines.push('Text changes (page text without markup; - removed, + added):');
+        let shown = 0;
+        for (const seg of textDiff.segments) {
+          if (shown >= 40) { lines.push('  ... more changes; see the dashboard comparison.'); break; }
+          if (seg.op === 'skip') { lines.push(`  [${seg.chars} unchanged characters]`); continue; }
+          const prefix = seg.op === 'insert' ? '+' : seg.op === 'delete' ? '-' : ' ';
+          const body = seg.text.trim();
+          if (!body) continue;
+          lines.push(`  ${prefix} ${body.length > 200 ? `${body.slice(0, 200)}...` : body}`);
+          shown += 1;
         }
       }
 

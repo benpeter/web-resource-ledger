@@ -206,6 +206,8 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
 
 `at` takes a date (the end of that day in UTC) or an ISO 8601 time. The history covers the latest 5,000 captures of a page.
 
+To see what changed between two versions, add `?include=text` to the `diffUrl`. The answer then has a `text` section that compares the page text word by word, without markup: a changed price shows as one removed and one added word. In the dashboard, "Compare with version 3" opens the same comparison with a "Text Changes" section.
+
 ## Keep a site current
 
 A site's record only grows when its pages are captured again. [Capture on Publish](/capture-on-publish/) sets up a publish hook for your deploy platform or CMS and a daily check of your sitemap.
