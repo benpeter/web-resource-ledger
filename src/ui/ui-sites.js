@@ -256,12 +256,22 @@ function sites_formatDate(isoStr) {
   }
 }
 
-function sites_timeEl(isoStr) {
+function sites_timeEl(isoStr, withTime) {
   var t = document.createElement('time');
   t.dateTime = isoStr;
   t.title = isoStr;
-  t.textContent = sites_formatDate(isoStr);
+  t.textContent = withTime ? sites_formatDateTime(isoStr) : sites_formatDate(isoStr);
   return t;
+}
+
+// Date and time in UTC, for the page history, where two captures can fall on one day.
+function sites_formatDateTime(isoStr) {
+  if (!isoStr) return '';
+  try {
+    return new Date(isoStr).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' });
+  } catch (e) {
+    return isoStr;
+  }
 }
 
 function sites_plural(n, word) {
@@ -1233,7 +1243,7 @@ function sites_captureRow(c) {
   var a = document.createElement('a');
   a.className = 'sites-page-link';
   a.href = '#/captures/' + encodeURIComponent(c.id);
-  a.appendChild(sites_timeEl(c.createdAt));
+  a.appendChild(sites_timeEl(c.createdAt, true));
   a.setAttribute('aria-label', 'Capture of ' + c.createdAt);
   li.appendChild(a);
   var meta = document.createElement('span');
@@ -1327,9 +1337,9 @@ function sites_buildHistory(host, url, h, body) {
     var line = document.createElement('p');
     line.className = 'sites-meta';
     line.appendChild(document.createTextNode('First seen '));
-    line.appendChild(sites_timeEl(v.firstSeenAt));
+    line.appendChild(sites_timeEl(v.firstSeenAt, true));
     line.appendChild(document.createTextNode(' \\u00b7 last seen '));
-    line.appendChild(sites_timeEl(v.lastSeenAt));
+    line.appendChild(sites_timeEl(v.lastSeenAt, true));
     line.appendChild(document.createTextNode(' \\u00b7 ' + sites_plural(v.captures.length, 'capture')));
     if (v.changeFromPrevious) {
       line.appendChild(document.createTextNode(' \\u00b7 '));
@@ -1370,7 +1380,7 @@ function sites_buildHistory(host, url, h, body) {
     h.attempts.slice(0, 50).forEach(function(x) {
       var li = document.createElement('li');
       li.className = 'sites-page sites-page--attempt';
-      li.appendChild(sites_timeEl(x.createdAt));
+      li.appendChild(sites_timeEl(x.createdAt, true));
       li.appendChild(document.createTextNode(' ' + x.status + (x.error ? ': ' + x.error : '')));
       aul.appendChild(li);
     });
@@ -1387,22 +1397,22 @@ function sites_renderAt(el, at, day) {
   if (!b && !a) { el.textContent = 'No capture.'; return; }
   if (!b) {
     el.appendChild(document.createTextNode('WRL has no capture of this page from before ' + day + '. The first one is from '));
-    el.appendChild(sites_timeEl(a.createdAt));
+    el.appendChild(sites_timeEl(a.createdAt, true));
     el.appendChild(document.createTextNode('.'));
     return;
   }
   el.appendChild(document.createTextNode('The last capture by the end of ' + day + ' (UTC) is from '));
-  el.appendChild(sites_timeEl(b.createdAt));
+  el.appendChild(sites_timeEl(b.createdAt, true));
   el.appendChild(document.createTextNode(', version ' + b.version + '. '));
   if (!a) {
     el.appendChild(document.createTextNode('There is no later capture. '));
   } else if (at.sameText) {
     el.appendChild(document.createTextNode('The next one, from '));
-    el.appendChild(sites_timeEl(a.createdAt));
+    el.appendChild(sites_timeEl(a.createdAt, true));
     el.appendChild(document.createTextNode(', shows the same text. '));
   } else {
     el.appendChild(document.createTextNode('The page changed before the next capture, from '));
-    el.appendChild(sites_timeEl(a.createdAt));
+    el.appendChild(sites_timeEl(a.createdAt, true));
     el.appendChild(document.createTextNode('. '));
     var cmp = document.createElement('a');
     cmp.href = '#/diff/' + b.id + '/' + a.id;
