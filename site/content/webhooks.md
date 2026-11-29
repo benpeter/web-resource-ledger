@@ -155,6 +155,32 @@ Fired when the nightly re-scan finds the URL of a complete capture on one of Goo
 }
 ```
 
+### `site.check_complete`
+
+Fired after each check of one of your [sites](/capture-on-publish/), whether a hook call, the daily check, the dashboard or `POST /v1/sites/{host}/check` asked for it. It says what the check read from the sitemap, how many pages had no capture (`newPages`) or a later `<lastmod>` than their latest capture (`changedPages`), how many captures it started and how many pages it left for the next check. Each capture it started sends its own `capture.complete` or `capture.failed` later. When the sitemap could not be read, `error` says why and the counts are 0.
+
+```json
+{
+  "id": "evt_d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9",
+  "type": "site.check_complete",
+  "createdAt": "2026-11-29T06:01:12.000Z",
+  "data": {
+    "host": "example.com",
+    "sitemapUrl": "https://example.com/sitemap.xml",
+    "checkedAt": "2026-11-29T06:01:00.000Z",
+    "pagesRead": 312,
+    "newPages": 2,
+    "changedPages": 5,
+    "captured": 7,
+    "leftOutCount": 0,
+    "error": null,
+    "siteUrl": "https://api.webresourceledger.com/v1/sites/example.com"
+  }
+}
+```
+
+`POST /v1/webhooks/{id}/redeliver` resends capture events only.
+
 ---
 
 ## Verifying signatures

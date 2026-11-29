@@ -26,7 +26,7 @@ import { signWebhookPayload, SIGNATURE_HEADER, TIMESTAMP_HEADER } from './webhoo
 import { classifyDeliveryError, buildWebhookPayload } from './webhook-dispatch.js';
 
 const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
-const VALID_EVENTS = ['capture.complete', 'capture.failed', 'capture.quarantined'];
+const VALID_EVENTS = ['capture.complete', 'capture.failed', 'capture.quarantined', 'site.check_complete'];
 const ALLOWED_CREATE_FIELDS = new Set(['url', 'events', 'name']);
 const ALLOWED_PATCH_FIELDS = new Set(['url', 'events', 'name', 'active']);
 const CAPTURE_ID_RE = /^cap_[a-f0-9]{32}$/;
@@ -118,7 +118,7 @@ export async function handleCreateWebhook(request, env, ctx, _match) {
   }
   for (const evt of body.events) {
     if (!VALID_EVENTS.includes(evt)) {
-      return problemResponse(400, `Field 'events' contains invalid value '${evt}'; must be one of: capture.complete, capture.failed, capture.quarantined`);
+      return problemResponse(400, `Field 'events' contains invalid value '${evt}'; must be one of: ${VALID_EVENTS.join(', ')}`);
     }
   }
 
@@ -396,7 +396,7 @@ export async function handleUpdateWebhook(request, env, ctx, match) {
     }
     for (const evt of body.events) {
       if (!VALID_EVENTS.includes(evt)) {
-        return problemResponse(400, `Field 'events' contains invalid value '${evt}'; must be one of: capture.complete, capture.failed, capture.quarantined`);
+        return problemResponse(400, `Field 'events' contains invalid value '${evt}'; must be one of: ${VALID_EVENTS.join(', ')}`);
       }
     }
     changes.events = body.events;

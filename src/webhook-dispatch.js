@@ -453,3 +453,63 @@ export async function handleWebhookDlqMessage(msg, env, ctx) {
   msg.ack();
 }
 
+
+// ---------------------------------------------------------------------------
+// Site events (sites PR 10)
+// ---------------------------------------------------------------------------
+
+/**
+ * The site.check_complete payload: what a site check read, found and
+ * captured, or why the sitemap could not be read.
+ *
+ * @param {string} host
+ * @param {object} result  runSiteCheck's result
+ * @param {object} env
+ * @returns {string}
+ */
+export function buildSiteCheckPayload(host, result, env) {
+  const base = env?.VERIFICATION_BASE_URL
+    ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
+    : 'https://api.webresourceledger.com';
+  return JSON.stringify({
+    id: 'evt_' + crypto.randomUUID().replace(/-/g, ''),
+    type: 'site.check_complete',
+    createdAt: new Date().toISOString(),
+    data: {
+      host,
+      sitemapUrl: result.sitemapUrl ?? null,
+      checkedAt: result.at ?? null,
+      pagesRead: result.pagesRead ?? 0,
+      newPages: result.newPages ?? 0,
+      changedPages: result.changedPages ?? 0,
+      captured: result.captured ?? 0,
+      leftOutCount: result.leftOutCount ?? 0,
+      error: result.error ?? null,
+      siteUrl: `${base}/v1/sites/${host}`,
+    },
+  });
+}
+
+/**
+ * Enqueue site.check_complete for each active webhook of the account that
+ * takes it. Never throws: a check must not fail because of a webhook.
+ */
+export async function dispatchSiteCheckWebhooks(env, tenantId, host, result) {
+  let webhooks;
+  try {
+    webhooks = await getActiveWebhooksForEvent(env.DB, tenantId, 'site.check_complete');
+  } catch (err) {
+    log(env, 4, 'webhook', { event: 'webhook.dispatch_error', tenantId, webhookEvent: 'site.check_complete', phase: 'query_webhooks', errorCategory: classifyDeliveryError(err, null) });
+    return;
+  }
+  if (!webhooks || webhooks.length === 0) return;
+  const payload = buildSiteCheckPayload(host, result, env);
+  const eventId = JSON.parse(payload).id;
+  for (const webhook of webhooks) {
+    try {
+      await env.WEBHOOK_QUEUE.send({ webhookId: webhook.webhookId, tenantId, captureId: null, eventType: 'site.check_complete', eventId, payload });
+    } catch (err) {
+      log(env, 4, 'webhook', { event: 'webhook.dispatch_error', webhookId: webhook.webhookId, tenantId, webhookEvent: 'site.check_complete', phase: 'enqueue', errorCategory: classifyDeliveryError(err, null) });
+    }
+  }
+}

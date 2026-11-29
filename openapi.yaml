@@ -1692,10 +1692,10 @@ components:
           type: array
           description: >
             Event types this webhook subscribes to. At least one required.
-            Valid values: capture.complete, capture.failed, capture.quarantined.
+            Valid values: capture.complete, capture.failed, capture.quarantined, site.check_complete.
           items:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined]
+            enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete]
           minItems: 1
           examples:
             - [capture.complete, capture.failed]
@@ -1820,7 +1820,7 @@ components:
           minItems: 1
           items:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined]
+            enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete]
         name:
           type: string
           pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
@@ -1845,7 +1845,7 @@ components:
           $ref: '#/components/schemas/CaptureId'
         eventType:
           type: string
-          enum: [capture.complete, capture.failed, capture.quarantined]
+          enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete]
         eventId:
           type: string
           description: Id of the new event, as in the delivered payload.
@@ -1945,14 +1945,16 @@ components:
             - evt_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         type:
           type: string
-          enum: [capture.complete, capture.failed, capture.quarantined, ping]
+          enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete, ping]
           description: >
             Event type. "capture.complete" fires when a capture finishes
             successfully. "capture.failed" fires when a capture fails,
             including one still pending 24 hours after it was submitted.
             "capture.quarantined" fires when the nightly re-scan finds the URL of
-            a complete capture on a Google Web Risk threat list. "ping" is sent by
-            POST /v1/webhooks/{id}/ping for testing.
+            a complete capture on a Google Web Risk threat list.
+            "site.check_complete" fires after each site check (see
+            /v1/sites/{host}/check). "ping" is sent by POST
+            /v1/webhooks/{id}/ping for testing.
         createdAt:
           type: string
           format: date-time
@@ -1969,7 +1971,10 @@ components:
             capture.failed includes captureId, status, url, verificationUrl,
             failedAt, error, and retryable. capture.quarantined includes
             captureId, status, url, verificationUrl, quarantineReason, and
-            quarantinedAt. ping includes a webhookId field.
+            quarantinedAt. site.check_complete includes host, sitemapUrl,
+            checkedAt, pagesRead, newPages, changedPages, captured,
+            leftOutCount, error (null unless the sitemap could not be read) and
+            siteUrl. ping includes a webhookId field.
       examples:
         - id: evt_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
           type: capture.complete
@@ -2005,6 +2010,20 @@ components:
             verificationUrl: https://api.webresourceledger.com/v1/verify/cap_c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8
             quarantineReason: SOCIAL_ENGINEERING
             quarantinedAt: '2026-03-22T12:05:20.000Z'
+        - id: evt_d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9
+          type: site.check_complete
+          createdAt: '2026-11-29T06:01:12.000Z'
+          data:
+            host: example.com
+            sitemapUrl: https://example.com/sitemap.xml
+            checkedAt: '2026-11-29T06:01:00.000Z'
+            pagesRead: 312
+            newPages: 2
+            changedPages: 5
+            captured: 7
+            leftOutCount: 0
+            error: null
+            siteUrl: https://api.webresourceledger.com/v1/sites/example.com
 
     AdminKeyRevoked:
       type: object
@@ -8333,7 +8352,7 @@ webhooks:
           description: The event type, the same as `type` in the body.
           schema:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined, ping]
+            enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete, ping]
         - name: X-WRL-Delivery
           in: header
           required: true

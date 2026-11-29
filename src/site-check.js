@@ -24,6 +24,7 @@
  * Tests: test/site-check.test.js
  */
 
+import { dispatchSiteCheckWebhooks } from './webhook-dispatch.js';
 import {
   createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
   listLatestCaptureTimes, listRecentlyCapturedUrls,
@@ -240,6 +241,7 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     result.error = read.detail;
     await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
     ctx.waitUntil(log(env, 4, 'site', { event: 'site.check_fail', tenantId: site.tenantId, host: site.host, detail: read.detail }) ?? Promise.resolve());
+    ctx.waitUntil(dispatchSiteCheckWebhooks(env, site.tenantId, site.host, result));
     return result;
   }
 
@@ -279,6 +281,7 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     rejected: job.rejected.slice(0, 100),
   });
   await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+  ctx.waitUntil(dispatchSiteCheckWebhooks(env, site.tenantId, site.host, result));
   return result;
 }
 
