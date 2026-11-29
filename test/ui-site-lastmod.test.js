@@ -49,6 +49,17 @@ describe('sites_markOutOfDate', () => {
     expect(stateLabel({ state: 'out_of_date' }).text).toBe('Out of date');
   });
 
+  // Final pass on staging (2026-11-29): /limits/ was left out by the 17:54
+  // check, captured by hand at 17:58, and still read "Out of date".
+  it('leaves a page alone that was captured after the check', () => {
+    const pages = [
+      { url: 'https://example.com/a', state: 'on_record', lastCaptureAt: '2026-11-29T17:58:00.000Z' },
+      { url: 'https://example.com/b', state: 'on_record', lastCaptureAt: '2026-11-20T10:00:00.000Z' },
+    ];
+    const lastCheck = { at: '2026-11-29T17:54:00.000Z', leftOut: [{ url: 'https://example.com/a' }, { url: 'https://example.com/b' }] };
+    expect(markOutOfDate(pages, lastCheck).map((p) => p.state)).toEqual(['on_record', 'out_of_date']);
+  });
+
   it('leaves pages alone without a check', () => {
     const pages = [{ url: 'https://example.com/a', state: 'on_record' }];
     expect(markOutOfDate(pages, null)).toEqual(pages);

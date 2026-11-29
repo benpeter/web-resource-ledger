@@ -371,6 +371,8 @@ function sites_markOutOfDate(pages, lastCheck) {
   lastCheck.leftOut.forEach(function(x) { left[x.url] = true; });
   return pages.map(function(p) {
     if (p.state !== 'on_record' || !left[p.url]) return p;
+    // A capture after the check replaced what the check left out (final pass on staging).
+    if (lastCheck.at && p.lastCaptureAt && p.lastCaptureAt > lastCheck.at) return p;
     var q = {};
     for (var k in p) q[k] = p[k];
     q.state = 'out_of_date';
