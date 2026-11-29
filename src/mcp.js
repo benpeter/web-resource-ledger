@@ -5,7 +5,8 @@
  * Exposes eleven tools via the MCP Streamable HTTP transport, stateless mode:
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
- *   list_schedules, create_schedule, delete_schedule, get_certificate
+ *   list_schedules, create_schedule, delete_schedule, get_certificate,
+ *   list_sites, list_site_pages
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
  * All tool handlers call existing business logic directly -- no HTTP self-calls.
@@ -24,11 +25,12 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { z } from 'zod';
 import { verifyApiKey, hasScope } from './auth.js';
 import { validateUrl } from './url-validation.js';
-import { parseHost } from './sites.js';
+import { parseHost, parsePagesQuery, publicPage } from './sites.js';
 import {
   createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
+  listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES,
 } from './db.js';
 import { validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
 import { rateLimitCounter } from './kv.js';
@@ -1208,6 +1210,86 @@ function createMcpServer(env, ctx, auth, origin) {
       return {
         content: [{ type: 'text', text: lines.join('\n') }],
       };
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Tools: list_sites, list_site_pages (phase 0222)
+  // -------------------------------------------------------------------------
+
+  server.tool(
+    'list_sites',
+    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Use list_site_pages to see the pages of one site.',
+    {},
+    async () => {
+      let sites;
+      try {
+        sites = await listSites(env.DB, auth.tenantId);
+      } catch (err) {
+        ctx.waitUntil(log(env, 5, 'site', { event: 'site.list_fail', tenantId: auth.tenantId, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
+        return { isError: true, content: [{ type: 'text', text: 'Could not list sites. Please try again.' }] };
+      }
+      if (sites.length === 0) {
+        return { content: [{ type: 'text', text: 'No captures yet, so no sites. Use capture_url or read_sitemap and batch_capture to capture pages of a site.' }] };
+      }
+      const lines = [`${sites.length} site(s):`];
+      for (const site of sites) {
+        lines.push(`  ${site.host}: ${site.pages} page${site.pages === 1 ? '' : 's'}, ${site.captures} capture${site.captures === 1 ? '' : 's'}, last capture ${site.lastCaptureAt ?? 'none yet'}`);
+      }
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.tool(
+    'list_site_pages',
+    "List the pages of one site (host) this account has captured: per page the number of captures and versions (a version is a run of captures with the same page text), when its text last changed, and the state of its latest capture (on_record, capturing, failed, error_status, partial, quarantined) with its verification link. Filter with state ('attention' = failed, error_status or partial; 'changed' = pages whose text changed at least once) and prefix (a path such as '/blog/').",
+    {
+      host: z.string().describe("The site's host, such as 'example.com' (http and https together)."),
+      state: z.enum([...SITE_PAGE_STATES, 'attention', 'changed']).optional().describe('Only pages in this state.'),
+      prefix: z.string().optional().describe("Only pages whose path starts with this, such as '/blog/'."),
+      limit: z.number().int().min(1).max(500).optional().default(100).describe('Maximum pages to return (1-500, default 100).'),
+      after: z.string().optional().describe('Return pages after this URL (the next cursor from the previous answer).'),
+    },
+    async ({ host, state, prefix, limit = 100, after }) => {
+      const key = parseHost(host);
+      if (!key) {
+        return { isError: true, content: [{ type: 'text', text: "Invalid host: give a host name with an optional port, such as 'example.com'." }] };
+      }
+      const params = new URLSearchParams();
+      if (state) params.set('state', state);
+      if (prefix !== undefined) params.set('prefix', prefix);
+      if (after) params.set('after', after);
+      params.set('limit', String(limit));
+      const opts = parsePagesQuery(params, key);
+      if (opts.error) return { isError: true, content: [{ type: 'text', text: opts.error }] };
+      let summary;
+      let result;
+      try {
+        summary = await getSiteSummary(env.DB, auth.tenantId, key);
+        if (summary) result = await listSitePages(env.DB, auth.tenantId, key, opts);
+      } catch (err) {
+        ctx.waitUntil(log(env, 5, 'site', { event: 'site.pages_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
+        return { isError: true, content: [{ type: 'text', text: 'Could not list the pages. Please try again.' }] };
+      }
+      if (!summary) {
+        return { content: [{ type: 'text', text: `This account has no captures of ${key}.` }] };
+      }
+      const lines = [
+        `${key}: ${summary.pages} pages, ${summary.captures} captures, ${summary.attention} need attention. Last capture ${summary.lastCaptureAt ?? 'none yet'}, last text change ${summary.lastChangeAt ?? 'none'}.`,
+      ];
+      if (result.rows.length === 0) lines.push('No pages match these filters.');
+      for (const row of result.rows) {
+        const page = publicPage(row, origin);
+        lines.push('');
+        lines.push(`  ${page.path}  [${page.state}]`);
+        lines.push(`    ${page.captures} capture(s), ${page.versions} version(s), last capture ${page.lastCaptureAt ?? 'none'}, last change ${page.lastChangeAt ?? 'none'}`);
+        lines.push(`    latest: ${page.last.id} (${page.last.status}${page.last.httpStatus ? `, HTTP ${page.last.httpStatus}` : ''}) ${page.last.verifyUrl}`);
+      }
+      if (result.hasMore) {
+        lines.push('');
+        lines.push(`More pages: pass after=${result.rows[result.rows.length - 1].url} to list_site_pages.`);
+      }
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
     },
   );
 

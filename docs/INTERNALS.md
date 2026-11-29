@@ -351,6 +351,9 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/schedules/{scheduleId}` | dual | — | public-api |
 | PATCH | `/v1/schedules/{scheduleId}` | dual | — | public-api |
 | DELETE | `/v1/schedules/{scheduleId}` | dual | — | public-api |
+| GET | `/v1/sites` | dual | — | public-api |
+| GET | `/v1/sites/{host}` | dual | — | public-api |
+| GET | `/v1/sites/{host}/pages` | dual | — | public-api |
 | GET | `/auth/login` | none | auth | auth |
 | GET | `/auth/callback` | none | auth | auth |
 | POST | `/auth/logout` | none | auth | auth |
