@@ -120,6 +120,26 @@ There is no `Retry-After` header because waiting doesn't free a slot; deleting a
 
 ---
 
+## Site Limits
+
+These apply to [sites](/sites/) that WRL keeps current through the [publish hook](/capture-on-publish/) and sitemap checks.
+
+| What | Limit |
+|---|---|
+| Sites with settings per account | 10 |
+| Pages named in one hook call or `POST /v1/sites/{host}/check` call | 100 |
+| Body of such a call | 256 KB |
+| Hook calls per site | 60 an hour, then `429` with `Retry-After` |
+| Checks per site | One every 5 minutes |
+| Captures one check starts | `maxCapturesPerCheck`, 1 to 1,000 (100 by default), or `maxCaptures` in the call that asks for the check |
+| What a check reads | Up to 5,000 URLs from up to 50 child sitemaps, each file at most 5 MB |
+| Hosts with [ownership verification](/site-ownership/) per account | 10 |
+| Ownership checks you start | 10 an hour per host |
+
+A hook call or `POST /v1/sites/{host}/check` doesn't answer `429` when the monthly quota is used up, or `403` when the account can't capture. WRL captures the pages the quota covers and lists the rest under `leftOut`, each with a reason. A call that names pages has the list in its answer, and a check stores it in `settings.lastCheck`. Captures that a site starts don't count toward the per-minute capture limit below. WRL spreads them out at that rate.
+
+---
+
 ## Rate Limits
 
 Rate limits protect against short bursts of traffic. They apply independently of quotas: you can hit a rate limit even when quota is plentiful, and you can exhaust quota without ever hitting a rate limit.

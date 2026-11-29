@@ -46,7 +46,7 @@ jobs:
 ```
 {% endraw %}
 
-Push. The step's log has WRL's answer, `{"site":"example.com","mode":"check","status":"queued"}`. A call without a body asks for a check: within about a minute WRL reads your sitemap and captures the pages your account has no capture of. With `--fail-with-body` the step fails when WRL answers with an error, such as a `404` for a mistyped secret, and prints the answer.
+Push. The step's log has WRL's answer, `{"site":"example.com","mode":"check","status":"queued"}`. A call without a body asks for a check: within about a minute WRL reads your sitemap and captures the pages your account has no capture of yet, and the pages whose `<lastmod>` is later than their latest capture. With `--fail-with-body` the step fails when WRL answers with an error, such as a `404` for a mistyped secret, and prints the answer.
 
 ## The first week: what a check finds and what it misses
 

@@ -10,7 +10,7 @@ Anyone can capture a public page, so a site in your WRL account says nothing abo
 
 ## In the dashboard
 
-Open the site under Sites, choose Settings and go to Ownership. Start verification shows the token, a tab for the file (with a Download the file button) and a tab for the DNS record, each with its own check button. After a check the section says what WRL found, in the words of the reason table below. Once the host is confirmed, the section shows when WRL checked last and when it checks next, with Check now, Show the token and Remove verification.
+Open the site under Sites, choose Settings and go to Ownership. Verify ownership shows the token, a tab for the file (with a Download the file button) and a tab for the DNS record, each with its own check button. After a check the section says what WRL found, with one message for each reason in the table below. Once the host is confirmed, the section shows when WRL checked last and when it checks next, with Check now, Show the token and Remove verification.
 
 ## Get the token
 
@@ -55,7 +55,7 @@ Put the token on a line of its own in a text file at:
 https://example.com/.well-known/wrl-site-verification.txt
 ```
 
-The file can have other lines, for example the token of a second account, such as your agency's. WRL fetches it over HTTPS and reads up to 64 KB. It follows up to three redirects, and only on the same host: when `example.com` sends every request to `www.example.com`, verify `www.example.com`, or use DNS. WRL can't fetch the file from a private address.
+The file can have other lines, for example the token of a second account, such as your agency's. WRL fetches it over HTTPS and reads up to 64 KB. It follows up to three redirects, and only to HTTPS addresses on the same host: when `example.com` sends every request to `www.example.com`, verify `www.example.com`, or use DNS. WRL can't fetch the file from a private address.
 
 ## Or put it in DNS
 
@@ -85,7 +85,7 @@ WRL tries the file and then DNS, and stops at the first that has the token. To c
 |---|---|
 | `found` | The token, in the file or a TXT record |
 | `not_found` | The file answered with HTTP 404 or 410 |
-| `http_status` | The file answered with another status, such as 401 or 500 |
+| `http_status` | The file answered with another status, such as 401 or 500, or redirected more than three times |
 | `no_token` | The file, or a TXT record, has no line that is the token alone |
 | `html_page` | A web page with status 200 and no token: often a "page not found" page |
 | `redirect_other_host` | The file redirects to another host, named in `detail` |

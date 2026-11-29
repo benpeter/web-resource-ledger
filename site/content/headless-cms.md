@@ -33,7 +33,7 @@ The webhook fires when the content is published in the CMS. The page on your sit
 - The CMS serves the site itself, as Ghost and Webflow can, or your site reads from the CMS when a page is requested. The new text is online at once, or when a cache has expired. WRL waits `hookDelaySeconds` (60 by default) before it captures the pages a call names. If your cache takes longer, raise the delay (see [Set up a site](/capture-on-publish/#set-up-a-site)).
 - The site is built and deployed again after each publish. The page changes when the deploy is done, minutes after the webhook, so a capture one minute after the publish records the old page and a check reads the old sitemap. Let the deploy call the hook, not the CMS: see [Netlify, Vercel and Cloudflare Pages](/hosting-platforms/) or [GitHub Actions](/github-actions/).
 
-`hookDelaySeconds` goes up to 600. If your build is always done within ten minutes, the CMS webhook with that delay works for calls that name pages. A check is never delayed. It starts within about a minute of the call.
+`hookDelaySeconds` goes up to 600. If your build is always done within ten minutes, the CMS webhook with that delay works for calls that name pages. The delay doesn't apply to a check, which starts within about a minute of the call, or 5 minutes after the site's last check if that is later.
 
 ---
 

@@ -363,6 +363,8 @@ Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.00
   2026-11-29T06:00:41.000Z  cap_...  check  https://api.webresourceledger.com/v1/verify/cap_...
 ```
 
+A version with more than 10 captures lists the 10 latest, then `... N more`. Captures that did not complete are counted in one line at the end, which names the latest of them. For a page with more than 5,000 captures the output ends with "Only the latest 5,000 captures are included."
+
 #### `list_site_changes`
 
 What changed on a site lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages, each with its version number and a comparison link.
@@ -379,7 +381,7 @@ What changed on a site lately: the captures whose page text differs from the cap
 **Example output:**
 
 ```
-3 text change(s) on example.com, newest first:
+2 text change(s) on example.com, newest first:
 2026-11-27T15:02:10.000Z  /pricing  version 4  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 2026-11-20T06:00:12.000Z  /terms  version 2  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 ```
@@ -395,13 +397,21 @@ Capture pages of one of your sites now, or ask WRL to check its sitemap and capt
 | `host` | string | yes | The site's host, such as `example.com` |
 | `urls` | array | no | Up to 100 URLs or paths on the site to capture now. Leave out to ask for a check |
 
-**Example output:**
+**Example output (with `urls`):**
 
 ```
 example.com: 1 capture(s) started.
   cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6  https://example.com/pricing
   skipped https://example.com/terms: captured less than 2 minutes ago
 ```
+
+**Example output (without `urls`):**
+
+```
+Check of example.com requested. WRL reads its sitemap within a few minutes and captures the pages that have no capture yet or changed since (by the sitemap's lastmod). list_site_pages shows the result.
+```
+
+A site gets at most one check every 5 minutes. The tool has no `maxCaptures`: a check it asks for captures up to the site's `maxCapturesPerCheck` pages. The first call for a host sets the site up with the default settings, and the site then counts toward the 10 an account can keep current.
 
 ---
 
@@ -738,7 +748,7 @@ All four checks passing confirms: the screenshot, HTML, and HTTP headers match w
 
 ### "Insufficient scope: API key does not grant 'capture' scope"
 
-Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, and `get_certificate` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `list_schedules`, `create_schedule`, `update_schedule`, and `delete_schedule` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
+Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, and `list_site_changes` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `list_schedules`, `create_schedule`, `update_schedule`, and `delete_schedule` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
 
 ### The tools are listed, but every call answers 401
 

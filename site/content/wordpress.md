@@ -6,12 +6,12 @@ description: Have WRL capture a WordPress post or page when it is published or u
 
 # Capture WordPress Pages on Publish
 
-You can keep a WordPress site on record without touching WordPress, with a webhook plugin, or with a small file in `wp-content/mu-plugins`. The file is the only one of the three that captures a page when you update it.
+You can keep a WordPress site on record without touching WordPress, with a webhook plugin, or with a small file in `wp-content/mu-plugins`. The first two find an updated page through its `<lastmod>` in the sitemap, which WordPress writes for posts and pages since version 6.5. The file names the page in its call, so it works without that date.
 
 | | New posts and pages | Edited posts and pages | What you change |
 |---|---|---|---|
-| Daily check | Within a day | No | Nothing in WordPress |
-| Webhook plugin | A few minutes after publishing | No | A plugin and its settings |
+| Daily check | Within a day | Within a day, if the sitemap has a `<lastmod>` for the page | Nothing in WordPress |
+| Webhook plugin | A few minutes after publishing | A few minutes after the update, if the sitemap has a `<lastmod>` for the page | A plugin and its settings |
 | Must-use plugin | About two minutes after publishing | About two minutes after each update | One PHP file and one line in `wp-config.php` |
 
 ## Prerequisites
@@ -34,7 +34,7 @@ curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
   -d '{"sitemapUrl": "https://example.com/wp-sitemap.xml", "dailyCheck": true}'
 ```
 
-Once a day WRL reads the sitemap and captures the pages your account has no capture of, up to 100 per check. To record the pages you already have, ask for the first check yourself with `POST /v1/sites/example.com/check`. For more than 100 pages, raise `maxCapturesPerCheck` first (1,000 at most), or let the daily check record the next 100 each day.
+Once a day WRL reads the sitemap and captures the pages your account has no capture of, then the pages whose `<lastmod>` is later than their latest capture, up to 100 per check. To record the pages you already have, ask for the first check yourself with `POST /v1/sites/example.com/check`. For more than 100 pages, send `{"maxCaptures": 300}` as its body with your number of pages (1,000 at most), or let the daily check record the next 100 each day.
 
 **Add a site** under **Sites** in the dashboard sets this up too and captures the pages you already have. It asks for the sitemap's address if it can't read one at `/sitemap.xml`.
 
@@ -57,7 +57,7 @@ On WordPress.com sites that run without plugins, webhooks are built in: add `/wp
 
 On a self-hosted site, a plugin such as [WP Webhooks](https://wordpress.org/plugins/wp-webhooks/) sends data "on new post, update post and delete post" to a URL you enter.
 
-Both send a description of the post as the body. WRL finds no list of URLs in it and runs a check, which captures the new post from the sitemap. An updated post has a capture already, so the check leaves it alone. If your plugin lets you write the body yourself, send `{"urls": ["https://example.com/the-post/"]}` with the post's address, and updates are captured too.
+Both send a description of the post as the body. WRL finds no list of URLs in it and runs a check, which captures the new post from the sitemap. The check captures an updated post when the sitemap gives it a `<lastmod>` later than its latest capture, which WordPress does since version 6.5. Without that date the check leaves it alone. If your plugin lets you write the body yourself, send `{"urls": ["https://example.com/the-post/"]}` with the post's address, and updates are captured whatever the sitemap says.
 
 ---
 

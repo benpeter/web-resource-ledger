@@ -53,7 +53,7 @@ jobs:
 ```
 {% endraw %}
 
-The call has no body, so WRL answers `{"site":"example.com","mode":"check","status":"queued"}` and runs a check within about a minute: it reads your sitemap and captures the pages your account has no capture of. That covers new pages. Edited pages need to be named, as in [Send the pages that changed](#send-the-pages-that-changed).
+The call has no body, so WRL answers `{"site":"example.com","mode":"check","status":"queued"}` and runs a check within about a minute: it reads your sitemap and captures the pages your account has no capture of yet, then the pages whose `<lastmod>` is later than their latest capture. That covers new pages, and edited pages if your sitemap gives each page its own `<lastmod>`. If it doesn't, name the edited pages, as in [Send the pages that changed](#send-the-pages-that-changed).
 
 `--fail-with-body` makes the step fail when WRL answers with an error, and prints the answer. A `404` means the URL in the secret was replaced or mistyped. A `429` means the hook was called more than 60 times in an hour. If a failed call should not turn the run red, add `continue-on-error: true` to the step.
 
