@@ -255,3 +255,4 @@ software development.
 | [0246-sites-next-steps](0246-sites-next-steps/) | Sites PR 27: Capture again / Capture now, Why? links, Set up link, ownership note and copy, empty states, URL paste in Find a page |
 | [0247-sites-list-setup](0247-sites-list-setup/) | Sites PR 28: `GET /v1/sites` lists sites with settings first with kept current, attention and ownership; dashboard Your sites |
 | [0248-sites-header-counts](0248-sites-header-counts/) | Sites PR 29: site header counts from the sitemap, no "next check" without one, Not captured (100+) |
+| [0249-sites-polish](0249-sites-polish/) | Sites PR 30: P3 polish in the Sites views (links, change lines, wording, www hint, focusable text box, date max) |

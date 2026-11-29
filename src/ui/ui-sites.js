@@ -316,14 +316,14 @@ function sites_loadChanges(host, list, more, before) {
     data.changes.forEach(function(c) {
       var item = sites_changeItem(c, host);
       var li = document.createElement('li');
-      li.appendChild(sites_timeEl(item.at));
-      li.appendChild(document.createTextNode(' '));
+      li.appendChild(sites_timeEl(item.at, true));
+      li.appendChild(document.createTextNode(' \\u00b7 '));
       var page = document.createElement('a');
       page.href = item.historyHash;
       page.className = 'sites-change__page';
       page.textContent = item.path;
       li.appendChild(page);
-      li.appendChild(document.createTextNode(' ' + item.version + ' '));
+      li.appendChild(document.createTextNode(' \\u00b7 ' + item.version + ' \\u00b7 '));
       var cmp = document.createElement('a');
       cmp.href = item.compareHash;
       cmp.textContent = item.compareLabel;
@@ -414,6 +414,28 @@ function sites_formatDateTime(isoStr) {
 
 function sites_plural(n, word) {
   return n + ' ' + word + (n === 1 ? '' : 's');
+}
+
+// Small wording helpers (UX review, P3 polish).
+function sites_attentionText(n) {
+  return n + ' need' + (n === 1 ? 's' : '') + ' attention';
+}
+
+function sites_emptyMessage(filter, query) {
+  if ((query || '').trim()) return 'No pages match.';
+  if (filter === 'attention') return 'No pages need attention.';
+  if (filter === 'changed') return 'No page has changed between two captures yet.';
+  return 'No pages match.';
+}
+
+var SITES_RENDER_WORDS = { full: 'complete render', partial: 'partial render' };
+function sites_renderWord(q) {
+  return SITES_RENDER_WORDS[q] || q;
+}
+
+// www.example.com and example.com are two sites: point from one to the other.
+function sites_otherHost(host) {
+  return host.indexOf('www.') === 0 ? host.slice(4) : 'www.' + host;
 }
 
 function sites_view(title) {
@@ -946,7 +968,7 @@ function sites_renderPages() {
   }
   var matches = sites_filterPages(_sitesPages, _sitesFilter, _sitesQuery, _sitesHost);
   if (matches.length === 0) {
-    sites_message(el, _sitesFilter === 'attention' && !_sitesQuery.trim() ? 'No pages need attention.' : 'No pages match.');
+    sites_message(el, sites_emptyMessage(_sitesFilter, _sitesQuery));
   } else {
     var flat = document.createElement('ul');
     flat.className = 'sites-tree';
@@ -973,7 +995,12 @@ function mountSite(host, tries) {
     if (result.notFound) {
       el.textContent = '';
       el.removeAttribute('aria-busy');
-      sites_message(el, 'Your account has no captures of ' + host + '.');
+      var none = sites_message(el, 'Your account has no captures of ' + host + '. A site is one host name, so ');
+      var alt = document.createElement('a');
+      alt.href = '#/sites/' + encodeURIComponent(sites_otherHost(host));
+      alt.textContent = sites_otherHost(host);
+      none.appendChild(alt);
+      none.appendChild(document.createTextNode(' is another site.'));
       return;
     }
     sites_renderSummary(result[0], result[0].settings && result[0].settings.lastCheck);
@@ -991,7 +1018,7 @@ function mountSite(host, tries) {
     if (result[1].next) {
       sites_message(el, 'This site has more than 5,000 pages. The tree shows the first 5,000 in URL order.');
     }
-    sites_announce(sites_plural(result[0].pages, 'page') + ', ' + result[0].attention + ' need attention.');
+    sites_announce(sites_plural(result[0].pages, 'page') + ', ' + sites_attentionText(result[0].attention) + '.');
   }).catch(function() {
     var el = document.getElementById('site-pages');
     if (!el) return;
@@ -1328,7 +1355,7 @@ function sites_buildSettings(host, settings, ownership) {
   daily.checked = Boolean(s.dailyCheck);
   var dailyLabel = document.createElement('label');
   dailyLabel.htmlFor = 'site-daily';
-  dailyLabel.textContent = ' Check the sitemap once a day and capture pages that are new or have a later last-modified date';
+  dailyLabel.textContent = 'Check the sitemap once a day and capture pages that are new or have a later last-modified date';
   dailyRow.appendChild(daily);
   dailyRow.appendChild(dailyLabel);
   form.appendChild(dailyRow);
@@ -1848,6 +1875,7 @@ function sites_renderHook(host, box, hook, newUrl) {
   } else {
     info.appendChild(document.createTextNode('Not called yet.'));
   }
+  info.appendChild(document.createTextNode(' WRL cannot show the URL again. If you lost it, replace it.'));
   box.appendChild(info);
 
   var replaceBtn = document.createElement('button');
@@ -1879,7 +1907,7 @@ function sites_renderHook(host, box, hook, newUrl) {
 var SITES_SOURCE_LABEL = { publish: 'on publish', check: 'site check', schedule: 'schedule', request: 'by request' };
 
 function renderPageHistory(host, url) {
-  var view = sites_view('Page history');
+  var view = sites_view('History of ' + url.replace(/^https?:\\/\\//, ''));
   var back = document.createElement('a');
   back.href = '#/sites/' + encodeURIComponent(host);
   back.className = 'detail-back-link';
@@ -1953,7 +1981,7 @@ function sites_captureRow(c) {
   var meta = document.createElement('span');
   meta.className = 'sites-meta';
   meta.textContent = (SITES_SOURCE_LABEL[c.source] || c.source) +
-    (c.renderQuality ? ' \\u00b7 ' + c.renderQuality : '') +
+    (c.renderQuality ? ' \\u00b7 ' + sites_renderWord(c.renderQuality) : '') +
     (c.httpStatus ? ' \\u00b7 HTTP ' + c.httpStatus : '') +
     (c.quarantined ? ' \\u00b7 quarantined' : '') + ' \\u00b7 ';
   li.appendChild(meta);
@@ -2013,6 +2041,7 @@ function sites_buildHistory(host, url, h, body) {
   input.type = 'date';
   input.id = 'history-at';
   input.className = 'input input--short';
+  input.max = new Date().toISOString().slice(0, 10);
   form.appendChild(input);
   var show = document.createElement('button');
   show.type = 'submit';

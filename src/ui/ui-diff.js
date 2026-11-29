@@ -658,6 +658,10 @@ function buildTextDiffSection(text) {
   // SECURITY: captured text, rendered with textContent only
   var box = document.createElement('div');
   box.className = 'diff-text';
+  // Scrolls inside a fixed height: focusable so a keyboard can scroll it.
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', 'Text changes');
+  box.tabIndex = 0;
   text.segments.forEach(function(seg) {
     var el;
     // Screen readers rarely announce ins and del: a hidden prefix says it, and a
