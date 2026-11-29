@@ -135,3 +135,4 @@ If nothing arrives, check that the constant in `wp-config.php` has the whole hoo
 - [Capture on Publish](/capture-on-publish/): the hook's answers, limits and what a leaked URL allows
 - [Sites and Page History](/sites/): see what is on record
 - [Capture on Deploy with GitHub Actions](/github-actions/)
+- [Capture on Publish from a Headless CMS](/headless-cms/)

@@ -73,7 +73,7 @@ A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keep
 
 A [webhook](/webhooks/#site-check-complete) for `site.check_complete` tells you the result of each check.
 
-A check finds an edited page only through its `<lastmod>`. A date without a time counts from the start of that day in UTC, so an edit made later on the day of a capture waits for the next date. When your sitemap has no `<lastmod>`, or stamps every page with the time of the build, name the edited pages in the call instead. `GET /v1/sites/{host}` shows what the last check found under `settings.lastCheck`: `newPages`, `changedPages`, `withLastmod` (pages with a date) and `allStamped` (more pages changed at once than one check takes, and more than half of them).
+A check finds an edited page only through its `<lastmod>`. A date without a time counts from the start of that day in UTC, so a check misses an edit made on a day when the page already has a capture, until `<lastmod>` moves to a later day. When your sitemap has no `<lastmod>`, or stamps every page with the time of the build, name the edited pages in the call instead. `GET /v1/sites/{host}` shows what the last check found under `settings.lastCheck`: `newPages`, `changedPages`, `withLastmod` (pages with a date) and `allStamped` (more pages changed at once than one check takes, and more than half of them).
 
 ## Call it with URLs
 
@@ -129,6 +129,6 @@ Someone who has the hook URL can start captures of pages on your site, on your a
 ## Related
 
 - [Sites and Page History](/sites/): what is on record for each page
-- [Capture on Deploy with GitHub Actions](/github-actions/) and [Capture WordPress Pages on Publish](/wordpress/): step-by-step setups
+- [Capture on Deploy with GitHub Actions](/github-actions/), [Netlify, Vercel and Cloudflare Pages](/hosting-platforms/), [Capture WordPress Pages on Publish](/wordpress/) and [Capture on Publish from a Headless CMS](/headless-cms/): step-by-step setups
 - [Webhooks](/webhooks/): hear about each capture and whether the page's text changed
 - [Schedules](/schedules/): capture pages on a timetable instead

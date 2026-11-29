@@ -102,7 +102,7 @@ GitHub runs a `repository_dispatch` workflow only when its file is on the defaul
 
 A deployment that a workflow creates with the repository's own `GITHUB_TOKEN`, as the GitHub Pages deploy action does, starts no other workflow, so a `deployment_status` workflow never runs for it. Put the step into the deploying workflow there, as in [After a push to main](#after-a-push-to-main).
 
-The docs of Netlify and Cloudflare Pages describe commit statuses and check runs on GitHub and don't mention deployment statuses, so try the workflow on your repository before you rely on it. Both platforms can also post to a URL when a deploy has succeeded. Enter the hook URL there and you need no workflow.
+The docs of Netlify and Cloudflare Pages describe commit statuses and check runs on GitHub and don't mention deployment statuses, so try the workflow on your repository before you rely on it. Both platforms can also post to a URL when a deploy has succeeded. Enter the hook URL there and you need no workflow: see [Netlify, Vercel and Cloudflare Pages](/hosting-platforms/).
 
 ---
 
@@ -195,3 +195,4 @@ The step's log has WRL's answer. `accepted` counts the pages WRL will capture, a
 - [Capture on Publish](/capture-on-publish/): the hook's answers, limits and what a leaked URL allows
 - [Sites and Page History](/sites/): see what is on record
 - [Capture WordPress Pages on Publish](/wordpress/)
+- [Netlify, Vercel and Cloudflare Pages](/hosting-platforms/): the hook in the platform's deploy notification, no workflow
