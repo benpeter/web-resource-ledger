@@ -265,3 +265,4 @@ software development.
 | [0256-not-in-sitemap-failed](0256-not-in-sitemap-failed/) | Sites PR 37: pages whose captures all failed count as not in the sitemap too |
 | [0257-sites-tree-order](0257-sites-tree-order/) | Sites PR 38: the tree shows a folder of one page as that page and sorts numbers by value |
 | [0258-add-site-rest-note](0258-add-site-rest-note/) | Sites PR 39: Add a site says the daily check captures the pages the first run leaves |
+| [0259-history-bundle-hash](0259-history-bundle-hash/) | Sites PR 40: page history captures carry `bundleHash`; the CSV gets `url` and `bundle_hash` |
