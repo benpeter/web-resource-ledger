@@ -104,6 +104,8 @@ The buttons **All pages**, **Needs attention** (with the number of such pages) a
 
 **Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check and has a **Check for changes now** button. Pages that a check left for later are listed under **Not captured**.
 
+Under the buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version and a link to the comparison. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
+
 A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**.
 
 ## Through the API
@@ -208,6 +210,36 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
 
 To see what changed between two versions, add `?include=text` to the `diffUrl`. The answer then has a `text` section that compares the page text word by word, without markup: a changed price shows as one removed and one added word. In the dashboard, "Compare with version 3" opens the same comparison with a "Text Changes" section.
 
+## Recent changes
+
+`GET /v1/sites/{host}/changes` answers "what changed on my site lately" for all pages at once: the captures whose text differs from the complete capture of the same page before, newest first.
+
+```bash
+curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-11-01" \
+  -H "Authorization: Bearer $WRL_API_KEY"
+```
+
+```json
+{
+  "host": "example.com",
+  "changes": [
+    {
+      "url": "https://example.com/pricing",
+      "path": "/pricing",
+      "at": "2026-11-27T15:02:10.000Z",
+      "captureId": "cap_...",
+      "version": 4,
+      "previousCaptureId": "cap_...",
+      "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...",
+      "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..."
+    }
+  ],
+  "nextBefore": null
+}
+```
+
+`since` takes a date (the start of that day in UTC) or a time. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. `version` is the same number as in the page history. A page's first capture is never a change. The [weekly digest](/notifications/) email names the pages that changed in the past week.
+
 ## Keep a site current
 
 A site's record only grows when its pages are captured again. [Capture on Publish](/capture-on-publish/) sets up a publish hook for your deploy platform or CMS and a daily check of your sitemap.
@@ -218,7 +250,7 @@ A site in your account says nothing about who runs it, since anyone can capture 
 
 ## Through MCP
 
-`list_sites`, `list_site_pages` and `get_page_history` answer the same questions for an AI agent, and `check_site` captures pages of a site; see [MCP](/mcp/#sites).
+`list_sites`, `list_site_pages`, `get_page_history` and `list_site_changes` answer the same questions for an AI agent, and `check_site` captures pages of a site; see [MCP](/mcp/#sites).
 
 ## Limits
 

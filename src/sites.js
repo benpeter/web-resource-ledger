@@ -14,7 +14,7 @@ import {
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES,
   getSiteSettings, countSiteSettings, upsertSiteSettings, deleteSiteSettings,
   setSiteHookTokenHash, getSiteByHookTokenHash, recordSiteHookCall, requestSiteCheck,
-  listPageCaptures, getSiteOwnership, countSiteOwnership, createSiteOwnership, deleteSiteOwnership,
+  listPageCaptures, listSiteChanges, getSiteOwnership, countSiteOwnership, createSiteOwnership, deleteSiteOwnership,
 } from './db.js';
 import {
   newOwnershipToken, verifySiteOwnership, publicOwnership, MAX_OWNERSHIP_HOSTS, OWNERSHIP_CHECKS_PER_HOUR,
@@ -454,6 +454,75 @@ export function parseAt(raw) {
   if (!ISO_TIME.test(raw)) return null;
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** `since` as an ISO time; a date means the start of that day in UTC. Null when invalid. */
+export function parseSince(raw) {
+  if (DATE_ONLY.test(raw)) {
+    const d = new Date(`${raw}T00:00:00.000Z`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  return parseAt(raw);
+}
+
+export const MAX_CHANGES_PER_PAGE = 200;
+
+/**
+ * Shared by GET /v1/sites/{host}/changes and MCP list_site_changes (sites PR
+ * 18): { status, body } or { status, error }.
+ */
+export async function siteChanges(env, tenantId, host, { since, before, limit } = {}, origin) {
+  let sinceAt = null;
+  let beforeAt = null;
+  if (since) {
+    sinceAt = parseSince(since);
+    if (!sinceAt) return { status: 400, error: "Parameter 'since' must be an ISO 8601 date (2026-10-05) or time (2026-10-05T12:00:00Z)." };
+  }
+  if (before) {
+    beforeAt = ISO_TIME.test(before) ? parseAt(before) : null;
+    if (!beforeAt) return { status: 400, error: "Parameter 'before' must be an ISO 8601 time, as in nextBefore." };
+  }
+  let n = 50;
+  if (limit !== undefined && limit !== null && limit !== '') {
+    n = Number(limit);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_CHANGES_PER_PAGE) {
+      return { status: 400, error: `Parameter 'limit' must be a whole number from 1 to ${MAX_CHANGES_PER_PAGE}.` };
+    }
+  }
+  const rows = await listSiteChanges(env.DB, tenantId, host, { since: sinceAt, before: beforeAt, limit: n });
+  const more = rows.length > n;
+  const page = more ? rows.slice(0, n) : rows;
+  return {
+    status: 200,
+    body: {
+      host,
+      changes: page.map((r) => ({
+        url: r.url,
+        path: pagePath(r.url),
+        at: r.created_at,
+        captureId: r.id,
+        version: r.version,
+        previousCaptureId: r.prev_id,
+        diffUrl: `${origin}/v1/captures/${r.prev_id}/diff/${r.id}`,
+        verifyUrl: `${origin}/v1/verify/${r.id}`,
+      })),
+      nextBefore: more ? page[page.length - 1].created_at : null,
+    },
+  };
+}
+
+export async function handleSiteChanges(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env);
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const params = new URL(request.url).searchParams;
+  const out = await siteChanges(env, auth.tenantId, host, {
+    since: params.get('since'), before: params.get('before'), limit: params.get('limit'),
+  }, new URL(request.url).origin);
+  if (out.error) return problemResponse(out.status, out.error);
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.changes', tenantId: auth.tenantId, host, changes: out.body.changes.length, authMethod: auth.authMethod, responseStatus: 200 }) ?? Promise.resolve());
+  return jsonResponse(out.body);
 }
 
 function captureSource(row) {

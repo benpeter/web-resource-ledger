@@ -73,6 +73,7 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `GET /v1/sites/{host}` | `read` |
 | `GET /v1/sites/{host}/pages` | `read` |
 | `GET /v1/sites/{host}/history` | `read` |
+| `GET /v1/sites/{host}/changes` | `read` |
 | `PUT /v1/sites/{host}` | `capture` |
 | `DELETE /v1/sites/{host}` | `capture` |
 | `POST /v1/sites/{host}/hook` | `capture` |

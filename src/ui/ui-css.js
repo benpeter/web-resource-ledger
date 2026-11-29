@@ -2706,6 +2706,33 @@ a.compare-picker-item:focus-visible {
   font-family: var(--font-mono, monospace);
 }
 
+/* Recent changes on the site page (sites PR 18) */
+
+.sites-changes {
+  margin: 0 0 var(--space-5);
+  max-width: 48rem;
+}
+
+.sites-changes h2 {
+  margin-bottom: var(--space-1);
+}
+
+.sites-changes__list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-2);
+}
+
+.sites-changes__list li {
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.sites-change__page {
+  font-family: var(--font-mono, monospace);
+  word-break: break-all;
+}
+
 /* Ownership on the Settings page (sites PR 15) */
 
 .sites-token code,
