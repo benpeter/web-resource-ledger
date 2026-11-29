@@ -2540,6 +2540,13 @@ a.compare-picker-item:focus-visible {
 
 /* Keeping a site current (sites PR 6) */
 
+/* .btn sets display, which would override the hidden attribute */
+.sites-filters [hidden],
+.sites-add [hidden],
+#site-settings [hidden] {
+  display: none !important;
+}
+
 .sites-current {
   margin-bottom: var(--space-3);
 }
