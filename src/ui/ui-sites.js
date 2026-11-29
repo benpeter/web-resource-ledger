@@ -208,8 +208,10 @@ function sites_sitemapLead(data, usage) {
   }
   var others = data.otherHosts ? ' ' + data.otherHosts.toLocaleString('en-US') + ' more ' + (data.otherHosts === 1 ? 'is' : 'are') + ' on other host names and ' + (data.otherHosts === 1 ? 'is' : 'are') + ' left out.' : '';
   if (data.newPages === 0) return 'The sitemap lists ' + sites_count(data.pages, 'page') + ', all of them captured already.' + others + cut;
+  // Nothing captured yet: the cost line would repeat the page count (UX re-review, P3).
+  if (already <= 0) return 'The sitemap lists ' + sites_costLine(data.newPages, usage) + others + cut;
   return 'The sitemap lists ' + sites_count(data.pages, 'page') +
-    (already > 0 ? ', ' + already.toLocaleString('en-US') + ' already captured' : '') +
+    ', ' + already.toLocaleString('en-US') + ' already captured' +
     '. To capture: ' + sites_costLine(data.newPages, usage) + others + cut;
 }
 
@@ -516,7 +518,7 @@ function sites_timeEl(isoStr, withTime) {
 function sites_formatDateTime(isoStr) {
   if (!isoStr) return '';
   try {
-    return new Date(isoStr).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short' });
+    return new Date(isoStr).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC', timeZoneName: 'short' });
   } catch (e) {
     return isoStr;
   }
@@ -613,9 +615,10 @@ function sites_siteSecondLine(site) {
   else if (k.onPublish) parts.push('Kept current: on publish.');
   else if (k.dailyCheck) parts.push('Kept current: by a daily check.');
   else parts.push('Not kept current.');
-  if (site.attention > 0) parts.push(site.attention + ' need' + (site.attention === 1 ? 's' : '') + ' attention.');
+  if (site.attention > 0) parts.push(sites_plural(site.attention, 'page') + (site.attention === 1 ? ' needs' : ' need') + ' attention.');
   if (site.ownership === 'confirmed') parts.push('Ownership confirmed.');
-  else if (site.ownership === 'failing' || site.ownership === 'ended') parts.push('Ownership check failing.');
+  else if (site.ownership === 'failing') parts.push('Ownership check failing.');
+  else if (site.ownership === 'ended') parts.push('Ownership verification ended.');
   return parts.join(' ');
 }
 
@@ -1262,7 +1265,8 @@ function sites_pollWhileQueued(host, settings, tries) {
 function sites_ownershipNote(own) {
   if (!own) return '';
   if (own.status === 'confirmed') return 'Ownership confirmed on ' + sites_formatDate(own.confirmedAt) + '.';
-  if (own.status === 'failing' || own.status === 'ended') return 'Ownership check failing.';
+  if (own.status === 'failing') return 'Ownership check failing.';
+  if (own.status === 'ended') return 'Ownership verification ended.';
   return '';
 }
 
@@ -2331,9 +2335,10 @@ function sites_buildHistory(host, url, h, body) {
     section.appendChild(line);
     var ul = document.createElement('ul');
     ul.className = 'sites-rows';
-    var shown = i === 0 ? v.captures : [];
+    // A version with one capture shows it in place of "Show 1 capture" (UX re-review, P3).
+    var shown = i === 0 || v.captures.length === 1 ? v.captures : [];
     shown.forEach(function(c) { ul.appendChild(sites_captureRow(c)); });
-    if (i > 0) {
+    if (i > 0 && v.captures.length > 1) {
       var more = document.createElement('button');
       more.type = 'button';
       more.className = 'btn btn--ghost btn--sm';
@@ -2452,7 +2457,7 @@ function sites_renderAt(el, at, day, time, h) {
     verifyAfter.href = '/v1/verify/' + encodeURIComponent(a.id);
     verifyAfter.target = '_blank';
     verifyAfter.rel = 'noopener';
-    verifyAfter.textContent = 'of the later one';
+    verifyAfter.textContent = 'Verification page of the later capture';
     sites_newTabHint(verifyAfter);
     el.appendChild(verifyAfter);
   }
