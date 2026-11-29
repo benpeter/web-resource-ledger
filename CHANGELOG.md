@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- **Add a site** reads "Close the form" while the form is open, and its intro no longer touches the first field.
 - Sites polish: an ended verification says "Ownership verification ended.", the Sites list writes "1 page needs attention.", times use a 24-hour clock, a version with one capture shows it in place, the date answer's second link is "Verification page of the later capture", back links and the unknown-site hint use the theme colour, text links get the dashboard's focus ring, and Add a site no longer repeats the page count before anything is captured.
 - The **Changed** filter shows its number, and after **Show older changes** focus moves to the first new change.
 - A site's header counts as captured only pages with a complete capture and says how many are not in the sitemap; the capture page shows times in UTC like the Sites pages, and the page history's date answer writes the day as "Nov 20, 2026 (UTC)".

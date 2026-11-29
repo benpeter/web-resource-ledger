@@ -2657,6 +2657,10 @@ a.compare-picker-item:focus-visible {
   margin-right: var(--space-2);
 }
 
+.sites-add__intro {
+  margin: 0 0 var(--space-3);
+}
+
 .sites-hint {
   color: var(--color-text-muted);
   font-size: 0.875rem;

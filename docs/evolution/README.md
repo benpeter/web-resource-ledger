@@ -275,3 +275,4 @@ software development.
 | [0266-sites-failed-why](0266-sites-failed-why/) | Sites PR 48: a failed page's history says Capture again with the reason and Why?; Why? leads to the verification docs |
 | [0267-sites-rereview-polish](0267-sites-rereview-polish/) | Sites PR 49: re-review polish (ended verification, 24-hour clock, single captures in place, colours, focus ring, quote) |
 | [0268-sites-list-counts](0268-sites-list-counts/) | Sites PR 50: the Sites list and list_sites show captured pages and the sitemap count; Changed count; focus after older changes |
+| [0269-sites-add-toggle](0269-sites-add-toggle/) | Sites PR 51: the Add a site toggle reads Close the form when open; gap under the intro |

@@ -1347,18 +1347,27 @@ function sites_requestCheck(host, btn, statusEl, onSettings) {
   });
 }
 
+// The toggle says what pressing it does (UX re-review, P3).
+function sites_addToggleLabel(open) {
+  return open ? 'Close the form' : 'Add a site';
+}
+
 function sites_addSiteForm(addHost) {
   var details = document.createElement('details');
   details.className = 'sites-add';
   var summary = document.createElement('summary');
   summary.className = 'btn btn--primary btn--sm sites-add__toggle';
-  summary.textContent = 'Add a site';
+  summary.textContent = sites_addToggleLabel(false);
   details.appendChild(summary);
+  details.addEventListener('toggle', function() {
+    summary.textContent = sites_addToggleLabel(details.open);
+  });
 
   var form = document.createElement('form');
   form.className = 'sites-add__form';
   form.noValidate = true;
   var intro = document.createElement('p');
+  intro.className = 'sites-add__intro';
   intro.textContent = 'Enter your website\\u2019s address. WRL reads its sitemap, tells you how many pages it lists and what capturing them costs, and then captures them in the background. WRL doesn\\u2019t follow links, so the site needs a sitemap.';
   form.appendChild(intro);
 
