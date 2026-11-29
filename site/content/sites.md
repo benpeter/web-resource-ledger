@@ -142,6 +142,8 @@ curl https://api.webresourceledger.com/v1/sites \
 
 `pages` counts every URL with a capture, failed ones too, and `capturedPages` those with a complete capture. `sitemapPages` is the number of pages on the host that the last site check read in the sitemap, or `null` when there was no check or it could not read the sitemap. `keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages.
 
+`GET /v1/sites/{host}` gives the same `pages` and `capturedPages` for one site.
+
 Before you set a site up, count the pages its sitemap lists, the way a check reads it (up to 50 child sitemaps and 5,000 URLs, only this host). It captures nothing and creates no settings:
 
 ```bash

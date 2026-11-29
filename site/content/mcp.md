@@ -336,11 +336,14 @@ List the pages of one site in URL order: per page the captures, the versions (a 
 
 ```
 example.com: 298 pages, 1204 captures, 3 need attention. Last capture 2026-11-29T06:00:41.000Z, last text change 2026-11-27T15:02:10.000Z.
+sitemap: 312 pages, 297 captured, 1 not in the sitemap (last check 2026-11-29T06:00:02.000Z)
 
   /pricing  [on_record]
     14 capture(s), 4 version(s), last capture 2026-11-29T06:00:41.000Z, last change 2026-11-27T15:02:10.000Z
     latest: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 (complete, HTTP 200) https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
 ```
+
+The `sitemap` line gives the counts of the last site check, as the dashboard does above the tree: the pages the sitemap listed, the pages with a complete capture, and the pages with captures that the sitemap didn't list. A site without settings, or whose last check could not read the sitemap, has no such line.
 
 A page captured at an `http://` address has "(http)" after its path. It is a different page from its `https://` twin and has its own history. The `latest` line ends without a link when that capture is not complete, since only a complete capture has a verification page.
 
