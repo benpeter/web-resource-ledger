@@ -1310,7 +1310,7 @@ function createMcpServer(env, ctx, auth, origin) {
       for (const row of result.rows) {
         const page = publicPage(row, origin);
         lines.push('');
-        lines.push(`  ${page.path}  [${page.state}]`);
+        lines.push(`  ${page.path}${page.url.startsWith('http://') ? ' (http)' : ''}  [${page.state}]`);
         lines.push(`    ${page.captures} capture(s), ${page.versions} version(s), last capture ${page.lastCaptureAt ?? 'none'}, last change ${page.lastChangeAt ?? 'none'}`);
         lines.push(`    latest: ${page.last.id} (${page.last.status}${page.last.httpStatus ? `, HTTP ${page.last.httpStatus}` : ''}) ${page.last.verifyUrl}`);
       }

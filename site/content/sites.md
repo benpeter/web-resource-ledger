@@ -6,7 +6,7 @@ description: See the captures you have of one website grouped by page, with how 
 
 # Sites and Page History
 
-A site is the captures your account has of one host, such as `example.com`. You don't create it: every capture belongs to the site of its URL, whether you made it by hand, in a batch, by a schedule or through MCP. `http` and `https` captures of a host are the same site; `www.example.com` and `example.com` are two sites.
+A site is the captures your account has of one host, such as `example.com`. You don't create it: every capture belongs to the site of its URL, whether you made it by hand, in a batch, by a schedule or through MCP. `http` and `https` captures of a host are the same site, but `http://example.com/about/` and `https://example.com/about/` are two pages: the dashboard and `list_site_pages` mark the first "(http)". `www.example.com` and `example.com` are two sites.
 
 The site view groups those captures by page (one URL) and answers three questions per page: how often it was captured, how often its text changed, and whether its latest capture is in order.
 

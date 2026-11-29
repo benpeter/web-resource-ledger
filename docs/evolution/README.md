@@ -278,3 +278,4 @@ software development.
 | [0269-sites-add-toggle](0269-sites-add-toggle/) | Sites PR 51: the Add a site toggle reads Close the form when open; gap under the intro |
 | [0270-sites-live-test](0270-sites-live-test/) | Sites PR 52: live test fixes (refresh while capturing, daily check notice, set up when all captured, queued time, captures started, kept current after hook changes) |
 | [0271-capture-http-upgrade](0271-capture-http-upgrade/) | An http page may move to https on the same host name during a capture |
+| [0272-sites-http-label](0272-sites-http-label/) | An http page and its https twin are told apart in the tree, the history heading and list_site_pages |
