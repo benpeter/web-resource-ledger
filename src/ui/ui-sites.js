@@ -215,7 +215,6 @@ function sites_sitemapLead(data, usage) {
     '. To capture: ' + sites_costLine(data.newPages, usage) + others + cut;
 }
 
-// Add a site turns the daily check on (UX re-review, finding 3): say so.
 // Add a site for a site with settings says how it is set up (live test, P2-10).
 function sites_alreadySetUpText(settings) {
   var how = [];
@@ -225,6 +224,20 @@ function sites_alreadySetUpText(settings) {
   return 'This site is set up already, ' + withWhat + ', at most ' + sites_count(settings.maxCapturesPerCheck, 'capture') + ' per check. Its page checks the sitemap; its Settings change this.';
 }
 
+// Settings errors name the fields as the page labels them (live test, P3-12).
+function sites_settingsError(text) {
+  return String(text)
+    .replace("'maxCapturesPerCheck'", '"Captures per check, at most"')
+    .replace("'hookDelaySeconds'", '"Wait before capturing a published page"')
+    .replace("'sitemapUrl'", '"Sitemap address"');
+}
+
+function sites_sentence(text) {
+  var t = String(text).trim();
+  return /[.!?]$/.test(t) ? t : t + '.';
+}
+
+// Add a site turns the daily check on (UX re-review, finding 3): say so.
 function sites_dailyNote() {
   return 'WRL then checks the sitemap once a day and captures new and changed pages, at most 100 per check.';
 }
@@ -1026,6 +1039,7 @@ function sites_captureButton(url, label, statusEl) {
         statusEl.textContent = sites_problem(r.res, r.data, 'Could not start the capture');
       } else {
         b.textContent = 'Capture started';
+        b.setAttribute('aria-label', 'Capture started: ' + url);
         statusEl.textContent = '1 capture started. Reload the page in about a minute to see it.';
       }
       sites_announce(statusEl.textContent);
@@ -1495,7 +1509,7 @@ function sites_addSiteForm(addHost) {
       var r = results[0];
       if (!r.res) return;
       if (!r.res.ok || !r.data || typeof r.data.pages !== 'number') {
-        status.textContent = 'WRL could not read a sitemap at ' + sitemapUrl + ': ' + sites_problem(r.res, r.data, 'no sitemap') + ' Enter the sitemap\\u2019s address and try again.';
+        status.textContent = 'WRL could not read a sitemap at ' + sitemapUrl + ': ' + sites_sentence(sites_problem(r.res, r.data, 'no sitemap')) + ' Enter the sitemap\\u2019s address and try again.';
         sitemapField.row.hidden = false;
         sitemapField.input.value = sitemapUrl;
         return;
@@ -1703,6 +1717,11 @@ function sites_buildSettings(host, settings, ownership) {
   form.appendChild(saveStatus);
   form.addEventListener('submit', function(e) {
     e.preventDefault();
+    // An emptied number field is not 0 (live test, P3-13).
+    if (!cap.value.trim() || !delay.value.trim()) {
+      saveStatus.textContent = 'Fill in both numbers: captures per check (1 to 1,000) and the wait in seconds (0 to 600).';
+      return;
+    }
     save.disabled = true;
     sites_send(path, 'PUT', {
       sitemapUrl: sitemap.value.trim(),
@@ -1712,7 +1731,7 @@ function sites_buildSettings(host, settings, ownership) {
     }).then(function(r) {
       save.disabled = false;
       if (!r.res) return;
-      if (!r.res.ok) { saveStatus.textContent = sites_problem(r.res, r.data, 'Could not save'); return; }
+      if (!r.res.ok) { saveStatus.textContent = sites_settingsError(sites_problem(r.res, r.data, 'Could not save')); return; }
       var saved = r.data && r.data.settings;
       saveStatus.textContent = sites_savedText(_sitesSettingsNow, saved);
       state.textContent = sites_keptCurrent(saved);

@@ -77,7 +77,7 @@ These are capture times. WRL doesn't know when you published a text or took it d
 
 ### What a page said on a date
 
-The [page history](#page-history) answers it: with `at`, it names the last capture by that time and the first one after it, and says whether both show the same text. When they do, you can state that the page had this text before the date and after it; WRL has nothing from the time between them. When they don't, the text changed somewhere between the two captures, and WRL can't say on which side of your date. When one of the two has no text hash yet, `sameText` is `null` and the dashboard says WRL has not compared them; compare the two captures yourself.
+The [page history](#page-history) answers it: with `at`, it names the last capture by that time and the first one after it, and says whether both show the same text. When they do, you can state that the page had this text before the date and after it; WRL has nothing from the time between them. When they don't, the text changed somewhere between the two captures, and WRL can't say on which side of your date. When one of the two has no text hash yet, `sameText` is `null` and the dashboard says WRL has not compared them; compare the two captures yourself. It is `null` too when there is no capture on one side of the date.
 
 ## Page states
 
@@ -194,6 +194,8 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 | `prefix` | Only pages whose path starts with this, such as `/blog/` |
 | `limit` | Pages per answer, 1 to 5,000, default 1,000 |
 | `after` | Pass `next` from the previous answer to get the following pages |
+
+`last` is the latest capture of the page, of any status. Its `verifyUrl` is `null` when that capture is not complete, since only a complete capture has a verification page.
 
 `GET /v1/captures?host=example.com` lists the captures of one site, newest first. The [API reference](/api-reference/) has every field.
 

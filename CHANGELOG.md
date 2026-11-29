@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Sites and MCP details from the live test: Settings errors name the fields as the page does, emptied number fields are refused instead of saved as 0, `last.verifyUrl` in `GET /v1/sites/{host}/pages` is `null` for a capture that is not complete (it answered 404), MCP `check_site` with an empty `urls` list starts nothing as the API does, the history `sameText` is `null` when there is no capture on one side, a 413 answer has the title "Content Too Large", and the row button is renamed after a click.
 - An `http://` page and its `https://` twin no longer look the same: the site tree and MCP `list_site_pages` mark the http page "(http)", and its history heading keeps `http://`.
 - Add a site no longer treats a site that is set up already like a new one (it offered a first run with a cap of 100 and turned the daily check on): it says how the site is set up and links to its page.
 - The site page keeps refreshing until a check's captures have completed (it stopped once the sitemap was read). Saving Settings with the daily check turned on says that the first check runs within a few minutes and how many pages it may capture. Add a site offers **Turn on the daily check** when every page is captured already. The queued line names the time of the next check when the last one is under 5 minutes old, the last check line says "2 captures started", Add a site forgets a sitemap address typed for another host, and Settings updates "Kept current" after the hook changes.

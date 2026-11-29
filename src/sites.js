@@ -192,7 +192,8 @@ export function publicPage(row, origin) {
       status: row.last_status,
       httpStatus: row.last_http_status ?? null,
       renderQuality: row.last_render_quality ?? null,
-      verifyUrl: `${origin}/v1/verify/${row.last_id}`,
+      // Only a complete capture has a verification page (live test, P3-15).
+      verifyUrl: row.last_status === 'complete' ? `${origin}/v1/verify/${row.last_id}` : null,
     },
   };
 }
@@ -648,6 +649,8 @@ export function buildPageHistory(rows, origin, at = null) {
     // "same version" says nothing about their text.
     let sameText = Boolean(before && after && before.version === after.version);
     if (before && after && (!before.compared || !after.compared)) sameText = null;
+    // Nothing on one side, nothing to compare (live test, P3-22).
+    if (!before || !after) sameText = null;
     const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, version: c.version } : null);
     out.at = { requested: at, before: strip(before), after: strip(after), sameText };
   }

@@ -1312,7 +1312,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`  ${page.path}${page.url.startsWith('http://') ? ' (http)' : ''}  [${page.state}]`);
         lines.push(`    ${page.captures} capture(s), ${page.versions} version(s), last capture ${page.lastCaptureAt ?? 'none'}, last change ${page.lastChangeAt ?? 'none'}`);
-        lines.push(`    latest: ${page.last.id} (${page.last.status}${page.last.httpStatus ? `, HTTP ${page.last.httpStatus}` : ''}) ${page.last.verifyUrl}`);
+        lines.push(`    latest: ${page.last.id} (${page.last.status}${page.last.httpStatus ? `, HTTP ${page.last.httpStatus}` : ''})${page.last.verifyUrl ? ` ${page.last.verifyUrl}` : ''}`);
       }
       if (result.hasMore) {
         lines.push('');
@@ -1416,7 +1416,8 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       let out;
       try {
-        out = await siteRequest(env, ctx, auth.tenantId, key, urls?.length ? JSON.stringify({ urls }) : '');
+        // An empty list starts nothing, as in the API and the hook (live test, P3-17).
+        out = await siteRequest(env, ctx, auth.tenantId, key, Array.isArray(urls) ? JSON.stringify({ urls }) : '');
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'site', { event: 'site.check_request_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
         return { isError: true, content: [{ type: 'text', text: 'Could not start the check. Please try again.' }] };
