@@ -36,7 +36,7 @@ Every API key is granted one or more scopes that control which endpoints it can 
 
 | Scope | What it allows |
 |-------|----------------|
-| `capture` | Submit new captures (`POST /v1/captures`, `POST /v1/captures/batch`), read sitemaps, and manage schedules and webhooks. Implies `read`. |
+| `capture` | Submit new captures (`POST /v1/captures`, `POST /v1/captures/batch`), read sitemaps, and manage schedules, webhooks and site settings. Implies `read`. |
 | `read` | List captures (`GET /v1/captures`), compare two captures, read usage (`GET /v1/account/usage`), retrieve capture records and artifacts, and run verifications. |
 | `admin` | Reserved for future use. Has no runtime effect today; admin endpoints use a separate credential. |
 
@@ -72,6 +72,11 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `GET /v1/sites` | `read` |
 | `GET /v1/sites/{host}` | `read` |
 | `GET /v1/sites/{host}/pages` | `read` |
+| `PUT /v1/sites/{host}` | `capture` |
+| `DELETE /v1/sites/{host}` | `capture` |
+| `POST /v1/sites/{host}/hook` | `capture` |
+| `DELETE /v1/sites/{host}/hook` | `capture` |
+| `POST /v1/sites/{host}/check` | `capture` |
 | `GET /v1/account/usage` | `read` |
 | `POST /v1/admin/keys` | Admin credential |
 | `GET /v1/admin/keys` | Admin credential |

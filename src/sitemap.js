@@ -113,13 +113,14 @@ async function fetchChecked(rawUrl, { fetchImpl, resolvers }) {
 
 /**
  * @param {string} rawUrl
- * @param {{ fetchImpl?: typeof fetch, resolvers?: { resolve4: Function, resolve6: Function } }} [opts]
+ * @param {{ fetchImpl?: typeof fetch, resolvers?: { resolve4: Function, resolve6: Function }, maxUrls?: number, maxChildSitemaps?: number }} [opts]
+ *   maxUrls and maxChildSitemaps raise the limits for site checks (phase 0224)
  * @returns {Promise<
  *   { ok: true, urls: string[], total: number, truncated: boolean, sitemapsRead: number } |
  *   { ok: false, status: number, detail: string }
  * >}
  */
-export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers } = {}) {
+export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrls = MAX_SITEMAP_URLS, maxChildSitemaps = MAX_CHILD_SITEMAPS } = {}) {
   const opts = { fetchImpl, resolvers };
   const first = await fetchChecked(rawUrl, opts);
   if (!first.ok) return first;
@@ -140,12 +141,12 @@ export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers } = {})
     if (!u || seen.has(u)) return;
     seen.add(u);
     total++;
-    if (urls.length < MAX_SITEMAP_URLS) urls.push(u);
+    if (urls.length < maxUrls) urls.push(u);
   };
 
   if (parsed.type === 'index') {
     for (const child of parsed.locs) {
-      if (sitemapsRead - 1 >= MAX_CHILD_SITEMAPS) { unread++; continue; }
+      if (sitemapsRead - 1 >= maxChildSitemaps) { unread++; continue; }
       const res = await fetchChecked(child, opts);
       sitemapsRead++;
       if (!res.ok) { unread++; continue; }

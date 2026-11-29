@@ -230,3 +230,4 @@ software development.
 | [0221-change-detection](0221-change-detection/) | Sites PR 2: change detection for every capture against the previous capture of the URL, `text_hash`/`text_changed` (migration 0022), `changeSummary.text`, webhook `textChanged`, badges follow the text |
 | [0222-sites-api](0222-sites-api/) | Sites PR 3: `GET /v1/sites`, `/v1/sites/{host}`, `/v1/sites/{host}/pages`, MCP `list_sites`/`list_site_pages`, docs page /sites/ |
 | [0223-sites-dashboard](0223-sites-dashboard/) | Sites PR 4: dashboard Sites list and site tree (`src/ui/ui-sites.js`) |
+| [0224-capture-on-publish](0224-capture-on-publish/) | Sites PR 5: site settings (`sites`, migration 0023), publish hook `POST /v1/hooks/site/{token}`, site checks from the sitemap, MCP `check_site`, docs page /capture-on-publish/ |

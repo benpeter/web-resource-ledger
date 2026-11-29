@@ -40,6 +40,7 @@ const TOOL_TO_OPERATION = {
   get_certificate: 'getCaptureCertificate',
   list_sites: 'listSites',
   list_site_pages: 'listSitePages',
+  check_site: 'checkSite',
 };
 
 // OperationIds intentionally not exposed as MCP tools, with the reason why.
@@ -101,6 +102,13 @@ const EXCLUDED_OPERATIONS = {
   // separate single-schedule getter is redundant in the MCP surface.
   getSchedule: 'redundant (list_schedules returns full objects; single getter adds no agent value)',
   getSite: 'redundant (list_site_pages starts with the same site totals)',
+  // Site settings and the hook URL are set up once by a person (dashboard or
+  // API); the hook itself is called by deploy platforms, not agents.
+  putSite: 'settings concern (set up once in the dashboard or API)',
+  deleteSite: 'settings concern (set up once in the dashboard or API)',
+  createSiteHook: 'settings concern (the hook URL is a secret shown once to a person)',
+  deleteSiteHook: 'settings concern (set up once in the dashboard or API)',
+  callSiteHook: 'called by deploy platforms and CMSes with its secret URL; agents use check_site',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {

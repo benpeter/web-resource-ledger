@@ -1,0 +1,127 @@
+---
+layout: layouts/doc.njk
+title: Capture on Publish
+description: Have WRL capture the pages of your website when you publish or deploy, through a publish hook URL, a daily sitemap check or the API.
+---
+
+# Capture on Publish
+
+If you own a website, WRL can keep a signed record of it: each page captured when it is published or updated, so you can show what it said on a given day. You set up a [site](/sites/) once; after that, three things start captures:
+
+- **The publish hook**: a secret URL your deploy platform, CMS or workflow calls after a change.
+- **The daily check**: once a day WRL reads your sitemap and captures the pages it has no capture of yet.
+- **The API or MCP**: `POST /v1/sites/{host}/check` or the `check_site` tool, for scripts and agents.
+
+Each capture counts against your quota like any other and is signed and verifiable the same way.
+
+## Set up a site
+
+```bash
+curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
+  -H "Authorization: Bearer $WRL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"dailyCheck": true}'
+```
+
+| Field | Default | Description |
+|---|---|---|
+| `sitemapUrl` | `https://{host}/sitemap.xml` | Your sitemap. Must be on the same host |
+| `dailyCheck` | `false` | Check the sitemap once a day |
+| `maxCapturesPerCheck` | `100` | The most captures one check starts, 1 to 1,000 |
+| `hookDelaySeconds` | `60` | How long pages named in a hook call wait before WRL captures them, 0 to 600 |
+
+Send only the fields you want to change. `GET /v1/sites/example.com` shows the settings with the result of the last check; `DELETE /v1/sites/example.com` removes them and the hook, and keeps the captures. Your account can have settings for 10 sites.
+
+To record all pages once at the start, capture them from the sitemap with the [batch API](/batch/) or the bulk form in the dashboard, or ask for a check (below) with a `maxCapturesPerCheck` large enough for the site.
+
+## Create the publish hook
+
+```bash
+curl -X POST https://api.webresourceledger.com/v1/sites/example.com/hook \
+  -H "Authorization: Bearer $WRL_API_KEY"
+```
+
+```json
+{
+  "host": "example.com",
+  "hookUrl": "https://api.webresourceledger.com/v1/hooks/site/wrlh_3q8Zk0N2pY7vJm5xQe1RtUw9sLb4hGd6aCf2KiEo8Tn",
+  "note": "This URL is shown once. ..."
+}
+```
+
+WRL shows the URL once and keeps only a hash of it. Store it where your platform keeps secrets. Calling the endpoint again creates a new URL and the old one stops working; `DELETE /v1/sites/example.com/hook` removes it.
+
+The hook takes no API key: the URL is the secret. Deploy platforms and CMSes can post to a URL, but most can't send a custom `Authorization` header, so this works with all of them.
+
+## Call it without URLs: a check
+
+Most deploy notifications describe the deploy, not the pages. Post anything to the hook (or nothing) and WRL runs a check:
+
+```bash
+curl -X POST "$WRL_HOOK_URL"
+```
+
+```json
+{ "site": "example.com", "mode": "check", "status": "queued" }
+```
+
+A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keeps the URLs on your host, and captures the pages your account has no capture of yet, up to `maxCapturesPerCheck`. The cron that runs checks starts within about a minute. A site gets at most one check every 5 minutes: ten deploys in a row cost one or two checks, and the next check covers the calls in between.
+
+A check finds new pages, not edited ones. To record an edited page, name it in the call.
+
+## Call it with URLs
+
+```bash
+curl -X POST "$WRL_HOOK_URL" \
+  -H "Content-Type: application/json" \
+  -d '{"urls": ["https://example.com/pricing", "/terms"]}'
+```
+
+The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow uses), or plain text with one URL per line. Paths are read relative to your site. A call can name up to 100 URLs, all on the site's host.
+
+```json
+{
+  "site": "example.com",
+  "mode": "urls",
+  "accepted": 1,
+  "captures": [{ "url": "https://example.com/pricing", "id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6" }],
+  "skipped": [{ "url": "https://example.com/terms", "reason": "captured less than 2 minutes ago" }],
+  "rejected": [],
+  "leftOut": []
+}
+```
+
+- `skipped`: a capture of the page is pending or was made in the last 2 minutes.
+- `rejected`: not on the site, not an http or https URL, or refused by the checks every capture goes through.
+- `leftOut`: your monthly quota didn't cover it.
+
+Pages named in a hook call wait `hookDelaySeconds` (60 by default) before WRL captures them, because a deploy notification often arrives while the CDN still serves the old page. Captures through `POST /v1/sites/{host}/check` start right away.
+
+## Answers
+
+| Status | Meaning |
+|---|---|
+| `202` | Captures started, or a check asked for |
+| `400` | More than 100 URLs |
+| `404` | Unknown hook: it was never created, or it was replaced or removed |
+| `405` | Not a `POST`. Link previews and crawlers that open the URL start nothing |
+| `413` | The body is larger than 256 KB |
+| `429` | More than 60 calls in an hour for this site |
+
+## Cost and pace
+
+Every capture counts against your quota like a capture made by hand; a check itself costs nothing. On the free tier, a check or call that finds more pages than the month's quota covers captures what fits and lists the rest in `leftOut`. Captures that a site starts are queued at your account's capture rate (10 a minute by default), so 300 pages take about half an hour.
+
+## If the URL leaks
+
+Someone who has the hook URL can start captures of pages on your site, on your account, within the limits above. They can't capture other sites or read anything. Replace the URL with `POST /v1/sites/{host}/hook` and update your platform.
+
+## From an API key or an agent
+
+`POST /v1/sites/{host}/check` takes the same bodies as the hook, with an API key with the `capture` scope. The MCP tool `check_site` does the same for AI agents; see [MCP](/mcp/#check_site).
+
+## Related
+
+- [Sites and Page History](/sites/): what is on record for each page
+- [Webhooks](/webhooks/): hear about each capture and whether the page's text changed
+- [Schedules](/schedules/): capture pages on a timetable instead

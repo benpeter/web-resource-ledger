@@ -1038,7 +1038,7 @@ components:
 
     Site:
       type: object
-      required: [host, pages, captures, firstCaptureAt, lastCaptureAt, lastChangeAt, states, attention]
+      required: [host, pages, captures, firstCaptureAt, lastCaptureAt, lastChangeAt, states, attention, settings]
       properties:
         host:
           type: string
@@ -1063,6 +1063,11 @@ components:
             type: integer
         attention:
           type: integer
+        settings:
+          oneOf:
+            - $ref: '#/components/schemas/SiteSettings'
+            - type: 'null'
+          description: The site's settings, or null when it has none.
 
     SitePage:
       type: object
@@ -1111,6 +1116,127 @@ components:
             verifyUrl:
               type: string
               format: uri
+
+    SiteSettingsInput:
+      type: object
+      additionalProperties: false
+      properties:
+        sitemapUrl:
+          type: string
+          format: uri
+          description: On the site's host. Default `https://{host}/sitemap.xml`.
+        dailyCheck:
+          type: boolean
+          description: Check the sitemap once a day. Default false.
+        maxCapturesPerCheck:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          description: Most captures one check starts. Default 100.
+        hookDelaySeconds:
+          type: integer
+          minimum: 0
+          maximum: 600
+          description: How long captures named in a hook call wait, so a CDN can serve the new page. Default 60.
+
+    SiteSettings:
+      type: object
+      properties:
+        sitemapUrl:
+          type: string
+        dailyCheck:
+          type: boolean
+        maxCapturesPerCheck:
+          type: integer
+        hookDelaySeconds:
+          type: integer
+        hook:
+          type: ['object', 'null']
+          description: The publish hook without its URL, which is shown only once. Null without a hook.
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            lastCallAt:
+              type: ['string', 'null']
+              format: date-time
+            lastCall:
+              type: ['object', 'null']
+        checkRequestedAt:
+          type: ['string', 'null']
+          format: date-time
+        lastCheckAt:
+          type: ['string', 'null']
+          format: date-time
+        lastCheck:
+          type: ['object', 'null']
+          description: >
+            Result of the last check: sitemapUrl, pagesRead, otherHosts,
+            newPages, captured, leftOut (with reasons, up to 100), leftOutCount,
+            rejected, or error when the sitemap couldn't be read.
+
+    SiteHookUrls:
+      type: object
+      properties:
+        urls:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+          description: URLs or paths on the site.
+        urlList:
+          type: array
+          maxItems: 100
+          items:
+            type: string
+          description: The IndexNow name for `urls`.
+
+    SiteHookResult:
+      type: object
+      required: [site, mode]
+      properties:
+        site:
+          type: string
+        mode:
+          type: string
+          enum: [urls, check]
+        status:
+          type: string
+          enum: [queued]
+          description: For mode check.
+        accepted:
+          type: integer
+        captures:
+          type: array
+          items:
+            type: object
+            properties:
+              url:
+                type: string
+              id:
+                $ref: '#/components/schemas/CaptureId'
+        skipped:
+          type: array
+          description: Pages with a pending capture or one from the last 2 minutes.
+          items:
+            $ref: '#/components/schemas/SiteUrlReason'
+        rejected:
+          type: array
+          items:
+            $ref: '#/components/schemas/SiteUrlReason'
+        leftOut:
+          type: array
+          description: Pages the monthly quota didn't cover.
+          items:
+            $ref: '#/components/schemas/SiteUrlReason'
+
+    SiteUrlReason:
+      type: object
+      properties:
+        url:
+          type: string
+        reason:
+          type: string
 
     ChangeSummary:
       type: object
@@ -7554,8 +7680,9 @@ paths:
       summary: Get a site
       description: >
         Totals of one site: pages, complete captures, the first and last
-        capture, the last change of any page's text, and how many pages are in
-        each state. `attention` counts pages whose latest capture failed,
+        capture, the last change of any page's text, how many pages are in
+        each state, and its settings. Answers for a site with settings and no
+        captures yet too. `attention` counts pages whose latest capture failed,
         recorded an HTTP error status or is partial.
       tags: [sites]
       security:
@@ -7593,6 +7720,95 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Site'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '404':
+          $ref: '#/components/responses/Problem404'
+    put:
+      operationId: putSite
+      summary: Set up or change a site's settings
+      description: >
+        Keeps a site current: where its sitemap is, whether WRL checks it once
+        a day, and how many captures one check may start. Only the fields you
+        send change; a new site gets the defaults. Your account can have
+        settings for 10 sites. See [Capture on Publish](/capture-on-publish/).
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteSettingsInput'
+            example:
+              sitemapUrl: https://example.com/sitemap.xml
+              dailyCheck: true
+      responses:
+        '200':
+          description: The site's settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [host, settings]
+                properties:
+                  host:
+                    type: string
+                  settings:
+                    $ref: '#/components/schemas/SiteSettings'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '409':
+          description: The account already has settings for 10 sites.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: The body is larger than 8 KB.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    delete:
+      operationId: deleteSite
+      summary: Remove a site's settings
+      description: >
+        Removes the settings and the publish hook of a site, so WRL stops
+        checking it. Its captures stay.
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      responses:
+        '204':
+          description: Removed.
         '400':
           $ref: '#/components/responses/Problem400'
         '401':
@@ -7692,6 +7908,192 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+  /v1/sites/{host}/hook:
+    post:
+      operationId: createSiteHook
+      summary: Create or replace a site's publish hook
+      description: >
+        Creates a secret URL that starts captures of this site when something
+        posts to it, such as a deploy notification or a CMS webhook. The URL
+        is shown once; calling this again replaces it and the old URL stops
+        working. Sets the site up with default settings if it has none.
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      responses:
+        '201':
+          description: The new hook URL.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [host, hookUrl]
+                properties:
+                  host:
+                    type: string
+                  hookUrl:
+                    type: string
+                    format: uri
+                    example: https://api.webresourceledger.com/v1/hooks/site/wrlh_3q8Zk0N2pY7vJm5xQe1RtUw9sLb4hGd6aCf2KiEo8Tn
+                  note:
+                    type: string
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '409':
+          description: The account already has settings for 10 sites.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    delete:
+      operationId: deleteSiteHook
+      summary: Remove a site's publish hook
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      responses:
+        '204':
+          description: Removed. The hook URL answers 404 from now on.
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '404':
+          $ref: '#/components/responses/Problem404'
+  /v1/sites/{host}/check:
+    post:
+      operationId: checkSite
+      summary: Capture pages of a site now, or ask for a check
+      description: >
+        The same as a call to the site's publish hook, with an API key and
+        without the hook's wait: with URLs in the body (`urls`, `urlList`, or
+        one per line, up to 100, on the site) WRL captures those pages; with
+        any other body or none it asks for a check of the sitemap, which runs
+        within about a minute, at most once per site per 5 minutes. Sets the
+        site up with default settings if it has none.
+      tags: [sites]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: host
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            The site's host, with a port only when it isn't the default.
+            Case and a trailing dot don't matter.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteHookUrls'
+          text/plain:
+            schema:
+              type: string
+              description: One URL or path per line.
+      responses:
+        '202':
+          description: Captures started, or a check asked for.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteHookResult'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '409':
+          description: The account already has settings for 10 sites.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: The body is larger than 256 KB.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+  /v1/hooks/site/{token}:
+    post:
+      operationId: callSiteHook
+      summary: Publish hook of a site
+      description: >
+        The URL `POST /v1/sites/{host}/hook` returned. It takes no API key:
+        the token in the path is the secret, so paste the whole URL into your
+        deploy platform, CMS or workflow. With URLs in the body WRL captures
+        those pages after the site's wait (`hookDelaySeconds`, 60 by default);
+        with any other body, such as a deploy notification, or none, it asks
+        for a check of the sitemap. 60 calls an hour per site.
+      tags: [sites]
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^wrlh_[A-Za-z0-9_-]{43}$'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteHookUrls'
+          text/plain:
+            schema:
+              type: string
+      responses:
+        '202':
+          description: Captures started, or a check asked for.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteHookResult'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '404':
+          description: Unknown hook. It was never created, or it was replaced or removed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '413':
+          description: The body is larger than 256 KB.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '429':
+          $ref: '#/components/responses/Problem429'
 
 webhooks:
   captureEvent:

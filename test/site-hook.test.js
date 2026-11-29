@@ -16,7 +16,7 @@
 
 import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createCapture, completeCapture, getSiteSettings } from '../src/db.js';
+import { createCapture, completeCapture, getSiteSettings, computePeriod } from '../src/db.js';
 import { parseHookBody, capturePages, runSiteCheck, runDueSiteChecks, hashHookToken } from '../src/site-check.js';
 import { cleanDb, seedUsageCounter } from './fixtures.js';
 
@@ -56,7 +56,6 @@ async function capturesOf(host) {
 
 beforeEach(async () => {
   await cleanDb(env.DB);
-  await env.DB.prepare('DELETE FROM sites').run();
   await env.DB.prepare("INSERT OR IGNORE INTO tenants (id) VALUES ('default')").run();
 });
 
@@ -217,7 +216,7 @@ describe('capturePages', () => {
   });
 
   it('captures what the free quota allows and lists the rest', async () => {
-    await seedUsageCounter(env.DB, { tenantId: TENANT, captureCount: 198 });
+    await seedUsageCounter(env.DB, { tenantId: TENANT, period: computePeriod(), captureCount: 198 });
     const ctx = createExecutionContext();
     const result = await capturePages(env, ctx, {
       tenantId: TENANT, host: 'example.com', source: 'check',

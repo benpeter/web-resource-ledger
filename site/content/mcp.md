@@ -142,6 +142,7 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `get_certificate` | Get evidence certificate metadata | `read` |
 | `list_sites` | List the websites you have captures of | `read` |
 | `list_site_pages` | List the pages of one site, with versions and state | `read` |
+| `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
 
 ---
 
@@ -335,6 +336,25 @@ example.com: 298 pages, 1204 captures, 3 need attention. Last capture 2026-11-29
   /pricing  [on_record]
     14 capture(s), 4 version(s), last capture 2026-11-29T06:00:41.000Z, last change 2026-11-27T15:02:10.000Z
     latest: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 (complete, HTTP 200) https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+```
+
+#### `check_site`
+
+Capture pages of one of your sites now, or ask WRL to check its sitemap and capture the pages that have no capture yet. Tell your agent to call it after a deploy. See [Capture on Publish](/capture-on-publish/).
+
+**Requires:** `capture` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `host` | string | yes | The site's host, such as `example.com` |
+| `urls` | array | no | Up to 100 URLs or paths on the site to capture now. Leave out to ask for a check |
+
+**Example output:**
+
+```
+example.com: 1 capture(s) started.
+  cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6  https://example.com/pricing
+  skipped https://example.com/terms: captured less than 2 minutes ago
 ```
 
 ---

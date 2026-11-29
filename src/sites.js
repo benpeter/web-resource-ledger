@@ -10,7 +10,16 @@ import { jsonResponse, problemResponse } from './responses.js';
 import { verifyApiKey } from './auth.js';
 import { verifySession } from './session.js';
 import { log } from './log.js';
-import { listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES } from './db.js';
+import {
+  listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES,
+  getSiteSettings, countSiteSettings, upsertSiteSettings, deleteSiteSettings,
+  setSiteHookTokenHash, getSiteByHookTokenHash, recordSiteHookCall, requestSiteCheck,
+} from './db.js';
+import { rateLimitCounter } from './kv.js';
+import {
+  parseHookBody, capturePages, hashHookToken, newHookToken,
+  MAX_SITES_WITH_SETTINGS, MAX_HOOK_BODY_BYTES, HOOK_CALLS_PER_HOUR,
+} from './site-check.js';
 import { hostOf, parseHost } from './host.js';
 
 export { hostOf, parseHost };
@@ -22,13 +31,131 @@ export { hostOf, parseHost };
 export const MAX_SITE_PAGES_PER_REQUEST = 5000;
 const PAGE_FILTERS = [...SITE_PAGE_STATES, 'attention', 'changed'];
 
-async function verifyAuth(request, env) {
+async function verifyAuth(request, env, requiredScope = 'read') {
   const cookieHeader = request.headers.get('Cookie');
   if (cookieHeader && cookieHeader.includes('__Host-wrl_session')) {
     const session = await verifySession(request, env);
     if (session.ok) return { ok: true, tenantId: session.tenantId, authMethod: 'session', keyHashPrefix: null };
   }
-  return verifyApiKey(request, env, { requiredScope: 'read' });
+  return verifyApiKey(request, env, { requiredScope });
+}
+
+const BAD_HOST = "The site must be a host name with an optional port, such as 'example.com'.";
+
+function hostFromMatch(match) {
+  try {
+    return parseHost(decodeURIComponent(match[1]));
+  } catch {
+    return null;
+  }
+}
+
+/** A site's settings as the API shows them; null when it has none. */
+export function publicSettings(site) {
+  if (!site) return null;
+  return {
+    sitemapUrl: site.sitemapUrl,
+    dailyCheck: site.dailyCheck,
+    maxCapturesPerCheck: site.maxCapturesPerCheck,
+    hookDelaySeconds: site.hookDelaySeconds,
+    hook: site.hook ? { createdAt: site.hook.createdAt, lastCallAt: site.hook.lastCallAt, lastCall: site.hook.lastCall } : null,
+    checkRequestedAt: site.checkRequestedAt,
+    lastCheckAt: site.lastCheckAt,
+    lastCheck: site.lastCheck,
+  };
+}
+
+/** Reads a request body as text, or null when it is larger than maxBytes. */
+async function readBodyCapped(request, maxBytes) {
+  const declared = Number(request.headers.get('content-length'));
+  if (declared > maxBytes) return null;
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
+  return new TextDecoder().decode(out);
+}
+
+/** Checks a settings body. Returns { error } or the fields to store. */
+export function validateSiteSettings(body, host) {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { error: 'The body must be a JSON object.' };
+  const allowed = ['sitemapUrl', 'dailyCheck', 'maxCapturesPerCheck', 'hookDelaySeconds'];
+  const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
+  if (unknown.length) return { error: `Unknown field '${unknown[0]}'. Allowed: ${allowed.join(', ')}.` };
+  const out = {};
+  if (body.sitemapUrl !== undefined) {
+    let u;
+    try { u = new URL(body.sitemapUrl); } catch { return { error: "'sitemapUrl' must be a URL." }; }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { error: "'sitemapUrl' must be an http or https URL." };
+    if (hostOf(u.href) !== host) return { error: `'sitemapUrl' must be on ${host}.` };
+    out.sitemapUrl = u.href;
+  }
+  if (body.dailyCheck !== undefined) {
+    if (typeof body.dailyCheck !== 'boolean') return { error: "'dailyCheck' must be true or false." };
+    out.dailyCheck = body.dailyCheck;
+  }
+  if (body.maxCapturesPerCheck !== undefined) {
+    if (!Number.isInteger(body.maxCapturesPerCheck) || body.maxCapturesPerCheck < 1 || body.maxCapturesPerCheck > 1000) {
+      return { error: "'maxCapturesPerCheck' must be an integer from 1 to 1000." };
+    }
+    out.maxCapturesPerCheck = body.maxCapturesPerCheck;
+  }
+  if (body.hookDelaySeconds !== undefined) {
+    if (!Number.isInteger(body.hookDelaySeconds) || body.hookDelaySeconds < 0 || body.hookDelaySeconds > 600) {
+      return { error: "'hookDelaySeconds' must be an integer from 0 to 600." };
+    }
+    out.hookDelaySeconds = body.hookDelaySeconds;
+  }
+  return { fields: out };
+}
+
+/** The site's settings, created with defaults when it has none (within the limit). */
+async function ensureSite(env, tenantId, host, fields = {}) {
+  const existing = await getSiteSettings(env.DB, tenantId, host);
+  if (!existing && await countSiteSettings(env.DB, tenantId) >= MAX_SITES_WITH_SETTINGS) {
+    return { response: problemResponse(409, `Your account can keep ${MAX_SITES_WITH_SETTINGS} sites current. Remove the settings of one with DELETE /v1/sites/{host} first.`) };
+  }
+  if (existing && Object.keys(fields).length === 0) return { site: existing };
+  return { site: await upsertSiteSettings(env.DB, tenantId, host, fields) };
+}
+
+/**
+ * What a hook call or POST /v1/sites/{host}/check does with its body: capture
+ * the URLs it names, or ask for a check.
+ */
+async function runSiteRequest(env, ctx, site, text, delaySeconds) {
+  const parsed = parseHookBody(text, site.host);
+  if (parsed.error) return { status: 400, error: parsed.error };
+  if (parsed.urls === null) {
+    await requestSiteCheck(env.DB, site.tenantId, site.host, new Date().toISOString());
+    return { status: 202, body: { site: site.host, mode: 'check', status: 'queued' } };
+  }
+  const job = await capturePages(env, ctx, { tenantId: site.tenantId, host: site.host, urls: parsed.urls, source: 'publish', delaySeconds });
+  return {
+    status: 202,
+    body: {
+      site: site.host,
+      mode: 'urls',
+      accepted: job.accepted.length,
+      captures: job.accepted,
+      skipped: job.skipped,
+      rejected: [...parsed.rejected, ...job.rejected],
+      leftOut: job.leftOut,
+    },
+  };
 }
 
 /** The path, query included, of a URL on the site: what the tree shows. */
@@ -100,22 +227,141 @@ export async function handleListSites(request, env, ctx) {
   return jsonResponse({ data });
 }
 
+const EMPTY_SUMMARY = (host) => ({
+  host, pages: 0, captures: 0, firstCaptureAt: null, lastCaptureAt: null, lastChangeAt: null,
+  states: Object.fromEntries([...SITE_PAGE_STATES, 'not_captured'].map((s) => [s, 0])), attention: 0,
+});
+
 export async function handleGetSite(request, env, ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
-  const host = parseHost(decodeURIComponent(match[1]));
-  if (!host) return problemResponse(400, "The site must be a host name with an optional port, such as 'example.com'.");
-  const summary = await getSiteSummary(env.DB, auth.tenantId, host);
-  if (!summary) return problemResponse(404, `Your account has no captures of '${host}'.`);
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const [summary, site] = await Promise.all([
+    getSiteSummary(env.DB, auth.tenantId, host),
+    getSiteSettings(env.DB, auth.tenantId, host),
+  ]);
+  if (!summary && !site) return problemResponse(404, `Your account has no captures of '${host}' and no settings for it.`);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.get', tenantId: auth.tenantId, host, authMethod: auth.authMethod, responseStatus: 200 }) ?? Promise.resolve());
-  return jsonResponse(summary);
+  return jsonResponse({ ...(summary ?? EMPTY_SUMMARY(host)), settings: publicSettings(site) });
+}
+
+export async function handlePutSite(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const text = await readBodyCapped(request, 8 * 1024);
+  if (text === null) return problemResponse(413, 'The body is larger than 8 KB.');
+  let body;
+  try { body = text.trim() ? JSON.parse(text) : {}; } catch { return problemResponse(400, 'The body must be JSON.'); }
+  const checked = validateSiteSettings(body, host);
+  if (checked.error) return problemResponse(400, checked.error);
+  const { site, response } = await ensureSite(env, auth.tenantId, host, checked.fields);
+  if (response) return response;
+  const saved = Object.keys(checked.fields).length ? site : await upsertSiteSettings(env.DB, auth.tenantId, host, {});
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.settings', tenantId: auth.tenantId, host, authMethod: auth.authMethod, fields: Object.keys(checked.fields), responseStatus: 200 }) ?? Promise.resolve());
+  return jsonResponse({ host, settings: publicSettings(saved) });
+}
+
+export async function handleDeleteSite(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const removed = await deleteSiteSettings(env.DB, auth.tenantId, host);
+  if (!removed) return problemResponse(404, `No settings for '${host}'.`);
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.settings_delete', tenantId: auth.tenantId, host, authMethod: auth.authMethod, responseStatus: 204 }) ?? Promise.resolve());
+  return new Response(null, { status: 204 });
+}
+
+export async function handleCreateSiteHook(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const { site, response } = await ensureSite(env, auth.tenantId, host);
+  if (response) return response;
+  const token = newHookToken();
+  await setSiteHookTokenHash(env.DB, auth.tenantId, site.host, await hashHookToken(token));
+  // The token itself is never logged.
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.hook_create', tenantId: auth.tenantId, host, rotated: Boolean(site.hook), authMethod: auth.authMethod, responseStatus: 201 }) ?? Promise.resolve());
+  return jsonResponse({
+    host,
+    hookUrl: `${new URL(request.url).origin}/v1/hooks/site/${token}`,
+    note: 'This URL is shown once. Anyone who has it can start captures of this site on your account; create a new one to replace it.',
+  }, 201);
+}
+
+export async function handleDeleteSiteHook(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const site = await getSiteSettings(env.DB, auth.tenantId, host);
+  if (!site?.hook) return problemResponse(404, `'${host}' has no publish hook.`);
+  await setSiteHookTokenHash(env.DB, auth.tenantId, host, null);
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.hook_delete', tenantId: auth.tenantId, host, authMethod: auth.authMethod, responseStatus: 204 }) ?? Promise.resolve());
+  return new Response(null, { status: 204 });
+}
+
+export async function handleSiteCheck(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
+  const text = await readBodyCapped(request, MAX_HOOK_BODY_BYTES);
+  if (text === null) return problemResponse(413, 'The body is larger than 256 KB.');
+  const { site, response } = await ensureSite(env, auth.tenantId, host);
+  if (response) return response;
+  const out = await runSiteRequest(env, ctx, site, text, 0);
+  if (out.error) return problemResponse(out.status, out.error);
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.check_request', tenantId: auth.tenantId, host, mode: out.body.mode, authMethod: auth.authMethod, responseStatus: out.status }) ?? Promise.resolve());
+  return jsonResponse(out.body, out.status);
+}
+
+/** POST /v1/hooks/site/{token}: the publish hook. No API key; the token is the secret. */
+export async function handleSiteHook(request, env, ctx, match) {
+  const text = await readBodyCapped(request, MAX_HOOK_BODY_BYTES);
+  if (text === null) return problemResponse(413, 'The body is larger than 256 KB.');
+  const site = await getSiteByHookTokenHash(env.DB, await hashHookToken(match[1]));
+  if (!site) return problemResponse(404, 'Unknown hook. It may have been replaced or removed.');
+  const counter = await rateLimitCounter(env.KV, `site:${site.tenantId}:${site.host}`, 'hook', HOOK_CALLS_PER_HOUR, 3600);
+  ctx.waitUntil(counter.writePromise);
+  if (counter.exceeded) {
+    return problemResponse(429, `This hook takes ${HOOK_CALLS_PER_HOUR} calls an hour. Try again in ${counter.resetIn} seconds.`, { 'Retry-After': String(counter.resetIn) });
+  }
+  const out = await runSiteRequest(env, ctx, site, text, site.hookDelaySeconds);
+  if (out.error) return problemResponse(out.status, out.error);
+  const at = new Date().toISOString();
+  const summary = out.body.mode === 'check'
+    ? { mode: 'check' }
+    : { mode: 'urls', accepted: out.body.accepted, skipped: out.body.skipped.length, rejected: out.body.rejected.length, leftOut: out.body.leftOut.length };
+  await recordSiteHookCall(env.DB, site.tenantId, site.host, at, summary);
+  // Log the site, never the token.
+  ctx.waitUntil(log(env, 3, 'site', { event: 'site.hook_call', tenantId: site.tenantId, host: site.host, ...summary, responseStatus: out.status }) ?? Promise.resolve());
+  return jsonResponse(out.body, out.status);
+}
+
+/**
+ * For MCP check_site: the same as POST /v1/sites/{host}/check.
+ * @returns {Promise<{ status: number, body?: object, error?: string }>}
+ */
+export async function siteRequest(env, ctx, tenantId, host, text) {
+  const { site, response } = await ensureSite(env, tenantId, host);
+  if (response) return { status: response.status, error: (await response.json()).detail };
+  return runSiteRequest(env, ctx, site, text, 0);
+}
+
+export function handleSiteHookMethodNotAllowed() {
+  return problemResponse(405, 'The publish hook takes POST only.', { Allow: 'POST' });
 }
 
 export async function handleListSitePages(request, env, ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
-  const host = parseHost(decodeURIComponent(match[1]));
-  if (!host) return problemResponse(400, "The site must be a host name with an optional port, such as 'example.com'.");
+  const host = hostFromMatch(match);
+  if (!host) return problemResponse(400, BAD_HOST);
   const opts = parsePagesQuery(new URL(request.url).searchParams, host);
   if (opts.error) return problemResponse(400, opts.error);
   const { rows, hasMore } = await listSitePages(env.DB, auth.tenantId, host, opts);

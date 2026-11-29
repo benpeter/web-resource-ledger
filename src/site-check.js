@@ -1,0 +1,293 @@
+// tva
+/*
+ * site-check.js -- capture on publish and site checks (sites, phase 0224).
+ *
+ * A site's settings (sites table) say where its sitemap is, whether WRL checks
+ * it daily and how many captures one check may start. Three things start
+ * captures for a site:
+ *
+ *   - the publish hook (POST /v1/hooks/site/{token}) or POST
+ *     /v1/sites/{host}/check with URLs in the body: those pages, now;
+ *   - the same without URLs: a request for a check, run by the minute cron at
+ *     most once per site per 5 minutes;
+ *   - the daily check, when it is on.
+ *
+ * A check reads the sitemap and captures the pages of the site that have no
+ * capture yet, up to the cap. Edited pages are captured when a hook call names
+ * them; finding them from the sitemap's lastmod comes later.
+ *
+ * Captures go through the same steps as a scheduled capture: quota, URL
+ * validation, threat check, a pending row, a queue message. They are paced at
+ * the account's capture rate with queue delays, so a large first run doesn't
+ * hold up other accounts.
+ *
+ * Tests: test/site-check.test.js
+ */
+
+import {
+  createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
+  listCapturedUrls, listRecentlyCapturedUrls,
+} from './db.js';
+import { checkQuota } from './quotas.js';
+import { validateUrl } from './url-validation.js';
+import { checkUrl } from './threat-check.js';
+import { readSitemap } from './sitemap.js';
+import { getEffectiveLimit } from './rate-limits.js';
+import { hostOf } from './host.js';
+import { log } from './log.js';
+
+export const MAX_SITES_WITH_SETTINGS = 10;
+export const MAX_HOOK_URLS = 100;
+export const MAX_HOOK_BODY_BYTES = 256 * 1024;
+export const HOOK_CALLS_PER_HOUR = 60;
+export const MAX_CHECK_SITEMAP_URLS = 5000;
+export const MAX_CHECK_CHILD_SITEMAPS = 50;
+const RECENT_MS = 2 * 60 * 1000;
+const MAX_QUEUE_DELAY_SECONDS = 12 * 60 * 60;
+const QUEUE_BATCH_SIZE = 100;
+
+/** SHA-256 hex of a hook token: what the sites table stores. */
+export async function hashHookToken(token) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** A new hook token: 'wrlh_' and 43 base64url characters (32 random bytes). */
+export function newHookToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return 'wrlh_' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+/**
+ * The URLs a hook call names: `{"urls": [...]}`, `{"urlList": [...]}` (the
+ * IndexNow field) or one URL per line. Paths are resolved against the site.
+ * Any other body (a deploy notification, nothing) names none: `urls` is null
+ * and the call asks for a check.
+ *
+ * @param {string} text  The request body
+ * @param {string} host  The site
+ * @returns {{ urls: string[]|null, rejected: Array<{url: string, reason: string}>, error?: string }}
+ */
+export function parseHookBody(text, host) {
+  let list = null;
+  const trimmed = (text ?? '').trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const body = JSON.parse(trimmed);
+      const named = Array.isArray(body?.urls) ? body.urls : Array.isArray(body?.urlList) ? body.urlList : null;
+      if (named) list = named.filter((u) => typeof u === 'string');
+    } catch {
+      list = null;
+    }
+  } else if (trimmed && !trimmed.startsWith('[') && !trimmed.startsWith('<')) {
+    const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.every((l) => l.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(l))) list = lines;
+  }
+  if (list === null) return { urls: null, rejected: [] };
+  if (list.length > MAX_HOOK_URLS) return { urls: null, rejected: [], error: `A call can name at most ${MAX_HOOK_URLS} URLs.` };
+
+  const urls = [];
+  const rejected = [];
+  const seen = new Set();
+  for (const raw of list) {
+    let u;
+    try {
+      u = new URL(raw, `https://${host}`);
+    } catch {
+      rejected.push({ url: raw, reason: 'not a URL' });
+      continue;
+    }
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') {
+      rejected.push({ url: raw, reason: 'not an http or https URL' });
+      continue;
+    }
+    if (hostOf(u.href) !== host) {
+      rejected.push({ url: raw, reason: `not on ${host}` });
+      continue;
+    }
+    u.hash = '';
+    if (!seen.has(u.href)) {
+      seen.add(u.href);
+      urls.push(u.href);
+    }
+  }
+  return { urls, rejected };
+}
+
+function quotaReason(quota) {
+  switch (quota.reason) {
+    case 'capture_limit':
+    case 'payment_required':
+      return 'monthly capture quota used up';
+    case 'storage_limit':
+      return 'storage quota used up';
+    case 'deletion_requested':
+      return 'account scheduled for deletion';
+    case 'billing_blocked':
+      return 'account blocked for non-payment';
+    default:
+      return 'quota check failed';
+  }
+}
+
+/**
+ * Captures pages of one site for an account. Skips URLs with a pending capture
+ * or one made in the last 2 minutes; captures as many as the quota allows and
+ * lists the rest; paces the queue messages at the account's capture rate.
+ *
+ * @param {object} env
+ * @param {ExecutionContext} ctx
+ * @param {{ tenantId: string, host: string, urls: string[], source: 'publish'|'check', delaySeconds?: number }} job
+ * @param {{ resolvers?: object }} [deps]  DNS resolvers for validateUrl (tests)
+ * @returns {Promise<{ accepted: Array<{url: string, id: string}>, skipped: object[], rejected: object[], leftOut: object[] }>}
+ */
+export async function capturePages(env, ctx, { tenantId, host, urls, source, delaySeconds = 0 }, deps = {}) {
+  const result = { accepted: [], skipped: [], rejected: [], leftOut: [] };
+  if (urls.length === 0) return result;
+
+  const recent = await listRecentlyCapturedUrls(env.DB, tenantId, host, urls, new Date(Date.now() - RECENT_MS).toISOString());
+  let todo = [];
+  for (const url of urls) {
+    if (recent.has(url)) result.skipped.push({ url, reason: 'captured less than 2 minutes ago' });
+    else todo.push(url);
+  }
+  if (todo.length === 0) return result;
+
+  let quota = await checkQuota(env.DB, tenantId, todo.length);
+  if (!quota.allowed && (quota.reason === 'capture_limit' || quota.reason === 'payment_required')) {
+    const room = Math.max(0, (quota.limit ?? 0) - (quota.used ?? 0));
+    const reason = quotaReason(quota);
+    for (const url of todo.slice(room)) result.leftOut.push({ url, reason });
+    todo = todo.slice(0, room);
+    quota = room > 0 ? await checkQuota(env.DB, tenantId, room) : quota;
+  }
+  if (!quota.allowed) {
+    const reason = quotaReason(quota);
+    for (const url of todo) result.leftOut.push({ url, reason });
+    return result;
+  }
+
+  const rate = getEffectiveLimit(await getTenantConfig(env.DB, tenantId), 'capture');
+  const perMinute = Math.max(1, Math.floor(rate.limit * 60 / rate.period));
+  const messages = [];
+  for (const url of todo) {
+    const check = deps.resolvers ? await validateUrl(url, deps.resolvers) : await validateUrl(url);
+    if (!check.ok) {
+      result.rejected.push({ url, reason: check.detail ?? 'URL refused' });
+      continue;
+    }
+    const threat = await checkUrl(check.url, env).catch(() => ({ safe: true, degraded: true }));
+    if (!threat.safe) {
+      result.rejected.push({ url, reason: 'flagged by content security screening' });
+      continue;
+    }
+    const captureId = 'cap_' + crypto.randomUUID().replace(/-/g, '');
+    await createCapture(env.DB, captureId, check.url, null, tenantId, null, source);
+    const pace = Math.floor(messages.length / perMinute) * 60;
+    const delay = Math.min(MAX_QUEUE_DELAY_SECONDS, delaySeconds + pace);
+    messages.push({
+      body: {
+        captureId,
+        url: check.url,
+        ip: check.ip ?? null,
+        tenantId,
+        cip: 'site',
+        enqueuedAt: Date.now(),
+        qualifiedTimestamps: quota.eidasQualified ?? false,
+      },
+      ...(delay > 0 ? { delaySeconds: delay } : {}),
+    });
+    result.accepted.push({ url: check.url, id: captureId });
+  }
+
+  for (let i = 0; i < messages.length; i += QUEUE_BATCH_SIZE) {
+    await env.CAPTURE_QUEUE.sendBatch(messages.slice(i, i + QUEUE_BATCH_SIZE));
+  }
+  ctx.waitUntil(log(env, 3, 'site', {
+    event: 'site.capture',
+    tenantId,
+    host,
+    source,
+    accepted: result.accepted.length,
+    skipped: result.skipped.length,
+    rejected: result.rejected.length,
+    leftOut: result.leftOut.length,
+  }) ?? Promise.resolve());
+  return result;
+}
+
+/**
+ * Runs one check of a site: reads the sitemap, captures the pages of the site
+ * without a capture yet (up to the cap), and stores the result on the site.
+ *
+ * @param {object} env
+ * @param {ExecutionContext} ctx
+ * @param {object} site  From getSiteSettings / listSitesDueForCheck
+ * @param {{ resolvers?: object, fetchImpl?: typeof fetch }} [deps]
+ * @param {string} [at]  When the check counts as run (the cron tick); now by default
+ */
+export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().toISOString()) {
+  const result = { at, sitemapUrl: site.sitemapUrl };
+  const read = await readSitemap(site.sitemapUrl, {
+    fetchImpl: deps.fetchImpl,
+    resolvers: deps.resolvers,
+    maxUrls: MAX_CHECK_SITEMAP_URLS,
+    maxChildSitemaps: MAX_CHECK_CHILD_SITEMAPS,
+  });
+  if (!read.ok) {
+    result.error = read.detail;
+    await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+    ctx.waitUntil(log(env, 4, 'site', { event: 'site.check_fail', tenantId: site.tenantId, host: site.host, detail: read.detail }) ?? Promise.resolve());
+    return result;
+  }
+
+  const onSite = read.urls.filter((u) => hostOf(u) === site.host);
+  const captured = await listCapturedUrls(env.DB, site.tenantId, site.host);
+  const fresh = onSite.filter((u) => !captured.has(u));
+  const cap = site.maxCapturesPerCheck;
+  const job = await capturePages(env, ctx, {
+    tenantId: site.tenantId,
+    host: site.host,
+    urls: fresh.slice(0, cap),
+    source: 'check',
+  }, deps);
+
+  Object.assign(result, {
+    pagesRead: onSite.length,
+    otherHosts: read.urls.length - onSite.length,
+    sitemapTruncated: read.truncated,
+    newPages: fresh.length,
+    captured: job.accepted.length,
+    leftOut: [
+      ...job.leftOut,
+      ...fresh.slice(cap).map((url) => ({ url, reason: `over the limit of ${cap} captures per check` })),
+    ].slice(0, 100),
+    leftOutCount: job.leftOut.length + Math.max(0, fresh.length - cap),
+    rejected: job.rejected.slice(0, 100),
+  });
+  await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+  return result;
+}
+
+/**
+ * The minute cron's part: runs the checks that are due (requested and not
+ * served, at most one per site per 5 minutes; daily checks after 24 hours).
+ *
+ * @returns {Promise<string[]>} the hosts checked
+ */
+export async function runDueSiteChecks(env, ctx, now = new Date(), deps = {}) {
+  const due = await listSitesDueForCheck(env.DB, now);
+  const ran = [];
+  for (const site of due) {
+    try {
+      // The 5-minute and 24-hour rules count from the cron tick.
+      await runSiteCheck(env, ctx, site, deps, now.toISOString());
+      ran.push(site.host);
+    } catch (err) {
+      ctx.waitUntil(log(env, 5, 'site', { event: 'site.check_error', tenantId: site.tenantId, host: site.host, errorMessage: String(err?.message ?? '').slice(0, 128) }) ?? Promise.resolve());
+    }
+  }
+  return ran;
+}
