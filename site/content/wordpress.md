@@ -45,7 +45,7 @@ What WRL needs from the sitemap:
 - Each file is plain XML of at most 5 MB. WRL doesn't read `.xml.gz` files.
 - A check reads up to 5,000 URLs from up to 50 sitemap files. For a larger site, send the pages through the hook.
 
-The daily check records each new post within a day. It doesn't yet notice edits, and it doesn't capture the home page or an archive again when a new post changes them. For the pages where that matters, add a [schedule](/schedules/).
+The daily check records each new post within a day, and an edited one when your sitemap gives it a last-modified date: open the sitemap and look for `<lastmod>` next to each address. It doesn't capture the home page or an archive again when a new post changes them, unless the sitemap's date for them changes too. For the pages where that matters, add a [schedule](/schedules/).
 
 ---
 

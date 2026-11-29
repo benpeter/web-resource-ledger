@@ -234,3 +234,4 @@ software development.
 | [0225-site-settings-ui](0225-site-settings-ui/) | Sites PR 6: dashboard Add a site with cost line, site settings and publish hook view, Check for changes now, Not captured pages |
 | [0226-page-history](0226-page-history/) | Sites PR 8: `GET /v1/sites/{host}/history` (versions, `at`), MCP `get_page_history`, dashboard page history with CSV and the date question |
 | [0227-sites-docs](0227-sites-docs/) | Sites PR 7: use case /use-cases/website-record/, how-tos /github-actions/ and /wordpress/, article /pricing-page-history/, /sites/ additions, landing card and FAQ |
+| [0228-site-lastmod](0228-site-lastmod/) | Sites PR 9: site checks capture pages whose sitemap `<lastmod>` is later than their latest capture; `changedPages`, `withLastmod`, `allStamped`; Out of date in the dashboard |

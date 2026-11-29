@@ -58,9 +58,9 @@ Then open a few screenshots. If your site shows WRL a bot check or a cookie wall
 
 ### 3. Keep it current
 
-With `dailyCheck` on, WRL reads the sitemap once a day and captures the pages that are new. That needs nothing more from you, and a new page is on record within a day.
+With `dailyCheck` on, WRL reads the sitemap once a day and captures the pages that are new, and the pages whose last-modified date in the sitemap is later than their latest capture. That needs nothing more from you: a new page, or an edited one your sitemap dates, is on record within a day.
 
-A check doesn't yet notice that a page already on record was edited. For that, and to capture new pages minutes after you publish them, create the site's publish hook. It is a secret URL that your deploy pipeline or your CMS calls:
+To capture pages minutes after you publish them, and edited pages when your sitemap has no dates, create the site's publish hook. It is a secret URL that your deploy pipeline or your CMS calls:
 
 ```bash
 curl -X POST https://api.webresourceledger.com/v1/sites/example.com/hook \

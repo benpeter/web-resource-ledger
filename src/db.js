@@ -2885,6 +2885,18 @@ export async function listCapturedUrls(db, tenantId, host) {
   return new Set((results ?? []).map((r) => r.url));
 }
 
+/**
+ * The time of the latest complete or pending capture of each URL of a host,
+ * for site checks that compare it with the sitemap's lastmod (sites PR 9).
+ * @returns {Promise<Map<string, string>>}
+ */
+export async function listLatestCaptureTimes(db, tenantId, host) {
+  const { results } = await db.prepare(
+    "SELECT url, MAX(created_at) AS at FROM captures WHERE tenant_id = ? AND host = ? AND status IN ('complete', 'pending') GROUP BY url",
+  ).bind(tenantId, host).all();
+  return new Map((results ?? []).map((r) => [r.url, r.at]));
+}
+
 /** Of `urls`, the ones with a pending capture or one created since `sinceIso`. */
 export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIso) {
   if (urls.length === 0) return new Set();

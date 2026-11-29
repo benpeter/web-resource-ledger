@@ -1339,7 +1339,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'check_site',
-    "Capture pages of one of your sites (host) now, or ask WRL to check the site's sitemap and capture the pages that have no capture yet. Give urls to capture those pages (up to 100, all on the site; paths like '/pricing' work). Without urls WRL runs a check within a few minutes, at most one per site per 5 minutes. Use it after you publish or deploy. Requires capture scope.",
+    "Capture pages of one of your sites (host) now, or ask WRL to check the site's sitemap and capture the pages that have no capture yet or whose sitemap lastmod is later than their latest capture. Give urls to capture those pages (up to 100, all on the site; paths like '/pricing' work). Without urls WRL runs a check within a few minutes, at most one per site per 5 minutes. Use it after you publish or deploy. Requires capture scope.",
     {
       host: z.string().describe("The site's host, such as 'example.com'."),
       urls: z.array(z.string()).max(100).optional().describe('Pages to capture now, on the site. Leave out to ask for a check of the sitemap.'),
@@ -1361,7 +1361,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       if (out.error) return { isError: true, content: [{ type: 'text', text: out.error }] };
       if (out.body.mode === 'check') {
-        return { content: [{ type: 'text', text: `Check of ${key} requested. WRL reads its sitemap within a few minutes and captures the pages that have no capture yet. list_site_pages shows the result.` }] };
+        return { content: [{ type: 'text', text: `Check of ${key} requested. WRL reads its sitemap within a few minutes and captures the pages that have no capture yet or changed since (by the sitemap's lastmod). list_site_pages shows the result.` }] };
       }
       const b = out.body;
       const lines = [`${key}: ${b.accepted} capture(s) started.`];

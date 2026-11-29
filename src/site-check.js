@@ -26,7 +26,7 @@
 
 import {
   createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
-  listCapturedUrls, listRecentlyCapturedUrls,
+  listLatestCaptureTimes, listRecentlyCapturedUrls,
 } from './db.js';
 import { checkQuota } from './quotas.js';
 import { validateUrl } from './url-validation.js';
@@ -244,13 +244,19 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
   }
 
   const onSite = read.urls.filter((u) => hostOf(u) === site.host);
-  const captured = await listCapturedUrls(env.DB, site.tenantId, site.host);
-  const fresh = onSite.filter((u) => !captured.has(u));
+  const lastmod = read.lastmod ?? {};
+  const latest = await listLatestCaptureTimes(env.DB, site.tenantId, site.host);
+  const fresh = onSite.filter((u) => !latest.has(u));
+  // Changed: the sitemap's lastmod is later than the latest capture (sites PR 9).
+  const changed = onSite
+    .filter((u) => latest.has(u) && lastmod[u] && lastmod[u] > latest.get(u))
+    .sort((a, b) => (lastmod[a] < lastmod[b] ? 1 : lastmod[a] > lastmod[b] ? -1 : 0));
+  const wanted = [...fresh, ...changed];
   const cap = site.maxCapturesPerCheck;
   const job = await capturePages(env, ctx, {
     tenantId: site.tenantId,
     host: site.host,
-    urls: fresh.slice(0, cap),
+    urls: wanted.slice(0, cap),
     source: 'check',
   }, deps);
 
@@ -258,13 +264,18 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     pagesRead: onSite.length,
     otherHosts: read.urls.length - onSite.length,
     sitemapTruncated: read.truncated,
+    withLastmod: onSite.filter((u) => lastmod[u]).length,
     newPages: fresh.length,
+    changedPages: changed.length,
+    // More than half the pages, and more than one check takes, changed at once:
+    // the sitemap likely stamps every page with the build time.
+    allStamped: changed.length > cap && changed.length * 2 > onSite.length,
     captured: job.accepted.length,
     leftOut: [
       ...job.leftOut,
-      ...fresh.slice(cap).map((url) => ({ url, reason: `over the limit of ${cap} captures per check` })),
+      ...wanted.slice(cap).map((url) => ({ url, reason: `over the limit of ${cap} captures per check` })),
     ].slice(0, 100),
-    leftOutCount: job.leftOut.length + Math.max(0, fresh.length - cap),
+    leftOutCount: job.leftOut.length + Math.max(0, wanted.length - cap),
     rejected: job.rejected.slice(0, 100),
   });
   await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);

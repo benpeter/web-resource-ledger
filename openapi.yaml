@@ -1296,8 +1296,11 @@ components:
           type: ['object', 'null']
           description: >
             Result of the last check: sitemapUrl, pagesRead, otherHosts,
-            newPages, captured, leftOut (with reasons, up to 100), leftOutCount,
-            rejected, or error when the sitemap couldn't be read.
+            withLastmod (pages with a lastmod), newPages, changedPages (lastmod
+            later than the latest capture), allStamped (more pages changed than
+            one check takes, and more than half of them), captured, leftOut
+            (with reasons, up to 100), leftOutCount, rejected, or error when
+            the sitemap couldn't be read.
 
     SiteHookUrls:
       type: object
