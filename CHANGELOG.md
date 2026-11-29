@@ -16,6 +16,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- When the first run of Add a site can't take every page, the form says that the daily check captures the other pages, up to 100 per check.
 - The site tree shows a folder with only one page under it as that page, and sorts numbers in paths by value (`/page2` before `/page10`).
 - The dashboard's list and sitemap import under Captures points site owners to Sites, which keeps a site's record current.
 
