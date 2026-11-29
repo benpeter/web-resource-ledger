@@ -1,0 +1,58 @@
+// tva
+/**
+ * Page history in the dashboard (sites PR 8): the CSV an auditor asks for
+ * and the route, pulled out of the view string like test/ui-sites.test.js.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { SITES_JS } from '../src/ui/ui-sites.js';
+import { htmlDashboard } from '../src/ui/ui-shell.js';
+
+function evalFromSource(source, functionName) {
+  // eslint-disable-next-line no-new-func
+  const fn = new Function(source + '\nreturn ' + functionName + ';');
+  return fn();
+}
+
+const historyCsv = evalFromSource(SITES_JS, 'sites_historyCsv');
+const historyHash = evalFromSource(SITES_JS, 'sites_historyHash');
+
+const history = {
+  url: 'https://example.com/pricing',
+  versions: [
+    { number: 2, textHash: 'sha256:b', captures: [{ id: 'cap_2', createdAt: '2026-10-15T06:00:00.000Z', source: 'publish', verifyUrl: 'https://x/v1/verify/cap_2' }] },
+    { number: 1, textHash: 'sha256:a', captures: [
+      { id: 'cap_1b', createdAt: '2026-10-08T06:00:00.000Z', source: 'check', verifyUrl: 'https://x/v1/verify/cap_1b' },
+      { id: 'cap_1a', createdAt: '2026-10-01T06:00:00.000Z', source: 'request', verifyUrl: 'https://x/v1/verify/cap_1a' },
+    ] },
+  ],
+};
+
+describe('sites_historyCsv', () => {
+  it('has one row per capture, oldest first, with version, source, text hash and verification link', () => {
+    expect(historyCsv(history).split('\n')).toEqual([
+      'captured_at,capture_id,version,source,text_hash,verify_url',
+      '2026-10-01T06:00:00.000Z,cap_1a,1,request,sha256:a,https://x/v1/verify/cap_1a',
+      '2026-10-08T06:00:00.000Z,cap_1b,1,check,sha256:a,https://x/v1/verify/cap_1b',
+      '2026-10-15T06:00:00.000Z,cap_2,2,publish,sha256:b,https://x/v1/verify/cap_2',
+    ]);
+  });
+
+  it('leaves a missing text hash empty', () => {
+    const csv = historyCsv({ versions: [{ number: 1, textHash: null, captures: [{ id: 'cap_1', createdAt: 't', source: 'request', verifyUrl: 'v' }] }] });
+    expect(csv.split('\n')[1]).toBe('t,cap_1,1,request,,v');
+  });
+});
+
+describe('page history route', () => {
+  it('builds the link to a page history', () => {
+    expect(historyHash('example.com', 'https://example.com/a b?x=1')).toBe('#/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fa%20b%3Fx%3D1');
+  });
+
+  it('routes #/sites/{host}/history', async () => {
+    const html = await htmlDashboard().text();
+    expect(html).toContain('function renderPageHistory(');
+    expect(html).toMatch(/\\\/history\\\?url=/);
+    expect(html).toContain('Page history');
+  });
+});
