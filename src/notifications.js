@@ -43,6 +43,7 @@ const DEFAULT_PREFS = {
     weekly_digest:     true,
     site_check_problems: true,
     site_ownership: true,
+    site_first_run: true,
   },
   updatedAt: null,
 };

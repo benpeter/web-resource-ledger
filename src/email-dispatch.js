@@ -43,6 +43,7 @@ import { paymentFailureEmail } from './email/templates/payment-failure.js';
 import { weeklyDigestEmail } from './email/templates/weekly-digest.js';
 import { siteCheckProblemsEmail } from './email/templates/site-check-problems.js';
 import { siteOwnershipEmail } from './email/templates/site-ownership.js';
+import { siteFirstRunEmail } from './email/templates/site-first-run.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -125,6 +126,7 @@ function renderTemplate(notificationType, templateData, unsubscribeUrl) {
     case 'weekly_digest':     return weeklyDigestEmail(data);
     case 'site_check_problems': return siteCheckProblemsEmail(data);
     case 'site_ownership': return siteOwnershipEmail(data);
+    case 'site_first_run': return siteFirstRunEmail(data);
     default:
       throw new Error(`Unknown notification type: ${notificationType}`);
   }

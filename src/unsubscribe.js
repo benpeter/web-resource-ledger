@@ -199,6 +199,7 @@ const NOTIFICATION_LABELS = {
   weekly_digest:     'Weekly usage digest',
   site_check_problems: 'Site check problems',
   site_ownership: 'Site ownership',
+  site_first_run: 'First run of a site',
 };
 
 /**

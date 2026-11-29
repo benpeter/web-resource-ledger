@@ -2729,6 +2729,7 @@ components:
             - weekly_digest
             - site_check_problems
             - site_ownership
+            - site_first_run
           properties:
             capture_failure:
               type: boolean
@@ -2754,6 +2755,9 @@ components:
             site_ownership:
               type: boolean
               description: Tells you when a 30-day ownership check of a site did not find your token (check 1 or 2 of 3), and when the third miss ended the verification.
+            site_first_run:
+              type: boolean
+              description: Tells you when the first run of a site (a check with maxCaptures, as Add a site starts it) is done, with how many pages were captured and how many failed.
         updatedAt:
           type: ["string", "null"]
           format: date-time
@@ -2796,6 +2800,8 @@ components:
             site_check_problems:
               type: boolean
             site_ownership:
+              type: boolean
+            site_first_run:
               type: boolean
 
     TenantConfig:
@@ -7438,6 +7444,7 @@ paths:
                       weekly_digest: true
                       site_check_problems: true
                       site_ownership: true
+                      site_first_run: true
                     updatedAt: null
                 configured:
                   summary: Tenant has configured a custom email
@@ -7454,6 +7461,7 @@ paths:
                       weekly_digest: false
                       site_check_problems: true
                       site_ownership: true
+                      site_first_run: true
                     updatedAt: '2026-03-01T10:00:00.000Z'
         '401':
           $ref: '#/components/responses/Problem401'

@@ -28,8 +28,7 @@ import { dispatchSiteCheckWebhooks } from './webhook-dispatch.js';
 import { dispatchNotification } from './email-dispatch.js';
 import {
   createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
-  listLatestCaptureTimes, listRecentlyCapturedUrls,
-} from './db.js';
+  listLatestCaptureTimes, listRecentlyCapturedUrls, setSiteRunReport, listSiteRunReports, countCaptureStatuses } from './db.js';
 import { checkQuota } from './quotas.js';
 import { validateUrl } from './url-validation.js';
 import { checkUrl } from './threat-check.js';
@@ -299,6 +298,10 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     rejected: job.rejected.slice(0, 100),
   });
   await recordSiteCheck(env.DB, site.tenantId, site.host, at, result);
+  // A check with its own cap is a first run: report on it when it is done (sites PR 19).
+  if (site.checkRequestMax && job.accepted.length > 0) {
+    await setSiteRunReport(env.DB, site.tenantId, site.host, { at, ids: job.accepted.map((c) => c.id) });
+  }
   if (result.leftOutCount > 0) {
     ctx.waitUntil(notifySiteCheckProblems(env, site, {
       problem: 'left_out', leftOutCount: result.leftOutCount, reasons: countReasons(result.leftOut),
@@ -306,6 +309,35 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
   }
   ctx.waitUntil(dispatchSiteCheckWebhooks(env, site.tenantId, site.host, result));
   return result;
+}
+
+/** How long a first run may take before WRL reports what finished by then. */
+const RUN_REPORT_WAIT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The minute cron's part for first runs (sites PR 19): once none of a run's
+ * captures is pending, or 24 hours after it started, send the "First run"
+ * email and drop the report. At most 10 sites a tick.
+ */
+export async function runSiteRunReports(env, ctx, now = new Date()) {
+  const due = await listSiteRunReports(env.DB, 10);
+  const base = (env.VERIFICATION_BASE_URL ?? 'https://api.webresourceledger.com').replace(/\/$/, '');
+  for (const { tenantId, host, report } of due) {
+    const ids = Array.isArray(report?.ids) ? report.ids : [];
+    const counts = ids.length ? await countCaptureStatuses(env.DB, tenantId, ids) : { complete: 0, failed: 0, pending: 0 };
+    const timedOut = now.getTime() - new Date(report?.at ?? 0).getTime() >= RUN_REPORT_WAIT_MS;
+    if (counts.pending > 0 && !timedOut) continue;
+    await setSiteRunReport(env.DB, tenantId, host, null);
+    if (ids.length === 0) continue;
+    await dispatchNotification(env, tenantId, 'site_first_run', {
+      host,
+      started: ids.length,
+      captured: counts.complete,
+      failed: counts.failed,
+      unfinished: counts.pending,
+      siteUrl: `${base}/ui#/sites/${host}`,
+    });
+  }
 }
 
 /** Checks in a row that could not read the sitemap before the owner hears of it. */

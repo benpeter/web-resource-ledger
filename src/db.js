@@ -1458,6 +1458,7 @@ export const NOTIFICATION_TYPES = [
   'weekly_digest',
   'site_check_problems',
   'site_ownership',
+  'site_first_run',
 ];
 
 /**
@@ -1498,6 +1499,7 @@ function rowToNotificationPreferences(row) {
       weekly_digest:     Boolean(row.notify_weekly_digest),
       site_check_problems: Boolean(row.notify_site_check_problems ?? 1),
       site_ownership: Boolean(row.notify_site_ownership ?? 1),
+      site_first_run: Boolean(row.notify_site_first_run ?? 1),
     },
     pendingEmail: row.pending_email ?? null,
     verificationSentAt: row.verification_sent_at ?? null,
@@ -1584,6 +1586,7 @@ export async function upsertNotificationPreferences(db, tenantId, fields) {
       weekly_digest:     'notify_weekly_digest',
       site_check_problems: 'notify_site_check_problems',
       site_ownership: 'notify_site_ownership',
+      site_first_run: 'notify_site_first_run',
     };
     for (const [key, col] of Object.entries(colMap)) {
       if (Object.prototype.hasOwnProperty.call(fields.notifications, key)) {
@@ -2893,6 +2896,29 @@ export async function recordSiteCheck(db, tenantId, host, at, result) {
      WHERE tenant_id = ? AND host = ? RETURNING sitemap_failures`,
   ).bind(at, JSON.stringify(result), result.error ? 1 : 0, tenantId, host).first();
   return row?.sitemap_failures ?? 0;
+}
+
+/** The report of a first run (sites PR 19): {at, ids} of the captures it started, or null to clear it. */
+export async function setSiteRunReport(db, tenantId, host, report) {
+  await db.prepare('UPDATE sites SET run_report = ? WHERE tenant_id = ? AND host = ?')
+    .bind(report ? JSON.stringify(report) : null, tenantId, host).run();
+}
+
+/** Sites with a first run to report on, oldest first. */
+export async function listSiteRunReports(db, limit = 10) {
+  const { results } = await db.prepare(
+    'SELECT tenant_id, host, run_report FROM sites WHERE run_report IS NOT NULL ORDER BY tenant_id, host LIMIT ?',
+  ).bind(limit).all();
+  return (results ?? []).map((r) => ({ tenantId: r.tenant_id, host: r.host, report: parseJson(r.run_report) }));
+}
+
+/** How many of these captures are complete, failed and pending. */
+export async function countCaptureStatuses(db, tenantId, ids) {
+  const row = await db.prepare(
+    `SELECT SUM(status = 'complete') AS complete, SUM(status = 'failed') AS failed, SUM(status = 'pending') AS pending
+     FROM captures WHERE tenant_id = ? AND id IN (SELECT value FROM json_each(?))`,
+  ).bind(tenantId, JSON.stringify(ids)).first();
+  return { complete: row?.complete ?? 0, failed: row?.failed ?? 0, pending: row?.pending ?? 0 };
 }
 
 /** URLs of a host with a complete or pending capture in the account. */
