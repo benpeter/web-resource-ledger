@@ -2537,4 +2537,126 @@ a.compare-picker-item:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+/* Sites view (phase 0223) */
+
+.sites-intro,
+.sites-summary {
+  color: var(--color-text-muted);
+  margin-bottom: var(--space-4);
+}
+
+.sites-rows,
+.sites-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.sites-tree .sites-tree {
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--color-border-subtle);
+  margin-left: var(--space-2);
+}
+
+.sites-row,
+.sites-page,
+.sites-folder {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.sites-row,
+.sites-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+
+.sites-host,
+.sites-page-link {
+  font-weight: var(--weight-medium);
+  overflow-wrap: anywhere;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.sites-host:hover,
+.sites-page-link:hover {
+  text-decoration: underline;
+}
+
+.sites-host:focus-visible,
+.sites-page-link:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.sites-meta {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.sites-folder-toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  margin-right: var(--space-3);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.sites-folder-toggle::before {
+  content: '\\25B8';
+  display: inline-block;
+  width: 1.25em;
+}
+
+.sites-folder-toggle[aria-expanded="true"]::before {
+  content: '\\25BE';
+}
+
+.sites-folder-toggle:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.sites-folder > .sites-tree {
+  margin-top: var(--space-2);
+}
+
+.sites-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.sites-filters {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.sites-filter[aria-pressed="true"] {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border);
+}
+
+.sites-search {
+  max-width: 16rem;
+}
+
+.sites-more {
+  margin-top: var(--space-3);
+}
+
+.sites-empty {
+  color: var(--color-text-muted);
+  padding: var(--space-4) 0;
+}
 `;
