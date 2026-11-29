@@ -1058,7 +1058,7 @@ components:
           description: The latest capture whose page text differed from the capture before it. Null when no page changed.
         states:
           type: object
-          description: Pages per state. `not_captured` is always 0 until sites read sitemaps.
+          description: Pages per state. `not_captured` is always 0. The pages a check left out are in `settings.lastCheck.leftOut`.
           additionalProperties:
             type: integer
         attention:
@@ -1303,7 +1303,8 @@ components:
         lastCheck:
           type: ['object', 'null']
           description: >
-            Result of the last check: sitemapUrl, pagesRead, otherHosts,
+            Result of the last check: at, sitemapUrl, pagesRead, otherHosts,
+            sitemapTruncated (the sitemap lists more than the check read),
             withLastmod (pages with a lastmod), newPages, changedPages (lastmod
             later than the latest capture), allStamped (more pages changed than
             one check takes, and more than half of them), captured, leftOut
@@ -1516,7 +1517,7 @@ components:
             $ref: '#/components/schemas/SiteUrlReason'
         leftOut:
           type: array
-          description: Pages the monthly quota didn't cover.
+          description: Pages WRL did not capture because a quota is used up or the account can't capture. `reason` says which.
           items:
             $ref: '#/components/schemas/SiteUrlReason'
 
@@ -8152,6 +8153,8 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
         '409':
           description: The account already has settings for 10 sites.
           content:
@@ -8191,6 +8194,8 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/Problem404'
   /v1/sites/{host}/pages:
@@ -8472,6 +8477,8 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
         '409':
           description: The account already has settings for 10 sites.
           content:
@@ -8502,6 +8509,8 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/Problem404'
   /v1/sites/{host}/check:
@@ -8561,6 +8570,8 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
         '409':
           description: The account already has settings for 10 sites.
           content:
@@ -8644,6 +8655,8 @@ paths:
       responses:
         '204':
           description: Dropped.
+        '400':
+          $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
         '403':
@@ -8692,6 +8705,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SiteOwnershipResponse'
+        '400':
+          $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
         '403':
@@ -8764,13 +8779,14 @@ webhooks:
       description: >
         WRL sends this request to each active webhook of the account that
         subscribed to the event type, when a capture completes, fails or is
-        quarantined. Verify the signature in X-WRL-Signature-256 before you
-        process the body; the webhooks guide has code for it. Answer with any
-        2xx within 10 seconds. A timeout, a connection error, a 5xx, 408 or 429
-        is retried after 1, 5 and 15 minutes (4 attempts in all) with the same
-        event id, so skip ids you have already handled. Other 4xx answers are
-        not retried. POST /v1/webhooks/{webhookId}/ping sends a ping event the
-        same way, once, with a 5-second timeout and no retry.
+        quarantined, or a site check has run. Verify the signature in
+        X-WRL-Signature-256 before you process the body; the webhooks guide
+        has code for it. Answer with any 2xx within 10 seconds. A timeout, a
+        connection error, a 5xx, 408 or 429 is retried after 1, 5 and 15
+        minutes (4 attempts in all) with the same event id, so skip ids you
+        have already handled. Other 4xx answers are not retried. POST
+        /v1/webhooks/{webhookId}/ping sends a ping event the same way, once,
+        with a 5-second timeout and no retry.
       parameters:
         - name: X-WRL-Signature-256
           in: header

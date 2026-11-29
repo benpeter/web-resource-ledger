@@ -32,7 +32,7 @@ Each capture is compared with the previous complete capture of the same URL in y
 
 The text changed when the two hashes differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
 
-This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. [Compare](/verification/) two captures to see what differs.
+This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. To see what differs between two captures, compare them: [Page history](#page-history) shows how, and the [API reference](/api-reference/#diffCaptures) has every option.
 
 The comparison works on text only. When a price is part of an image, a new price changes the screenshot but doesn't start a new version.
 
@@ -106,9 +106,9 @@ A site's page starts with its totals: pages, captures, how many pages need atten
 
 The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
 
-**Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check (or that a check is queued, and then updates by itself) and has a **Check the sitemap now** button with its cap. A site without settings has **Set up this site** in its place, which opens Add a site with the address filled in. Pages that a check left for later are listed under **Not captured**.
+**Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check (or that a check is queued, and then updates by itself) and has a **Check the sitemap now** button with its cap. A site without settings has **Set up this site** in its place, which opens Add a site with the address filled in. **Not captured** lists the pages the last check left for later, up to 100 of them. `settings.lastCheck.leftOutCount` in `GET /v1/sites/{host}` has the full number.
 
-Under the buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version and a link to the comparison. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
+Above the filter buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version and a link to the comparison. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
 
 A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**.
 
@@ -132,7 +132,7 @@ curl https://api.webresourceledger.com/v1/sites \
 `GET /v1/sites/example.com` gives the totals of one site and the number of pages per state. List the pages of a site in URL order:
 
 ```bash
-curl "https://api.webresourceledger.com/v1/sites/example.com/pages?state=attention" \
+curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/pricing" \
   -H "Authorization: Bearer $WRL_API_KEY"
 ```
 
@@ -164,7 +164,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?state=attenti
 
 | Parameter | Description |
 |---|---|
-| `state` | A page state, `attention`, or `changed` (pages whose text changed at least once) |
+| `state` | `on_record`, `capturing`, `failed`, `error_status`, `partial`, `quarantined`, `attention`, or `changed` (pages whose text changed at least once) |
 | `prefix` | Only pages whose path starts with this, such as `/blog/` |
 | `limit` | Pages per answer, 1 to 5,000, default 1,000 |
 | `after` | Pass `next` from the previous answer to get the following pages |
@@ -210,7 +210,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
 }
 ```
 
-`at` takes a date (the end of that day in UTC) or an ISO 8601 time. The history covers the latest 5,000 captures of a page.
+`at` takes a date (the end of that day in UTC) or an ISO 8601 time with `Z` or an offset, such as `2026-10-05T12:00:00Z`. The history covers the latest 5,000 captures of a page.
 
 To see what changed between two versions, add `?include=text` to the `diffUrl`. The answer then has a `text` section that compares the page text word by word, without markup: a changed price shows as one removed and one added word. In the dashboard, "Compare with version 3" opens the same comparison with a "Text Changes" section.
 
@@ -242,7 +242,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
 }
 ```
 
-`since` takes a date (the start of that day in UTC) or a time. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. `version` is the same number as in the page history. A page's first capture is never a change. The [weekly digest](/notifications/) email names the pages that changed in the past week.
+`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. `version` is the same number as in the page history. A page's first capture is never a change. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
 
 ## Keep a site current
 

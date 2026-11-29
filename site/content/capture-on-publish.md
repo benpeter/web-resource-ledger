@@ -59,7 +59,7 @@ The hook takes no API key: the URL is the secret. Deploy platforms and CMSes can
 
 ## Call it without URLs: a check
 
-Most deploy notifications describe the deploy, not the pages. Post anything to the hook (or nothing) and WRL runs a check:
+Most deploy notifications describe the deploy, not the pages. Post a body without a list of URLs (or nothing) and WRL runs a check:
 
 ```bash
 curl -X POST "$WRL_HOOK_URL"
@@ -83,7 +83,7 @@ curl -X POST "$WRL_HOOK_URL" \
   -d '{"urls": ["https://example.com/pricing", "/terms"]}'
 ```
 
-The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow uses), or plain text with one URL per line. Paths are read relative to your site. A call can name up to 100 URLs, all on the site's host.
+The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow uses), or plain text with one URL per line. Paths are read relative to your site. A call can name up to 100 URLs, all on the site's host. WRL reads a plain-text body as a list of URLs when every line starts with `/` or with a scheme such as `https:`. A line such as `status: done` looks like one too: WRL rejects it and runs no check, so send such a notification as JSON or leave the body out. An empty list, `{"urls": []}`, starts nothing.
 
 ```json
 {
@@ -99,7 +99,7 @@ The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow
 
 - `skipped`: a capture of the page is pending or was made in the last 2 minutes.
 - `rejected`: not on the site, not an http or https URL, or refused by the checks every capture goes through.
-- `leftOut`: your monthly quota didn't cover it.
+- `leftOut`: a quota is used up or your account can't capture. `reason` says which: the month's captures or the storage are used up, or the account is blocked for non-payment or set for deletion.
 
 Pages named in a hook call wait `hookDelaySeconds` (60 by default) before WRL captures them, because a deploy notification often arrives while the CDN still serves the old page. Captures through `POST /v1/sites/{host}/check` start right away.
 
@@ -110,7 +110,7 @@ Pages named in a hook call wait `hookDelaySeconds` (60 by default) before WRL ca
 | `202` | Captures started, or a check asked for |
 | `400` | More than 100 URLs |
 | `404` | Unknown hook: it was never created, or it was replaced or removed |
-| `405` | Not a `POST`. Link previews and crawlers that open the URL start nothing |
+| `405` | A `GET`. Link previews and crawlers that open the URL start nothing |
 | `413` | The body is larger than 256 KB |
 | `429` | More than 60 calls in an hour for this site |
 
@@ -124,7 +124,7 @@ Someone who has the hook URL can start captures of pages on your site, on your a
 
 ## From an API key or an agent
 
-`POST /v1/sites/{host}/check` takes the same bodies as the hook, with an API key with the `capture` scope. Without URLs it also takes `maxCaptures` (1 to 1,000), the most pages the next check captures; the answer repeats it. The hook ignores `maxCaptures`, so a leaked hook URL can't raise what a check costs. The MCP tool `check_site` does the same for AI agents; see [MCP](/mcp/#check_site).
+`POST /v1/sites/{host}/check` takes the same bodies as the hook, with an API key with the `capture` scope. Without URLs it also takes `maxCaptures` (1 to 1,000), the most pages the next check captures; the answer repeats it. The hook ignores `maxCaptures`, so a leaked hook URL can't raise what a check costs. The MCP tool `check_site` does the same for AI agents, without `maxCaptures`; see [MCP](/mcp/#check-site).
 
 ## Related
 

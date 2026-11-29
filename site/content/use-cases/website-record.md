@@ -43,14 +43,16 @@ WRL expects the sitemap at `https://example.com/sitemap.xml`. If yours is somewh
 
 ```bash
 curl -X POST https://api.webresourceledger.com/v1/sites/example.com/check \
-  -H "Authorization: Bearer YOUR_API_KEY"
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"maxCaptures": 300}'
 ```
 
 ```json
-{ "site": "example.com", "mode": "check", "status": "queued" }
+{ "site": "example.com", "mode": "check", "status": "queued", "maxCaptures": 300 }
 ```
 
-The check starts within about a minute. It reads the sitemap and captures the pages your account has no capture of yet, up to 100 in one check. For a larger site, raise `maxCapturesPerCheck` to the number of pages (1,000 at most) before you ask for the check, or leave it and let the daily check record the next 100 each day. WRL makes the captures at your account's rate limit, 10 a minute by default, so 300 pages take about half an hour.
+The check starts within about a minute. It reads the sitemap and captures the pages your account has no capture of yet. `maxCaptures` is the most pages this one check captures, 1,000 at most: set it to the number of pages in your sitemap. Without it the check captures up to `maxCapturesPerCheck` pages (100 by default), and the daily check records the next 100 each day. WRL makes the captures at your account's rate limit, 10 a minute by default, so 300 pages take about half an hour.
 
 `GET /v1/sites/example.com` shows what the check did under `settings.lastCheck`: how many pages it read from the sitemap, how many were new, how many captures it started and which pages it left out.
 
@@ -90,7 +92,7 @@ Each capture counts like any other. 200 a month are free, and with a payment met
 
 Take a site of 300 pages with 40 page changes a month. Recording all pages once is 300 captures: 200 are free and 100 cost €5. After that, capture on publish makes about 40 captures a month, which the free tier covers. Capturing all 300 pages every day would be 9,000 captures a month, or €440.
 
-A check never starts more captures than the site's `maxCapturesPerCheck`. On the free tier it captures as many pages as the month's quota covers and lists the rest as left out.
+A check never starts more captures than the site's `maxCapturesPerCheck`, unless the call that asks for it sets `maxCaptures` for that one check. That takes an API key or the dashboard; the publish hook ignores `maxCaptures`. On the free tier a check captures as many pages as the month's quota covers and lists the rest as left out.
 
 ## What it doesn't do
 

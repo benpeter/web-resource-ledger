@@ -1,12 +1,12 @@
 ---
 layout: layouts/doc.njk
 title: Webhooks
-description: Receive real-time notifications when captures complete or fail. Register an HTTPS endpoint and WRL will POST signed events to it automatically.
+description: Receive signed events when a capture completes or fails and when a site check has run. Register an HTTPS endpoint and WRL posts to it.
 ---
 
 # Webhooks
 
-WRL can push event notifications to your HTTPS endpoint whenever a capture completes or fails. This eliminates the need to poll `/v1/captures`. Instead, your server receives a signed POST request the moment the state changes.
+WRL can push event notifications to your HTTPS endpoint whenever a capture completes or fails, and after each check of one of your sites. You don't have to poll `/v1/captures`: your server receives a signed POST request when the state changes.
 
 To receive these events in Zapier, Make or n8n, see [Zapier, Make and n8n](/automation/).
 
@@ -81,7 +81,7 @@ Fired when a capture finishes successfully with all artifacts available. For a U
 
 #### Change detection (conditional)
 
-When your account has an earlier complete capture of the same URL, the payload includes a `changeDetection` object that compares the two, for captures made by hand, by a schedule or through MCP. It is absent for the first capture of a URL. `textChanged` says whether the page's text changed; the other three flags are also true for changes a reader doesn't see, such as a new script or a response header that differs on each request.
+When your account has an earlier complete capture of the same URL, the payload includes a `changeDetection` object that compares the two, however the capture was started: by hand, in a batch, by a schedule, through MCP, by a publish hook call or by a site check. It is absent for the first capture of a URL. `textChanged` says whether the page's text changed; the other three flags are also true for changes a reader doesn't see, such as a new script or a response header that differs on each request.
 
 ```json
 {
@@ -157,7 +157,7 @@ Fired when the nightly re-scan finds the URL of a complete capture on one of Goo
 
 ### `site.check_complete`
 
-Fired after each check of one of your [sites](/capture-on-publish/), whether a hook call, the daily check, the dashboard or `POST /v1/sites/{host}/check` asked for it. It says what the check read from the sitemap, how many pages had no capture (`newPages`) or a later `<lastmod>` than their latest capture (`changedPages`), how many captures it started and how many pages it left for the next check. Each capture it started sends its own `capture.complete` or `capture.failed` later. When the sitemap could not be read, `error` says why and the counts are 0.
+Fired after each check of one of your [sites](/capture-on-publish/), whether a hook call, the daily check, the dashboard, `POST /v1/sites/{host}/check` or the MCP tool `check_site` asked for it. It says what the check read from the sitemap, how many pages had no capture (`newPages`) or a later `<lastmod>` than their latest capture (`changedPages`), how many captures it started and how many pages it left for the next check. Each capture it started sends its own `capture.complete` or `capture.failed` later. When the sitemap could not be read, `error` says why and the counts are 0.
 
 ```json
 {
