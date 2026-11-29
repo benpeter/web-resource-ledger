@@ -258,3 +258,4 @@ software development.
 | [0249-sites-polish](0249-sites-polish/) | Sites PR 30: P3 polish in the Sites views (links, change lines, wording, www hint, focusable text box, date max) |
 | [0250-site-changes-ties](0250-site-changes-ties/) | Sites PR 31: `/changes` no longer skips a change that shares its time with the last one of a page |
 | [0251-site-sitemap-preview](0251-site-sitemap-preview/) | Sites PR 32: `POST /v1/sites/{host}/sitemap` counts sitemap pages as a check reads them; Add a site quotes from it |
+| [0252-hook-body-lines](0252-hook-body-lines/) | Sites PR 33: a plain-text hook body counts as addresses only when every line is a path or an http(s) URL; other text asks for a check |

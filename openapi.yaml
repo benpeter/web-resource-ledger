@@ -8720,7 +8720,7 @@ paths:
           text/plain:
             schema:
               type: string
-              description: One URL or path per line.
+              description: One URL or path per line. Read as URLs only when every line starts with `/`, `http://` or `https://`, any other text asks for a check.
       responses:
         '202':
           description: Captures started, or a check asked for.

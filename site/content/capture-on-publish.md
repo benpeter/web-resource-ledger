@@ -83,7 +83,7 @@ curl -X POST "$WRL_HOOK_URL" \
   -d '{"urls": ["https://example.com/pricing", "/terms"]}'
 ```
 
-The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow uses), or plain text with one URL per line. Paths are read relative to your site. A call can name up to 100 URLs, all on the site's host. WRL reads a plain-text body as a list of URLs when every line starts with `/` or with a scheme such as `https:`. A line such as `status: done` looks like one too: WRL rejects it and runs no check, so send such a notification as JSON or leave the body out. An empty list, `{"urls": []}`, starts nothing.
+The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow uses), or plain text with one URL per line. Paths are read relative to your site. A call can name up to 100 URLs, all on the site's host. WRL reads a plain-text body as a list of URLs only when every line starts with `/`, `http://` or `https://`. Any other text, such as `status: done`, names no pages and asks for a check. An empty list, `{"urls": []}`, starts nothing.
 
 ```json
 {
