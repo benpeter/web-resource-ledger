@@ -308,6 +308,20 @@ function sites_historyCsv(h) {
   return ['captured_at,capture_id,version,source,text_hash,verify_url'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
+// One row per page of the site, in URL order: the list for an audit of the
+// whole site. Pages a check left out have empty capture fields.
+function sites_pagesCsv(pages) {
+  var rows = (pages || []).slice().sort(function(a, b) { return a.url < b.url ? -1 : (a.url > b.url ? 1 : 0); }).map(function(p) {
+    var last = p.last || {};
+    return [p.url, p.path || '/', p.state, p.captures || 0, p.versions || 0,
+      p.firstCaptureAt || '', p.lastCaptureAt || '', p.lastChangeAt || '',
+      last.id || '', last.status || '', last.verifyUrl || ''];
+  });
+  var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  return ['url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,verify_url']
+    .concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
+}
+
 // ---------------------------------------------------------------------------
 // View state
 // ---------------------------------------------------------------------------
@@ -525,6 +539,21 @@ function renderSite(host) {
   settingsLink.href = '#/sites/' + encodeURIComponent(host) + '/settings';
   settingsLink.textContent = 'Settings';
   actions.appendChild(settingsLink);
+  var pagesCsvBtn = document.createElement('button');
+  pagesCsvBtn.type = 'button';
+  pagesCsvBtn.className = 'btn btn--ghost btn--sm';
+  pagesCsvBtn.textContent = 'Download pages (CSV)';
+  pagesCsvBtn.addEventListener('click', function() {
+    var blob = new Blob([sites_pagesCsv(_sitesPages)], { type: 'text/csv' });
+    var link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'wrl-pages-' + host.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+  });
+  actions.appendChild(pagesCsvBtn);
   view.appendChild(actions);
 
   var changes = document.createElement('section');
