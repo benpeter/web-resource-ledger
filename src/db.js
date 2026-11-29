@@ -2748,7 +2748,8 @@ export async function getSiteSummary(db, tenantId, host) {
        SELECT COUNT(*) AS pages, SUM(captures) AS captures, MIN(first_capture_at) AS first_capture_at,
               MAX(last_capture_at) AS last_capture_at,
               MAX(CASE WHEN changes > 0 THEN last_change_at END) AS last_change_at,
-              SUM(state IN ${ATTENTION_STATES}) AS attention
+              SUM(state IN ${ATTENTION_STATES}) AS attention,
+              SUM(captures > 0) AS captured_pages
        FROM pages`,
     ).bind(tenantId, host),
     db.prepare(`${SITE_PAGES_CTE} SELECT state, COUNT(*) AS n FROM pages GROUP BY state`).bind(tenantId, host),
@@ -2761,6 +2762,7 @@ export async function getSiteSummary(db, tenantId, host) {
     host,
     pages: t.pages,
     captures: t.captures ?? 0,
+    capturedPages: t.captured_pages ?? 0,
     firstCaptureAt: t.first_capture_at ?? null,
     lastCaptureAt: t.last_capture_at ?? null,
     lastChangeAt: t.last_change_at ?? null,

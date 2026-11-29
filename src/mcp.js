@@ -31,7 +31,7 @@ import {
   createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
-  listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES,
+  listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
 } from './db.js';
 import { validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
 import { rateLimitCounter } from './kv.js';
@@ -1293,9 +1293,10 @@ function createMcpServer(env, ctx, auth, origin) {
       if (opts.error) return { isError: true, content: [{ type: 'text', text: opts.error }] };
       let summary;
       let result;
+      let settings;
       try {
         summary = await getSiteSummary(env.DB, auth.tenantId, key);
-        if (summary) result = await listSitePages(env.DB, auth.tenantId, key, opts);
+        if (summary) [result, settings] = await Promise.all([listSitePages(env.DB, auth.tenantId, key, opts), getSiteSettings(env.DB, auth.tenantId, key)]);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'site', { event: 'site.pages_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
         return { isError: true, content: [{ type: 'text', text: 'Could not list the pages. Please try again.' }] };
@@ -1304,8 +1305,14 @@ function createMcpServer(env, ctx, auth, origin) {
         return { content: [{ type: 'text', text: `This account has no captures of ${key}.` }] };
       }
       const lines = [
-        `${key}: ${summary.pages} pages, ${summary.captures} captures, ${summary.attention} need attention. Last capture ${summary.lastCaptureAt ?? 'none yet'}, last text change ${summary.lastChangeAt ?? 'none'}.`,
+        `${key}: ${summary.pages} pages, ${summary.captures} captures, ${summary.attention} need${summary.attention === 1 ? 's' : ''} attention. Last capture ${summary.lastCaptureAt ?? 'none yet'}, last text change ${summary.lastChangeAt ?? 'none'}.`,
       ];
+      // The same counts as the dashboard header (sites PR 63).
+      const lc = settings?.lastCheck;
+      if (lc && !lc.error && lc.pagesRead) {
+        const outside = lc.notInSitemapCount ? `, ${lc.notInSitemapCount} not in the sitemap` : '';
+        lines.push(`sitemap: ${lc.pagesRead} page${lc.pagesRead === 1 ? '' : 's'}, ${summary.capturedPages} captured${outside} (last check ${lc.at ?? settings.lastCheckAt})`);
+      }
       if (result.rows.length === 0) lines.push('No pages match these filters.');
       for (const row of result.rows) {
         const page = publicPage(row, origin);

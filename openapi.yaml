@@ -1068,7 +1068,7 @@ components:
 
     Site:
       type: object
-      required: [host, pages, captures, firstCaptureAt, lastCaptureAt, lastChangeAt, states, attention, settings]
+      required: [host, pages, captures, capturedPages, firstCaptureAt, lastCaptureAt, lastChangeAt, states, attention, settings]
       properties:
         host:
           type: string
@@ -1076,6 +1076,9 @@ components:
           type: integer
         captures:
           type: integer
+        capturedPages:
+          type: integer
+          description: Distinct URLs with at least one complete capture.
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
