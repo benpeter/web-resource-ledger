@@ -131,6 +131,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `last_threat_check_at` | TEXT | nullable | ISO 8601. Used by re-scan cron |
 | `threat_check` | TEXT | nullable | Pre-capture URL check result: `'pass'`, `'unavailable'`, or NULL (pre-0009 rows) |
 | `change_summary` | TEXT | nullable | JSON: change detection vs. previous scheduled capture. NULL for non-scheduled or first-in-schedule |
+| `host` | TEXT | nullable | Added in 0021 (phase 0220). The URL's host for sites: lower case, punycode, port only when not the default, no trailing dot (`hostOf` in `src/sites.js`). Index `(tenant_id, host, url, created_at)` |
 
 #### `api_keys`
 

@@ -2739,6 +2739,18 @@ paths:
           description: >
             Filter results to captures triggered by this schedule. Omit to return
             captures from all sources (manual and scheduled).
+        - name: host
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 260
+            example: example.com
+          description: >
+            Filter results to captures of one host, `http` and `https` together:
+            the host name, with a port only when it isn't the default
+            (`example.com:8443`). Case and a trailing dot don't matter. Unlike
+            `url`, it doesn't match other hosts that start with the same text.
       responses:
         '200':
           description: Paginated list of capture summaries. Returns empty data array when no captures exist.
