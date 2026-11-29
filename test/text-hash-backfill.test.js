@@ -49,15 +49,15 @@ describe('backfillTextHashes', () => {
   });
 
   it('takes a batch at a time and skips a capture whose HTML is gone', async () => {
-    await seedOld(1, '<p>A</p>', '2026-10-01T06:00:00.000Z');
-    await seedOld(2, null, '2026-10-02T06:00:00.000Z');
-    await seedOld(3, '<p>B</p>', '2026-10-03T06:00:00.000Z');
+    await seedOld(11, '<p>A</p>', '2026-10-01T06:00:00.000Z');
+    await seedOld(12, null, '2026-10-02T06:00:00.000Z');
+    await seedOld(13, '<p>B</p>', '2026-10-03T06:00:00.000Z');
     expect(await backfillTextHashes(env, 2)).toBe(2);
-    expect((await row(2)).text_hash).toBeNull();
-    expect((await row(3)).text_hash).toBeNull();
+    expect((await row(12)).text_hash).toBeNull();
+    expect((await row(13)).text_hash).toBeNull();
     expect(await backfillTextHashes(env, 2)).toBe(1);
-    // compared with the capture before that has a hash: 1, since 2 has none
-    expect(await row(3)).toEqual({ text_hash: await textHash('<p>B</p>'), text_changed: 1 });
+    // compared with the capture before that has a hash (11), since 12 has none
+    expect(await row(13)).toEqual({ text_hash: await textHash('<p>B</p>'), text_changed: 1 });
   });
 
   it('the page history then shows the versions', async () => {

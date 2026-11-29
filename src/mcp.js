@@ -1340,7 +1340,8 @@ function createMcpServer(env, ctx, auth, origin) {
         const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
-          lines.push(b.at.sameText ? 'Both show the same text, so the page most likely said this in between.' : 'The text differs between the two: the page changed in between.');
+          if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
+          else lines.push(b.at.sameText ? 'Both show the same text, so the page most likely said this in between.' : 'The text differs between the two: the page changed in between.');
         }
       }
       for (const v of b.versions) {

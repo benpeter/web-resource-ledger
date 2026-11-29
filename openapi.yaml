@@ -1227,8 +1227,8 @@ components:
             after:
               $ref: '#/components/schemas/PageHistoryPoint'
             sameText:
-              type: boolean
-              description: True when both captures exist and belong to the same version.
+              type: ['boolean', 'null']
+              description: True when both captures exist and belong to the same version. Null when one of the two has no text hash yet, so WRL has not compared them.
     PageHistoryPoint:
       type: ['object', 'null']
       required: [id, createdAt, version]

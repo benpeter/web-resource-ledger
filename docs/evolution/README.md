@@ -246,3 +246,4 @@ software development.
 | [0237-site-changes](0237-site-changes/) | Sites PR 18: recent text changes across a site, API `GET /v1/sites/{host}/changes`, MCP `list_site_changes`, dashboard list |
 | [0238-first-run-email](0238-first-run-email/) | Sites PR 19: one email when the first run of a site is done (migration 0029) |
 | [0239-site-pages-csv](0239-site-pages-csv/) | Sites PR 20: Download pages (CSV) on the site page |
+| [0240-text-hash-backfill](0240-text-hash-backfill/) | Sites PR 22: text hash backfill for old captures; `at.sameText` null before a comparison; verification links in the date answer |

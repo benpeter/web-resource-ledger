@@ -575,7 +575,7 @@ export function buildPageHistory(rows, origin, at = null) {
     };
     if (row.quarantined === 1) capture.quarantined = true;
     current.captures.push(capture);
-    complete.push({ id: row.id, createdAt: row.created_at, version: current.number });
+    complete.push({ id: row.id, createdAt: row.created_at, version: current.number, compared: Boolean(row.text_hash) });
   }
   const out = {
     captures: complete.length,
@@ -589,7 +589,12 @@ export function buildPageHistory(rows, origin, at = null) {
       if (c.createdAt <= at) before = c;
       else { after = c; break; }
     }
-    out.at = { requested: at, before, after, sameText: Boolean(before && after && before.version === after.version) };
+    // sites PR 22: two captures without a text hash were never compared, so
+    // "same version" says nothing about their text.
+    let sameText = Boolean(before && after && before.version === after.version);
+    if (before && after && (!before.compared || !after.compared)) sameText = null;
+    const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, version: c.version } : null);
+    out.at = { requested: at, before: strip(before), after: strip(after), sameText };
   }
   return out;
 }
