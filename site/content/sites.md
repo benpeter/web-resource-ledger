@@ -106,7 +106,7 @@ A site's page starts with its totals: pages, captures, how many pages need atten
 
 The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
 
-**Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check and has a **Check for changes now** button. Pages that a check left for later are listed under **Not captured**.
+**Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check (or that a check is queued, and then updates by itself) and has a **Check the sitemap now** button with its cap. A site without settings has **Set up this site** in its place, which opens Add a site with the address filled in. Pages that a check left for later are listed under **Not captured**.
 
 Under the buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version and a link to the comparison. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
 

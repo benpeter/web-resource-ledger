@@ -173,6 +173,16 @@ function route() {
     mountSites();
     return;
   }
+  // "Set up this site" on a site page opens Add a site with the host filled in
+  var addMatch = path.match(/^\\/sites\\?add=([^&#]{1,260})$/);
+  if (addMatch) {
+    var addHost = '';
+    try { addHost = decodeURIComponent(addMatch[1]); } catch (e) { addHost = ''; }
+    updateNavCurrent('/sites');
+    renderSites(addHost);
+    mountSites();
+    return;
+  }
   var historyMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/history\\?url=(.+)$/);
   if (historyMatch) {
     var historyHost = '';

@@ -1294,6 +1294,9 @@ components:
         checkRequestedAt:
           type: ['string', 'null']
           format: date-time
+        checkRequestMax:
+          type: ['integer', 'null']
+          description: The maxCaptures of a requested check that has not run yet.
         lastCheckAt:
           type: ['string', 'null']
           format: date-time
