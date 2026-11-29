@@ -936,7 +936,7 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
       // by same-origin policy + subresource limits (MAX_SUBRESOURCES).
       if (
         route.request().isNavigationRequest() &&
-        new URL(route.request().url()).origin !== targetOrigin
+        !allowsMainFrameNavigation(url, route.request().url())
       ) {
         // Only block main-frame navigations. page is null before newPage()
         // resolves; Playwright cannot fire navigation requests on a context
@@ -1527,6 +1527,31 @@ export async function detectRenderFailure(page) {
     }
     return { failed: false };
   }), PAGE_CHECK_MAX_MS, 'The page stopped answering while it was checked');
+}
+
+/**
+ * Whether the page itself may navigate from the target URL to another URL
+ * (live test on staging, 2026-11-29). The same origin may, and so may an
+ * http page that moves to https on the same host name and default port:
+ * Chromium makes that move itself, and blocking it failed every http://
+ * capture. Other host names, downgrades and other ports stay blocked.
+ *
+ * @param {string} targetUrl - the URL WRL was asked to capture
+ * @param {string} navUrl - the main-frame navigation the page starts
+ * @returns {boolean}
+ */
+export function allowsMainFrameNavigation(targetUrl, navUrl) {
+  let target;
+  let nav;
+  try {
+    target = new URL(targetUrl);
+    nav = new URL(navUrl);
+  } catch {
+    return false;
+  }
+  if (nav.origin === target.origin) return true;
+  return target.protocol === 'http:' && nav.protocol === 'https:' &&
+    nav.hostname === target.hostname && target.port === '' && nav.port === '';
 }
 
 /**

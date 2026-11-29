@@ -277,3 +277,4 @@ software development.
 | [0268-sites-list-counts](0268-sites-list-counts/) | Sites PR 50: the Sites list and list_sites show captured pages and the sitemap count; Changed count; focus after older changes |
 | [0269-sites-add-toggle](0269-sites-add-toggle/) | Sites PR 51: the Add a site toggle reads Close the form when open; gap under the intro |
 | [0270-sites-live-test](0270-sites-live-test/) | Sites PR 52: live test fixes (refresh while capturing, daily check notice, set up when all captured, queued time, captures started, kept current after hook changes) |
+| [0271-capture-http-upgrade](0271-capture-http-upgrade/) | An http page may move to https on the same host name during a capture |
