@@ -42,6 +42,7 @@ const TOOL_TO_OPERATION = {
   list_site_pages: 'listSitePages',
   check_site: 'checkSite',
   get_page_history: 'getPageHistory',
+  list_site_changes: 'listSiteChanges',
 };
 
 // OperationIds intentionally not exposed as MCP tools, with the reason why.

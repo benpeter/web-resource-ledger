@@ -6,7 +6,7 @@
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
  *   list_schedules, create_schedule, delete_schedule, get_certificate,
- *   list_sites, list_site_pages, check_site, get_page_history
+ *   list_sites, list_site_pages, check_site, get_page_history, list_site_changes
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
  * All tool handlers call existing business logic directly -- no HTTP self-calls.
@@ -25,7 +25,7 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { z } from 'zod';
 import { verifyApiKey, hasScope } from './auth.js';
 import { validateUrl } from './url-validation.js';
-import { parseHost, parsePagesQuery, publicPage, siteRequest, pageHistory } from './sites.js';
+import { parseHost, parsePagesQuery, publicPage, siteRequest, pageHistory, siteChanges } from './sites.js';
 import { hostOf } from './host.js';
 import {
   createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
@@ -1355,6 +1355,39 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`${b.attempts.length} attempt(s) that did not complete, latest: ${b.attempts[0].id} ${b.attempts[0].status}${b.attempts[0].error ? ` (${b.attempts[0].error})` : ''}`);
       }
       if (b.truncated) lines.push('Only the latest 5,000 captures are included.');
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.tool(
+    'list_site_changes',
+    "What changed on one of your sites (host) lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages. Each has the page, when WRL captured it, its version number (as in get_page_history), the capture ID and a comparison link (diffUrl, add ?include=text for a word-by-word text diff). Give since (a date such as '2026-03-01', meaning the start of that day in UTC, or a time) to see only recent changes.",
+    {
+      host: z.string().describe("The site's host, such as 'example.com'."),
+      since: z.string().optional().describe('A date (2026-03-01) or ISO 8601 time: only changes from then on.'),
+      limit: z.number().int().min(1).max(200).optional().describe('How many changes, 1 to 200 (default 50).'),
+      before: z.string().optional().describe('An ISO 8601 time from nextBefore, for the next page of older changes.'),
+    },
+    async ({ host, since, limit, before }) => {
+      const key = parseHost(host);
+      if (!key) {
+        return { isError: true, content: [{ type: 'text', text: "Invalid host: give a host name with an optional port, such as 'example.com'." }] };
+      }
+      let out;
+      try {
+        out = await siteChanges(env, auth.tenantId, key, { since, before, limit }, origin);
+      } catch (err) {
+        ctx.waitUntil(log(env, 5, 'site', { event: 'site.changes_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
+        return { isError: true, content: [{ type: 'text', text: 'Could not read the changes. Please try again.' }] };
+      }
+      if (out.error) return { isError: true, content: [{ type: 'text', text: out.error }] };
+      const b = out.body;
+      if (b.changes.length === 0) {
+        return { content: [{ type: 'text', text: `No text changes on ${b.host}${since ? ` since ${since}` : ''}.` }] };
+      }
+      const lines = [`${b.changes.length} text change(s) on ${b.host}, newest first:`];
+      for (const c of b.changes) lines.push(`${c.at}  ${c.path}  version ${c.version}  ${c.captureId}  ${c.diffUrl}`);
+      if (b.nextBefore) lines.push(`More: pass before=${b.nextBefore} to list_site_changes.`);
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },
   );

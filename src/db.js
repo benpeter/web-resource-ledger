@@ -2935,6 +2935,34 @@ export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIs
  * @param {string} url
  * @param {number} [limit]
  */
+/**
+ * Text changes across a site (sites PR 18): complete captures whose text
+ * differs from the complete capture of the same page before them, newest
+ * first. version counts as in the page history: the first complete capture
+ * is version 1 and each change after it adds one.
+ */
+export async function listSiteChanges(db, tenantId, host, { since = null, before = null, limit = 50 } = {}) {
+  const { results } = await db.prepare(
+    `WITH c AS (
+       SELECT id, url, created_at, text_changed,
+              ROW_NUMBER() OVER w AS rn,
+              LAG(id) OVER w AS prev_id
+       FROM captures
+       WHERE tenant_id = ? AND host = ? AND status = 'complete'
+       WINDOW w AS (PARTITION BY url ORDER BY created_at, id)
+     ), v AS (
+       SELECT *, 1 + SUM(CASE WHEN text_changed IS 1 AND rn > 1 THEN 1 ELSE 0 END)
+                 OVER (PARTITION BY url ORDER BY created_at, id ROWS UNBOUNDED PRECEDING) AS version
+       FROM c
+     )
+     SELECT id, url, created_at, prev_id, version FROM v
+     WHERE text_changed IS 1 AND rn > 1
+       AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?)
+     ORDER BY created_at DESC, id DESC LIMIT ?`,
+  ).bind(tenantId, host, since, since, before, before, limit + 1).all();
+  return results ?? [];
+}
+
 export async function listPageCaptures(db, tenantId, url, limit = 5000) {
   const { results } = await db.prepare(
     `SELECT id, created_at, status, error, source, schedule_id, render_quality, quarantined,

@@ -143,6 +143,7 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `list_sites` | List the websites you have captures of | `read` |
 | `list_site_pages` | List the pages of one site, with versions and state | `read` |
 | `get_page_history` | The versions of one page, and what it said on a date | `read` |
+| `list_site_changes` | The recent text changes across a site, with comparison links | `read` |
 | `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
 
 ---
@@ -360,6 +361,27 @@ Both show the same text, so the page most likely said this in between.
 Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.000Z, 3 capture(s), text sha256:9f2c...
   compare with version 3: https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
   2026-11-29T06:00:41.000Z  cap_...  check  https://api.webresourceledger.com/v1/verify/cap_...
+```
+
+#### `list_site_changes`
+
+What changed on a site lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages, each with its version number and a comparison link.
+
+**Requires:** `read` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `host` | string | yes | The site's host, such as `example.com` |
+| `since` | string | no | A date (`2026-11-01`, the start of that day in UTC) or an ISO 8601 time |
+| `limit` | number | no | How many changes, 1 to 200 (default 50) |
+| `before` | string | no | The time from the previous answer's "More" line, for older changes |
+
+**Example output:**
+
+```
+3 text change(s) on example.com, newest first:
+2026-11-27T15:02:10.000Z  /pricing  version 4  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
+2026-11-20T06:00:12.000Z  /terms  version 2  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 ```
 
 #### `check_site`

@@ -243,6 +243,58 @@ function sites_historyHash(host, url) {
   return '#/sites/' + encodeURIComponent(host) + '/history?url=' + encodeURIComponent(url);
 }
 
+// Recent changes (sites PR 18): what one line of the list shows and links.
+function sites_changeItem(c, host) {
+  return {
+    at: c.at,
+    path: c.path || '/',
+    version: 'version ' + c.version,
+    compareLabel: 'Compare with version ' + (c.version - 1),
+    compareHash: '#/diff/' + c.previousCaptureId + '/' + c.captureId,
+    historyHash: sites_historyHash(host, c.url),
+  };
+}
+
+var SITES_CHANGES_PAGE = 10;
+
+function sites_loadChanges(host, list, more, before) {
+  var q = '?limit=' + SITES_CHANGES_PAGE + (before ? '&before=' + encodeURIComponent(before) : '');
+  more.disabled = true;
+  apiFetch('/v1/sites/' + encodeURIComponent(host) + '/changes' + q).then(function(res) {
+    if (!res || !res.ok) throw new Error('status');
+    return res.json();
+  }).then(function(data) {
+    var section = document.getElementById('site-changes');
+    if (!section) return;
+    if (!before && data.changes.length === 0) { section.hidden = true; return; }
+    section.hidden = false;
+    data.changes.forEach(function(c) {
+      var item = sites_changeItem(c, host);
+      var li = document.createElement('li');
+      li.appendChild(sites_timeEl(item.at));
+      li.appendChild(document.createTextNode(' '));
+      var page = document.createElement('a');
+      page.href = item.historyHash;
+      page.className = 'sites-change__page';
+      page.textContent = item.path;
+      li.appendChild(page);
+      li.appendChild(document.createTextNode(' ' + item.version + ' '));
+      var cmp = document.createElement('a');
+      cmp.href = item.compareHash;
+      cmp.textContent = item.compareLabel;
+      li.appendChild(cmp);
+      list.appendChild(li);
+    });
+    more.hidden = !data.nextBefore;
+    more.disabled = false;
+    more.onclick = function() { sites_loadChanges(host, list, more, data.nextBefore); };
+  }).catch(function() {
+    var section = document.getElementById('site-changes');
+    if (section && !before) section.hidden = true;
+    more.disabled = false;
+  });
+}
+
 // One row per capture, oldest first: the list an auditor or lawyer asks for.
 function sites_historyCsv(h) {
   var rows = [];
@@ -474,6 +526,29 @@ function renderSite(host) {
   settingsLink.textContent = 'Settings';
   actions.appendChild(settingsLink);
   view.appendChild(actions);
+
+  var changes = document.createElement('section');
+  changes.id = 'site-changes';
+  changes.className = 'sites-changes';
+  changes.hidden = true;
+  var changesHeading = document.createElement('h2');
+  changesHeading.textContent = 'Recent changes';
+  changes.appendChild(changesHeading);
+  var changesHint = document.createElement('p');
+  changesHint.className = 'sites-hint';
+  changesHint.textContent = 'Captures whose text differs from the capture of the same page before, newest first.';
+  changes.appendChild(changesHint);
+  var changesList = document.createElement('ol');
+  changesList.className = 'sites-changes__list';
+  changes.appendChild(changesList);
+  var changesMore = document.createElement('button');
+  changesMore.type = 'button';
+  changesMore.className = 'btn btn--ghost btn--sm';
+  changesMore.textContent = 'Show older changes';
+  changesMore.hidden = true;
+  changes.appendChild(changesMore);
+  view.appendChild(changes);
+  sites_loadChanges(host, changesList, changesMore, null);
 
   var controls = document.createElement('div');
   controls.className = 'sites-controls';

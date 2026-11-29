@@ -243,3 +243,4 @@ software development.
 | [0234-ownership-ui](0234-ownership-ui/) | Sites PR 15: Ownership section on the Settings page of a site; `ownership.unreachableSince` in the API |
 | [0235-ownership-emails](0235-ownership-emails/) | Sites PR 16: emails for a missed 30-day ownership check and an ended verification (migration 0027) |
 | [0236-first-run-cap](0236-first-run-cap/) | Sites PR 17: `maxCaptures` on `POST /v1/sites/{host}/check` for one check; Add a site no longer raises the cap per check (migration 0028) |
+| [0237-site-changes](0237-site-changes/) | Sites PR 18: recent text changes across a site, API `GET /v1/sites/{host}/changes`, MCP `list_site_changes`, dashboard list |
