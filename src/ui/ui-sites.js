@@ -766,11 +766,17 @@ function renderSite(host) {
 // The header's counts (UX review, finding 6): from the sitemap once a check
 // has read it, so the header and the tree of sitemap pages agree.
 function sites_summaryCounts(site, lc) {
-  var attention = site.attention + ' need' + (site.attention === 1 ? 's' : '') + ' attention';
+  var attention = sites_attentionText(site.attention);
   if (lc && !lc.error && lc.pagesRead) {
     return sites_count(lc.pagesRead, 'page') + ' in the sitemap \\u00b7 ' + site.pages.toLocaleString('en-US') + ' captured \\u00b7 ' + attention;
   }
   return sites_plural(site.pages, 'page') + ' \\u00b7 ' + sites_plural(site.captures, 'capture') + ' \\u00b7 ' + attention;
+}
+
+// The live region reads the header's counts (sites PR 34), with commas in
+// place of the separators.
+function sites_announceCounts(site, lc) {
+  return sites_summaryCounts(site, lc).split(' \\u00b7 ').join(', ') + '.';
 }
 
 // The server keeps 100 of the pages a check left out: say when there are more.
@@ -1029,7 +1035,7 @@ function mountSite(host, tries) {
     if (result[1].next) {
       sites_message(el, 'This site has more than 5,000 pages. The tree shows the first 5,000 in URL order.');
     }
-    sites_announce(sites_plural(result[0].pages, 'page') + ', ' + sites_attentionText(result[0].attention) + '.');
+    sites_announce(sites_announceCounts(result[0], result[0].settings && result[0].settings.lastCheck));
   }).catch(function() {
     var el = document.getElementById('site-pages');
     if (!el) return;
