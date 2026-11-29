@@ -214,37 +214,7 @@ A site's record only grows when its pages are captured again. [Capture on Publis
 
 ## Prove that you own a site
 
-Anyone can capture any public page, so a site in your account says nothing about who runs it. To show that you control the site, put a token online where only its owner can:
-
-1. Get the token: `POST /v1/sites/{host}/ownership`. It looks like `wrl-site-verification=3f9a1c0e7b2d4a6f8e1c3b5d7f9a2c4e` and stays the same until you delete it.
-2. Put it in a file at `https://example.com/.well-known/wrl-site-verification.txt`, or in a DNS TXT record at `_wrl.example.com`. The file may hold other text too; the TXT record must be the token alone.
-3. Check: `POST /v1/sites/{host}/ownership/check`. WRL fetches the file, then looks up the TXT record.
-
-```bash
-curl -X POST https://api.webresourceledger.com/v1/sites/example.com/ownership/check \
-  -H "Authorization: Bearer $WRL_API_KEY"
-```
-
-```json
-{
-  "host": "example.com",
-  "ownership": {
-    "status": "verified",
-    "token": "wrl-site-verification=3f9a1c0e7b2d4a6f8e1c3b5d7f9a2c4e",
-    "fileUrl": "https://example.com/.well-known/wrl-site-verification.txt",
-    "dnsName": "_wrl.example.com",
-    "method": "file",
-    "verifiedAt": "2026-11-29T14:02:11.000Z",
-    "checkedAt": "2026-11-29T14:02:11.000Z",
-    "failures": 0,
-    "lastError": null
-  }
-}
-```
-
-When the token isn't found, `status` stays `unverified` and `lastError` says what WRL saw at both places, for example that the file answered with HTTP 404. WRL follows a redirect of the file only on the same host, so a site whose bare domain redirects to `www` can use the TXT record instead. Leave the token online: WRL checks a verified site again every 30 days, and daily after a miss, and the site loses its proof after three misses in a row. `DELETE /v1/sites/{host}/ownership` drops the token and the proof.
-
-Proof of ownership changes nothing about captures. WRL never puts the owner's name on a capture or its verification page: a capture is evidence because WRL made it, whoever asked for it.
+A site in your account says nothing about who runs it, since anyone can capture public pages. [Verify Site Ownership](/site-ownership/) shows how to prove that your account controls a host, with a file on the site or a DNS TXT record.
 
 ## Through MCP
 

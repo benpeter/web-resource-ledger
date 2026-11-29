@@ -101,6 +101,7 @@ describe('the ownership token', () => {
   });
 
   it('is removed by DELETE, and the next one is new', async () => {
+    await upsertSiteSettings(env.DB, TENANT, 'example.com', {});
     const first = await (await api('/v1/sites/example.com/ownership', 'POST')).json();
     expect((await api('/v1/sites/example.com/ownership', 'DELETE')).status).toBe(204);
     expect((await (await api('/v1/sites/example.com')).json()).ownership).toBeNull();

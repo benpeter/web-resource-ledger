@@ -2610,6 +2610,8 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM webhooks WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM api_keys WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM usage_counters WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM sites WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM site_ownership WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM notification_sent WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM notification_preferences WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM github_users WHERE tenant_id = ?').bind(tenantId),
@@ -2776,17 +2778,6 @@ function rowToSite(r) {
     checkRequestedAt: r.check_requested_at ?? null,
     lastCheckAt: r.last_check_at ?? null,
     lastCheck: parseJson(r.last_check),
-    ownership: r.ownership_token
-      ? {
-        status: r.ownership_verified_at ? 'verified' : 'unverified',
-        token: r.ownership_token,
-        method: r.ownership_method ?? null,
-        verifiedAt: r.ownership_verified_at ?? null,
-        checkedAt: r.ownership_checked_at ?? null,
-        failures: r.ownership_failures ?? 0,
-        lastError: r.ownership_error ?? null,
-      }
-      : null,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
@@ -2873,54 +2864,6 @@ export async function requestSiteCheck(db, tenantId, host, at) {
  * and the last one is at least 5 minutes old, or the daily check is on and the
  * last check is at least 24 hours old.
  */
-/** Sets a site's ownership token, or drops it with the proof (token null). */
-export async function setSiteOwnershipToken(db, tenantId, host, token) {
-  await db.prepare(
-    `UPDATE sites SET ownership_token = ?, ownership_verified_at = NULL, ownership_method = NULL,
-       ownership_checked_at = NULL, ownership_failures = 0, ownership_error = NULL, updated_at = ?
-     WHERE tenant_id = ? AND host = ?`,
-  ).bind(token, new Date().toISOString(), tenantId, host).run();
-}
-
-/**
- * Records an ownership check. Found: verified with its method, misses reset.
- * Not found: a verified site keeps its proof until the third miss in a row;
- * an unverified one stays unverified.
- */
-export async function recordOwnershipCheck(db, tenantId, host, at, found, { method = null, error = null, maxFailures = 3 } = {}) {
-  if (found) {
-    await db.prepare(
-      `UPDATE sites SET ownership_verified_at = COALESCE(ownership_verified_at, ?), ownership_method = ?,
-         ownership_checked_at = ?, ownership_failures = 0, ownership_error = NULL
-       WHERE tenant_id = ? AND host = ?`,
-    ).bind(at, method, at, tenantId, host).run();
-    return;
-  }
-  await db.prepare(
-    `UPDATE sites SET ownership_checked_at = ?, ownership_error = ?,
-       ownership_failures = CASE WHEN ownership_verified_at IS NULL THEN 0 ELSE ownership_failures + 1 END,
-       ownership_verified_at = CASE WHEN ownership_failures + 1 >= ? THEN NULL ELSE ownership_verified_at END,
-       ownership_method = CASE WHEN ownership_failures + 1 >= ? THEN NULL ELSE ownership_method END
-     WHERE tenant_id = ? AND host = ?`,
-  ).bind(at, error, maxFailures, maxFailures, tenantId, host).run();
-}
-
-/**
- * Verified sites due for a recheck: 30 days after the last check, or a day
- * after a miss.
- */
-export async function listSitesDueForOwnershipRecheck(db, now, limit = 5) {
-  const monthAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const { results } = await db.prepare(
-    `SELECT * FROM sites
-     WHERE ownership_verified_at IS NOT NULL
-       AND (ownership_checked_at <= ? OR (ownership_failures > 0 AND ownership_checked_at <= ?))
-     ORDER BY ownership_checked_at ASC LIMIT ?`,
-  ).bind(monthAgo, dayAgo, limit).all();
-  return (results ?? []).map(rowToSite);
-}
-
 export async function listSitesDueForCheck(db, now, limit = 5) {
   const fiveMinAgo = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
   const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
@@ -2993,4 +2936,75 @@ export async function listPageCaptures(db, tenantId, url, limit = 5000) {
      ORDER BY created_at DESC, id DESC LIMIT ?`,
   ).bind(tenantId, url, limit + 1).all();
   return results ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// Site ownership (sites PR 14): a table of its own, keyed by account and host
+// ---------------------------------------------------------------------------
+
+function rowToOwnership(r) {
+  if (!r) return null;
+  let status = 'pending';
+  if (r.ended_at) status = 'ended';
+  else if (r.confirmed_at) status = r.failed_checks > 0 ? 'failing' : 'confirmed';
+  return {
+    tenantId: r.tenant_id,
+    host: r.host,
+    token: r.token,
+    status,
+    method: r.method ?? null,
+    confirmedAt: r.confirmed_at ?? null,
+    lastFoundAt: r.last_found_at ?? null,
+    lastCheckedAt: r.last_checked_at ?? null,
+    nextCheckAt: r.next_check_at ?? null,
+    failedChecks: r.failed_checks ?? 0,
+    unreachableSince: r.unreachable_since ?? null,
+    lastCheck: parseJson(r.last_check),
+    endedAt: r.ended_at ?? null,
+    publicEnabled: r.public_enabled === 1,
+    createdAt: r.created_at,
+  };
+}
+
+export async function getSiteOwnership(db, tenantId, host) {
+  return rowToOwnership(await db.prepare('SELECT * FROM site_ownership WHERE tenant_id = ? AND host = ?').bind(tenantId, host).first());
+}
+
+export async function countSiteOwnership(db, tenantId) {
+  const r = await db.prepare('SELECT COUNT(*) AS n FROM site_ownership WHERE tenant_id = ?').bind(tenantId).first();
+  return r?.n ?? 0;
+}
+
+/** Creates the record with its token; an existing record is left as it is. */
+export async function createSiteOwnership(db, tenantId, host, token, at) {
+  await db.prepare(
+    'INSERT OR IGNORE INTO site_ownership (tenant_id, host, token, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+  ).bind(tenantId, host, token, at, at).run();
+}
+
+export async function deleteSiteOwnership(db, tenantId, host) {
+  const r = await db.prepare('DELETE FROM site_ownership WHERE tenant_id = ? AND host = ?').bind(tenantId, host).run();
+  return (r.meta?.changes ?? 0) > 0;
+}
+
+/**
+ * Writes the outcome of a check. `fields` are column values computed by
+ * ownership.js; only the keys given change.
+ */
+export async function updateSiteOwnership(db, tenantId, host, fields) {
+  const cols = Object.keys(fields);
+  if (cols.length === 0) return;
+  await db.prepare(
+    `UPDATE site_ownership SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE tenant_id = ? AND host = ?`,
+  ).bind(...cols.map((c) => fields[c]), new Date().toISOString(), tenantId, host).run();
+}
+
+/** Confirmed or failing records whose 30-day check is due, oldest first. */
+export async function listOwnershipDue(db, now, limit = 20) {
+  const { results } = await db.prepare(
+    `SELECT * FROM site_ownership
+     WHERE confirmed_at IS NOT NULL AND ended_at IS NULL AND next_check_at <= ?
+     ORDER BY next_check_at ASC LIMIT ?`,
+  ).bind(now.toISOString(), limit).all();
+  return (results ?? []).map(rowToOwnership);
 }

@@ -1068,6 +1068,11 @@ components:
             - $ref: '#/components/schemas/SiteSettings'
             - type: 'null'
           description: The site's settings, or null when it has none.
+        ownership:
+          oneOf:
+            - $ref: '#/components/schemas/SiteOwnership'
+            - type: 'null'
+          description: Proof that the account controls the host, or null when it never asked for a token.
 
     SitePage:
       type: object
@@ -1301,50 +1306,103 @@ components:
             one check takes, and more than half of them), captured, leftOut
             (with reasons, up to 100), leftOutCount, rejected, or error when
             the sitemap couldn't be read.
-        ownership:
-          oneOf:
-            - $ref: '#/components/schemas/SiteOwnership'
-            - type: 'null'
 
     SiteOwnership:
       type: object
       description: >
-        Proof that the account controls the site. Put `token` in the file at
-        `fileUrl`, or as a TXT record at `dnsName`, then check it. A verified
-        site is checked again every 30 days, daily after a miss, and loses its
-        proof after three misses in a row.
-      required: [status, token, fileUrl, dnsName]
+        Proof that the account controls the host. Put `token` on a line of its
+        own in the file at `file.url`, or as the value of a TXT record at
+        `dns.name`, then check it. A confirmed host is checked again every 30
+        days; a check that finds no answer from the host is tried again a day
+        later and counts after 7 days; three counted misses in a row end the
+        verification.
+      required: [status, token, file, dns, failedChecks]
       properties:
         status:
           type: string
-          enum: [unverified, verified]
+          enum: [pending, confirmed, failing, ended]
+          description: >
+            pending: no check has found the token yet. confirmed: the last
+            check found it. failing: confirmed earlier, and one or two 30-day
+            checks in a row missed it. ended: three did.
         token:
           type: string
-          example: wrl-site-verification=3f9a1c0e7b2d4a6f8e1c3b5d7f9a2c4e
-        fileUrl:
-          type: string
-          format: uri
-          example: https://example.com/.well-known/wrl-site-verification.txt
-        dnsName:
-          type: string
-          example: _wrl.example.com
+          example: wrlv_3q8Zk0N2pY7vJm5xQe1RtUw9sLb4hGd6aCf2KiEo8Tn
+        file:
+          type: object
+          properties:
+            url:
+              type: string
+              format: uri
+              example: https://example.com/.well-known/wrl-site-verification.txt
+            content:
+              type: string
+              description: What to put on a line of its own in the file.
+        dns:
+          type: object
+          properties:
+            name:
+              type: string
+              example: _wrl.example.com
+            type:
+              type: string
+              enum: [TXT]
+            value:
+              type: string
         method:
           type: ['string', 'null']
           enum: [file, dns, null]
           description: Where the token was found the last time.
-        verifiedAt:
+        confirmedAt:
           type: ['string', 'null']
           format: date-time
-          description: When the token was first found since the site was last unverified.
-        checkedAt:
+        lastFoundAt:
           type: ['string', 'null']
           format: date-time
-        failures:
+        lastCheckedAt:
+          type: ['string', 'null']
+          format: date-time
+        nextCheckAt:
+          type: ['string', 'null']
+          format: date-time
+          description: When the next 30-day check is due; null until the host is confirmed.
+        failedChecks:
           type: integer
-          description: Rechecks in a row that missed the token, for a verified site.
-        lastError:
+          description: Counted misses in a row of the 30-day checks.
+        lastCheck:
+          type: ['object', 'null']
+          properties:
+            at:
+              type: string
+              format: date-time
+            ok:
+              type: boolean
+            results:
+              type: array
+              items:
+                $ref: '#/components/schemas/SiteOwnershipCheckResult'
+        endedAt:
           type: ['string', 'null']
-          description: What the last check looked at when it missed the token.
+          format: date-time
+
+    SiteOwnershipCheckResult:
+      type: object
+      required: [method, reason, detail]
+      properties:
+        method:
+          type: string
+          enum: [file, dns]
+        reason:
+          type: string
+          enum: [found, not_found, http_status, no_token, html_page, redirect_other_host, blocked, too_large, unreachable, no_record, dns_error]
+          description: >
+            For the file: found, not_found (404 or 410), http_status, no_token,
+            html_page (a web page with status 200 and no token), redirect_other_host,
+            blocked (403 or 429), too_large (over 64 KB), unreachable. For DNS:
+            found, no_record, no_token, dns_error.
+        detail:
+          type: string
+          example: https://example.com/.well-known/wrl-site-verification.txt redirects to www.example.com.
 
     SiteOwnershipResponse:
       type: object
@@ -8369,9 +8427,10 @@ paths:
       operationId: createSiteOwnershipToken
       summary: Get the token that proves you control a site
       description: >
-        Creates the site's ownership token the first time and returns the same
-        one afterwards, with where to put it. Sets the site up with default
-        settings if it has none.
+        Creates the host's ownership token the first time (201) and returns the
+        same one afterwards (200), with where to put it. Needs no site
+        settings. A host with a port can't be verified. Your account can
+        verify 10 hosts.
       tags: [sites]
       security:
         - bearerAuth: []
@@ -8387,8 +8446,14 @@ paths:
             The site's host, with a port only when it isn't the default.
             Case and a trailing dot don't matter.
       responses:
+        '201':
+          description: The token, created now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteOwnershipResponse'
         '200':
-          description: The token and the site's ownership status.
+          description: The token, created earlier, and the host's ownership status.
           content:
             application/json:
               schema:
@@ -8400,15 +8465,17 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account already verifies 10 hosts.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetail'
     delete:
       operationId: deleteSiteOwnership
-      summary: Drop a site's ownership token and proof
-      description: The next token for the site is a new one.
+      summary: Remove a host's ownership verification
+      description: >
+        Removes the verification and the token; the next token for the host is
+        a new one. DELETE /v1/sites/{host} leaves the ownership alone.
       tags: [sites]
       security:
         - bearerAuth: []
@@ -8437,9 +8504,11 @@ paths:
       operationId: checkSiteOwnership
       summary: Look for a site's ownership token now
       description: >
-        Fetches the file at `fileUrl` (redirects only on the same host), then
-        the TXT records at `dnsName`. Answers 200 either way; `status` and
-        `lastError` say what was found.
+        Fetches the file (HTTPS, redirects only on the same host, up to 64 KB),
+        then the TXT records through DNS over HTTPS, and stops at the first
+        that has the token. Answers 200 whenever the check ran; `status` and
+        `lastCheck` say what it found. A check you start never counts as a
+        miss. 10 checks an hour per host.
       tags: [sites]
       security:
         - bearerAuth: []
@@ -8454,6 +8523,17 @@ paths:
           description: >
             The site's host, with a port only when it isn't the default.
             Case and a trailing dot don't matter.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                method:
+                  type: string
+                  enum: [file, dns]
+                  description: Check only this method. Without it the file is tried first, then DNS.
       responses:
         '200':
           description: The site's ownership status after the check.
@@ -8467,6 +8547,8 @@ paths:
           $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/Problem404'
+        '429':
+          $ref: '#/components/responses/Problem429'
   /v1/hooks/site/{token}:
     post:
       operationId: callSiteHook
