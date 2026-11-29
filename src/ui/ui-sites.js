@@ -2014,6 +2014,17 @@ function renderPageHistory(host, url) {
   sites_message(body, 'Loading the history\\u2026');
 }
 
+// The history question takes a day, or a day and a time in UTC (sites PR 41).
+function sites_atQuery(day, time) {
+  return time ? day + 'T' + time + ':00Z' : day;
+}
+
+function sites_atWhen(day, time) {
+  if (!time) return { before: day, by: 'the end of ' + day + ' (UTC)' };
+  var t = day + ' ' + time + ' UTC';
+  return { before: t, by: t };
+}
+
 function sites_historyPath(host, url, at) {
   var q = '?url=' + encodeURIComponent(url) + (at ? '&at=' + encodeURIComponent(at) : '');
   return '/v1/sites/' + encodeURIComponent(host) + '/history' + q;
@@ -2124,6 +2135,17 @@ function sites_buildHistory(host, url, h, body) {
   input.className = 'input input--short';
   input.max = new Date().toISOString().slice(0, 10);
   form.appendChild(input);
+  var timeInput = document.createElement('input');
+  timeInput.type = 'time';
+  timeInput.id = 'history-at-time';
+  timeInput.className = 'input input--short';
+  timeInput.setAttribute('aria-label', 'Time (UTC), optional');
+  timeInput.title = 'Time (UTC), optional';
+  form.appendChild(timeInput);
+  var utc = document.createElement('span');
+  utc.className = 'sites-hint';
+  utc.textContent = 'UTC, time optional';
+  form.appendChild(utc);
   var show = document.createElement('button');
   show.type = 'submit';
   show.className = 'btn btn--primary btn--sm';
@@ -2136,11 +2158,12 @@ function sites_buildHistory(host, url, h, body) {
   form.addEventListener('submit', function(e) {
     e.preventDefault();
     if (!input.value) { answer.textContent = 'Pick a day.'; return; }
-    apiFetch(sites_historyPath(host, url, input.value)).then(function(res) {
+    var time = timeInput.value;
+    apiFetch(sites_historyPath(host, url, sites_atQuery(input.value, time))).then(function(res) {
       return res && res.ok ? res.json() : null;
     }).then(function(d) {
       if (!d || !d.at) { answer.textContent = 'Could not answer that.'; return; }
-      sites_renderAt(answer, d.at, input.value);
+      sites_renderAt(answer, d.at, input.value, time);
     }).catch(function() { answer.textContent = 'Connection failed.'; });
   });
   if (h.versions.length) body.appendChild(form);
@@ -2216,18 +2239,19 @@ function sites_buildHistory(host, url, h, body) {
   sites_announce(sites_plural(h.versions.length, 'version') + '.');
 }
 
-function sites_renderAt(el, at, day) {
+function sites_renderAt(el, at, day, time) {
   el.textContent = '';
+  var when = sites_atWhen(day, time);
   var b = at.before;
   var a = at.after;
   if (!b && !a) { el.textContent = 'No capture.'; return; }
   if (!b) {
-    el.appendChild(document.createTextNode('WRL has no capture of this page from before ' + day + '. The first one is from '));
+    el.appendChild(document.createTextNode('WRL has no capture of this page from before ' + when.before + '. The first one is from '));
     el.appendChild(sites_timeEl(a.createdAt, true));
     el.appendChild(document.createTextNode('.'));
     return;
   }
-  el.appendChild(document.createTextNode('The last capture by the end of ' + day + ' (UTC) is from '));
+  el.appendChild(document.createTextNode('The last capture by ' + when.by + ' is from '));
   el.appendChild(sites_timeEl(b.createdAt, true));
   el.appendChild(document.createTextNode(', version ' + b.version + '. '));
   if (!a) {
