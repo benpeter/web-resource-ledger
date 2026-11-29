@@ -22,6 +22,54 @@ function diffFormatDatetime(isoStr) {
 }
 
 // ---------------------------------------------------------------------------
+// Compare for site owners (sites PR 25): names, heading and history link
+// ---------------------------------------------------------------------------
+
+// Column names by time: the API compares in the order of the URL.
+function diff_labels(base, target) {
+  var b = base && base.createdAt;
+  var t = target && target.createdAt;
+  if (b && t && b <= t) return ['Earlier capture', 'Later capture'];
+  return ['First capture', 'Second capture'];
+}
+
+var _diffLabels = ['First capture', 'Second capture'];
+
+// h1, tab title and, for two captures of one page, the link to its history.
+function diff_heading(base, target) {
+  var url = base && target && base.url && base.url === target.url ? base.url : null;
+  var out = { h1: 'Comparison of two captures', historyHash: null, historyLabel: '' };
+  if (url) {
+    out.h1 = 'Changes to ' + url;
+    try {
+      var u = new URL(url);
+      out.historyHash = '#/sites/' + encodeURIComponent(u.hostname) + '/history?url=' + encodeURIComponent(url);
+      out.historyLabel = 'History of ' + u.pathname + u.search;
+    } catch (e) { /* not a URL: no history link */ }
+  }
+  out.title = out.h1 + ' \\u2014 Web Resource Ledger';
+  return out;
+}
+
+// Banner parts: the text result first, then HTML, screenshot and headers.
+function diff_summaryParts(normalised, text) {
+  var parts = [];
+  if (text) {
+    parts.push(text.changed
+      ? text.stats.removedWords.toLocaleString('en-US') + ' words removed, ' + text.stats.addedWords.toLocaleString('en-US') + ' added'
+      : 'Text unchanged');
+  }
+  var htmlChangedLines = normalised.htmlChangedLines || 0;
+  parts.push(htmlChangedLines > 0
+    ? htmlChangedLines + ' HTML ' + (htmlChangedLines === 1 ? 'change' : 'changes')
+    : 'No HTML changes');
+  parts.push(normalised.screenshotChanged ? 'Screenshot changed' : 'Screenshot identical');
+  var headerCount = normalised.headerChanges ? normalised.headerChanges.length : 0;
+  if (headerCount > 0) parts.push(headerCount + ' header ' + (headerCount === 1 ? 'change' : 'changes'));
+  return parts;
+}
+
+// ---------------------------------------------------------------------------
 // Normalise API response into a flat shape for rendering
 //
 // API response shape (from GET /v1/captures/:id1/diff/:id2):
@@ -223,13 +271,13 @@ function buildScreenshotSection(id1, id2, normalised) {
   fig1.className = 'detail-screenshot-figure';
   var img1El = document.createElement('img');
   img1El.src = '/v1/captures/' + id1 + '/artifacts/screenshot';
-  img1El.alt = 'Base capture screenshot';
+  img1El.alt = 'Screenshot of the ' + _diffLabels[0].toLowerCase();
   img1El.className = 'detail-screenshot-img';
   img1El.id = 'diff-img-base';
   img1El.loading = 'lazy';
   var cap1 = document.createElement('figcaption');
   cap1.className = 'detail-screenshot-caption';
-  cap1.textContent = 'Base';
+  cap1.textContent = _diffLabels[0];
   fig1.appendChild(img1El);
   fig1.appendChild(cap1);
   sideGrid.appendChild(fig1);
@@ -238,13 +286,13 @@ function buildScreenshotSection(id1, id2, normalised) {
   fig2.className = 'detail-screenshot-figure';
   var img2El = document.createElement('img');
   img2El.src = '/v1/captures/' + id2 + '/artifacts/screenshot';
-  img2El.alt = 'Target capture screenshot';
+  img2El.alt = 'Screenshot of the ' + _diffLabels[1].toLowerCase();
   img2El.className = 'detail-screenshot-img';
   img2El.id = 'diff-img-target';
   img2El.loading = 'lazy';
   var cap2 = document.createElement('figcaption');
   cap2.className = 'detail-screenshot-caption';
-  cap2.textContent = 'Target';
+  cap2.textContent = _diffLabels[1];
   fig2.appendChild(img2El);
   fig2.appendChild(cap2);
   sideGrid.appendChild(fig2);
@@ -267,14 +315,14 @@ function buildScreenshotSection(id1, id2, normalised) {
 
   var overlayBase = document.createElement('img');
   overlayBase.src = '/v1/captures/' + id1 + '/artifacts/screenshot';
-  overlayBase.alt = 'Base capture screenshot';
+  overlayBase.alt = 'Screenshot of the ' + _diffLabels[0].toLowerCase();
   overlayBase.className = 'diff-overlay-img diff-overlay-img--base';
   overlayBase.setAttribute('aria-hidden', 'true');
   overlayContainer.appendChild(overlayBase);
 
   var overlayTarget = document.createElement('img');
   overlayTarget.src = '/v1/captures/' + id2 + '/artifacts/screenshot';
-  overlayTarget.alt = 'Target capture screenshot';
+  overlayTarget.alt = 'Screenshot of the ' + _diffLabels[1].toLowerCase();
   overlayTarget.className = 'diff-overlay-img diff-overlay-img--top';
   overlayTarget.setAttribute('aria-hidden', 'true');
   overlayContainer.appendChild(overlayTarget);
@@ -568,8 +616,8 @@ function buildCaptureDetailsSection(base, target) {
     return col;
   }
 
-  grid.appendChild(buildCol('Base', base));
-  grid.appendChild(buildCol('Target', target));
+  grid.appendChild(buildCol(_diffLabels[0], base));
+  grid.appendChild(buildCol(_diffLabels[1], target));
   section.appendChild(grid);
   return section;
 }
@@ -753,7 +801,7 @@ function buildHeaderDiffSection(headerChanges, unchangedHeaderCount) {
 
   var thead = document.createElement('thead');
   var headRow = document.createElement('tr');
-  var colLabels = ['Header', 'Base', 'Target'];
+  var colLabels = ['Header', _diffLabels[0], _diffLabels[1]];
   for (var ci = 0; ci < colLabels.length; ci++) {
     var th = document.createElement('th');
     th.textContent = colLabels[ci];
@@ -823,31 +871,10 @@ function buildHeaderDiffSection(headerChanges, unchangedHeaderCount) {
 // Summary banner
 // ---------------------------------------------------------------------------
 
-function buildSummaryBanner(normalised) {
+function buildSummaryBanner(normalised, text) {
   var banner = document.createElement('div');
   banner.className = 'diff-summary-banner';
-
-  var parts = [];
-
-  if (normalised) {
-    var htmlChangedLines = normalised.htmlChangedLines || 0;
-    if (htmlChangedLines > 0) {
-      parts.push(htmlChangedLines + ' HTML ' + (htmlChangedLines === 1 ? 'change' : 'changes'));
-    } else {
-      parts.push('No HTML changes');
-    }
-
-    parts.push(normalised.screenshotChanged ? 'Screenshot changed' : 'Screenshot identical');
-
-    var headerCount = normalised.headerChanges ? normalised.headerChanges.length : 0;
-    if (headerCount > 0) {
-      parts.push(headerCount + ' header ' + (headerCount === 1 ? 'change' : 'changes'));
-    }
-  } else {
-    parts.push('Loading diff...');
-  }
-
-  banner.textContent = parts.join(' | ');
+  banner.textContent = normalised ? diff_summaryParts(normalised, text).join(' | ') : 'Loading diff...';
   return banner;
 }
 
@@ -860,7 +887,7 @@ function renderDiff(id1, id2) {
   if (!view) return;
   // Safe: clearing the view container
   view.textContent = '';
-  document.title = 'Diff \u2014 Web Resource Ledger';
+  document.title = 'Comparison of two captures \u2014 Web Resource Ledger';
 
   // Back link to target capture
   var back = document.createElement('a');
@@ -868,6 +895,12 @@ function renderDiff(id1, id2) {
   back.className = 'detail-back-link';
   back.textContent = 'Back to capture';
   view.appendChild(back);
+
+  var h1 = document.createElement('h1');
+  h1.id = 'diff-h1';
+  h1.className = 'diff-h1';
+  h1.textContent = 'Comparison of two captures';
+  view.appendChild(h1);
 
   // Placeholder banner
   var bannerEl = document.createElement('div');
@@ -935,26 +968,40 @@ function mountDiff(id1, id2) {
       if (!v || !c) return;
 
       var normalised = normaliseApiResponse(data);
+      _diffLabels = diff_labels(normalised.base, normalised.target);
+      var head = diff_heading(normalised.base, normalised.target);
+
+      // Two captures of one page: lead back to its history, under Sites.
+      var h1El = document.getElementById('diff-h1');
+      if (h1El) h1El.textContent = head.h1;
+      if (head.historyHash) {
+        var historyLink = document.createElement('a');
+        historyLink.href = head.historyHash;
+        historyLink.className = 'detail-back-link';
+        historyLink.textContent = '\u2190 ' + head.historyLabel;
+        var firstBack = v.querySelector('.detail-back-link');
+        if (firstBack) v.insertBefore(historyLink, firstBack);
+        if (typeof updateNavCurrent === 'function') updateNavCurrent('/sites');
+      }
 
       // Update summary banner
       var bannerEl = document.getElementById('diff-summary-banner');
       if (bannerEl) {
-        bannerEl.parentNode.replaceChild(buildSummaryBanner(normalised), bannerEl);
+        bannerEl.parentNode.replaceChild(buildSummaryBanner(normalised, data.text || null), bannerEl);
       }
 
       // Clear loading state
       c.textContent = '';
 
       c.appendChild(buildCaptureDetailsSection(normalised.base, normalised.target));
-      c.appendChild(buildScreenshotSection(id1, id2, normalised));
       if (data.text) c.appendChild(buildTextDiffSection(data.text));
+      c.appendChild(buildScreenshotSection(id1, id2, normalised));
       c.appendChild(buildHtmlDiffSection(normalised.hunks, normalised.htmlTruncated));
       c.appendChild(buildHeaderDiffSection(normalised.headerChanges, normalised.unchangedHeaderCount));
 
-      document.title = 'Diff \u2014 Web Resource Ledger';
+      document.title = head.title;
 
-      var backLink = v.querySelector('.detail-back-link');
-      if (backLink) backLink.focus();
+      if (h1El) { h1El.setAttribute('tabindex', '-1'); h1El.focus(); }
     }).catch(function() {
       var c = document.getElementById('diff-card');
       if (!c) return;
