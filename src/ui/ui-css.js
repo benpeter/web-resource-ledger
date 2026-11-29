@@ -399,6 +399,12 @@ input, select, textarea {
   font-weight: var(--weight-bold);
   color: var(--color-text);
   margin-bottom: var(--space-6);
+  overflow-wrap: anywhere;
+}
+
+/* Long addresses in the Compare heading (UX re-review, finding 8) */
+.diff-h1 {
+  overflow-wrap: anywhere;
 }
 
 /* Submit form */
