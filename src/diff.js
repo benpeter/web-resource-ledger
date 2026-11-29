@@ -1,5 +1,5 @@
 // tva
-import { diffMain, diffCleanupSemantic, DIFF_DELETE, DIFF_INSERT } from 'diff-match-patch-es';
+import { diffMain, diffCleanupSemantic, diffLinesToChars, diffCharsToLines, DIFF_DELETE, DIFF_INSERT } from 'diff-match-patch-es';
 
 // SECURITY: content fields contain raw captured HTML. Render with textContent only.
 
@@ -7,6 +7,13 @@ const SIZE_LIMIT = 2 * 1024 * 1024; // 2 MB
 const CONTEXT_LINES = 3;
 const CONTEXT_GAP = 6;
 const MAX_HUNKS = 200;
+
+// Above this combined size diffHtml compares whole lines (sites PR 45). The
+// character diff's diffTimeout can't stop it on Workers, where the clock does
+// not advance while a request computes: two 1.5 MB captures of
+// www.theguardian.com ran for over a minute, and in milliseconds by line.
+export const HTML_LINE_MODE_BYTES = 200 * 1024;
+const MAX_LINE_CHARS = 2000;
 
 
 /**
@@ -28,7 +35,9 @@ function buildHunks(diffs) {
       // may be a partial line that will be continued by the next diff chunk.
       // We emit a record for each newline-terminated segment.
       const isLast = i === parts.length - 1;
-      const content = isLast ? parts[i] : parts[i] + '\n';
+      const full = isLast ? parts[i] : parts[i] + '\n';
+      // A minified page has lines of a megabyte: show the start (sites PR 45).
+      const content = full.length > MAX_LINE_CHARS ? full.slice(0, MAX_LINE_CHARS) + '\u2026' : full;
       if (!isLast || content !== '') {
         if (type === DIFF_DELETE) {
           lines.push({ type: 'deletion', content, baseLine: baseLine++, targetLine: null });
@@ -125,8 +134,15 @@ export function diffHtml(baseHtml, targetHtml) {
     };
   }
 
-  const diffs = diffMain(baseHtml, targetHtml, { diffTimeout: 5 });
-  diffCleanupSemantic(diffs);
+  let diffs;
+  if (baseHtml.length + targetHtml.length > HTML_LINE_MODE_BYTES) {
+    const { chars1, chars2, lineArray } = diffLinesToChars(baseHtml, targetHtml);
+    diffs = diffMain(chars1, chars2, { diffTimeout: 0 }, false);
+    diffCharsToLines(diffs, lineArray);
+  } else {
+    diffs = diffMain(baseHtml, targetHtml, { diffTimeout: 5 });
+    diffCleanupSemantic(diffs);
+  }
 
   const { hunks, stats, truncated } = buildHunks(diffs);
 
