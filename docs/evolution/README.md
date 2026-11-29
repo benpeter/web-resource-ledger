@@ -280,3 +280,4 @@ software development.
 | [0271-capture-http-upgrade](0271-capture-http-upgrade/) | An http page may move to https on the same host name during a capture |
 | [0272-sites-http-label](0272-sites-http-label/) | An http page and its https twin are told apart in the tree, the history heading and list_site_pages |
 | [0273-sites-add-existing](0273-sites-add-existing/) | Add a site says a site is set up already, how, and links to it |
+| [0274-sites-live-polish](0274-sites-live-polish/) | Live test polish: settings errors, empty fields, verify links of failed captures, check_site urls [], sameText null, 413 title |
