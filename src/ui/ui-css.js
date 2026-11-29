@@ -259,6 +259,7 @@ input, select, textarea {
 
 .nav-links {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-4);
 }
@@ -2857,7 +2858,7 @@ a.compare-picker-item:focus-visible {
 .sites-page-link {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
-  color: var(--color-accent);
+  color: var(--color-accent-hover);
   text-decoration: none;
 }
 
@@ -2918,12 +2919,14 @@ a.compare-picker-item:focus-visible {
 
 .sites-filters {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .sites-filter[aria-pressed="true"] {
-  background: var(--color-surface-muted);
-  border-color: var(--color-border);
+  background: var(--color-primary);
+  color: var(--color-primary-text);
+  border-color: var(--color-primary);
 }
 
 .sites-search {

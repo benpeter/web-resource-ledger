@@ -660,8 +660,18 @@ function buildTextDiffSection(text) {
   box.className = 'diff-text';
   text.segments.forEach(function(seg) {
     var el;
-    if (seg.op === 'insert') { el = document.createElement('ins'); el.textContent = seg.text; }
-    else if (seg.op === 'delete') { el = document.createElement('del'); el.textContent = seg.text; }
+    // Screen readers rarely announce ins and del: a hidden prefix says it, and a
+    // thin space keeps a removed and an added word apart ("4:36 4:37").
+    if (seg.op === 'insert' || seg.op === 'delete') {
+      el = document.createElement(seg.op === 'insert' ? 'ins' : 'del');
+      var sr = document.createElement('span');
+      sr.className = 'sr-only';
+      sr.textContent = seg.op === 'insert' ? 'added: ' : 'removed: ';
+      el.appendChild(sr);
+      el.appendChild(document.createTextNode(seg.text));
+      var prev = box.lastChild;
+      if (prev && (prev.nodeName === 'INS' || prev.nodeName === 'DEL')) box.appendChild(document.createTextNode('\u2009'));
+    }
     else if (seg.op === 'skip') { el = document.createElement('span'); el.className = 'diff-text-skip'; el.textContent = diff_skipLabel(seg.chars); }
     else { el = document.createElement('span'); el.textContent = seg.text; }
     box.appendChild(el);
