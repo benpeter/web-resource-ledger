@@ -251,3 +251,4 @@ software development.
 | [0243-site-check-race](0243-site-check-race/) | Sites PR 24: a check request that arrives while a check runs is kept, with its `maxCaptures` |
 | [0242-sites-utc-dates](0242-sites-utc-dates/) | Sites PR 23: dates on the Sites pages and in Compare in UTC |
 | [0244-compare-for-owners](0244-compare-for-owners/) | Sites PR 25: Compare links back to the page history, h1, text result first, Earlier and Later capture |
+| [0245-sites-a11y](0245-sites-a11y/) | Sites PR 26: buttons, pressed filter, phone width, focus, link names and contrast in the Sites views |

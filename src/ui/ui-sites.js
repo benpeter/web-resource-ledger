@@ -432,6 +432,7 @@ function renderSites(addHost) {
   h1.tabIndex = -1;
   h1.textContent = 'Sites';
   view.appendChild(h1);
+  h1.focus();
 
   var intro = document.createElement('p');
   intro.className = 'sites-intro';
@@ -544,6 +545,7 @@ function renderSite(host) {
   h1.tabIndex = -1;
   h1.textContent = host;
   view.appendChild(h1);
+  h1.focus();
 
   var summary = document.createElement('p');
   summary.id = 'site-summary';
@@ -561,14 +563,14 @@ function renderSite(host) {
   var checkBtn = document.createElement('button');
   checkBtn.type = 'button';
   checkBtn.id = 'site-check-now';
-  checkBtn.className = 'btn btn--sm';
+  checkBtn.className = 'btn btn--primary btn--sm';
   checkBtn.textContent = 'Check the sitemap now';
   checkBtn.hidden = true;
   checkBtn.addEventListener('click', function() { sites_requestCheck(host, checkBtn, current); });
   actions.appendChild(checkBtn);
   var setupLink = document.createElement('a');
   setupLink.id = 'site-setup';
-  setupLink.className = 'btn btn--sm';
+  setupLink.className = 'btn btn--primary btn--sm';
   setupLink.hidden = true;
   actions.appendChild(setupLink);
   var settingsLink = document.createElement('a');
@@ -956,7 +958,7 @@ function sites_addSiteForm(addHost) {
   var details = document.createElement('details');
   details.className = 'sites-add';
   var summary = document.createElement('summary');
-  summary.className = 'btn btn--sm sites-add__toggle';
+  summary.className = 'btn btn--primary btn--sm sites-add__toggle';
   summary.textContent = 'Add a site';
   details.appendChild(summary);
 
@@ -992,7 +994,7 @@ function sites_addSiteForm(addHost) {
 
   var readBtn = document.createElement('button');
   readBtn.type = 'submit';
-  readBtn.className = 'btn btn--sm';
+  readBtn.className = 'btn btn--primary btn--sm';
   readBtn.textContent = 'Read the sitemap';
   form.appendChild(readBtn);
 
@@ -1003,7 +1005,7 @@ function sites_addSiteForm(addHost) {
 
   var go = document.createElement('button');
   go.type = 'button';
-  go.className = 'btn btn--sm';
+  go.className = 'btn btn--primary btn--sm';
   go.hidden = true;
   form.appendChild(go);
 
@@ -1199,7 +1201,7 @@ function sites_buildSettings(host, settings, ownership) {
 
   var save = document.createElement('button');
   save.type = 'submit';
-  save.className = 'btn btn--sm';
+  save.className = 'btn btn--primary btn--sm';
   save.textContent = 'Save';
   form.appendChild(save);
   var saveStatus = document.createElement('p');
@@ -1408,7 +1410,7 @@ function sites_renderOwnership(host, box, own) {
     box.appendChild(intro);
     var start = document.createElement('button');
     start.type = 'button';
-    start.className = 'btn btn--sm';
+    start.className = 'btn btn--primary btn--sm';
     start.textContent = 'Verify ownership';
     start.addEventListener('click', function() {
       start.disabled = true;
@@ -1443,7 +1445,7 @@ function sites_renderOwnership(host, box, own) {
     actions.className = 'sites-actions';
     var now = document.createElement('button');
     now.type = 'button';
-    now.className = 'btn btn--sm';
+    now.className = 'btn btn--primary btn--sm';
     now.textContent = 'Check now';
     now.addEventListener('click', function() { check(null, now, 'Check now'); });
     var show = document.createElement('button');
@@ -1539,7 +1541,7 @@ function sites_renderOwnership(host, box, own) {
   step(filePanel, '3. Open that address in your browser. You should see the token.');
   var checkFile = document.createElement('button');
   checkFile.type = 'button';
-  checkFile.className = 'btn btn--sm';
+  checkFile.className = 'btn btn--primary btn--sm';
   checkFile.textContent = 'Check the file';
   checkFile.addEventListener('click', function() { check('file', checkFile, 'Check the file'); });
   filePanel.appendChild(checkFile);
@@ -1568,7 +1570,7 @@ function sites_renderOwnership(host, box, own) {
   step(dnsPanel, '2. Wait until the record is live. That takes from a minute to an hour.');
   var checkDns = document.createElement('button');
   checkDns.type = 'button';
-  checkDns.className = 'btn btn--sm';
+  checkDns.className = 'btn btn--primary btn--sm';
   checkDns.textContent = 'Check the record';
   checkDns.addEventListener('click', function() { check('dns', checkDns, 'Check the record'); });
   dnsPanel.appendChild(checkDns);
@@ -1638,7 +1640,7 @@ function sites_renderHook(host, box, hook, newUrl) {
     box.appendChild(none);
     var createBtn = document.createElement('button');
     createBtn.type = 'button';
-    createBtn.className = 'btn btn--sm';
+    createBtn.className = 'btn btn--primary btn--sm';
     createBtn.textContent = 'Create a hook URL';
     createBtn.addEventListener('click', function() { create(false); });
     box.appendChild(createBtn);
@@ -1662,7 +1664,7 @@ function sites_renderHook(host, box, hook, newUrl) {
     urlRow.appendChild(input);
     var copy = document.createElement('button');
     copy.type = 'button';
-    copy.className = 'btn btn--sm';
+    copy.className = 'btn btn--ghost btn--sm';
     copy.textContent = 'Copy';
     copy.addEventListener('click', function() {
       input.select();
@@ -1735,6 +1737,7 @@ function renderPageHistory(host, url) {
   h1.tabIndex = -1;
   h1.textContent = url.replace(/^https?:\\/\\//, '');
   view.appendChild(h1);
+  h1.focus();
 
   var note = document.createElement('p');
   note.className = 'sites-hint';
@@ -1777,6 +1780,14 @@ function mountPageHistory(host, url) {
   });
 }
 
+// Screen readers hear that a link opens a new tab, as with the header's Docs link.
+function sites_newTabHint(link) {
+  var sr = document.createElement('span');
+  sr.className = 'sr-only';
+  sr.textContent = ' (opens in new tab)';
+  link.appendChild(sr);
+}
+
 function sites_captureRow(c) {
   var li = document.createElement('li');
   li.className = 'sites-page';
@@ -1784,7 +1795,6 @@ function sites_captureRow(c) {
   a.className = 'sites-page-link';
   a.href = '#/captures/' + encodeURIComponent(c.id);
   a.appendChild(sites_timeEl(c.createdAt, true));
-  a.setAttribute('aria-label', 'Capture of ' + c.createdAt);
   li.appendChild(a);
   var meta = document.createElement('span');
   meta.className = 'sites-meta';
@@ -1798,6 +1808,7 @@ function sites_captureRow(c) {
   v.target = '_blank';
   v.rel = 'noopener';
   v.textContent = 'Verification page';
+  sites_newTabHint(v);
   li.appendChild(v);
   return li;
 }
@@ -1847,7 +1858,7 @@ function sites_buildHistory(host, url, h, body) {
   form.appendChild(input);
   var show = document.createElement('button');
   show.type = 'submit';
-  show.className = 'btn btn--sm';
+  show.className = 'btn btn--primary btn--sm';
   show.textContent = 'Show';
   form.appendChild(show);
   var answer = document.createElement('p');
@@ -1899,9 +1910,16 @@ function sites_buildHistory(host, url, h, body) {
       more.className = 'btn btn--ghost btn--sm';
       more.setAttribute('aria-expanded', 'false');
       more.textContent = 'Show ' + sites_plural(v.captures.length, 'capture');
+      ul.id = 'sites-version-captures-' + i;
+      ul.hidden = true;
+      more.setAttribute('aria-controls', ul.id);
       more.addEventListener('click', function() {
-        v.captures.forEach(function(c) { ul.appendChild(sites_captureRow(c)); });
-        more.remove();
+        if (!ul.firstChild) v.captures.forEach(function(c) { ul.appendChild(sites_captureRow(c)); });
+        ul.hidden = !ul.hidden;
+        more.setAttribute('aria-expanded', String(!ul.hidden));
+        more.textContent = ul.hidden
+          ? 'Show ' + sites_plural(v.captures.length, 'capture')
+          : 'Hide ' + sites_plural(v.captures.length, 'capture');
       });
       section.appendChild(more);
     }
@@ -1976,6 +1994,7 @@ function sites_renderAt(el, at, day) {
   verify.target = '_blank';
   verify.rel = 'noopener';
   verify.textContent = a ? 'Verification page of the earlier capture' : 'Verification page';
+  sites_newTabHint(verify);
   el.appendChild(verify);
   if (a) {
     el.appendChild(document.createTextNode(' \u00b7 '));
@@ -1984,6 +2003,7 @@ function sites_renderAt(el, at, day) {
     verifyAfter.target = '_blank';
     verifyAfter.rel = 'noopener';
     verifyAfter.textContent = 'of the later one';
+    sites_newTabHint(verifyAfter);
     el.appendChild(verifyAfter);
   }
   el.appendChild(document.createTextNode(' \u00b7 '));
