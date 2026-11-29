@@ -1869,6 +1869,16 @@ function sites_renderAt(el, at, day) {
   el.appendChild(document.createTextNode(', version ' + b.version + '. '));
   if (!a) {
     el.appendChild(document.createTextNode('There is no later capture. '));
+  } else if (at.sameText === null) {
+    // sites PR 22: one of the two has no text hash yet, so WRL can't say.
+    el.appendChild(document.createTextNode('WRL has not compared the text of this capture and the next one, from '));
+    el.appendChild(sites_timeEl(a.createdAt, true));
+    el.appendChild(document.createTextNode('. '));
+    var cmpUnknown = document.createElement('a');
+    cmpUnknown.href = '#/diff/' + b.id + '/' + a.id;
+    cmpUnknown.textContent = 'Compare the two';
+    el.appendChild(cmpUnknown);
+    el.appendChild(document.createTextNode(' '));
   } else if (at.sameText) {
     el.appendChild(document.createTextNode('The next one, from '));
     el.appendChild(sites_timeEl(a.createdAt, true));
@@ -1883,6 +1893,23 @@ function sites_renderAt(el, at, day) {
     el.appendChild(cmp);
     el.appendChild(document.createTextNode(' '));
   }
+  // The links to send to someone without an account (UX review, finding 9).
+  var verify = document.createElement('a');
+  verify.href = '/v1/verify/' + encodeURIComponent(b.id);
+  verify.target = '_blank';
+  verify.rel = 'noopener';
+  verify.textContent = a ? 'Verification page of the earlier capture' : 'Verification page';
+  el.appendChild(verify);
+  if (a) {
+    el.appendChild(document.createTextNode(' \u00b7 '));
+    var verifyAfter = document.createElement('a');
+    verifyAfter.href = '/v1/verify/' + encodeURIComponent(a.id);
+    verifyAfter.target = '_blank';
+    verifyAfter.rel = 'noopener';
+    verifyAfter.textContent = 'of the later one';
+    el.appendChild(verifyAfter);
+  }
+  el.appendChild(document.createTextNode(' \u00b7 '));
   var open = document.createElement('a');
   open.href = '#/captures/' + encodeURIComponent(b.id);
   open.textContent = 'Open that capture';

@@ -153,3 +153,52 @@ export async function detectChange(env, captureId) {
   ).bind(hash, textChanged === null ? null : textChanged ? 1 : 0, JSON.stringify(summary), captureId).run();
   return summary;
 }
+
+const BACKFILL_CURSOR_KEY = 'backfill:text-hash';
+
+/**
+ * The minute cron's backfill (sites PR 22): complete captures made before
+ * change detection ran for every capture have no text hash. Hash up to
+ * `limit` of them from their stored artifact, oldest first, and set
+ * text_changed against the latest earlier complete capture of the same page
+ * that has a hash (one whose artifact is gone is skipped). A KV cursor moves past captures whose artifact is
+ * gone, so they are tried once.
+ *
+ * @returns {Promise<number>} how many captures were looked at
+ */
+export async function backfillTextHashes(env, limit = 20) {
+  const cursor = (await env.KV.get(BACKFILL_CURSOR_KEY)) ?? '|';
+  const [afterAt, afterId] = cursor.split('|');
+  const { results } = await env.DB.prepare(
+    `SELECT id, tenant_id, host, url, created_at, artifacts FROM captures
+     WHERE status = 'complete' AND text_hash IS NULL
+       AND (created_at > ? OR (created_at = ? AND id > ?))
+     ORDER BY created_at, id LIMIT ?`,
+  ).bind(afterAt, afterAt, afterId, limit).all();
+  const rows = results ?? [];
+  for (const c of rows) {
+    let hash = null;
+    try {
+      hash = await storedTextHash(env, parse(c.artifacts));
+    } catch {
+      hash = null;
+    }
+    if (hash) {
+      const previous = await env.DB.prepare(
+        `SELECT text_hash FROM captures
+         WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at < ? AND id != ?
+           AND text_hash IS NOT NULL
+         ORDER BY created_at DESC LIMIT 1`,
+      ).bind(c.tenant_id, c.host, c.url, c.created_at, c.id).first();
+      const changed = previous?.text_hash ? (previous.text_hash !== hash ? 1 : 0) : null;
+      await env.DB.prepare(
+        'UPDATE captures SET text_hash = ?, text_changed = COALESCE(text_changed, ?) WHERE id = ? AND text_hash IS NULL',
+      ).bind(hash, changed, c.id).run();
+    }
+  }
+  if (rows.length) {
+    const last = rows[rows.length - 1];
+    await env.KV.put(BACKFILL_CURSOR_KEY, `${last.created_at}|${last.id}`);
+  }
+  return rows.length;
+}

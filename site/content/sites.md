@@ -18,6 +18,8 @@ For each page WRL counts:
 - **Versions**: how many different texts those captures show in a row. A page captured five times whose text changed once has two versions. If the text goes back to an earlier wording, that counts as a new version too.
 - **Last change**: when the current version was first seen. For a page whose text never changed, that is its first capture.
 
+Captures made before WRL compared texts for every capture (November 2026) get their text hash in the background from their stored HTML, a few each minute, oldest first. Until then they count as part of the version before them.
+
 ### How WRL decides the text changed
 
 Each capture is compared with the previous complete capture of the same URL in your account. WRL takes the rendered HTML from the capture, then:
@@ -75,7 +77,7 @@ These are capture times. WRL doesn't know when you published a text or took it d
 
 ### What a page said on a date
 
-The [page history](#page-history) answers it: with `at`, it names the last capture by that time and the first one after it, and says whether both show the same text. When they do, you can state that the page had this text before the date and after it; WRL has nothing from the time between them. When they don't, the text changed somewhere between the two captures, and WRL can't say on which side of your date.
+The [page history](#page-history) answers it: with `at`, it names the last capture by that time and the first one after it, and says whether both show the same text. When they do, you can state that the page had this text before the date and after it; WRL has nothing from the time between them. When they don't, the text changed somewhere between the two captures, and WRL can't say on which side of your date. When one of the two has no text hash yet, `sameText` is `null` and the dashboard says WRL has not compared them; compare the two captures yourself.
 
 ## Page states
 
