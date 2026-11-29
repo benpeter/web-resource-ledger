@@ -98,7 +98,7 @@ The state comes from the latest capture of the page, of any status:
 
 ## In the dashboard
 
-**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists your sites, each with the number of its pages and captures and the date of its last capture. When at least one site has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
+**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists your sites, each with the number of its pages and captures and the date of its last capture. Sites with settings come first under **Your sites**, each with a second line: how it is kept current, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
 
 A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
 
@@ -116,7 +116,7 @@ A page's history lists its versions with their captures, answers "What did this 
 
 ## Through the API
 
-List your sites, most pages first:
+List your sites. Sites with settings come first, then the others by number of pages:
 
 ```bash
 curl https://api.webresourceledger.com/v1/sites \
@@ -126,10 +126,19 @@ curl https://api.webresourceledger.com/v1/sites \
 ```json
 {
   "data": [
-    { "host": "example.com", "pages": 298, "captures": 1204, "lastCaptureAt": "2026-11-29T06:00:41.000Z" }
+    {
+      "host": "example.com", "pages": 298, "captures": 1204, "lastCaptureAt": "2026-11-29T06:00:41.000Z",
+      "keptCurrent": { "onPublish": true, "dailyCheck": true }, "attention": 2, "ownership": "confirmed"
+    },
+    {
+      "host": "news.example.org", "pages": 3, "captures": 3, "lastCaptureAt": "2026-11-20T09:12:05.000Z",
+      "keptCurrent": null, "attention": null, "ownership": null
+    }
   ]
 }
 ```
+
+`keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages.
 
 `GET /v1/sites/example.com` gives the totals of one site and the number of pages per state. List the pages of a site in URL order:
 

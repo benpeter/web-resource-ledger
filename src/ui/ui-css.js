@@ -2930,6 +2930,15 @@ span.sites-page-link:hover {
   margin-bottom: var(--space-4);
 }
 
+.sites-group-heading {
+  font-size: var(--text-lg);
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+.sites-row__second {
+  flex-basis: 100%;
+}
+
 .sites-filters {
   display: flex;
   flex-wrap: wrap;
