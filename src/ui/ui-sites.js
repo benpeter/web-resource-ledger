@@ -1737,6 +1737,13 @@ function sites_buildSettings(host, settings, ownership) {
       state.textContent = sites_keptCurrent(saved);
       if (saved) _sitesSettingsNow = { dailyCheck: Boolean(saved.dailyCheck), hook: saved.hook || null, lastCheckAt: saved.lastCheckAt || null };
       sites_announce('Settings saved.');
+      // The check button and the stop section need settings (live test, P3-11).
+      if (!settings && saved) {
+        var savedMessage = saveStatus.textContent;
+        sites_buildSettings(host, saved, ownership);
+        var rebuiltStatus = document.querySelector('#site-settings form [role="status"]');
+        if (rebuiltStatus) rebuiltStatus.textContent = savedMessage;
+      }
     }).catch(function() { save.disabled = false; saveStatus.textContent = 'Connection failed.'; });
   });
   checks.appendChild(form);
