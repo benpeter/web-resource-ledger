@@ -574,6 +574,60 @@ function buildCaptureDetailsSection(base, target) {
 }
 
 // ---------------------------------------------------------------------------
+// Text diff section (sites PR 12): the page text, changed words marked
+// ---------------------------------------------------------------------------
+
+function diff_skipLabel(chars) {
+  return ' [\\u2026 ' + chars.toLocaleString('en-US') + ' unchanged character' + (chars === 1 ? '' : 's') + ' \\u2026] ';
+}
+
+function buildTextDiffSection(text) {
+  var section = document.createElement('section');
+  section.className = 'section detail-section';
+  var h2 = document.createElement('h2');
+  h2.textContent = 'Text Changes';
+  section.appendChild(h2);
+
+  var intro = document.createElement('p');
+  intro.className = 'diff-text-intro';
+  if (!text.changed) {
+    intro.textContent = 'The text of the page is the same in both captures.';
+    section.appendChild(intro);
+    return section;
+  }
+  intro.textContent = text.stats.removedWords.toLocaleString('en-US') + ' words removed, ' +
+    text.stats.addedWords.toLocaleString('en-US') + ' added. Removed text is struck through, added text is underlined; markup, scripts and styles are left out.';
+  section.appendChild(intro);
+
+  if (text.segments.length === 0) {
+    var big = document.createElement('p');
+    big.textContent = 'The pages are too large to compare their text here.';
+    section.appendChild(big);
+    return section;
+  }
+
+  // SECURITY: captured text, rendered with textContent only
+  var box = document.createElement('div');
+  box.className = 'diff-text';
+  text.segments.forEach(function(seg) {
+    var el;
+    if (seg.op === 'insert') { el = document.createElement('ins'); el.textContent = seg.text; }
+    else if (seg.op === 'delete') { el = document.createElement('del'); el.textContent = seg.text; }
+    else if (seg.op === 'skip') { el = document.createElement('span'); el.className = 'diff-text-skip'; el.textContent = diff_skipLabel(seg.chars); }
+    else { el = document.createElement('span'); el.textContent = seg.text; }
+    box.appendChild(el);
+  });
+  section.appendChild(box);
+  if (text.truncated) {
+    var note = document.createElement('p');
+    note.className = 'diff-text-intro';
+    note.textContent = 'The comparison is long; it stops here.';
+    section.appendChild(note);
+  }
+  return section;
+}
+
+// ---------------------------------------------------------------------------
 // HTML diff section
 // ---------------------------------------------------------------------------
 
@@ -851,7 +905,7 @@ function renderDiff(id1, id2) {
 // ---------------------------------------------------------------------------
 
 function mountDiff(id1, id2) {
-  apiFetch('/v1/captures/' + id1 + '/diff/' + id2).then(function(res) {
+  apiFetch('/v1/captures/' + id1 + '/diff/' + id2 + '?include=summary,html,screenshot,headers,text').then(function(res) {
     if (!res) return; // 401 handled by apiFetch
 
     var view = document.getElementById('view');
@@ -892,6 +946,7 @@ function mountDiff(id1, id2) {
 
       c.appendChild(buildCaptureDetailsSection(normalised.base, normalised.target));
       c.appendChild(buildScreenshotSection(id1, id2, normalised));
+      if (data.text) c.appendChild(buildTextDiffSection(data.text));
       c.appendChild(buildHtmlDiffSection(normalised.hunks, normalised.htmlTruncated));
       c.appendChild(buildHeaderDiffSection(normalised.headerChanges, normalised.unchangedHeaderCount));
 

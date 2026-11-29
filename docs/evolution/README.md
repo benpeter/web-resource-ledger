@@ -236,3 +236,4 @@ software development.
 | [0227-sites-docs](0227-sites-docs/) | Sites PR 7: use case /use-cases/website-record/, how-tos /github-actions/ and /wordpress/, article /pricing-page-history/, /sites/ additions, landing card and FAQ |
 | [0228-site-lastmod](0228-site-lastmod/) | Sites PR 9: site checks capture pages whose sitemap `<lastmod>` is later than their latest capture; `changedPages`, `withLastmod`, `allStamped`; Out of date in the dashboard |
 | [0229-site-webhook](0229-site-webhook/) | Sites PR 10: webhook event `site.check_complete` after each site check |
+| [0230-text-diff](0230-text-diff/) | Sites PR 12: `include=text` on the capture diff compares page text word by word; dashboard Text Changes section; MCP `diff_captures` lists changed words |

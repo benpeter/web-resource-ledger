@@ -242,3 +242,100 @@ export function computeChangeSummary(htmlDiff, headerDiff, screenshotDiff) {
     },
   };
 }
+
+// ---------------------------------------------------------------------------
+// Text diff (sites PR 12): the page text of two captures, word by word
+// ---------------------------------------------------------------------------
+
+const TEXT_SIZE_LIMIT = 500 * 1024;
+const TEXT_CONTEXT = 120;
+const TEXT_MAX_OUTPUT = 100 * 1024;
+
+const countWords = (t) => (t.match(/\S+/g) || []).length;
+
+/**
+ * Word-level diff: each word and each run of whitespace becomes one symbol,
+ * so a changed number shows as the whole old and new word. Falls back to a
+ * character diff when the texts have more distinct words than symbols allow.
+ */
+function diffWords(a, b) {
+  const tokens = new Map();
+  const list = [];
+  const encode = (text) => {
+    let out = '';
+    for (const tok of text.match(/\s+|\S+/g) || []) {
+      let code = tokens.get(tok);
+      if (code === undefined) {
+        code = list.length;
+        if (code >= 0xd800) return null;
+        tokens.set(tok, code);
+        list.push(tok);
+      }
+      out += String.fromCharCode(code);
+    }
+    return out;
+  };
+  const ea = encode(a);
+  const eb = ea === null ? null : encode(b);
+  if (ea === null || eb === null) {
+    const diffs = diffMain(a, b, { diffTimeout: 5 });
+    diffCleanupSemantic(diffs);
+    return diffs;
+  }
+  const diffs = diffMain(ea, eb, { diffTimeout: 5, checkLines: false });
+  return diffs.map(([type, enc]) => [type, Array.from(enc, (ch) => list[ch.charCodeAt(0)]).join('')]);
+}
+
+/**
+ * Diff two page texts (pageText in change-detection.js). Unchanged stretches
+ * longer than the context keep 120 characters at the ends that border a
+ * change; the rest becomes a { op: 'skip', chars } segment.
+ *
+ * @param {string} baseText
+ * @param {string} targetText
+ * @returns {{ changed: boolean, stats: { addedWords: number, removedWords: number }, segments: Array, truncated: boolean }}
+ */
+export function diffText(baseText, targetText) {
+  if (baseText === targetText) {
+    const segments = baseText.length > 2 * TEXT_CONTEXT
+      ? [{ op: 'equal', text: baseText.slice(0, TEXT_CONTEXT) }, { op: 'skip', chars: baseText.length - TEXT_CONTEXT }]
+      : [{ op: 'equal', text: baseText }];
+    return { changed: false, stats: { addedWords: 0, removedWords: 0 }, segments, truncated: false };
+  }
+  if (baseText.length > TEXT_SIZE_LIMIT || targetText.length > TEXT_SIZE_LIMIT) {
+    return { changed: true, stats: { addedWords: 0, removedWords: 0 }, segments: [], truncated: true };
+  }
+  const diffs = diffWords(baseText, targetText);
+
+  const segments = [];
+  const stats = { addedWords: 0, removedWords: 0 };
+  let size = 0;
+  let truncated = false;
+  const push = (seg) => {
+    if (truncated) return;
+    const len = seg.text ? seg.text.length : 0;
+    if (size + len > TEXT_MAX_OUTPUT) { truncated = true; return; }
+    size += len;
+    segments.push(seg);
+  };
+  diffs.forEach(([type, text], i) => {
+    if (type === DIFF_INSERT) { stats.addedWords += countWords(text); push({ op: 'insert', text }); return; }
+    if (type === DIFF_DELETE) { stats.removedWords += countWords(text); push({ op: 'delete', text }); return; }
+    const first = i === 0;
+    const last = i === diffs.length - 1;
+    if (first && text.length > TEXT_CONTEXT) {
+      push({ op: 'skip', chars: text.length - TEXT_CONTEXT });
+      push({ op: 'equal', text: text.slice(-TEXT_CONTEXT) });
+    } else if (last && text.length > TEXT_CONTEXT) {
+      push({ op: 'equal', text: text.slice(0, TEXT_CONTEXT) });
+      push({ op: 'skip', chars: text.length - TEXT_CONTEXT });
+    } else if (!first && !last && text.length > 2 * TEXT_CONTEXT) {
+      push({ op: 'equal', text: text.slice(0, TEXT_CONTEXT) });
+      push({ op: 'skip', chars: text.length - 2 * TEXT_CONTEXT });
+      push({ op: 'equal', text: text.slice(-TEXT_CONTEXT) });
+    } else {
+      push({ op: 'equal', text });
+    }
+  });
+  return { changed: true, stats, segments, truncated };
+}

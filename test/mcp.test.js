@@ -1092,6 +1092,38 @@ describe('tool: diff_captures -- happy path', () => {
   });
 });
 
+describe('tool: diff_captures -- text diff', () => {
+  const TEXT_BASE_ID   = 'cap_' + 'd'.repeat(32);
+  const TEXT_TARGET_ID = 'cap_' + 'c'.repeat(31) + '0';
+
+  beforeEach(async () => {
+    await cleanupCaptures();
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, TEXT_BASE_ID, 'https://example.com/pricing', '1.2.3.4', 'default');
+    await create(env.DB, TEXT_TARGET_ID, 'https://example.com/pricing', '1.2.3.4', 'default');
+    await env.BUCKET.put(`captures/${TEXT_BASE_ID}/rendered.html`, '<html><body><p>The plan costs 29 euros a month.</p></body></html>');
+    await env.BUCKET.put(`captures/${TEXT_TARGET_ID}/rendered.html`, '<html><body><p>The plan costs 39 euros a month.</p></body></html>');
+    await complete(env.DB, TEXT_BASE_ID, { html: `captures/${TEXT_BASE_ID}/rendered.html` }, null, 'full');
+    await complete(env.DB, TEXT_TARGET_ID, { html: `captures/${TEXT_TARGET_ID}/rendered.html` }, null, 'full');
+  });
+
+  afterEach(cleanupCaptures);
+
+  it('says which words of the page text changed', async () => {
+    const res = await mcpPost(toolCall('diff_captures', {
+      base_id: TEXT_BASE_ID,
+      target_id: TEXT_TARGET_ID,
+    }));
+    const body = await res.json();
+    expect(body.result.isError).toBeUndefined();
+    const text = body.result.content[0].text;
+    expect(text).toContain('Text:       changed (+1 word(s) -1 word(s))');
+    expect(text).toContain('- 29');
+    expect(text).toContain('+ 39');
+    expect(text).toContain('The plan costs');
+  });
+});
+
 describe('tool: diff_captures -- not found', () => {
   it('returns isError: true for non-existent base capture ID', async () => {
     const unknownId = 'cap_' + 'a'.repeat(32);
