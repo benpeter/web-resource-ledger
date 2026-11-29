@@ -491,8 +491,19 @@ export async function siteChanges(env, tenantId, host, { since, before, limit } 
     }
   }
   const rows = await listSiteChanges(env.DB, tenantId, host, { since: sinceAt, before: beforeAt, limit: n });
-  const more = rows.length > n;
-  const page = more ? rows.slice(0, n) : rows;
+  let more = rows.length > n;
+  let page = more ? rows.slice(0, n) : rows;
+  // `before` is strictly earlier, so a page must not end between two changes
+  // with the same time (sites PR 31): take every change at that time, then
+  // see whether anything older is left.
+  if (more && rows[n].created_at === rows[n - 1].created_at) {
+    const tieAt = rows[n - 1].created_at;
+    const justAfter = new Date(Date.parse(tieAt) + 1).toISOString();
+    const ties = await listSiteChanges(env.DB, tenantId, host, { since: tieAt, before: justAfter, limit: MAX_CHANGES_PER_PAGE });
+    page = [...page.filter((r) => r.created_at !== tieAt), ...ties.slice(0, MAX_CHANGES_PER_PAGE)];
+    const older = await listSiteChanges(env.DB, tenantId, host, { since: sinceAt, before: tieAt, limit: 0 });
+    more = older.length > 0;
+  }
   return {
     status: 200,
     body: {

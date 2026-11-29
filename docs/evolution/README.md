@@ -256,3 +256,4 @@ software development.
 | [0247-sites-list-setup](0247-sites-list-setup/) | Sites PR 28: `GET /v1/sites` lists sites with settings first with kept current, attention and ownership; dashboard Your sites |
 | [0248-sites-header-counts](0248-sites-header-counts/) | Sites PR 29: site header counts from the sitemap, no "next check" without one, Not captured (100+) |
 | [0249-sites-polish](0249-sites-polish/) | Sites PR 30: P3 polish in the Sites views (links, change lines, wording, www hint, focusable text box, date max) |
+| [0250-site-changes-ties](0250-site-changes-ties/) | Sites PR 31: `/changes` no longer skips a change that shares its time with the last one of a page |

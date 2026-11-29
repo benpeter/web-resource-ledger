@@ -253,7 +253,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
 }
 ```
 
-`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. `version` is the same number as in the page history. A page's first capture is never a change. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
+`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. A page holds more than `limit` changes when several share the time of its last one, so the next page misses none of them. `version` is the same number as in the page history. A page's first capture is never a change. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
 
 ## Keep a site current
 

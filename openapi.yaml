@@ -8435,7 +8435,9 @@ paths:
             minimum: 1
             maximum: 200
             default: 50
-          description: How many changes to return.
+          description: >
+            How many changes to return. A page holds more when several
+            changes share the time of its last one.
         - name: before
           in: query
           required: false
