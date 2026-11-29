@@ -16,7 +16,7 @@ Each capture counts against your quota like any other and is signed and verifiab
 
 ## Set up a site
 
-In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. When every page is captured already, it offers Turn on the daily check instead, which captures nothing at once. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check the sitemap now button.
+In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. When every page is captured already, it offers Turn on the daily check instead, which captures nothing at once. For a site that is set up already, it says how (daily check, hook, cap per check) and links to the site's page instead of offering a first run. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check the sitemap now button.
 
 With the API:
 

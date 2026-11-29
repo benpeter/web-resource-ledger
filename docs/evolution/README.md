@@ -279,3 +279,4 @@ software development.
 | [0270-sites-live-test](0270-sites-live-test/) | Sites PR 52: live test fixes (refresh while capturing, daily check notice, set up when all captured, queued time, captures started, kept current after hook changes) |
 | [0271-capture-http-upgrade](0271-capture-http-upgrade/) | An http page may move to https on the same host name during a capture |
 | [0272-sites-http-label](0272-sites-http-label/) | An http page and its https twin are told apart in the tree, the history heading and list_site_pages |
+| [0273-sites-add-existing](0273-sites-add-existing/) | Add a site says a site is set up already, how, and links to it |
