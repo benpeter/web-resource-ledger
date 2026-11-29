@@ -249,3 +249,4 @@ software development.
 | [0240-text-hash-backfill](0240-text-hash-backfill/) | Sites PR 22: text hash backfill for old captures; `at.sameText` null before a comparison; verification links in the date answer |
 | [0241-site-check-button](0241-site-check-button/) | Sites PR 21: "Set up this site" for hosts without settings, "Check the sitemap now" with its cap, queued line and refresh |
 | [0243-site-check-race](0243-site-check-race/) | Sites PR 24: a check request that arrives while a check runs is kept, with its `maxCaptures` |
+| [0242-sites-utc-dates](0242-sites-utc-dates/) | Sites PR 23: dates on the Sites pages and in Compare in UTC |

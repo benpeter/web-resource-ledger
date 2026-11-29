@@ -175,7 +175,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
 
-In the dashboard, a page in the site tree opens its history. "What did this page say on" takes a day and names the last capture by the end of that day (UTC), the first one after it, and whether both show the same text. "Download history (CSV)" gives one row per capture with its version, text hash and verification link.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day and names the last capture by the end of that day (UTC), the first one after it, and whether both show the same text. "Download history (CSV)" gives one row per capture with its version, text hash and verification link.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
