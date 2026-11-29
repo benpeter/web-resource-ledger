@@ -383,6 +383,17 @@ function sites_historyHash(host, url) {
 
 // Recent changes (sites PR 18): what one line of the list shows and links.
 // The home page's path "/" is a 4 px link (UX re-review, finding 6): name it.
+// An http page and its https twin are two pages (live test, P2-6).
+function sites_pageLabel(p, showFullPath) {
+  var label = sites_pathLabel(showFullPath ? p.path : (p.path.length > 1 ? p.path : '/'));
+  return /^http:\\/\\//.test(p.url || '') ? label + ' (http)' : label;
+}
+
+// A URL without https://, but with http:// so the two stay apart.
+function sites_displayUrl(url) {
+  return url.replace(/^https:\\/\\//, '');
+}
+
 function sites_pathLabel(path) {
   return path === '/' ? '/ (home page)' : path;
 }
@@ -1020,7 +1031,7 @@ function sites_pageRow(p, showFullPath) {
   var a = document.createElement(p.last ? 'a' : 'span');
   a.className = 'sites-page-link';
   if (p.last) a.href = sites_historyHash(_sitesHost, p.url);
-  a.textContent = sites_pathLabel(showFullPath ? p.path : (p.path.length > 1 ? p.path : '/'));
+  a.textContent = sites_pageLabel(p, showFullPath);
   a.setAttribute('aria-label', p.url + (p.last ? ', page history' : ', not captured yet'));
   li.appendChild(a);
 
@@ -2205,7 +2216,7 @@ function sites_renderHook(host, box, hook, newUrl) {
 var SITES_SOURCE_LABEL = { publish: 'on publish', check: 'site check', schedule: 'schedule', request: 'by request' };
 
 function renderPageHistory(host, url) {
-  var view = sites_view('History of ' + url.replace(/^https?:\\/\\//, ''));
+  var view = sites_view('History of ' + sites_displayUrl(url));
   var back = document.createElement('a');
   back.href = '#/sites/' + encodeURIComponent(host);
   back.className = 'detail-back-link';
@@ -2215,7 +2226,7 @@ function renderPageHistory(host, url) {
   var h1 = document.createElement('h1');
   h1.className = 'captures-heading';
   h1.tabIndex = -1;
-  h1.textContent = url.replace(/^https?:\\/\\//, '');
+  h1.textContent = sites_displayUrl(url);
   view.appendChild(h1);
   h1.focus();
 
