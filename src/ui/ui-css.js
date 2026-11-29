@@ -2540,6 +2540,13 @@ a.compare-picker-item:focus-visible {
 
 /* Keeping a site current (sites PR 6) */
 
+/* .btn sets display, which would override the hidden attribute */
+.sites-filters [hidden],
+.sites-add [hidden],
+#site-settings [hidden] {
+  display: none !important;
+}
+
 .sites-current {
   margin-bottom: var(--space-3);
 }
@@ -2589,8 +2596,36 @@ a.compare-picker-item:focus-visible {
   margin-right: var(--space-2);
 }
 
-.input--short {
+.sites-field {
+  margin-bottom: var(--space-3);
+}
+
+.sites-field > label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: var(--space-1);
+}
+
+.sites-field > .input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.sites-field > .input.input--short {
   max-width: 8rem;
+}
+
+.sites-field--check > label {
+  display: inline;
+  font-weight: normal;
+}
+
+.sites-settings-section h2 {
+  margin-bottom: var(--space-2);
+}
+
+.sites-settings-section p {
+  margin-bottom: var(--space-2);
 }
 
 .sites-hook-url {
