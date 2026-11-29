@@ -59,10 +59,13 @@ function diff_summaryParts(normalised, text) {
       ? text.stats.removedWords.toLocaleString('en-US') + ' words removed, ' + text.stats.addedWords.toLocaleString('en-US') + ' added'
       : 'Text unchanged');
   }
-  var htmlChangedLines = normalised.htmlChangedLines || 0;
-  parts.push(htmlChangedLines > 0
-    ? htmlChangedLines + ' HTML ' + (htmlChangedLines === 1 ? 'change' : 'changes')
-    : 'No HTML changes');
+  // sites PR 43: the HTML comes in a second request; say nothing until then.
+  if (normalised.htmlLoaded !== false) {
+    var htmlChangedLines = normalised.htmlChangedLines || 0;
+    parts.push(htmlChangedLines > 0
+      ? htmlChangedLines + ' HTML ' + (htmlChangedLines === 1 ? 'change' : 'changes')
+      : 'No HTML changes');
+  }
   parts.push(normalised.screenshotChanged ? 'Screenshot changed' : 'Screenshot identical');
   var headerCount = normalised.headerChanges ? normalised.headerChanges.length : 0;
   if (headerCount > 0) parts.push(headerCount + ' header ' + (headerCount === 1 ? 'change' : 'changes'));
@@ -154,6 +157,7 @@ function normaliseApiResponse(data) {
     unchangedHeaderCount: unchangedHeaderCount,
     screenshotChanged: screenshotChanged,
     htmlChangedLines: htmlChangedLines,
+    htmlLoaded: !!html,
   };
 }
 
@@ -952,8 +956,54 @@ function renderDiff(id1, id2) {
 // mountDiff -- fetches diff data from API and renders results
 // ---------------------------------------------------------------------------
 
+// sites PR 43: the HTML comparison of a large page can take long, so it
+// comes in a request of its own after the rest is shown.
+var DIFF_HTML_TIMEOUT_MS = 60000;
+
+function diff_loadHtml(id1, id2, normalised, text) {
+  var placeholder = document.getElementById('diff-html-section');
+  apiFetch('/v1/captures/' + id1 + '/diff/' + id2 + '?include=html', { timeoutMs: DIFF_HTML_TIMEOUT_MS }).then(function(res) {
+    if (!res) return null;
+    if (!res.ok) throw new Error('http_' + res.status);
+    return res.json();
+  }).then(function(data) {
+    if (!data) return;
+    var section = document.getElementById('diff-html-section');
+    if (!section) return;
+    var htmlPart = normaliseApiResponse(data);
+    section.parentNode.replaceChild(buildHtmlDiffSection(htmlPart.hunks, htmlPart.htmlTruncated), section);
+    normalised.htmlLoaded = true;
+    normalised.hunks = htmlPart.hunks;
+    normalised.htmlTruncated = htmlPart.htmlTruncated;
+    normalised.htmlChangedLines = htmlPart.htmlChangedLines;
+    var banner = document.querySelector('.diff-summary-banner');
+    if (banner) banner.textContent = diff_summaryParts(normalised, text).join(' | ');
+  }).catch(function() {
+    var section = document.getElementById('diff-html-section');
+    if (!section) return;
+    var msg = section.querySelector('p');
+    if (msg) msg.textContent = 'The HTML comparison of these two captures took too long. The text comparison above is complete.';
+  });
+  return placeholder;
+}
+
+function diff_htmlPlaceholder() {
+  var section = document.createElement('section');
+  section.className = 'section detail-section';
+  section.id = 'diff-html-section';
+  var h2 = document.createElement('h2');
+  h2.textContent = 'HTML Changes';
+  section.appendChild(h2);
+  var p = document.createElement('p');
+  p.className = 'diff-no-changes';
+  p.setAttribute('role', 'status');
+  p.textContent = 'Comparing the HTML of the two captures\u2026';
+  section.appendChild(p);
+  return section;
+}
+
 function mountDiff(id1, id2) {
-  apiFetch('/v1/captures/' + id1 + '/diff/' + id2 + '?include=summary,html,screenshot,headers,text').then(function(res) {
+  apiFetch('/v1/captures/' + id1 + '/diff/' + id2 + '?include=summary,text,screenshot,headers').then(function(res) {
     if (!res) return; // 401 handled by apiFetch
 
     var view = document.getElementById('view');
@@ -1013,8 +1063,9 @@ function mountDiff(id1, id2) {
       c.appendChild(buildCaptureDetailsSection(normalised.base, normalised.target));
       if (data.text) c.appendChild(buildTextDiffSection(data.text));
       c.appendChild(buildScreenshotSection(id1, id2, normalised));
-      c.appendChild(buildHtmlDiffSection(normalised.hunks, normalised.htmlTruncated));
+      c.appendChild(diff_htmlPlaceholder());
       c.appendChild(buildHeaderDiffSection(normalised.headerChanges, normalised.unchangedHeaderCount));
+      diff_loadHtml(id1, id2, normalised, data.text || null);
 
       document.title = head.title;
 
@@ -1039,7 +1090,7 @@ function mountDiff(id1, id2) {
     errDiv.setAttribute('role', 'alert');
     errDiv.style.margin = 'var(--space-6)';
     errDiv.textContent = (err && err.message === 'fetch_timeout')
-      ? 'Connection timed out. Check your network and try again.'
+      ? 'This comparison took longer than 10 seconds. Try again in a moment.'
       : 'Connection failed. Check your network and try again.';
     c.appendChild(errDiv);
   });
