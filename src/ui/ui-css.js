@@ -1653,7 +1653,7 @@ input, select, textarea {
 .detail-back-link {
   display: inline-block;
   font-size: var(--text-sm);
-  color: var(--color-accent);
+  color: var(--color-accent-hover);
   text-decoration: none;
   margin-bottom: var(--space-4);
 }
@@ -2867,8 +2867,22 @@ a.compare-picker-item:focus-visible {
 .sites-version a,
 .sites-at__answer a,
 .sites-settings-section a:not(.btn),
+.sites-empty a,
 .sites-why {
   color: var(--color-accent-hover);
+}
+
+/* Text links get the dashboard's focus ring, as buttons and page links do (UX re-review, P3) */
+#site-changes a:focus-visible,
+#site-current a:focus-visible,
+.sites-version a:focus-visible,
+.sites-at__answer a:focus-visible,
+.sites-settings-section a:not(.btn):focus-visible,
+.sites-empty a:focus-visible,
+.sites-why:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 .sites-host,

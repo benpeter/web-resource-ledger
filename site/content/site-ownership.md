@@ -6,11 +6,11 @@ description: Prove that your WRL account controls a host with a token in a file 
 
 # Verify Site Ownership
 
-Anyone can capture a public page, so a site in your WRL account says nothing about who runs it. Ownership verification shows that someone using your account could put a file on the host, or change its DNS, at the time of the check. It says nothing about the content of the site, and it changes nothing about capturing.
+Anyone can capture a public page, so a site in your WRL account says nothing about who runs it. Ownership verification shows that someone using your account could put a file on the host, or change its DNS, at the time of the check. It says nothing about the content of the site, and it changes nothing about capturing. Today nothing depends on it; WRL will ask for it before an account can publish a page history under a site's name.
 
 ## In the dashboard
 
-Open the site under Sites, choose Settings and go to Ownership. Verify ownership shows the token, a tab for the file (with a Download the file button) and a tab for the DNS record, each with its own check button. After a check the section says what WRL found, with one message for each reason in the table below. Once the host is confirmed, the section shows when WRL checked last and when it checks next, with Check now, Show the token and Remove verification.
+Open the site under Sites, choose Settings and go to Ownership. Verify ownership shows the token, a tab for the file (with a Download the file button) and a tab for the DNS record, each with its own check button. After a check the section says what WRL found, with one message for each reason in the table below. Once the host is confirmed, the section shows when WRL checked last and when it checks next, with Check now, Show the token and Remove verification. While a verification waits for its first check, the same button is called Cancel verification.
 
 ## Get the token
 

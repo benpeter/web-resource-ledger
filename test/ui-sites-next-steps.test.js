@@ -69,7 +69,7 @@ describe('ownership outside Settings', () => {
   it('notes a confirmed or failing ownership on the site page', () => {
     expect(ownershipNote({ status: 'confirmed', confirmedAt: '2026-11-29T10:00:00.000Z' })).toBe('Ownership confirmed on Nov 29, 2026.');
     expect(ownershipNote({ status: 'failing' })).toBe('Ownership check failing.');
-    expect(ownershipNote({ status: 'ended' })).toBe('Ownership check failing.');
+    expect(ownershipNote({ status: 'ended' })).toBe('Ownership verification ended.');
     expect(ownershipNote({ status: 'pending' })).toBe('');
     expect(ownershipNote(null)).toBe('');
   });

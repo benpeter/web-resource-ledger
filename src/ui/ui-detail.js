@@ -13,7 +13,7 @@ function formatDatetime(isoStr) {
     // UTC, as on the Sites pages that link here (UX re-review, finding 9).
     return d.toLocaleString(undefined, {
       year: 'numeric', month: 'short', day: 'numeric',
-      hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
     }) + ' UTC';
   } catch (e) {
     return isoStr;

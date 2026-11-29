@@ -13,7 +13,7 @@ function diffFormatDatetime(isoStr) {
     var d = new Date(isoStr);
     return d.toLocaleString(undefined, {
       year: 'numeric', month: 'short', day: 'numeric',
-      hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
       timeZone: 'UTC', timeZoneName: 'short',
     });
   } catch (e) {

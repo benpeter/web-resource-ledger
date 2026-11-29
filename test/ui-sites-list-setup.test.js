@@ -30,9 +30,9 @@ describe('Sites list with set-up sites', () => {
 
   it('describes a set-up site in one line', () => {
     expect(secondLine({ keptCurrent: { onPublish: true, dailyCheck: true }, attention: 3, ownership: 'confirmed' }))
-      .toBe('Kept current: on publish and by a daily check. 3 need attention. Ownership confirmed.');
+      .toBe('Kept current: on publish and by a daily check. 3 pages need attention. Ownership confirmed.');
     expect(secondLine({ keptCurrent: { onPublish: false, dailyCheck: true }, attention: 1, ownership: 'failing' }))
-      .toBe('Kept current: by a daily check. 1 needs attention. Ownership check failing.');
+      .toBe('Kept current: by a daily check. 1 page needs attention. Ownership check failing.');
     expect(secondLine({ keptCurrent: { onPublish: false, dailyCheck: false }, attention: 0, ownership: 'pending' }))
       .toBe('Not kept current.');
     expect(secondLine({ keptCurrent: null })).toBe('');

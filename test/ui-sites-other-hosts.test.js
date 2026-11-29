@@ -51,7 +51,7 @@ describe('Add a site quote', () => {
 
   it('some pages on other host names: counts them as left out', () => {
     expect(lead({ host: 'example.com', pages: 10, newPages: 10, otherHosts: 4, topOtherHost: 'blog.example.com' }, null))
-      .toBe('The sitemap lists 10 pages. To capture: 10 pages. 4 more are on other host names and are left out.');
+      .toBe('The sitemap lists 10 pages. 4 more are on other host names and are left out.');
   });
 
   it('says that the daily check is turned on', () => {
