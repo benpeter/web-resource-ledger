@@ -43,7 +43,7 @@ describe('Find a page', () => {
 describe('next step for a page', () => {
   it('offers Capture again for pages that need attention, with a reason link', () => {
     expect(pageAction({ state: 'failed' })).toEqual({ label: 'Capture again', why: 'https://docs.webresourceledger.com/limits/#why-captures-fail' });
-    expect(pageAction({ state: 'partial' })).toEqual({ label: 'Capture again', why: 'https://docs.webresourceledger.com/sites/#page-states' });
+    expect(pageAction({ state: 'partial' })).toEqual({ label: 'Capture again', why: 'https://docs.webresourceledger.com/verification/#partial-captures' });
     expect(pageAction({ state: 'error_status' }).label).toBe('Capture again');
   });
 

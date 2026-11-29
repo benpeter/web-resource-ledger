@@ -915,10 +915,39 @@ var SITES_DOCS = 'https://docs.webresourceledger.com';
 // needs attention, capture it now when the sitemap lists it without a capture.
 function sites_pageAction(p) {
   if (p.state === 'failed') return { label: 'Capture again', why: SITES_DOCS + '/limits/#why-captures-fail' };
-  if (p.state === 'partial') return { label: 'Capture again', why: SITES_DOCS + '/sites/#page-states' };
-  if (p.state === 'error_status') return { label: 'Capture again', why: SITES_DOCS + '/sites/#page-states' };
+  if (p.state === 'partial') return { label: 'Capture again', why: SITES_DOCS + '/verification/#partial-captures' };
+  if (p.state === 'error_status') return { label: 'Capture again', why: SITES_DOCS + '/verification/#captures-of-an-error-answer' };
   if (p.state === 'not_captured') return { label: 'Capture now', why: null };
   return null;
+}
+
+// Docs links from the Sites views open in a new tab, so the dashboard stays
+// where it was (UX re-review, finding 11).
+function sites_docsLink(link) {
+  link.target = '_blank';
+  link.rel = 'noopener';
+  sites_newTabHint(link);
+  return link;
+}
+
+// The history's capture button has the tree's name: "Capture again" once
+// WRL has captured or tried to capture the page.
+function sites_historyButtonLabel(h) {
+  return h.captures > 0 || h.attempts.length > 0 ? 'Capture again' : 'Capture now';
+}
+
+// An attempt that did not complete shows its reason, or its status when it
+// has none.
+function sites_attemptText(x) {
+  if (x.error) return x.error;
+  var s = String(x.status || 'failed');
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+function sites_historyAnnouncement(h) {
+  if (h.versions.length) return sites_plural(h.versions.length, 'version') + '.';
+  if (!h.attempts.length) return 'No capture yet.';
+  return 'No capture yet. ' + sites_plural(h.attempts.length, 'attempt') + ' did not complete.';
 }
 
 // One capture of one page through POST /v1/captures: a site check would create
@@ -984,6 +1013,7 @@ function sites_pageRow(p, showFullPath) {
       why.className = 'sites-why';
       why.textContent = 'Why?';
       why.setAttribute('aria-label', 'Why: ' + label.text);
+      sites_docsLink(why);
       li.appendChild(why);
     }
     var rowStatus = document.createElement('span');
@@ -1614,6 +1644,7 @@ function sites_buildSettings(host, settings, ownership) {
   var docsLink = document.createElement('a');
   docsLink.href = 'https://docs.webresourceledger.com/capture-on-publish/';
   docsLink.textContent = 'How to call it';
+  sites_docsLink(docsLink);
   hookIntro.appendChild(docsLink);
   hookSection.appendChild(hookIntro);
   var hookBox = document.createElement('div');
@@ -1772,6 +1803,7 @@ function sites_renderOwnership(host, box, own) {
     var how = document.createElement('a');
     how.href = 'https://docs.webresourceledger.com/site-ownership/';
     how.textContent = 'How verification works';
+    sites_docsLink(how);
     intro.appendChild(how);
     box.appendChild(intro);
     var start = document.createElement('button');
@@ -2223,7 +2255,7 @@ function sites_buildHistory(host, url, h, body) {
   if (h.versions.length) actions.appendChild(csv);
   var historyStatus = document.createElement('span');
   historyStatus.className = 'sites-hint sites-row-status';
-  actions.appendChild(sites_captureButton(url, 'Capture now', historyStatus));
+  actions.appendChild(sites_captureButton(url, sites_historyButtonLabel(h), historyStatus));
   actions.appendChild(historyStatus);
   body.appendChild(actions);
 
@@ -2336,13 +2368,23 @@ function sites_buildHistory(host, url, h, body) {
       var li = document.createElement('li');
       li.className = 'sites-page sites-page--attempt';
       li.appendChild(sites_timeEl(x.createdAt, true));
-      li.appendChild(document.createTextNode(' ' + x.status + (x.error ? ': ' + x.error : '')));
+      li.appendChild(document.createTextNode(' ' + sites_attemptText(x)));
+      if (x.status === 'failed') {
+        li.appendChild(document.createTextNode(' '));
+        var attWhy = document.createElement('a');
+        attWhy.href = SITES_DOCS + '/limits/#why-captures-fail';
+        attWhy.className = 'sites-why';
+        attWhy.textContent = 'Why?';
+        attWhy.setAttribute('aria-label', 'Why the capture failed');
+        sites_docsLink(attWhy);
+        li.appendChild(attWhy);
+      }
       aul.appendChild(li);
     });
     att.appendChild(aul);
     body.appendChild(att);
   }
-  sites_announce(sites_plural(h.versions.length, 'version') + '.');
+  sites_announce(sites_historyAnnouncement(h));
 }
 
 function sites_renderAt(el, at, day, time, h) {
