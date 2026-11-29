@@ -109,6 +109,9 @@ const EXCLUDED_OPERATIONS = {
   deleteSite: 'settings concern (set up once in the dashboard or API)',
   createSiteHook: 'settings concern (the hook URL is a secret shown once to a person)',
   deleteSiteHook: 'settings concern (set up once in the dashboard or API)',
+  createSiteOwnershipToken: 'settings concern (the owner puts the token on the site once)',
+  checkSiteOwnership: 'settings concern (run once after the token is online; rechecks are automatic)',
+  deleteSiteOwnership: 'settings concern (set up once in the dashboard or API)',
   callSiteHook: 'called by deploy platforms and CMSes with its secret URL; agents use check_site',
 };
 

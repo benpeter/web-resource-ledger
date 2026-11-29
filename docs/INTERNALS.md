@@ -361,6 +361,9 @@ For request/response schemas, see `openapi.yaml`.
 | POST | `/v1/sites/{host}/hook` | dual | capture | public-api |
 | DELETE | `/v1/sites/{host}/hook` | dual | capture | public-api |
 | POST | `/v1/sites/{host}/check` | dual | capture | public-api |
+| POST | `/v1/sites/{host}/ownership` | dual | capture | public-api |
+| DELETE | `/v1/sites/{host}/ownership` | dual | capture | public-api |
+| POST | `/v1/sites/{host}/ownership/check` | dual | capture | public-api |
 | POST | `/v1/hooks/site/{token}` | none | — | public-api |
 | GET | `/v1/hooks/site/{token}` | none | — | public-api |
 | GET | `/auth/login` | none | auth | auth |
