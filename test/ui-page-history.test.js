@@ -29,18 +29,18 @@ const history = {
 };
 
 describe('sites_historyCsv', () => {
-  it('has one row per capture, oldest first, with version, source, text hash and verification link', () => {
+  it('has one row per capture, oldest first, with URL, version, source, text and bundle hash and verification link', () => {
     expect(historyCsv(history).split('\n')).toEqual([
-      'captured_at,capture_id,version,source,text_hash,verify_url',
-      '2026-10-01T06:00:00.000Z,cap_1a,1,request,sha256:a,https://x/v1/verify/cap_1a',
-      '2026-10-08T06:00:00.000Z,cap_1b,1,check,sha256:a,https://x/v1/verify/cap_1b',
-      '2026-10-15T06:00:00.000Z,cap_2,2,publish,sha256:b,https://x/v1/verify/cap_2',
+      'captured_at,capture_id,url,version,source,text_hash,bundle_hash,verify_url',
+      '2026-10-01T06:00:00.000Z,cap_1a,https://example.com/pricing,1,request,sha256:a,,https://x/v1/verify/cap_1a',
+      '2026-10-08T06:00:00.000Z,cap_1b,https://example.com/pricing,1,check,sha256:a,,https://x/v1/verify/cap_1b',
+      '2026-10-15T06:00:00.000Z,cap_2,https://example.com/pricing,2,publish,sha256:b,,https://x/v1/verify/cap_2',
     ]);
   });
 
   it('leaves a missing text hash empty', () => {
     const csv = historyCsv({ versions: [{ number: 1, textHash: null, captures: [{ id: 'cap_1', createdAt: 't', source: 'request', verifyUrl: 'v' }] }] });
-    expect(csv.split('\n')[1]).toBe('t,cap_1,1,request,,v');
+    expect(csv.split('\n')[1]).toBe('t,cap_1,,1,request,,,v');
   });
 });
 
