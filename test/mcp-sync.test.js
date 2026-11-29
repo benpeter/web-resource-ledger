@@ -173,3 +173,15 @@ describe('MCP tool surface / docs sync', () => {
     expect(missing).toEqual([]);
   });
 });
+
+// Sites PR 35: check_site said a check starts "within a few minutes" where the
+// API, docs and dashboard say "within about a minute".
+describe('check_site start time', () => {
+  it('matches the API wording in the tool and its docs', () => {
+    const source = readFileSync(mcpSourcePath, 'utf8');
+    const docs = readFileSync(mcpDocsPath, 'utf8');
+    expect(source).not.toContain('within a few minutes');
+    expect(docs).not.toContain('within a few minutes');
+    expect(source).toContain('WRL reads its sitemap within about a minute');
+  });
+});

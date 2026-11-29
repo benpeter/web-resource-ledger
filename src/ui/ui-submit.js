@@ -847,6 +847,18 @@ function renderCaptures() {
   bulkHint.textContent = 'URLs are submitted at your rate limit (10 captures a minute unless raised), so keep this page open until they are all submitted. Each accepted URL counts against your monthly captures.';
   bulk.appendChild(bulkHint);
 
+  // Sites PR 35: a site owner importing their own sitemap here gets one-off
+  // captures; Sites keeps the record current.
+  var sitesHint = document.createElement('p');
+  sitesHint.className = 'bulk-capture__hint';
+  sitesHint.appendChild(document.createTextNode('Recording your own site? '));
+  var sitesLink = document.createElement('a');
+  sitesLink.href = '#/sites';
+  sitesLink.textContent = 'Add it under Sites';
+  sitesHint.appendChild(sitesLink);
+  sitesHint.appendChild(document.createTextNode(' and WRL keeps the record current with a daily check or a capture on each publish.'));
+  bulk.appendChild(sitesHint);
+
   var bulkActions = document.createElement('div');
   bulkActions.className = 'bulk-capture__actions';
   var bulkStart = document.createElement('button');
