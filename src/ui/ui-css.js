@@ -2610,6 +2610,7 @@ a.compare-picker-item:focus-visible {
 /* .btn sets display, which would override the hidden attribute */
 .sites-filters [hidden],
 .sites-add [hidden],
+#site-changes [hidden],
 #site-settings [hidden] {
   display: none !important;
 }
