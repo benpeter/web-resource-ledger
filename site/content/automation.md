@@ -143,6 +143,10 @@ To poll, build a loop: a Wait node (After Time Interval), an HTTP Request node w
 
 ---
 
+## Capture your own site on publish
+
+If the pages are on your own site, the automation can call the site's [publish hook](/capture-on-publish/) in place of `POST /v1/captures`. Use it for a CMS that has no webhooks but has a trigger on the platform, such as a new item in its RSS feed. It also helps with Ghost, Strapi and Webflow, whose webhooks can't name a page to WRL by themselves (see [Capture on Publish from a Headless CMS](/headless-cms/)). Add one HTTP step that sends a `POST` to the hook URL with the page's address as the body, in plain text: in Zapier the Webhooks by Zapier event Custom Request, which sends the Data field as you typed it, in Make the body content type Custom with `text/plain`, in n8n the Body Content Type Raw with the content type `text/plain`. The step has no `Authorization` header, because the hook URL is the secret. Anyone who can open the automation can read it. WRL answers with the capture's `id` under `captures` and captures the page a minute later. A `POST` without a body asks WRL to check the site's sitemap instead.
+
 ## API keys
 
 Starting captures and registering webhooks need a key with the `capture` scope; there is no narrower one for them. An automation that only lists captures or reads usage needs just `read`. Create a key per platform under Settings → API Keys in the [dashboard](https://api.webresourceledger.com/ui), so you can revoke one without breaking the others.
@@ -155,3 +159,4 @@ Keep the key in the platform's credential store, not in a header field: the Cred
 - [Batch Captures](/batch/): up to 20 URLs in one request
 - [Scheduled Captures](/schedules/): recapture a URL on a cron schedule
 - [Authentication](/authentication/): API keys and scopes
+- [Capture on Publish](/capture-on-publish/): the publish hook for your own site
