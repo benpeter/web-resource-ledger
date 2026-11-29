@@ -237,6 +237,13 @@ function sites_sentence(text) {
   return /[.!?]$/.test(t) ? t : t + '.';
 }
 
+// The www name of a bare host such as example.com, for a sitemap that only
+// the www name serves (final pass on staging, P2-4).
+function sites_wwwTwin(host) {
+  var parts = String(host).split('.');
+  return parts.length === 2 && parts[0] !== 'www' && parts[1] ? 'www.' + host : null;
+}
+
 // Add a site turns the daily check on (UX re-review, finding 3): say so.
 function sites_dailyNote() {
   return 'WRL then checks the sitemap once a day and captures new and changed pages, at most 100 per check.';
@@ -1486,6 +1493,8 @@ function sites_addSiteForm(addHost) {
   useOther.addEventListener('click', function() {
     if (!otherHost) return;
     hostField.input.value = otherHost;
+    sitemapField.row.hidden = true;
+    sitemapField.input.value = '';
     readBtn.click();
   });
 
@@ -1514,6 +1523,13 @@ function sites_addSiteForm(addHost) {
         status.textContent = 'WRL could not read a sitemap at ' + sitemapUrl + ': ' + sites_sentence(sites_problem(r.res, r.data, 'no sitemap')) + ' Enter the sitemap\\u2019s address and try again.';
         sitemapField.row.hidden = false;
         sitemapField.input.value = sitemapUrl;
+        var twin = sites_wwwTwin(host);
+        if (twin && sitemapUrl === 'https://' + host + '/sitemap.xml') {
+          status.textContent += ' Some sites serve their sitemap only under ' + twin + '.';
+          otherHost = twin;
+          useOther.textContent = 'Use ' + twin;
+          useOther.hidden = false;
+        }
         return;
       }
       var total = r.data.newPages;

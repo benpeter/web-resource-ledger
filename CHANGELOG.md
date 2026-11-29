@@ -26,6 +26,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Add a site offers the www name (**Use www.example.com**) when the sitemap of a bare host such as `example.com` can't be read.
 - The page history's answer for a date gives both captures their `httpStatus`, and MCP `get_page_history` names a capture of an error answer (`error answer HTTP 429`), as the dashboard does.
 - A page that the last check left for later and that was captured since no longer shows "Out of date".
 - Settings of a site without settings shows **Check the sitemap now** and the stop section right after the first save, not only after a reload.
