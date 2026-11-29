@@ -42,7 +42,7 @@ describe('Sites polish', () => {
   });
 
   it('names the page in the history tab title', () => {
-    expect(SITES_JS).toContain("sites_view('History of ' + url.replace(");
+    expect(SITES_JS).toContain("sites_view('History of ' + sites_displayUrl(url)");
   });
 
   it('explains an empty filter', () => {
