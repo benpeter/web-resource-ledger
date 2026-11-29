@@ -32,6 +32,51 @@ The text changed when the two hashes differ. For a file capture, such as a PDF, 
 
 This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. [Compare](/verification/) two captures to see what differs.
 
+The comparison works on text only. When a price is part of an image, a new price changes the screenshot but doesn't start a new version.
+
+### Recompute a hash
+
+WRL applies the steps to the HTML as a string of characters, without parsing it. A comment runs from `<!--` to the next `-->`, a dropped element from its start tag to the next end tag of the same name in upper or lower case, and a tag from `<` to the next `>`. The six named entities are decoded in upper or lower case. Any other named entity, such as `&euro;`, is left as written. Whitespace is what `\s` matches in JavaScript, which includes the no-break space. The hash is written as `sha256:` followed by 64 hexadecimal digits.
+
+This script prints the hash for a capture ID. It reads the capture's `html` artifact, which needs no API key, and runs on Node.js 18 or later without packages:
+
+```js
+// node text-hash.mjs cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+import { createHash } from 'node:crypto';
+
+const id = process.argv[2];
+const res = await fetch(`https://api.webresourceledger.com/v1/captures/${id}/artifacts/html`);
+if (!res.ok) throw new Error(`No HTML for ${id}: HTTP ${res.status}`);
+const html = await res.text();
+
+const named = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const text = html
+  .replace(/<!--[\s\S]*?-->/g, ' ')
+  .replace(/<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+  .replace(/<[^>]*>/g, ' ')
+  .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, ref) => {
+    if (ref[0] !== '#') return named[ref.toLowerCase()] ?? match;
+    const code = /^#x/i.test(ref) ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  })
+  .replace(/\s+/g, ' ')
+  .trim();
+
+console.log('sha256:' + createHash('sha256').update(text, 'utf8').digest('hex'));
+```
+
+Run it for two captures of a page. When it prints the same hash twice, the two captures show the same text.
+
+## First seen and last seen
+
+For each page WRL gives the time of the first capture (`firstCaptureAt`), of the latest capture (`lastCaptureAt`) and of the last change (`lastChangeAt`). The current version was first seen at the last change and last seen at the latest capture. An earlier version was last seen at the capture before the one that showed a new text.
+
+These are capture times. WRL doesn't know when you published a text or took it down. Between the last capture of one version and the first capture of the next, the text changed at a moment WRL didn't see, and a wording that was online only between two captures is not on record at all. That is the reason to capture [when you publish](/capture-on-publish/): each new text then has a capture from its first minutes.
+
+### What a page said on a date
+
+The [page history](#page-history) answers it: with `at`, it names the last capture by that time and the first one after it, and says whether both show the same text. When they do, you can state that the page had this text before the date and after it; WRL has nothing from the time between them. When they don't, the text changed somewhere between the two captures, and WRL can't say on which side of your date.
+
 ## Page states
 
 The state comes from the latest capture of the page, of any status:
@@ -44,8 +89,21 @@ The state comes from the latest capture of the page, of any status:
 | `error_status` | The site answered the latest capture with HTTP 400 or above, for example a 404 page |
 | `partial` | The latest capture is a partial render |
 | `quarantined` | The URL was flagged as unsafe |
+| `not_captured` | Dashboard only: the last site check listed the page in the sitemap and left it for a later check |
 
 `failed`, `error_status` and `partial` together are the pages that need attention.
+
+## In the dashboard
+
+**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists your sites, each with the number of its pages and captures and the date of its last capture. When at least one site has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
+
+A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
+
+The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
+
+**Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check and has a **Check for changes now** button. Pages that a check left for later are listed under **Not captured**.
+
+A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**.
 
 ## Through the API
 
@@ -155,8 +213,20 @@ A site's record only grows when its pages are captured again. [Capture on Publis
 
 `list_sites`, `list_site_pages` and `get_page_history` answer the same questions for an AI agent, and `check_site` captures pages of a site; see [MCP](/mcp/#sites).
 
+## Limits
+
+| Limit | Value |
+|---|---|
+| Sites listed by `GET /v1/sites` | 1,000 hosts |
+| Pages per answer of `GET /v1/sites/{host}/pages` | 5,000 |
+| Pages in the dashboard's tree | 5,000 per site |
+| Sites with settings per account | 10 |
+
+A site is one host. WRL doesn't group `www.example.com` with `example.com`, and it has no site for a part of a host such as `example.com/blog/`: use `prefix` or open the folder in the tree. WRL doesn't follow links, so a page is on record only if something captured it: you, a batch, a schedule, the publish hook or a check of the sitemap. [Capture on Publish](/capture-on-publish/) has the limits of the hook and of checks.
+
 ## Related
 
+- [Keep a record of your own website](/use-cases/website-record/) for the setup from start to end
 - [Batch captures](/batch/) to capture all pages of a sitemap once
 - [Schedules](/schedules/) to capture pages again on a timetable
 - [Webhooks](/webhooks/) to hear about each capture and whether its text changed

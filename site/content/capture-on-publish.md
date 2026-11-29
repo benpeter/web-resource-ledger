@@ -127,5 +127,6 @@ Someone who has the hook URL can start captures of pages on your site, on your a
 ## Related
 
 - [Sites and Page History](/sites/): what is on record for each page
+- [Capture on Deploy with GitHub Actions](/github-actions/) and [Capture WordPress Pages on Publish](/wordpress/): step-by-step setups
 - [Webhooks](/webhooks/): hear about each capture and whether the page's text changed
 - [Schedules](/schedules/): capture pages on a timetable instead

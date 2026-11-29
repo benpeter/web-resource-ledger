@@ -833,3 +833,16 @@ body {
     margin-top: var(--space-8);
   }
 }
+
+/* Five use-case cards: three in the first row, two in the second */
+@media (min-width: 1024px) {
+  #use-cases .use-cases-grid {
+    grid-template-columns: repeat(6, 1fr);
+  }
+  #use-cases .use-case-card {
+    grid-column: span 2;
+  }
+  #use-cases .use-case-card:nth-child(n+4) {
+    grid-column: span 3;
+  }
+}

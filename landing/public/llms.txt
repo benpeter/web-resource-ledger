@@ -14,6 +14,7 @@ Web Resource Ledger is a web capture API that produces cryptographically signed 
 - REST API, MCP server, CLI verification tool
 - Batch captures (up to 20 URLs per request) and captures of the URLs in a sitemap
 - Scheduled captures (hourly or slower), each with a summary of what changed since the previous one
+- Sites: your captures grouped by website and page, each page's history of versions, a daily sitemap check for new pages, and a publish hook that captures pages when you deploy or publish
 - 200 free captures/month, usage-based pricing after
 - Self-hostable under PolyForm Shield 1.0.0 (source-available; all uses permitted except competing web capture services)
 
@@ -23,6 +24,7 @@ Web Resource Ledger is a web capture API that produces cryptographically signed 
 - Compliance archiving: timestamped, tamper-evident records for regulatory audits
 - AI agent grounding: MCP server for verifiable web observations
 - Journalism: preserve sources with cryptographic proof
+- Your own website: capture pages when you publish them and keep each version with the times it was seen
 
 ## Connect
 
