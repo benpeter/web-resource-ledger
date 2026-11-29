@@ -15,7 +15,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 13
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,10 +50,13 @@ jobs:
           cache: 'npm'
       - if: steps.changes.outputs.code == 'true'
         run: npm ci
-      # npm test takes about 95 s. Some runs since 2026-11-14 hang in it; a step
-      # timeout fails the step and keeps the log, a job timeout discards it.
+      # npm test took about 95 s in mid-November and 2 to 5 minutes by the end
+      # of the month, as the suite grew (on 2026-11-29 two runs passed every
+      # test and still hit a 5-minute limit). Some runs since 2026-11-14 hang in
+      # it; a step timeout fails the step and keeps the log, a job timeout
+      # discards it.
       - if: steps.changes.outputs.code == 'true'
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: npm test
       - if: steps.changes.outputs.code == 'true'
         run: npm run lint:api
