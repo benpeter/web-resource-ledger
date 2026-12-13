@@ -53,6 +53,7 @@ import { reportPendingMeterEvents } from './meter-reporter.js';
 import { generateCertificate } from './certificate.js';
 import { trackCaptureEvent } from './analytics.js';
 import { MINUTE_CRON, WEEKLY_CRON } from './crons.js';
+import { sendOperatorReport } from './operator-report.js';
 
 // tva
 
@@ -521,6 +522,12 @@ export default {
         error: err?.message,
       })));
       ctx.waitUntil(runRetentionJobs(env, new Date(controller.scheduledTime)));
+      // The operator's own weekly report; a no-op without OPERATOR_REPORT_EMAIL (phase 0284)
+      ctx.waitUntil(sendOperatorReport(env, new Date(controller.scheduledTime)).catch(err => log(env, 4, 'email', {
+        event: 'email.operator_report_error',
+        reason: 'unexpected',
+        error: String(err?.message ?? '').slice(0, 200),
+      })));
       return;
     }
     if (controller.cron !== MINUTE_CRON) {

@@ -34,8 +34,17 @@ export function captureSource(body) {
  * @returns {boolean}
  */
 export function isAnalyticsExcluded(env, tenantId) {
-  const list = (env?.ANALYTICS_EXCLUDE_TENANTS || '').split(',').map((t) => t.trim()).filter(Boolean);
-  return list.includes(tenantId);
+  return analyticsExcludedTenants(env).includes(tenantId);
+}
+
+/**
+ * The tenants whose activity stays out of Pirsch and of the operator report.
+ *
+ * @param {object} env
+ * @returns {string[]}
+ */
+export function analyticsExcludedTenants(env) {
+  return (env?.ANALYTICS_EXCLUDE_TENANTS || '').split(',').map((t) => t.trim()).filter(Boolean);
 }
 
 /**

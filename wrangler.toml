@@ -191,6 +191,8 @@ ENABLE_EDGE_CACHE = "true"
 # Tenants whose activity is not sent to Pirsch (src/analytics.js): the founder's
 # tenant (hourly self-captures, demos) and the legacy CAPTURE_API_KEY tenant (smoke tests).
 ANALYTICS_EXCLUDE_TENANTS = "gh-398734,default"
+# Weekly operator report (src/operator-report.js, Monday cron). Staging leaves it unset, so it sends nothing there.
+OPERATOR_REPORT_EMAIL = "bp@ben-peter.com"
 CLOUDFLARE_ZONE_ID = "9b1b321a3921da4741063f25d6935a74"
 CORALOGIX_ENDPOINT = "https://ingress.eu2.coralogix.com/logs/v1/singles"
 APPLICATION_NAME = "wrl"
