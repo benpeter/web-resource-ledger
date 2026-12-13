@@ -25,6 +25,14 @@ The response includes a `build` object with `commit`, `version`, `env`, and `dep
 
 **Audit log schema:** See [docs/audit-log-schema.md](docs/audit-log-schema.md) for event names, fields, and Coralogix queries.
 
+**Weekly operator report:** every Monday at 09:00 UTC the Worker mails `OPERATOR_REPORT_EMAIL` (production: bp@ben-peter.com, from `src/operator-report.js`, through Resend) what the last seven days looked like, with the week before in brackets:
+- New signups, how many of them have a capture and how many more than 5, one line each.
+- Active users: tenants with at least one capture in the week. Logins are not counted, because sessions are purged when they expire.
+- Captures: total, complete, failed, pending, on demand and scheduled.
+- Problems: the five most frequent failure reasons of the week, tenants whose billing is not `active`, quarantined captures, sites whose sitemap or ownership check keeps failing, and schedules whose last capture failed.
+
+The founder's tenant and `default` (`ANALYTICS_EXCLUDE_TENANTS`) are left out of every number. If the report can't be built, a short "WRL weekly report failed" mail comes instead; if Resend refuses it, Coralogix has `email.operator_report_error` with a `reason`. A Monday without any mail means the cron or Resend is down. Staging sends nothing, because it has no `OPERATOR_REPORT_EMAIL`.
+
 **GitHub Actions:**
 - Production: https://github.com/benpeter/web-resource-ledger/actions/workflows/deploy-production.yml
 - Staging: https://github.com/benpeter/web-resource-ledger/actions/workflows/deploy-staging.yml

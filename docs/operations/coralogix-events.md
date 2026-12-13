@@ -205,6 +205,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 4 | `email.unsubscribe_parse_error` | Unsubscribe request parse failed |
 | 4 | `email.digest_error` | Weekly digest processing error |
 | 4 | `email.digest_limit_hit` | Digest batch size limit reached |
+| 3 | `email.operator_report_sent` | The weekly operator report went to OPERATOR_REPORT_EMAIL |
+| 4 | `email.operator_report_error` | The weekly operator report failed: `reason` is `no_api_key`, `build_failed` (a short failure mail is sent instead), `send_failed` (Resend refused it) or `unexpected` |
 | 5 | `email.send_dlq` | Email send permanently failed after retries |
 | 5 | `email.dispatch_error` | Critical email dispatch failure |
 | 1 | `email.dispatch_skipped` | Approaching-limit email already sent this period, not sent again (debug) |
