@@ -96,6 +96,8 @@ describe('a crawl', () => {
       ['/missing', 'captured', 404, null, '/'],
       ['/private/a', 'robots', null, null, '/'],
       ['/logo.png', 'file_type', null, null, '/'],
+      // A file that people read is captured as a file
+      ['/export.csv', 'captured', 200, null, '/'],
       ['/from-script?a=1&b=2', 'captured', 200, null, '/'],
       ['/from-sitemap', 'captured', 200, null, 'sitemap'],
       ['/new/', 'duplicate', null, null, '/old'],
@@ -103,7 +105,7 @@ describe('a crawl', () => {
     ]);
     expect(crawl).toMatchObject({
       status: 'complete', endReason: 'all_pages_done', linksOutsideScope: 1,
-      counts: { found: 10, queued: 0, capturing: 0, captured: 7, failed: 0, leftOut: 3 },
+      counts: { found: 11, queued: 0, capturing: 0, captured: 8, failed: 0, leftOut: 3 },
       leftOutReasons: { robots: 1, file_type: 1, duplicate: 1 },
       hosts: [{ robots: { status: 200, startAllowed: true }, sitemapUrls: 2, sitemapError: null }],
     });
@@ -112,5 +114,17 @@ describe('a crawl', () => {
     const capture = await env.DB.prepare('SELECT source, crawl_id, status, wacz FROM captures WHERE id = ?').bind(captureId).first();
     expect(capture).toMatchObject({ source: 'crawl', crawl_id: json.id, status: 'complete' });
     expect(JSON.parse(capture.wacz).bundleHash).toMatch(/^sha256:/);
+    const file = await env.DB.prepare('SELECT artifacts FROM captures WHERE id = ?').bind(list.data[6].captureId).first();
+    const csv = await env.BUCKET.get(JSON.parse(file.artifacts).resource);
+    expect(await csv.text()).toContain('Reception,100');
+
+    // The signed list, as anyone reads it
+    expect(crawl.verifyUrl).toContain(`/v1/verify/${json.id}`);
+    const ctx = createExecutionContext();
+    const answer = await worker.fetch(new Request(`https://api.example.test/v1/verify/${json.id}`), testEnv, ctx);
+    await waitOnExecutionContext(ctx);
+    const { verified, checks } = await answer.json();
+    expect(verified).toBe(true);
+    expect(checks.at(-1)).toEqual({ name: 'captures', status: 'pass', detail: '8 of 8 captures have the hash given in the list' });
   }, 240_000);
 });

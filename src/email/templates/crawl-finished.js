@@ -13,7 +13,7 @@
  */
 
 import { escapeHtml } from '../../verify-page.js';
-import { hostOf } from '../../host.js';
+import { siteOf } from '../../host.js';
 import { emailLayout } from '../email-layout.js';
 import { tokens } from '../email-tokens.js';
 
@@ -41,15 +41,9 @@ const number = (n) => n.toLocaleString('en-US');
 const pages = (n) => `${number(n)} ${n === 1 ? 'page' : 'pages'}`;
 const date = (iso, more = {}) => new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC', ...more });
 
-/** The website of a crawl. A crawl can start on several. */
-function siteOf(crawl) {
-  const hosts = new Set(crawl.startUrls.map(hostOf));
-  return `${hosts.values().next().value}${hosts.size > 1 ? ' and other sites' : ''}`;
-}
-
 /** Subject, sentences and links of a crawl that has ended. */
 function ended(crawl, crawlUrl) {
-  const site = siteOf(crawl);
+  const site = siteOf(crawl.startUrls);
   const { captured, failed, leftOut } = crawl.counts;
   const reasons = Object.entries(crawl.leftOutReasons).sort((a, b) => b[1] - a[1]);
   const left = crawl.leftOutReasons[crawl.endReason] ?? 0;
@@ -89,7 +83,10 @@ function ended(crawl, crawlUrl) {
       ].join(' '),
       ...more,
     ],
-    links: [['All pages, with the reason for each page that is missing', crawlUrl]],
+    links: [
+      ['All pages, with the reason for each page that is missing', crawlUrl],
+      ...(crawl.verifyUrl ? [['Signed list of the captures, for anyone to check', crawl.verifyUrl]] : []),
+    ],
     button: 'Open the Crawl',
   };
 }
@@ -112,7 +109,7 @@ function waiting(crawl, crawlUrl, { limit, storage = false, paying, resetsAt, co
 
   return {
     title: 'Crawl is waiting',
-    subject: `Crawl of ${siteOf(crawl)} is waiting: ${number(captured)} of ${known}${pages(started + left)} captured`,
+    subject: `Crawl of ${siteOf(crawl.startUrls)} is waiting: ${number(captured)} of ${known}${pages(started + left)} captured`,
     facts: [],
     paragraphs: [
       `WRL captured ${pages(captured)}${capturing > 0 ? ` and is capturing ${number(capturing)} more` : ''}. ${usedUp}, and ${known}${pages(left)} ${left === 1 ? 'is' : 'are'} left.`,
@@ -132,7 +129,7 @@ function waiting(crawl, crawlUrl, { limit, storage = false, paying, resetsAt, co
  */
 export function crawlFinishedEmail({ crawl, crawlUrl, unsubscribeUrl, wait = null }) {
   const { title, subject, facts, paragraphs, cost, links, button } = wait ? waiting(crawl, crawlUrl, wait) : ended(crawl, crawlUrl);
-  const about = [['Crawl', crawl.name ?? siteOf(crawl)], ...facts];
+  const about = [['Crawl', crawl.name ?? siteOf(crawl.startUrls)], ...facts];
   const good = crawl.status === 'complete';
   const [banner, line, bannerText] = good
     ? [colors.successBg, colors.success, colors.successText]
@@ -159,7 +156,8 @@ export function crawlFinishedEmail({ crawl, crawlUrl, unsubscribeUrl, wait = nul
                 <a href="${escapeHtml(crawlUrl)}" style="display:inline-block;padding:12px 24px;font-family:${fontSans};font-size:14px;font-weight:600;color:${colors.primaryText};text-decoration:none;border-radius:4px;">${button}</a>
               </td>
             </tr>
-          </table>
+          </table>${links.slice(1).map(([label, url]) => `
+          <p style="margin:16px 0 0 0;">${link(label, url)}</p>`).join('')}
         </td>
       </tr>
     </table>`;

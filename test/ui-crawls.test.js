@@ -102,7 +102,8 @@ const crawl = (over = {}) => ({
   counts: { found: 257, queued: 120, capturing: 8, captured: 84, failed: 2, leftOut: 43, ...over.counts },
 });
 const done = (over = {}) => crawl({
-  status: 'complete', endReason: 'all_pages_done', finishedAt: '2026-12-28T09:26:00.000Z', estimatedEndAt: null, ...over,
+  status: 'complete', endReason: 'all_pages_done', finishedAt: '2026-12-28T09:26:00.000Z', estimatedEndAt: null,
+  verifyUrl: `https://api.webresourceledger.com/v1/verify/${ID}`, ...over,
   counts: { found: 151, queued: 0, capturing: 0, captured: 104, failed: 2, leftOut: 45, ...over.counts },
 });
 const item = (n, path, over = {}) => ({
@@ -552,8 +553,8 @@ describe('#/crawls/{id}', () => {
   });
 
   it('links the signed list when it is there, and waits for it after the end', async () => {
-    const verifyUrl = `https://api.webresourceledger.com/v1/verify/${ID}`;
-    const page = await show(done({ finishedAt: new Date(NOW).toISOString() }), { [`GET /v1/crawls/${ID}`]: [[200, done({ finishedAt: new Date(NOW).toISOString() })], [200, done({ verifyUrl })]] });
+    const unsigned = done({ finishedAt: new Date(NOW).toISOString(), verifyUrl: null });
+    const page = await show(unsigned, { [`GET /v1/crawls/${ID}`]: [[200, unsigned], [200, done()]] });
     expect(page.link('Signed list')).toBeUndefined();
     expect(page.text()).toContain('WRL is making the signed list of this crawl.');
     await page.tick(15000);
@@ -563,8 +564,8 @@ describe('#/crawls/{id}', () => {
   });
 
   it('does not wait for a list that never comes', async () => {
-    const recent = new Date(NOW).toISOString();
-    for (const record of [done({ finishedAt: new Date(NOW - 16 * 60_000).toISOString() }), done({ finishedAt: recent, scope: 'list', scheduleId: 'sch_x' })]) {
+    for (const over of [{ finishedAt: new Date(NOW - 16 * 60_000).toISOString() }, { finishedAt: new Date(NOW).toISOString(), scope: 'list', scheduleId: 'sch_x' }]) {
+      const record = done({ ...over, verifyUrl: null });
       const page = await show(record);
       expect(page.text()).not.toContain('signed list');
       expect(page.link('Signed list')).toBeUndefined();

@@ -417,6 +417,15 @@ describe('GET /v1/verify/{crawlId}', () => {
     expect(check(body, 'captures')).toEqual({ name: 'captures', status: 'partial', detail: '1 of 3 captures have the hash given in the list. 2 are no longer available.' });
   });
 
+  it('fails when the stored list is broken', async () => {
+    const id = await seedCrawl();
+    await tick();
+    const [{ key }] = (await env.BUCKET.list({ prefix: 'crawls/' })).objects;
+    await env.BUCKET.put(key, (await getList(id)).slice(0, 500));
+    expect((await verify(id)).checks.map((c) => c.detail)).toEqual(Array(3).fill('The signed list is not a valid ZIP archive'));
+    expect(await page(id)).toContain('The pages are not shown, because the stored list is not the one WRL signed.');
+  });
+
   it('says so when the list is missing in storage', async () => {
     const id = await seedCrawl();
     await tick();

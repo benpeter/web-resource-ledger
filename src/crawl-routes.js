@@ -25,8 +25,9 @@ import { validateCrawlSettings } from './crawl-settings.js';
 import { estimateCrawl } from './estimate.js';
 import { createCrawl, cancelCrawl } from './crawls.js';
 import { readSitemaps, sortLinks, startAllowed } from './crawl-discovery.js';
+import { PAGE_REASONS } from './crawl-reasons.js';
 import {
-  CRAWL_STATUSES, PAGE_STATES, PAGE_REASONS, accountPace, describeCrawls, getCrawlRow, hostPace, listCrawlPages, listCrawlRows, minutesFor,
+  CRAWL_STATUSES, PAGE_STATES, accountPace, describeCrawls, getCrawlRow, hostPace, listCrawlPages, listCrawlRows, minutesFor,
 } from './crawl-store.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;

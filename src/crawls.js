@@ -29,7 +29,8 @@ import { urlKey } from './crawl-urls.js';
 import { resolveOnce } from './url-validation.js';
 import { answeredStatus, isRefusal, slowDownSeconds } from './site-refusal.js';
 import { prepareCrawls, readLateLinks, refusedAddress } from './crawl-discovery.js';
-import { sendFinishedEmail, sendWaitingEmail } from './crawl-emails.js';
+import { sendWaitingEmail } from './crawl-emails.js';
+import { signCrawlList } from './crawl-manifest.js';
 import {
   ACTIVE_CRAWLS, PAGES_BY_STATE, UNCHECKED, HOST_STARTS_PER_MINUTE, MAX_CRAWL_MS, MAX_WAIT_MS, hostPace, hostPath, jsonChunks, mergeHosts,
 } from './crawl-store.js';
@@ -161,7 +162,11 @@ export async function cancelCrawl(db, id) {
  */
 export async function advanceCrawls(env, ctx, now, deps = {}) {
   const active = await env.DB.prepare(`SELECT 1 FROM ${ACTIVE_CRAWLS} LIMIT 1`).first();
-  if (!active) return;
+  if (active) await advanceActive(env, ctx, now, deps);
+  await signCrawlList(env, ctx, now);
+}
+
+async function advanceActive(env, ctx, now, deps) {
   await heedAnswers(env, ctx, await settlePages(env.DB, now), now);
   await readLateLinks(env, ctx, now);
   // The operator's switch if a crawl causes trouble: nothing starts, nothing is lost
@@ -760,7 +765,6 @@ async function finishCrawls(env, ctx, now) {
       leftOut: counts.leftOut,
       durationMs: now.getTime() - Date.parse(crawl.created_at),
     }) ?? Promise.resolve());
-    await sendFinishedEmail(env, ctx, crawl, now);
   }
 }
 
