@@ -36,9 +36,9 @@ test('the same address in two tabs is captured once', () => {
   assert.deepEqual(rows.map((r) => [r.kind, r.checked]), [['ready', true], ['duplicate', false]]);
 });
 
-test('a duplicate is ticked when only it is selected', () => {
+test('of two tabs with one address the selected one is ticked', () => {
   const tabs = [tab(1, 'https://a.test/'), tab(2, 'https://a.test/'), tab(3, 'https://b.test/')];
-  assert.deepEqual(plan(tabs, { selected: [2, 3] }).map((r) => r.checked), [true, false, true]);
+  assert.deepEqual(plan(tabs, { selected: [2, 3] }).map((r) => r.checked), [false, true, true]);
 });
 
 test('pages captured in the last day start unticked, failed and older ones do not', () => {

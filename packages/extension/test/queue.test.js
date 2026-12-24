@@ -41,6 +41,7 @@ test('one page is sent at once and followed until it is captured', async () => {
   await t.queue.run();
   assert.deepEqual(t.sent.map((s) => s.list), [urls(1)]);
   assert.deepEqual(t.states(), ['capturing']);
+  assert.deepEqual(t.asked, [], 'no capture is done in the first seconds');
   assert.equal(await t.queue.next(), 10_000);
   answer = 'complete';
   t.now += 10_000;
@@ -107,6 +108,8 @@ test('a failed capture keeps the reason the API gives', async () => {
   const t = setup({ status: async () => ({ status: 200, body: { status: 'failed', error: 'The site refused the connection', retryable: true } }) });
   await t.queue.add(urls(1), { qualified: null });
   await t.queue.run();
+  t.now += 10_000;
+  await t.queue.run();
   assert.deepEqual(t.states(), ['failed']);
   assert.deepEqual(t.reasons(), [{ text: 'The site refused the connection' }]);
 });
@@ -115,6 +118,8 @@ test('a quarantined and a vanished capture are failures with a reason', async ()
   for (const [answer, key] of [[{ status: 200, body: { status: 'quarantined' } }, 'failQuarantined'], [{ status: 404, body: {} }, 'failGone']]) {
     const t = setup({ status: async () => answer });
     await t.queue.add(urls(1), { qualified: null });
+    await t.queue.run();
+    t.now += 10_000;
     await t.queue.run();
     assert.deepEqual(t.reasons(), [{ key }]);
   }
@@ -229,6 +234,8 @@ test('results are asked for every 10 seconds, after 3 minutes every 30, and give
 test('a status that cannot be read now is asked again', async () => {
   const t = setup({ status: async () => { throw new TypeError('Failed to fetch'); } });
   await t.queue.add(urls(1), { qualified: null });
+  await t.queue.run();
+  t.now += 10_000;
   await t.queue.run();
   assert.deepEqual(t.states(), ['capturing']);
   assert.equal(await t.queue.next(), 10_000);
