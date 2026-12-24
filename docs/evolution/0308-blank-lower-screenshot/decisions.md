@@ -46,6 +46,12 @@
   minute, and the connection to the browser was busy with them. Without an answer the
   loop ends. Leaving every blocked request open would also hold up ordinary pages,
   which wait for their last images to load or fail.
+- **A screenshot too large for the connection is taken again at one pixel per CSS
+  pixel.** Cloudflare's browser sends 32 MiB at most, which is a PNG of about 24 MB.
+  With its drawings no longer blank, webrecorder.net was more than that on staging,
+  and the capture fell back to the first 720 px, where production still had the
+  whole page. Half the resolution keeps the whole page. A Chromium on a Mac has no
+  such limit, so the comparison of the 63 pages didn't show it.
 - **Not done: a second try with a higher window.** YouTube adds a row of videos each
   time the window grows, so one more try would only move the end.
 

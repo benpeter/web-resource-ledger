@@ -1655,12 +1655,17 @@ function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallb
  * 11,000 px failed with "Unable to capture screenshot". A clip measured against
  * the document does limit it. The rendered HTML still holds the whole page.
  *
+ * Cloudflare's browser sends 32 MiB at most. A page with a drawing or a photo all
+ * the way down can be more than that (webrecorder.net). It gets one pixel per CSS
+ * pixel instead of DEVICE_SCALE_FACTOR, which still shows all of the page.
+ *
  * @param {import('@cloudflare/playwright').Page} page
  * @param {number} [timeout] - screenshot timeout in ms
+ * @param {(severity: number, data: object) => void} [logLine]
  * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number, capped: boolean, heightCap: number }>}
  * @throws {Error} When the page does not answer the height measurement within PAGE_READ_MAX_MS
  */
-export async function takeCappedScreenshot(page, timeout = 90000) {
+export async function takeCappedScreenshot(page, timeout = 90000, logLine = () => {}) {
   const pageHeight = await readPageHeight(page);
   const width = page.viewportSize()?.width ?? 1280;
   const heightCap = screenshotHeightCap(width);
@@ -1669,8 +1674,14 @@ export async function takeCappedScreenshot(page, timeout = 90000) {
   if (capped) {
     options.clip = { x: 0, y: 0, width, height: heightCap };
   }
-  const screenshot = await page.screenshot(options);
-  return { screenshot, pageHeight, capped, heightCap };
+  const shot = { pageHeight, capped, heightCap };
+  try {
+    return { screenshot: await page.screenshot(options), ...shot };
+  } catch (err) {
+    if (!String(err?.message).includes('exceeds 32 MiB')) throw err;
+    logLine(3, { event: 'render.default.screenshot_too_large', pageHeight });
+  }
+  return { screenshot: await page.screenshot({ ...options, scale: 'css' }), ...shot };
 }
 
 /**
@@ -1773,7 +1784,7 @@ export async function takePageScreenshot(page, { ready = () => {}, logLine = () 
     pageHeight = await readPageHeight(page);
     await fitWindowToPage(page, usual, pageHeight);
     ready();
-    const shot = await takeCappedScreenshot(page);
+    const shot = await takeCappedScreenshot(page, undefined, logLine);
     return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null };
   } catch (err) {
     if (isNavigating(err)) throw err;
