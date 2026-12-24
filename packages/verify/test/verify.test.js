@@ -7,7 +7,7 @@
 
 import { describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { verifyWacz } from '../lib/verify.js';
 import {
   buildTestWacz,
@@ -157,6 +157,21 @@ describe('verifyWacz -- capture quality', () => {
       httpStatus: 403,
       requestsHeldBack: 236,
     });
+  });
+
+  // WRL signs the address a redirect ended at as captureQuality.finalUrl (phase 0291)
+  it('verifies a bundle with a finalUrl and fails it when the address was changed', async () => {
+    const { waczBytes } = await buildTestWaczV2(privA, pubA, {
+      captureQuality: { renderQuality: 'full', httpStatus: 200, finalUrl: 'https://example.com/blog/' },
+    });
+    const result = await verifyWacz(waczBytes, pubA);
+    assert.strictEqual(result.verified, true);
+    assert.deepStrictEqual(result.capture.quality, { renderQuality: 'full', httpStatus: 200 });
+
+    const files = unzipSync(waczBytes);
+    const changed = strFromU8(files['datapackage.json']).replace('https://example.com/blog/', 'https://example.org/blog/');
+    const tampered = await verifyWacz(zipSync({ ...files, 'datapackage.json': strToU8(changed) }), pubA);
+    assert.strictEqual(tampered.verified, false);
   });
 
   it('capture.quality is null when the archive records none', async () => {

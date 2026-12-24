@@ -901,3 +901,72 @@ describe('integration: page whose HTML is too large', () => {
     expect(record.error).toBe('The page\'s HTML is larger than 15 MB, more than WRL can sign in one capture');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Where the page ended up (phase 0291)
+// ---------------------------------------------------------------------------
+
+describe('integration: final address of the page', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c1';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function capturePath(path) {
+    const origin = `http://127.0.0.1:${inject('testServerPort')}`;
+    const url = `${origin}${path}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.url).toBe(url);
+    const stored = record.artifacts.html ? await env.BUCKET.get(record.artifacts.html) : null;
+    return { origin, render: record.render, html: stored ? await stored.text() : null };
+  }
+
+  it('records where a redirect on the same host ended', async () => {
+    const { origin, render, html } = await capturePath('/moved');
+    expect(html).toContain('Fast Test Page');
+    expect(render.finalUrl).toBe(`${origin}/fast.html?from=moved`);
+  });
+
+  it('records where a redirect to another host ended', async () => {
+    const { render, html } = await capturePath('/moved-to-other-host');
+    expect(html).toContain('Fast Test Page');
+    expect(render.finalUrl).toBe(`http://localhost:${inject('testServerPort')}/fast.html`);
+  });
+
+  it('records where the page\'s own script went on the same host', async () => {
+    const { origin, render, html } = await capturePath('/script-to-same-host.html');
+    expect(html).toContain('Fast Test Page');
+    expect(render.finalUrl).toBe(`${origin}/fast.html?from=script`);
+  });
+
+  // WRL blocks this navigation and Chromium shows its own error page. Before
+  // the check for that page the capture fails; after it, the capture completes.
+  it('names no address when WRL kept the page\'s script from going to another host', async () => {
+    for (const after of [0, 2500]) {
+      const url = `http://127.0.0.1:${inject('testServerPort')}/script-to-other-host.html?after=${after}`;
+      await cleanupCapture(captureId);
+      await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+      await performCapture(env, url, '127.0.0.1', captureId, 'default');
+      const record = await getCapture(env.DB, captureId);
+      expect(record.status).toBe(after === 0 ? 'failed' : 'complete');
+      expect(record.render ?? {}).not.toHaveProperty('finalUrl');
+    }
+  });
+
+  it('records where a redirect to a file ended', async () => {
+    const { origin, render } = await capturePath('/moved-to-file');
+    expect(render.contentType).toMatch(/^text\/plain/);
+    expect(render.finalUrl).toBe(`${origin}/ping`);
+  });
+
+  it('records nothing for a page that stayed where it was, whatever characters its address has', async () => {
+    const { render } = await capturePath("/fast.html?q=a|b^c'd\"e&f=[g]&h=%7Ei~#part");
+    expect(render).not.toHaveProperty('finalUrl');
+  });
+});
