@@ -146,6 +146,21 @@ The change applies from the next run. The schedule's record has the stored value
 
 ---
 
+## Choose which changes are reported
+
+Each capture of a schedule is compared with the page as it was before, and the webhook event [`capture.changed`](/webhooks/#capture-changed) tells you about a change. To leave out small changes or parts of the pages, send `changeNotifications` when you create or change the schedule:
+
+```bash
+curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4 \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"changeNotifications": {"minWords": 5, "ignoreNumbers": true}}'
+```
+
+The fields are described under [Choose which changes count](/webhooks/#choose-which-changes-count). `null` removes the setting. A setting for a single page wins over that of the schedule.
+
+---
+
 ## List schedules
 
 ```bash

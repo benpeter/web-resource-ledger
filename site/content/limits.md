@@ -132,6 +132,16 @@ Paused schedules count. There is no `Retry-After` header because waiting doesn't
 
 ---
 
+## Change Notifications
+
+| What | Limit |
+|---|---|
+| Schedules, sites and pages with [settings for changes](/webhooks/#choose-which-changes-count) per account | 5,000 |
+| CSS selectors in one setting | 10, each up to 200 characters |
+| Text of a page that is compared word by word | 500 KB. A longer page is reported without the words. |
+
+---
+
 ## Site Limits
 
 These apply to [sites](/sites/) that WRL keeps current through the [publish hook](/capture-on-publish/) and sitemap checks.

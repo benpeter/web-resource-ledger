@@ -12,6 +12,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- The webhook event `capture.changed` tells you that a page changed: its text differs, it answers with an error now, or it is back. It has the number of words added and removed and the first place that differs. Subscribe a webhook to it; no other setting is needed.
+- `/v1/change-notifications` says which changes are reported for a schedule, a site or a page: the smallest change in words, whether numbers count, parts of the page to leave out by CSS selector, and pages to mute. Schedules have the same setting as `changeNotifications`.
 - `POST /v1/schedules/estimate` says how many captures a schedule makes in the next 30 days and what it adds to the price of a month, without saving it. `POST` and `PATCH` of a schedule return the same `estimate`. The dashboard form shows it while you fill it in, and with a payment method the button names the amount.
 - MCP `create_schedule` and `update_schedule` have `max_cost_eur`. If a schedule costs something, the tool names the cost and saves nothing until the user has agreed to it.
 - `urlCount` in schedules, and `lastRun.endReason`, which says why a run ended. The dashboard and MCP `list_schedules` show the last run of each schedule.
