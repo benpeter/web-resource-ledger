@@ -781,7 +781,7 @@ function crawls_buildPage(box, first) {
     runEl.textContent = record.name ? 'Run of the schedule ' + record.name + '. ' : 'Run of a schedule. ';
     if (compared) {
       runEl.appendChild(document.createTextNode('Compared with '));
-      runEl.appendChild(cases_link('#/crawls/' + compared.previousCrawlId, 'the run of ' + crawls_date(compared.previousStartedAt, 'day')));
+      runEl.appendChild(cases_link('#/crawls/' + compared.previousCrawlId, 'the run of ' + crawls_date(compared.previousStartedAt) + ' UTC'));
       runEl.appendChild(document.createTextNode(': ' + schedules_comparedText(compared).toLowerCase() + '. '));
     } else if (record.verifyUrl) {
       runEl.appendChild(document.createTextNode('There is no earlier run with the same settings to compare it with. '));
