@@ -13,15 +13,15 @@ import { NAME_RE } from './schedules.js';
 
 export const MAX_CRAWL_PAGES = 10_000;
 export const DEFAULT_CRAWL_PAGES = 100;
-const MAX_START_URLS = 100;
+export const MAX_START_URLS = 100;
 const MAX_PATH_PREFIX_CHARS = 1024;
 // Hosts looked up when a crawl starts, as for a schedule (schedules.js). The tick and
 // the queue consumer check every address again before its capture.
 const MAX_HOSTS_CHECKED = 100;
 
-const FIELDS = ['url', 'urls', 'scope', 'pathPrefix', 'maxDepth', 'maxPages', 'sitemap', 'robots', 'qualifiedTimestamp', 'name'];
-/** What a crawl that captures a list of pages can't have. */
+/** What only a crawl that follows links has. */
 const LINK_FIELDS = ['pathPrefix', 'maxDepth', 'maxPages', 'sitemap', 'robots'];
+const FIELDS = ['url', 'urls', 'scope', ...LINK_FIELDS, 'qualifiedTimestamp', 'name'];
 
 const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
@@ -49,25 +49,16 @@ export async function validateCrawlSettings(body, env, { resolvers } = {}) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('Request body must be a JSON object');
   const has = (field) => Object.hasOwn(body, field);
 
-  const unknown = Object.keys(body).filter((field) => !FIELDS.includes(field));
-  if (unknown.length > 0) {
-    return fail(`Unknown field(s): ${unknown.map((f) => `'${f}'`).join(', ')}. Allowed fields: ${FIELDS.join(', ')}`);
-  }
+  const unknown = unknownFields(body, FIELDS);
+  if (unknown) return fail(unknown);
 
-  const { scope = 'host', pathPrefix = null, maxDepth = null, maxPages = DEFAULT_CRAWL_PAGES, sitemap = true, robots = 'respect', name = null } = body;
+  const { scope = 'host', name = null } = body;
   if (!['host', 'subdomains', 'list'].includes(scope)) return fail("Field 'scope' must be 'host', 'subdomains' or 'list'");
   const isList = scope === 'list';
   const extra = isList ? LINK_FIELDS.find(has) : undefined;
   if (extra) return fail(`Field '${extra}' does not apply when scope is 'list'`);
-
-  if (pathPrefix !== null) {
-    if (typeof pathPrefix !== 'string' || !pathPrefix.startsWith('/')) return fail("Field 'pathPrefix' must start with '/'");
-    if (pathPrefix.length > MAX_PATH_PREFIX_CHARS) return fail(`Field 'pathPrefix' must have at most ${MAX_PATH_PREFIX_CHARS} characters`);
-  }
-  if (maxDepth !== null && !isWhole(maxDepth, 1, Number.MAX_SAFE_INTEGER)) return fail("Field 'maxDepth' must be a whole number of 1 or more, or null");
-  if (!isWhole(maxPages, 1, MAX_CRAWL_PAGES)) return fail(`Field 'maxPages' must be a whole number from 1 to ${MAX_CRAWL_PAGES}`);
-  if (typeof sitemap !== 'boolean') return fail("Field 'sitemap' must be true or false");
-  if (robots !== 'respect' && robots !== 'ignore') return fail("Field 'robots' must be 'respect' or 'ignore'");
+  const links = checkLinkFields(body);
+  if (!links.ok) return links;
   if (name !== null && (typeof name !== 'string' || !NAME_RE.test(name))) {
     return fail("Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
   }
@@ -92,14 +83,52 @@ export async function validateCrawlSettings(body, env, { resolvers } = {}) {
       name,
       scope,
       startUrls,
-      pathPrefix: pathPrefix === null ? null : cleanPathPrefix(pathPrefix),
-      maxDepth,
-      maxPages: isList ? startUrls.length : maxPages,
-      sitemap: isList ? false : sitemap,
-      robots,
+      ...links.fields,
+      ...(isList ? { maxPages: startUrls.length, sitemap: false } : {}),
       qualifiedTimestamp: qualified.value,
     },
   };
+}
+
+/**
+ * Checks the crawl of a schedule: the settings of a crawl without its addresses, which
+ * are those of the schedule.
+ *
+ * @param {unknown} value
+ * @returns {{ ok: true, value: object|null|undefined } | { ok: false, status: number, detail: string }}
+ *   value: the settings with their defaults, null for a schedule that captures its list, undefined when not given
+ */
+export function parseScheduleCrawl(value) {
+  const fail = (detail) => ({ ok: false, status: 400, detail });
+  if (value === undefined || value === null) return { ok: true, value };
+  if (typeof value !== 'object' || Array.isArray(value)) return fail("Field 'crawl' must be an object or null");
+  const unknown = unknownFields(value, ['scope', ...LINK_FIELDS], 'crawl.');
+  if (unknown) return fail(unknown);
+  const { scope = 'host' } = value;
+  if (scope !== 'host' && scope !== 'subdomains') return fail("Field 'crawl.scope' must be 'host' or 'subdomains'");
+  const links = checkLinkFields(value, 'crawl.');
+  return links.ok ? { ok: true, value: { scope, ...links.fields } } : links;
+}
+
+function unknownFields(body, allowed, prefix = '') {
+  const unknown = Object.keys(body).filter((field) => !allowed.includes(field));
+  return unknown.length === 0 ? null
+    : `Unknown field(s): ${unknown.map((f) => `'${prefix}${f}'`).join(', ')}. Allowed fields: ${allowed.map((f) => prefix + f).join(', ')}`;
+}
+
+/** The settings of a crawl that follows links, checked and with their defaults. */
+function checkLinkFields(body, prefix = '') {
+  const fail = (field, rule) => ({ ok: false, status: 400, detail: `Field '${prefix}${field}' must ${rule}` });
+  const { pathPrefix = null, maxDepth = null, maxPages = DEFAULT_CRAWL_PAGES, sitemap = true, robots = 'respect' } = body;
+  if (pathPrefix !== null) {
+    if (typeof pathPrefix !== 'string' || !pathPrefix.startsWith('/')) return fail('pathPrefix', "start with '/'");
+    if (pathPrefix.length > MAX_PATH_PREFIX_CHARS) return fail('pathPrefix', `have at most ${MAX_PATH_PREFIX_CHARS} characters`);
+  }
+  if (maxDepth !== null && !isWhole(maxDepth, 1, Number.MAX_SAFE_INTEGER)) return fail('maxDepth', 'be a whole number of 1 or more, or null');
+  if (!isWhole(maxPages, 1, MAX_CRAWL_PAGES)) return fail('maxPages', `be a whole number from 1 to ${MAX_CRAWL_PAGES}`);
+  if (typeof sitemap !== 'boolean') return fail('sitemap', 'be true or false');
+  if (robots !== 'respect' && robots !== 'ignore') return fail('robots', "be 'respect' or 'ignore'");
+  return { ok: true, fields: { pathPrefix: pathPrefix === null ? null : cleanPathPrefix(pathPrefix), maxDepth, maxPages, sitemap, robots } };
 }
 
 /** The addresses of a body. The form of each is checked, and the DNS of the first hosts. */

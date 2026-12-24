@@ -124,6 +124,7 @@ export function scheduleWatch(watch, blocked) {
  * Creates a watch, or changes the given fields of the one there is. Without emails
  * from now on, the changes that wait for one are not sent any more. For a page these
  * are the ones its schedule and its site found too, because its own watch goes first.
+ * For a schedule they are also the new and gone pages of its runs.
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -153,6 +154,10 @@ export async function saveWatch(db, tenantId, scope, target, fields, now = new D
          AND watch_id IN (SELECT id FROM change_watches WHERE tenant_id = ?2 AND (?3 = 'page' OR (scope = ?3 AND target = ?4)))
          AND EXISTS (SELECT 1 FROM change_watches WHERE tenant_id = ?2 AND scope = ?3 AND target = ?4 AND (email = 'off' OR muted = 1))`,
     ).bind(now.toISOString(), tenantId, scope, target),
+    ...(scope === 'schedule' ? [db.prepare(
+      `UPDATE crawls SET pages_notified_at = ?1 WHERE tenant_id = ?2 AND schedule_id = ?3 AND compared IS NOT NULL AND pages_notified_at IS NULL
+         AND EXISTS (SELECT 1 FROM change_watches WHERE tenant_id = ?2 AND scope = 'schedule' AND target = ?3 AND email = 'off')`,
+    ).bind(now.toISOString(), tenantId, target)] : []),
   ]);
   return results.length > 0 ? rowToWatch(results[0]) : null;
 }

@@ -371,7 +371,7 @@ async function addSitemap(env, ctx, crawl, host, now, deps) {
         depth: 1, foundBy: 'sitemap', foundOn: null,
         guard: 'EXISTS (SELECT 1 FROM crawls c WHERE c.id = ?1 AND json_extract(c.hosts, ?7) = 1)', guardValue: path('sitemapDue'),
       }),
-      done({ sitemapUrls: pages.length }),
+      done({ sitemapUrls: pages.length, ...(sitemap.complete ? {} : { sitemapPartial: 1 }) }),
     ]);
   } catch (err) {
     say(env, ctx, 5, { event: 'crawl.sitemap_error', crawlId: crawl.id, tenantId: crawl.tenantId, host, tries, errorMessage: errorText(err) });
@@ -384,24 +384,30 @@ async function addSitemap(env, ctx, crawl, host, now, deps) {
  *
  * @param {string[]} addresses
  * @param {{ fetchImpl?: typeof fetch, resolvers?: object }} deps
- * @returns {Promise<{ ok: true, urls: string[] } | { ok: false, detail: string }>}
- *   ok: false when none of them can be read, with the reason of the first
+ * @returns {Promise<{ ok: true, urls: string[], complete: boolean } | { ok: false, detail: string }>}
+ *   ok: false when none of them can be read, with the reason of the first.
+ *   complete: false when a sitemap or a part of one is missing
  */
 export async function readSitemaps(addresses, deps) {
   const urls = new Set();
   let detail = null;
   let read = 0;
   let left = MAX_SITEMAPS + 1;
+  let truncated = false;
   for (const address of addresses) {
-    if (left <= 0 || urls.size >= MAX_SITEMAP_URLS) break;
+    if (left <= 0 || urls.size >= MAX_SITEMAP_URLS) {
+      truncated = true;
+      break;
+    }
     const sitemap = await readSitemap(address, { ...deps, maxUrls: MAX_SITEMAP_URLS - urls.size, maxChildSitemaps: left - 1, stopAtMaxUrls: true });
     left -= sitemap.sitemapsRead ?? 1;
     if (sitemap.ok) {
       read += 1;
+      truncated ||= sitemap.truncated;
       for (const url of sitemap.urls) urls.add(url);
     } else {
       detail ??= sitemap.detail;
     }
   }
-  return read > 0 ? { ok: true, urls: [...urls] } : { ok: false, detail };
+  return read > 0 ? { ok: true, urls: [...urls], complete: !truncated && detail === null } : { ok: false, detail };
 }

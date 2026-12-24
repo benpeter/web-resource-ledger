@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { createCapture, completeCapture, upsertNotificationPreferences } from '../src/db.js';
 import { detectChange } from '../src/change-detection.js';
 import { reportChange } from '../src/change-notifications.js';
-import { saveWatch } from '../src/change-watches.js';
+import { saveWatch, deleteWatch } from '../src/change-watches.js';
 import { sendChangeEmails } from '../src/change-emails.js';
 import { seedApiKey, seedSchedule, cleanDb, TEST_TENANT_KEY, TEST_SCHEDULE_ID } from './fixtures.js';
 
@@ -292,6 +292,172 @@ describe('a run of a schedule, as it happens', () => {
     ]);
     await tick('09:02');
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('a run of a schedule that crawls (phase 0312)', () => {
+  const page = (path) => `https://example.com${path}`;
+
+  /**
+   * A run that was compared with the one before.
+   * found: [path, change, http status]; a page that no link leads to has no status.
+   */
+  async function crawled(id, startedAt, comparedAt, found, { captured = 60 } = {}) {
+    const count = (change) => found.filter((entry) => entry[1] === change).length;
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO crawls (id, tenant_id, schedule_id, scope, max_pages, status, counts, compared, manifest_state, created_at, finished_at)
+         VALUES (?, 'default', ?, 'host', 100, 'complete', ?, ?, 'done', ?, ?)`,
+      ).bind(id, TEST_SCHEDULE_ID, JSON.stringify({ captured }), JSON.stringify({
+        previousCrawlId: 'crl_' + '0'.repeat(32), previousStartedAt: FIRST,
+        newPages: count('new'), changedPages: count('changed'), gonePages: count('gone'), at: comparedAt,
+      }), startedAt, startedAt),
+      ...found.map(([path, change, status = null], i) => env.DB.prepare(
+        `INSERT INTO crawl_pages (crawl_id, n, url, url_key, host, found_by, state, reason, http_status, change)
+         VALUES (?, ?, ?, ?, 'example.com', 'link', ?, ?, ?, ?)`,
+      ).bind(id, i + 1, page(path), page(path), status ? 'captured' : 'left_out', status ? null : 'not_linked', status, change)),
+    ]);
+  }
+  const later = (at, minutes) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
+
+  beforeEach(() => watch('schedule', TEST_SCHEDULE_ID, { email: 'immediate' }));
+
+  it('sends one email about one new page when no text changed', async () => {
+    await crawled(RUN, day('09:00'), day('09:12'), [['/launch', 'new', 200]]);
+    await tick('09:12');
+    await tick('09:13');
+    await tick('11:00');
+    expect(sent.map((m) => m.subject)).toEqual(['Competitor pricing: 1 new page']);
+    expect(sent[0].text).toBe([
+      '1 NEW PAGE',
+      '==========',
+      '',
+      'Schedule: Competitor pricing',
+      'Run: 26 Dec 2026, 09:00 UTC, 60 pages captured',
+      '',
+      'New pages:',
+      '  https://example.com/launch',
+      '',
+      `See the run: ${UI}/crawls/${RUN}`,
+      '',
+      'You turned on change emails for this schedule.',
+      `Change or stop them: ${UI}/schedules?edit=${TEST_SCHEDULE_ID}`,
+      '',
+      '---',
+      `Unsubscribe from all page change emails: ${sent[0].unsubscribeUrl}`,
+    ].join('\n'));
+    expect(sent[0].html).toContain('https://example.com/launch');
+  });
+
+  it('puts changed, new and gone pages of a run into one email', async () => {
+    const urls = ['/a', '/b', '/c', '/d'].map(page);
+    for (const url of urls) await capture(day('08:00'), 'one', { url });
+    await crawled(RUN, day('09:00'), day('09:12'), [['/launch', 'new', 200], ['/blog', 'new', 200], ['/old', 'gone', 404]]);
+    for (const url of urls) await change(day('09:05'), 'two', { url, crawlId: RUN, scheduleId: TEST_SCHEDULE_ID });
+    await tick('09:12');
+    expect(sent.map((m) => m.subject)).toEqual(['Competitor pricing: 4 changed, 2 new, 1 gone']);
+    const { text } = sent[0];
+    expect(text).toContain('4 CHANGED, 2 NEW, 1 GONE\n');
+    expect(text).toContain('https://example.com/a\n  1 word added, 1 word removed\n');
+    expect(text).toContain('New pages:\n  https://example.com/launch\n  https://example.com/blog\n');
+    expect(text).toContain('Gone:\n  https://example.com/old (answers HTTP 404)\n');
+  });
+
+  it('waits until the run is compared', async () => {
+    await capture(day('08:00'), 'one');
+    await crawled(RUN, day('09:00'), day('09:12'), [['/launch', 'new', 200]]);
+    await change(day('09:05'), 'two', { crawlId: RUN, scheduleId: TEST_SCHEDULE_ID });
+    const { compared } = await env.DB.prepare('SELECT compared FROM crawls').first();
+    await env.DB.prepare('UPDATE crawls SET compared = NULL').run();
+    await tick('09:12');
+    expect(sent).toEqual([]);
+    await env.DB.prepare('UPDATE crawls SET compared = ?').bind(compared).run();
+    await tick('09:13');
+    expect(sent.map((m) => m.subject)).toEqual(['Competitor pricing: 1 changed, 1 new']);
+  });
+
+  it('lists a page that answers 404 now once, as gone', async () => {
+    await capture(day('08:00'), 'one', { url: page('/old') });
+    await crawled(RUN, day('09:00'), day('09:12'), [['/old', 'gone', 404], ['/lost', 'gone']]);
+    const id = await change(day('09:05'), 'nope', { url: page('/old'), status: 404, crawlId: RUN, scheduleId: TEST_SCHEDULE_ID });
+    await env.DB.prepare('UPDATE crawl_pages SET capture_id = ? WHERE url = ?').bind(id, page('/old')).run();
+    await tick('09:12');
+    expect(sent.map((m) => m.subject)).toEqual(['Competitor pricing: 2 pages gone']);
+    expect(sent[0].text).toContain('Gone:\n  https://example.com/old (answers HTTP 404)\n  https://example.com/lost (no link leads to it any more)\n');
+    expect(sent[0].text).not.toContain('Compare');
+  });
+
+  it('leaves out the pages that have a setting of their own', async () => {
+    await watch('page', page('/old'), { muted: true });
+    await crawled(RUN, day('09:00'), day('09:12'), [['/old', 'gone', 404]]);
+    await tick('09:12');
+    expect(sent).toEqual([]);
+    await crawled(RUN_2, day('10:00'), day('10:12'), [['/old', 'gone', 404], ['/launch', 'new', 200]]);
+    await tick('10:12');
+    expect(sent.map((m) => m.subject)).toEqual(['Competitor pricing: 1 new page']);
+  });
+
+  it('lists 20 new pages and counts the rest', async () => {
+    await crawled(RUN, day('09:00'), day('09:12'), Array.from({ length: 25 }, (_, i) => [`/n${i}`, 'new', 200]));
+    await tick('09:12');
+    expect(sent[0].subject).toBe('Competitor pricing: 25 new pages');
+    expect(sent[0].text.match(/https:\/\/example\.com\/n/g)).toHaveLength(20);
+    expect(sent[0].text).toContain(`And 5 more new pages: ${UI}/crawls/${RUN}`);
+  });
+
+  it('keeps a second run within the hour for the next email', async () => {
+    await crawled(RUN, day('09:00'), day('09:12'), [['/a', 'new', 200]]);
+    await tick('09:12');
+    await crawled(RUN_2, day('09:20'), day('09:30'), [['/b', 'new', 200]]);
+    await tick('09:30');
+    expect(sent).toHaveLength(1);
+    await tick('10:12');
+    expect(sent).toHaveLength(2);
+    expect(sent[1].text).toContain('/b');
+    expect(sent[1].text).not.toContain('com/a');
+  });
+
+  it('is in the summary of the day, once', async () => {
+    await watch('schedule', TEST_SCHEDULE_ID, { email: 'daily' });
+    const url = page('/pricing');
+    await capture(FIRST, 'one', { url });
+    await crawled(RUN, day('06:00'), day('06:10'), [['/launch', 'new', 200], ['/old', 'gone', 404]]);
+    await change(day('06:05'), 'two', { url, crawlId: RUN, scheduleId: TEST_SCHEDULE_ID });
+    await crawled(RUN_2, day('06:50'), day('07:00'), [['/later', 'new', 200]]);
+    await tick('06:30');
+    expect(sent).toEqual([]);
+    for (const time of ['07:00', '07:01', '09:00']) await tick(time);
+    expect(sent.map((m) => m.subject)).toEqual(['Page changes on 26 Dec 2026: 3 pages']);
+    expect(sent[0].text).toContain('SCHEDULE: COMPETITOR PRICING\n----------------------------\nhttps://example.com/pricing\n');
+    expect(sent[0].text).toContain('New pages:\n  https://example.com/launch\n');
+    expect(sent[0].text).toContain('Gone:\n  https://example.com/old (answers HTTP 404)\n');
+    expect(sent[0].text).not.toContain('/later');
+    await tick(later(day('07:00'), 24 * 60));
+    expect(sent.map((m) => m.subject)).toEqual(['Page changes on 26 Dec 2026: 3 pages', 'Page changes on 27 Dec 2026: 1 page']);
+  });
+
+  it('two crons at the same time send one email', async () => {
+    await crawled(RUN, day('09:00'), day('09:12'), [['/launch', 'new', 200]]);
+    await Promise.all([tick('09:12'), tick('09:12'), tick('09:13')]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('is dropped when the emails are turned off, deleted or blocked, also for later', async () => {
+    const turnOn = () => saveWatch(env.DB, 'default', 'schedule', TEST_SCHEDULE_ID, { email: 'immediate' });
+    await crawled(RUN, day('09:00'), day('09:12'), [['/a', 'new', 200]]);
+    await saveWatch(env.DB, 'default', 'schedule', TEST_SCHEDULE_ID, { email: 'off' });
+    await turnOn();
+    await tick('09:12');
+    await crawled(RUN_2, day('09:20'), day('09:30'), [['/b', 'new', 200]]);
+    await deleteWatch(env.DB, 'default', 'schedule', TEST_SCHEDULE_ID);
+    await turnOn();
+    await tick('09:30');
+    await upsertNotificationPreferences(env.DB, 'default', { notifications: { page_changes: false } });
+    await crawled('crl_' + 'd'.repeat(32), day('10:00'), day('10:10'), [['/c', 'new', 200]]);
+    await tick('10:10');
+    await upsertNotificationPreferences(env.DB, 'default', { notifications: { page_changes: true } });
+    await tick('10:11');
+    expect(sent).toEqual([]);
   });
 });
 

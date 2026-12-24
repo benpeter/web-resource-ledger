@@ -115,10 +115,14 @@ async function startRun(env, ctx, schedule, now, rooms) {
     return false;
   }
 
+  const { robots, ...settings } = schedule.crawl ?? { scope: 'list' };
   const crawl = await createCrawl(env.DB, {
+    ...settings,
+    ignoreRobots: robots === 'ignore',
+    // The name of a run with a list is shown nowhere: the schedule has it
+    name: schedule.crawl ? schedule.name : null,
     tenantId,
     scheduleId: schedule.id,
-    scope: 'list',
     urls: await getScheduleUrls(env.DB, schedule.id),
     qualifiedTimestamp: schedule.qualifiedTimestamp,
     now,

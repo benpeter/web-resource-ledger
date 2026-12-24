@@ -20,7 +20,7 @@
   ?shadow    the same in a shadow root and with a long text, as some cookie
              banners are
   ?list      three sections to begin with; three more come 300 ms after the last
-             one is in the window, up to nine (Mastodon, YouTube)
+             one is in the window (Mastodon, YouTube)
   ?wall      a cookie wall that goes away on "Reject all"; the page notes how high
              the window was when the button was clicked
 -->
@@ -33,7 +33,7 @@
     for (const entry of entries) {
       entry.target.classList.toggle('in', entry.isIntersecting);
       if (variant === 'list' && entry.isIntersecting && entry.target === main.lastElementChild) {
-        setTimeout(() => { if (main.children.length < 9) add(3); }, 300);
+        setTimeout(() => { if (main.children.length < 6) add(3); }, 300);
       }
     }
   });

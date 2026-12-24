@@ -318,4 +318,5 @@ software development.
 | [0315-landing-december](0315-landing-december/) | One update of the landing page for everything new in December: a feature row for collecting evidence, corrected sentences, and a header that fits on a phone |
 | [0294-crawl-manifest](0294-crawl-manifest/) | Each crawl ends with a signed list of its captures, with a page that checks it, a ZIP and the webhook event `crawl.complete` |
 | [0308-blank-lower-screenshot](0308-blank-lower-screenshot/) | The window is as high as the page for the screenshot, and a page that hangs or is too heavy gives a partial capture instead of none |
+| [0312-crawl-schedules-mcp](0312-crawl-schedules-mcp/) | A schedule can crawl a website: each run is compared with the run before, new and gone pages are in the emails, and the MCP server has four crawl tools |
 | [0309-files-25-mb](0309-files-25-mb/) | Files up to 25 MB: the Worker holds a file once, a bundle is a list of parts streamed to R2, and the browser hands a file over in slices |

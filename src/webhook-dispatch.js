@@ -28,7 +28,7 @@
  * Tests: test/webhook-dispatch.test.js
  */ // tva
 
-import { getCapture, getActiveWebhooksForEvent, getWebhook } from './db.js';
+import { getCapture, getActiveWebhooksForEvent, getWebhook, readComparison } from './db.js';
 import { apiOrigin } from './crawl-store.js';
 import { log } from './log.js';
 import { signWebhookPayload, SIGNATURE_HEADER, TIMESTAMP_HEADER } from './webhook-signing.js';
@@ -489,6 +489,7 @@ export async function dispatchCrawlWebhooks(env, row, { startUrls, manifestUrl, 
       endReason: row.end_reason,
       startUrls,
       counts: { found, captured, failed, leftOut },
+      compared: readComparison(row.compared),
       crawlUrl: `${apiOrigin(env)}/v1/crawls/${row.id}`,
       manifestUrl,
       verificationUrl: verifyUrl,

@@ -8,12 +8,17 @@
  *
  * Data (src/change-emails.js):
  *   summary   { from, to } for the summary of a day, else null
- *   sections  [{ scope, name, run, from, to, pages }], for a summary one per schedule and site
+ *   sections  [{ scope, name, run, from, to, pages, added, gone, runUrl }], for a summary one per
+ *             schedule and site
  *     run     { startedAt, captured } when all changes are from one run, else null
  *     pages   [{ url, times, kind, httpStatus, previousStatus, addedWords, removedWords, before,
  *                after, isFile, sameTextAs, changesEachTime, capturedAt, comparedAt, compareUrl,
  *                verifyUrl, settingsUrl }]
- *   pageCount, moreUrl   All pages that changed, and where to see those that are not listed
+ *     added, gone   New and gone pages of a crawl: { total, pages: [{ url, httpStatus }] }, or null.
+ *             httpStatus of a gone page: null when no link leads to it any more
+ *     runUrl  The crawl with these pages
+ *   changedCount, moreUrl   All pages that changed, and where to see those that are not listed
+ *   pageCount   The same with the new and gone pages
  *   settingsUrl, unsubscribeUrl
  */
 
@@ -99,19 +104,40 @@ const pageBlock = (page) => {
   };
 };
 
-function morePages({ sections, pageCount, moreUrl }) {
-  const more = pageCount - sections.reduce((n, { pages }) => n + pages.length, 0);
+/** The new and the gone pages of a crawl: their addresses, and where to see the rest. */
+function foundBlocks({ added, gone, runUrl }) {
+  const list = (head, found, kind, line) => {
+    if (!found) return [];
+    const more = found.total - found.pages.length;
+    return [{ head, lines: found.pages.map(line), links: more > 0 ? [{ text: `And ${count(more, `more ${kind} page`)}`, url: runUrl }] : [] }];
+  };
+  return [
+    ...list('New pages:', added, 'new', ({ url }) => url),
+    ...list('Gone:', gone, 'gone', ({ url, httpStatus }) => `${url} (${httpStatus ? `answers HTTP ${httpStatus}` : 'no link leads to it any more'})`),
+  ];
+}
+
+function morePages({ sections, changedCount, moreUrl }) {
+  const more = changedCount - sections.reduce((n, { pages }) => n + pages.length, 0);
   return more > 0 ? [{ links: [{ text: `And ${count(more, 'more page')}`, url: moreUrl }] }] : [];
 }
 
-/** Email B: several pages of one schedule or site */
+/** '4 changed, 2 new, 1 gone', or '2 new pages' when there is one kind */
+function foundTitle(changed, added, gone) {
+  const kinds = [[changed, 'changed', `${count(changed, 'page')} changed`], [added?.total ?? 0, 'new', count(added?.total ?? 0, 'new page')], [gone?.total ?? 0, 'gone', `${count(gone?.total ?? 0, 'page')} gone`]]
+    .filter(([n]) => n > 0);
+  return kinds.length === 1 ? kinds[0][2] : kinds.map(([n, word]) => `${n.toLocaleString('en-US')} ${word}`).join(', ');
+}
+
+/** Email B: several pages of one schedule or site, and the new and gone pages of a crawl */
 function severalPages(data) {
-  const { settingsUrl, pageCount, sections: [{ scope, name, run, from, to, pages }] } = data;
-  const title = `${count(pageCount, 'page')} changed`;
+  const { settingsUrl, changedCount, sections: [section] } = data;
+  const { scope, name, run, from, to, pages, added, gone, runUrl } = section;
+  const title = foundTitle(changedCount, added, gone);
   const [first, last] = [dateTime(from), dateTime(to)];
   return {
-    subject: `${title}: ${name}`,
-    preheader: pages.slice(0, 3).map(({ url }) => label(url)).join(', '),
+    subject: added || gone ? `${name}: ${title}` : `${title}: ${name}`,
+    preheader: [...pages, ...(added?.pages ?? []), ...(gone?.pages ?? [])].slice(0, 3).map(({ url }) => label(url)).join(', '),
     blocks: [
       { title },
       {
@@ -122,6 +148,8 @@ function severalPages(data) {
       },
       ...pages.map(pageBlock),
       ...morePages(data),
+      ...foundBlocks(section),
+      ...(runUrl ? [{ links: [{ text: 'See the run', url: runUrl }] }] : []),
       { lines: [`You turned on change emails for this ${scope}.`], links: [{ text: 'Change or stop them', url: settingsUrl }] },
     ],
   };
@@ -132,11 +160,13 @@ function daySummary(data) {
   const { summary: { from, to }, settingsUrl, pageCount, sections } = data;
   return {
     subject: `Page changes on ${dateTime(to).split(',')[0]}: ${count(pageCount, 'page')}`,
-    preheader: sections.flatMap(({ pages }) => pages).slice(0, 3).map(({ url }) => label(url)).join(', '),
+    preheader: sections.flatMap(({ pages, added, gone }) => [...pages, ...(added?.pages ?? []), ...(gone?.pages ?? [])]).slice(0, 3).map(({ url }) => label(url)).join(', '),
     blocks: [
       { title: 'Page changes' },
       { lines: [`From ${dateTime(from)} to ${dateTime(to)}`] },
-      ...sections.flatMap(({ scope, name, pages }) => [{ heading: SCOPES[scope] ? `${SCOPES[scope]}: ${name}` : 'Single pages' }, ...pages.map(pageBlock)]),
+      ...sections.flatMap((section) => [
+        { heading: SCOPES[section.scope] ? `${SCOPES[section.scope]}: ${section.name}` : 'Single pages' }, ...section.pages.map(pageBlock), ...foundBlocks(section),
+      ]),
       ...morePages(data),
       { lines: ['You get this summary once a day, on days with changes.'], links: [{ text: 'Change or stop it', url: settingsUrl }] },
     ],
@@ -181,7 +211,7 @@ function toHtml({ title, heading, head, lines = [], links = [] }) {
  * @returns {{ html: string, text: string, subject: string }}
  */
 export function pageChangesEmail(data) {
-  const { subject, preheader, blocks } = data.summary ? daySummary(data) : data.pageCount === 1 ? singlePage(data) : severalPages(data);
+  const { subject, preheader, blocks } = data.summary ? daySummary(data) : data.pageCount === 1 && data.changedCount === 1 ? singlePage(data) : severalPages(data);
 
   const bodyHtml = `
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">

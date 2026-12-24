@@ -194,11 +194,12 @@ function route() {
     mountSites();
     return;
   }
-  // /crawls, optionally ?url=... to fill in the form, and /crawls/:id (phase 0293); read scope, so API-key sign-ins too
+  // /crawls, optionally ?url=... to fill in the form or ?schedule=sch_... for the runs of a
+  // schedule, and /crawls/:id (phase 0293); read scope, so API-key sign-ins too
   if (path === '/crawls' || path.indexOf('/crawls?') === 0) {
     var crawlUrl = schedulePrefillUrl(path);
     updateNavCurrent('/crawls');
-    renderCrawls(crawlUrl ? { urls: [crawlUrl] } : null);
+    renderCrawls(crawlUrl ? { urls: [crawlUrl] } : null, crawls_scheduleOf(path));
     mountCrawls();
     return;
   }

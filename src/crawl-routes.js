@@ -3,6 +3,7 @@
  * crawl-routes.js -- the crawl API (phase 0292): start, estimate, list, read and cancel.
  *
  * POST /v1/crawls only writes the crawl. The minute cron captures its pages (crawls.js).
+ * prepareCrawl(), startCrawl(), stopCrawl() and readBefore() also serve the MCP tools.
  *
  * Tests: test/crawl.test.js
  */
@@ -27,7 +28,7 @@ import { createCrawl, cancelCrawl } from './crawls.js';
 import { readSitemaps, sortLinks, startAllowed } from './crawl-discovery.js';
 import { PAGE_REASONS } from './crawl-reasons.js';
 import {
-  CRAWL_STATUSES, PAGE_STATES, accountPace, describeCrawls, getCrawlRow, hostPace, listCrawlPages, listCrawlRows, minutesFor,
+  CRAWL_STATUSES, PAGE_CHANGES, PAGE_STATES, accountPace, describeCrawls, getCrawlRow, hostPace, listCrawlPages, listCrawlRows, minutesFor, unverifiedHost,
 } from './crawl-store.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -55,21 +56,40 @@ export async function handleCreateCrawl(request, env, ctx, _match, deps = {}) {
   if (checked.response) return checked.response;
   const { tenantId, body } = checked;
 
+  const { settings, estimate, refusal } = await prepareCrawl(env, ctx, tenantId, body, deps);
+  if (refusal) return problemResponse(refusal.status, refusal.detail, refusal.headers, refusal.extra);
+  const crawl = await startCrawl(env, ctx, tenantId, settings);
+  return jsonResponse({ ...crawl, estimate }, 202, { 'Cache-Control': 'no-store' });
+}
+
+/**
+ * Whether an account may start a crawl with these settings, and what it costs. Starts nothing.
+ *
+ * @param {object} env
+ * @param {ExecutionContext} ctx
+ * @param {string} tenantId
+ * @param {unknown} body  As for POST /v1/crawls
+ * @param {{ resolvers?: object }} [deps]
+ * @returns {Promise<{ settings: import('./crawl-settings.js').CrawlSettings, estimate: object } |
+ *   { refusal: { status: number, detail: string, headers?: object, extra?: object } }>}
+ */
+export async function prepareCrawl(env, ctx, tenantId, body, deps) {
   const { room, quota } = await quotaRoom(env.DB, tenantId);
-  if (room === 0) return refuseWithoutRoom(env, ctx, tenantId, quota);
+  if (room === 0) return { refusal: refuseWithoutRoom(env, ctx, tenantId, quota) };
+  const { settings, refusal } = await checkSettings(body, env, tenantId, deps);
+  if (refusal) return { refusal };
+  return { settings, estimate: await estimateFor(env, tenantId, settings, new Map(), new Date()) };
+}
 
-  const { settings, response } = await checkSettings(body, env, tenantId, deps);
-  if (response) return response;
-
+/** Starts a crawl that prepareCrawl() allows. Returns it as the API shows it. */
+export async function startCrawl(env, ctx, tenantId, { startUrls, robots, ...settings }) {
   const now = new Date();
-  const { startUrls, robots, ...rest } = settings;
-  const { id } = await createCrawl(env.DB, { ...rest, tenantId, urls: startUrls, ignoreRobots: robots === 'ignore', now });
+  const { id } = await createCrawl(env.DB, { ...settings, tenantId, urls: startUrls, ignoreRobots: robots === 'ignore', now });
   ctx.waitUntil(log(env, 3, 'crawl', {
     event: 'crawl.started', crawlId: id, tenantId, scope: settings.scope, startPages: startUrls.length, maxPages: settings.maxPages,
   }) ?? Promise.resolve());
-
   const [crawl] = await describeCrawls(env, tenantId, [await getCrawlRow(env.DB, tenantId, id)], now);
-  return jsonResponse({ ...crawl, estimate: await estimate(env, tenantId, settings, new Map(), now) }, 202, { 'Cache-Control': 'no-store' });
+  return crawl;
 }
 
 /** POST /v1/crawls/estimate -- what a crawl costs at most and how long it takes. Captures nothing. */
@@ -77,8 +97,8 @@ export async function handleEstimateCrawl(request, env, ctx, _match, deps = {}) 
   const checked = await checkRequest(request, env, ctx, 'crawl_estimate');
   if (checked.response) return checked.response;
   const { tenantId, body } = checked;
-  const { settings, response } = await checkSettings(body, env, tenantId, deps);
-  if (response) return response;
+  const { settings, refusal } = await checkSettings(body, env, tenantId, deps);
+  if (refusal) return problemResponse(refusal.status, refusal.detail);
 
   const isList = settings.scope === 'list';
   const origins = new Map(isList ? [] : settings.startUrls.map((url) => [hostOf(url), new URL(url).origin]));
@@ -91,7 +111,7 @@ export async function handleEstimateCrawl(request, env, ctx, _match, deps = {}) 
       sitemaps: sitemaps.length > 0 ? sitemaps : [`${origin}/sitemap.xml`],
     };
   }));
-  const numbers = await estimate(env, tenantId, settings, new Map(hosts.map((host) => [host.host, host.crawlDelay])), new Date());
+  const numbers = await estimateFor(env, tenantId, settings, new Map(hosts.map((host) => [host.host, host.crawlDelay])), new Date());
   return jsonResponse({
     ...numbers,
     sitemapPages: settings.sitemap ? await countSitemapPages(hosts, settings, deps) : null,
@@ -117,15 +137,25 @@ export async function handleListCrawls(request, env, _ctx, _match) {
   }
   let before = null;
   if (params.has('before')) {
-    const [, time, id = ''] = BEFORE_RE.exec(params.get('before')) ?? [];
-    if (Number.isNaN(Date.parse(time))) return problemResponse(400, "Query parameter 'before' must be a valid ISO 8601 date, or the 'next' of the page before.");
-    before = { createdAt: new Date(time).toISOString(), id };
+    before = readBefore(params.get('before'));
+    if (!before) return problemResponse(400, "Query parameter 'before' must be a valid ISO 8601 date, or the 'next' of the page before.");
   }
 
-  const rows = await listCrawlRows(env.DB, auth.tenantId, { scheduleId, status, before, limit: limit + 1 });
-  const data = await describeCrawls(env, auth.tenantId, rows.slice(0, limit), new Date());
+  return jsonResponse(await listCrawls(env, auth.tenantId, { scheduleId, status, before, limit }), 200, { 'Cache-Control': 'no-store' });
+}
+
+/** One page of the crawls of an account, with the `before` of the next one. The filter is that of listCrawlRows(). */
+export async function listCrawls(env, tenantId, { limit, ...filter }) {
+  const rows = await listCrawlRows(env.DB, tenantId, { ...filter, limit: limit + 1 });
+  const data = await describeCrawls(env, tenantId, rows.slice(0, limit), new Date());
   const last = data.at(-1);
-  return jsonResponse({ data, next: rows.length > limit ? `${last.createdAt},${last.id}` : null }, 200, { 'Cache-Control': 'no-store' });
+  return { data, next: rows.length > limit ? `${last.createdAt},${last.id}` : null };
+}
+
+/** The place in the list that `before` names, or null when it is wrong. */
+export function readBefore(value) {
+  const [, time, id = ''] = BEFORE_RE.exec(value) ?? [];
+  return Number.isNaN(Date.parse(time)) ? null : { createdAt: new Date(time).toISOString(), id };
 }
 
 /** GET /v1/crawls/{id} */
@@ -146,12 +176,14 @@ export async function handleListCrawlPages(request, env, _ctx, match) {
   if (state !== null && !PAGE_STATES.includes(state)) return problemResponse(400, `Query parameter 'state' must be one of ${PAGE_STATES.join(', ')}.`);
   const reason = params.get('reason');
   if (reason !== null && !PAGE_REASONS.includes(reason)) return problemResponse(400, `Query parameter 'reason' must be one of ${PAGE_REASONS.join(', ')}.`);
+  const change = params.get('change');
+  if (change !== null && !PAGE_CHANGES.includes(change)) return problemResponse(400, `Query parameter 'change' must be one of ${PAGE_CHANGES.join(', ')}.`);
   const limit = readNumber(params.get('limit'), DEFAULT_PAGES, 1, MAX_PAGES);
   if (limit === null) return problemResponse(400, `Query parameter 'limit' must be a whole number from 1 to ${MAX_PAGES}.`);
   const after = readNumber(params.get('after'), 0, 0, Number.MAX_SAFE_INTEGER);
   if (after === null) return problemResponse(400, "Query parameter 'after' must be the 'next' of the page before.");
 
-  const rows = await listCrawlPages(env, row.id, { state, reason, after, limit: limit + 1 });
+  const rows = await listCrawlPages(env, row.id, { state, reason, change, after, limit: limit + 1 });
   const data = rows.slice(0, limit);
   return jsonResponse({ data, next: rows.length > limit ? data.at(-1).n : null }, 200, { 'Cache-Control': 'no-store' });
 }
@@ -160,13 +192,18 @@ export async function handleListCrawlPages(request, env, _ctx, match) {
 export async function handleCancelCrawl(request, env, ctx, match) {
   const { row, tenantId, response } = await findCrawl(request, env, match, 'capture');
   if (response) return response;
-  if (!(await cancelCrawl(env.DB, row.id))) {
-    const { shown_status: status } = await getCrawlRow(env.DB, tenantId, row.id);
-    return problemResponse(409, `This crawl has already ended (${status}).`);
-  }
-  ctx.waitUntil(log(env, 3, 'crawl', { event: 'crawl.cancelled', crawlId: row.id, tenantId }) ?? Promise.resolve());
-  const [crawl] = await describeCrawls(env, tenantId, [await getCrawlRow(env.DB, tenantId, row.id)], new Date());
-  return jsonResponse(crawl, 200, { 'Cache-Control': 'no-store' });
+  const { crawl, detail } = await stopCrawl(env, ctx, tenantId, row.id);
+  return crawl ? jsonResponse(crawl, 200, { 'Cache-Control': 'no-store' }) : problemResponse(409, detail);
+}
+
+/** Cancels a crawl of the account. Returns it, or a detail when it has already ended. */
+export async function stopCrawl(env, ctx, tenantId, id) {
+  const cancelled = await cancelCrawl(env.DB, id);
+  const row = await getCrawlRow(env.DB, tenantId, id);
+  if (!cancelled) return { detail: `This crawl has already ended (${row.shown_status}).` };
+  ctx.waitUntil(log(env, 3, 'crawl', { event: 'crawl.cancelled', crawlId: id, tenantId }) ?? Promise.resolve());
+  const [crawl] = await describeCrawls(env, tenantId, [row], new Date());
+  return { crawl };
 }
 
 /** The crawl of the path. The crawl of another account answers as one that doesn't exist. */
@@ -217,13 +254,12 @@ async function checkRequest(request, env, ctx, group) {
 
 async function checkSettings(body, env, tenantId, deps) {
   const check = await validateCrawlSettings(body, env, deps);
-  if (!check.ok) return { response: problemResponse(check.status, check.detail) };
+  if (!check.ok) return { refusal: check };
   const { settings } = check;
   if (settings.robots === 'ignore') {
-    const { ownHosts } = await accountPace(env.DB, tenantId);
-    const foreign = settings.startUrls.map(hostOf).find((host) => !ownHosts.has(host));
+    const foreign = await unverifiedHost(env.DB, tenantId, settings.startUrls);
     if (foreign) {
-      return { response: problemResponse(403, `Field 'robots' can be 'ignore' only for hosts you have verified. ${foreign} is not verified.`) };
+      return { refusal: { status: 403, detail: `Field 'robots' can be 'ignore' only for hosts you have verified. ${foreign} is not verified.` } };
     }
   }
   return { settings };
@@ -234,13 +270,18 @@ function refuseWithoutRoom(env, ctx, tenantId, quota) {
   ctx.waitUntil(log(env, 4, 'security', {
     event: refusal ? 'security.account_refused' : 'security.quota_exceeded', tenantId, reason: quota.reason, responseStatus: refusal ? 403 : 429,
   }) ?? Promise.resolve());
-  if (refusal) return problemResponse(403, refusal);
+  if (refusal) return { status: 403, detail: refusal };
   const limitEmail = limitReachedEmailData(env, quota);
   if (limitEmail) ctx.waitUntil(dispatchNotification(env, tenantId, 'limit_reached', limitEmail));
-  return problemResponse(429, quotaLimitDetail(quota), { 'Retry-After': new Date(quota.resetsAt).toUTCString() }, {
-    limitType: 'quota',
-    quota: { limit: quota.limit, used: quota.used, resource: quota.reason === 'storage_limit' ? 'storage' : 'captures', resetsAt: quota.resetsAt },
-  });
+  return {
+    status: 429,
+    detail: quotaLimitDetail(quota),
+    headers: { 'Retry-After': new Date(quota.resetsAt).toUTCString() },
+    extra: {
+      limitType: 'quota',
+      quota: { limit: quota.limit, used: quota.used, resource: quota.reason === 'storage_limit' ? 'storage' : 'captures', resetsAt: quota.resetsAt },
+    },
+  };
 }
 
 /**
@@ -250,7 +291,7 @@ function refuseWithoutRoom(env, ctx, tenantId, quota) {
  * @param {Map<string, number|null>} crawlDelays  Per host, as far as robots.txt was read
  * @param {Date} now
  */
-async function estimate(env, tenantId, settings, crawlDelays, now) {
+async function estimateFor(env, tenantId, settings, crawlDelays, now) {
   const isList = settings.scope === 'list';
   const account = await accountPace(env.DB, tenantId);
   const starts = Map.groupBy(settings.startUrls, hostOf);
