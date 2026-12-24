@@ -1196,6 +1196,12 @@ describe('tool: get_usage', () => {
     expect(body.result.content[0].text).toContain('Storage used:    2.4 GB / 10.0 GB');
   });
 
+  it('counts the qualified timestamps with the free ones', async () => {
+    await seedUsageCounter(env.DB, { period: computePeriod(), captureCount: 9, eidasCaptureCount: 4 });
+    const body = await (await mcpPost(toolCall('get_usage', {}))).json();
+    expect(body.result.content[0].text).toContain('Qualified ts:    4 (50 free)');
+  });
+
   // The description promises the reset date; an account at 200/200 needs it most
   it('says when the quota resets', async () => {
     const body = await (await mcpPost(toolCall('get_usage', {}))).json();

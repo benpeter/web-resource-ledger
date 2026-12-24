@@ -40,10 +40,11 @@ const HELP = `
 USAGE
   $ wrl-verify <file-or-url> [options]
 
-  Verify the cryptographic integrity of a WRL WACZ capture.
+  Verify the cryptographic integrity of a WRL WACZ capture or file record.
 
 ARGUMENTS
-  <file-or-url>    Path to a .wacz file, or a WRL capture URL
+  <file-or-url>    Path to a .wacz file or a file record (.zip), or a WRL
+                   capture URL
 
 OPTIONS
   --origin <url>       WRL instance URL for key resolution
@@ -51,6 +52,8 @@ OPTIONS
   --key-file <path>    Read public key from file
   --trust-embedded     Use the embedded key (insecure, see below)
   --trust-root <path>  Additional trusted root certificate (PEM)
+  --without-files      Accept a file record without its files, which are then
+                       not checked
   --json               Output machine-readable JSON to stdout
   --legal              Detailed verification report for legal proceedings
   --no-color           Disable colored output
@@ -85,6 +88,7 @@ TRUST MODEL
  *   keyFile: string|null,
  *   trustEmbedded: boolean,
  *   trustRoots: string[],
+ *   withoutFiles: boolean,
  *   json: boolean,
  *   legal: boolean,
  *   noColor: boolean,
@@ -101,6 +105,7 @@ export function parseArgs(argv) {
     keyFile:       null,
     trustEmbedded: false,
     trustRoots:    [],
+    withoutFiles:  false,
     json:          false,
     legal:         false,
     noColor:       false,
@@ -109,7 +114,7 @@ export function parseArgs(argv) {
   };
 
   const VALUE_FLAGS = new Set(['--origin', '--key', '--key-file', '--trust-root']);
-  const BOOL_FLAGS  = new Set(['--trust-embedded', '--json', '--legal', '--no-color', '-h', '--help', '--version']);
+  const BOOL_FLAGS  = new Set(['--trust-embedded', '--without-files', '--json', '--legal', '--no-color', '-h', '--help', '--version']);
 
   let i = 0;
   while (i < argv.length) {
@@ -129,6 +134,12 @@ export function parseArgs(argv) {
 
     if (arg === '--trust-embedded') {
       opts.trustEmbedded = true;
+      i++;
+      continue;
+    }
+
+    if (arg === '--without-files') {
+      opts.withoutFiles = true;
       i++;
       continue;
     }
@@ -224,7 +235,7 @@ function getVersion() {
  */
 function extractSignedData(waczBytes) {
   try {
-    const files = unzipSync(waczBytes);
+    const files = unzipSync(waczBytes, { filter: f => f.name === 'datapackage-digest.json' });
     const digestRaw = files['datapackage-digest.json'];
     if (!digestRaw) return null;
     const digest = JSON.parse(new TextDecoder().decode(digestRaw));
@@ -393,7 +404,10 @@ export async function run(argv) {
     // -----------------------------------------------------------------------
     // Run verification
     // -----------------------------------------------------------------------
-    const result = await verifyWacz(waczBytes, keyResolution.publicKeyBytes, { trustedRoots });
+    const result = await verifyWacz(waczBytes, keyResolution.publicKeyBytes, {
+      trustedRoots,
+      withoutFiles: opts.withoutFiles,
+    });
 
     // Attach resolution metadata for output
     result.source = sourceName;

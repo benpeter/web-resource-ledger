@@ -39,6 +39,7 @@ import { performVerification } from './verify.js';
 import { log } from './log.js';
 import { getEffectiveLimit, RATE_LIMITS } from './rate-limits.js';
 import { readSitemap } from './sitemap.js';
+import { EIDAS_FREE_LIMIT } from './pricing.js';
 import { checkQuota, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData, batchRefusedEmailData, readTenantUsage, formatStorage, computeQuotaReset } from './quotas.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { dispatchNotification } from './email-dispatch.js';
@@ -1253,6 +1254,7 @@ function createMcpServer(env, ctx, auth, origin) {
         '',
         `Captures used:   ${captureCount} / ${capLimitText}`,
         `Storage used:    ${formatStorage(storageBytes)} / ${storLimitText}`,
+        `Qualified ts:    ${usage.eidasCaptureCount ?? 0} (${EIDAS_FREE_LIMIT} free)`,
       ];
 
       const refusal = result.allowed ? null : accountRefusalDetail(result);
