@@ -292,4 +292,6 @@ software development.
 | [0283-sites-unknown-site](0283-sites-unknown-site/) | The page of an unknown site offers Set up this site and hides what needs captures |
 | [0284-operator-weekly-report](0284-operator-weekly-report/) | A weekly mail to the operator: signups, active users, captures and problems |
 | [0285-eidas-per-capture](0285-eidas-per-capture/) | Qualified (eIDAS) timestamps can be chosen per capture, schedule and site |
+| [0286-usage-qualified-timestamps](0286-usage-qualified-timestamps/) | Usage, the Billing page and MCP get_usage count qualified timestamps |
 | [0287-run-engine](0287-run-engine/) | Runs of schedules wait in D1 and start their pages a few at a time |
+| [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |

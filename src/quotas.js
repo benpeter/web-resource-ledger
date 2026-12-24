@@ -73,7 +73,7 @@ export async function checkQuota(db, tenantId, count = 1) {
       'SELECT tier, config, payment_method_added_at, billing_status, grace_period_end, eidas_qualified, deletion_requested_at FROM tenants WHERE id = ?',
     ).bind(tenantId),
     db.prepare(
-      'SELECT capture_count, storage_bytes FROM usage_counters WHERE tenant_id = ? AND period = ?',
+      'SELECT capture_count, storage_bytes, eidas_capture_count FROM usage_counters WHERE tenant_id = ? AND period = ?',
     ).bind(tenantId, period),
     db.prepare("SELECT COUNT(*) AS n FROM captures WHERE tenant_id = ? AND status = 'pending'").bind(tenantId),
   ]);
@@ -116,6 +116,7 @@ export async function checkQuota(db, tenantId, count = 1) {
       eidasQualified,
       captureCount,
       storageBytes,
+      eidasCaptureCount: usage?.eidas_capture_count ?? 0,
       period,
     };
   }
@@ -159,6 +160,7 @@ export async function checkQuota(db, tenantId, count = 1) {
     captureCount,
     pendingCount:    pendingResult.results?.[0]?.n ?? 0,
     storageBytes,
+    eidasCaptureCount: usage?.eidas_capture_count ?? 0,
     billingStatus,
     hasPaymentMethod,
     eidasQualified,
@@ -214,7 +216,7 @@ export async function readTenantUsage(db, tenantId, period = computePeriod()) {
        FROM tenants WHERE id = ?`,
     ).bind(tenantId),
     db.prepare(
-      'SELECT capture_count, storage_bytes FROM usage_counters WHERE tenant_id = ? AND period = ?',
+      'SELECT capture_count, storage_bytes, eidas_capture_count FROM usage_counters WHERE tenant_id = ? AND period = ?',
     ).bind(tenantId, period),
   ]);
   const tenant = tenantRow.results?.[0];
@@ -231,6 +233,7 @@ export async function readTenantUsage(db, tenantId, period = computePeriod()) {
     quota:                getEffectiveQuota(hasPaymentMethod, config),
     captureCount:         usage?.capture_count ?? 0,
     storageBytes:         usage?.storage_bytes ?? 0,
+    eidasCaptureCount:    usage?.eidas_capture_count ?? 0,
     period,
   };
 }

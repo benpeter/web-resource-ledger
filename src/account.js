@@ -28,7 +28,7 @@ import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRec
 import { log } from './log.js';
 import { computeCip } from './ip-hash.js';
 import { checkQuota, computeQuotaReset, readTenantUsage } from './quotas.js';
-import { calculateCharges, INVOICE_THRESHOLD_EUR } from './pricing.js';
+import { calculateCharges, calculateEidasCharge, EIDAS_FREE_LIMIT, INVOICE_THRESHOLD_EUR } from './pricing.js';
 
 const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 
@@ -480,7 +480,7 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     return jsonResponse({ error: 'tenant_not_found' }, 404, ACCOUNT_CACHE);
   }
 
-  let hasPaymentMethod, billingStatus, gracePeriodEnd, quota, captureCount, storageBytes, period;
+  let hasPaymentMethod, billingStatus, gracePeriodEnd, quota, captureCount, storageBytes, eidasCaptureCount, period;
   let invoiceCacheCents = null;
   let invoiceCacheCurrency = null;
 
@@ -492,6 +492,7 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     quota            = result.quota;
     captureCount     = result.captureCount;
     storageBytes     = result.storageBytes;
+    eidasCaptureCount = result.eidasCaptureCount;
     period           = result.period;
 
     // Read invoice cache for paid tenants
@@ -508,7 +509,7 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     const usage = await readTenantUsage(env.DB, tenantId, result.period);
     if (!usage) return jsonResponse({ error: 'tenant_not_found' }, 404, ACCOUNT_CACHE);
     ({ hasPaymentMethod, billingStatus, gracePeriodEnd, invoiceCacheCents, invoiceCacheCurrency,
-      quota, captureCount, storageBytes, period } = usage);
+      quota, captureCount, storageBytes, eidasCaptureCount, period } = usage);
   }
 
   // Derive the public-facing billingStatus.
@@ -523,10 +524,13 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     : (quota?.capturesPerMonth ?? null);
 
   const charges = calculateCharges(captureCount);
+  // Without a payment method nothing is billed: the meter leaves those accounts out
+  const eidasCharge = hasPaymentMethod ? calculateEidasCharge(eidasCaptureCount) : 0;
+  const localAmount = Math.round((charges.amount + eidasCharge) * 100) / 100;
 
   // Use Stripe-authoritative amount for paid tenants when cache is available
   const useStripeCache = hasPaymentMethod && invoiceCacheCents !== null;
-  const chargeAmount   = useStripeCache ? invoiceCacheCents / 100 : charges.amount;
+  const chargeAmount   = useStripeCache ? invoiceCacheCents / 100 : localAmount;
   const chargeCurrency = useStripeCache ? (invoiceCacheCurrency ?? 'eur').toUpperCase() : charges.currency;
   const chargeSource   = useStripeCache ? 'stripe' : 'local';
 
@@ -570,6 +574,12 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
       remaining: quota?.storageBytes === Infinity
         ? null
         : Math.max(0, (quota?.storageBytes ?? 0) - storageBytes),
+    },
+    qualifiedTimestamps: {
+      used:     eidasCaptureCount,
+      free:     EIDAS_FREE_LIMIT,
+      amount:   eidasCharge,
+      currency: 'EUR',
     },
     resetsAt: computeQuotaReset(),
     billing,
