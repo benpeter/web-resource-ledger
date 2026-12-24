@@ -40,6 +40,23 @@ const defaultResolvers = {
   resolve6: (hostname) => dns.promises.resolve6(hostname),
 };
 
+/**
+ * Resolvers for validateUrl() that ask DNS once for each host, for many
+ * addresses on few hosts. For one request: they never forget an answer.
+ *
+ * @param {{ resolve4: Function, resolve6: Function }} [resolvers]
+ */
+export function resolveOnce({ resolve4, resolve6 } = defaultResolvers) {
+  const once = (resolve) => {
+    const answers = new Map();
+    return (hostname) => {
+      if (!answers.has(hostname)) answers.set(hostname, resolve(hostname));
+      return answers.get(hostname);
+    };
+  };
+  return { resolve4: once(resolve4), resolve6: once(resolve6) };
+}
+
 // ---------------------------------------------------------------------------
 // Private / reserved IP blocklist
 // Each entry: { cidr: 'prefix/bits', note: 'RFC / reason' } for IPv4,

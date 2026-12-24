@@ -38,7 +38,7 @@ import { log } from './log.js';
 import { trackServerEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
 
-const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
+export const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const ALLOWED_CREATE_FIELDS = new Set(['url', 'urls', 'cron', 'name', 'qualifiedTimestamp']);
 const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp'];
 
