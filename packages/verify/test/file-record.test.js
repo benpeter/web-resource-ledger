@@ -14,7 +14,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { zipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import { verifyWacz } from '../lib/verify.js';
 import { parseArgs } from '../lib/cli.js';
 import {
@@ -149,6 +149,16 @@ describe('verifyWacz -- file record', () => {
     assert.strictEqual(checkOf(result, 'timestamp').status, 'fail');
   });
 
+  it('takes the signing time from the signed manifest, not from the digest file', async () => {
+    const { zipBytes } = await buildTestRecord(priv, pub);
+    const files = unzipSync(zipBytes);
+    const digest = JSON.parse(new TextDecoder().decode(files['datapackage-digest.json']));
+    digest.signedData.created = '2020-01-01T00:00:00.000Z';
+    files['datapackage-digest.json'] = enc.encode(JSON.stringify(digest));
+    const result = await verifyWacz(zipSync(files, { level: 0 }), pub);
+    assert.strictEqual(result.record.signedAt, '2026-12-24T13:51:54.353Z');
+  });
+
   it('counts files in the ZIP that the record does not list', async () => {
     const { zipBytes } = await buildTestRecord(priv, pub, {
       extra: { 'original/': new Uint8Array(0), 'original/file-2.zip': enc.encode('added later') },
@@ -226,7 +236,7 @@ describe('CLI -- file record, legal report', () => {
     const text = stdout.replace(/\s+/g, ' ');
 
     assert.match(stdout, /^VERIFICATION REPORT: FILE RECORD$/m);
-    assert.match(stdout, /^App: {8}Slack \(stated by the account holder\)$/m);
+    assert.match(stdout, /^App: {7}Slack \(stated by the account holder\)$/m);
     assert.ok(text.includes(datapackage.wrlRecord.statement), 'the signed statement');
     for (const resource of datapackage.resources) {
       assert.ok(stdout.includes(resource.path), resource.path);

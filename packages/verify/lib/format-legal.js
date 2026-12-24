@@ -10,7 +10,9 @@
  *   formatLegalJson() -- machine-readable JSON for document assembly
  */ // tva
 
-import { checkLabel, captureQualityNotes, browserLocationText } from './format.js';
+import {
+  checkLabel, captureQualityNotes, browserLocationText, recordAppText, recordVerdict, unlistedFilesNote,
+} from './format.js';
 
 // ---------------------------------------------------------------------------
 // Report format version -- bumped when report structure changes
@@ -111,6 +113,74 @@ const EXPLANATIONS = {
   },
 };
 
+// The same checks on a file record: WRL's signature over the hashes of files
+// that stayed with the user.
+const RECORD_EXPLANATIONS = {
+  artifactHashes: {
+    what: 'The SHA-256 hash (a cryptographic fingerprint standardized by NIST ' +
+      'in FIPS 180-4) of each file listed in the record was computed again ' +
+      'and compared with the hash in the signed record.',
+    pass: 'Each file listed in the record matches its recorded hash. The ' +
+      'files have not changed since WRL signed the hashes.',
+    fail: 'One or more files listed in the record are missing from the ZIP or ' +
+      'do not match their recorded hashes.',
+    skip: 'One or more files listed in the record were not supplied, so they ' +
+      'were not checked.',
+    significance: 'Establishes that the supplied files are the files whose ' +
+      'hashes were recorded. It does not show who wrote their content, which ' +
+      'app they come from, or whether they were complete or edited before ' +
+      'their hashes were recorded.',
+  },
+  bundleHash: {
+    what: 'The manifest of the record (a JSON document listing the hash and ' +
+      'size of each file, the app the account holder selected, and WRL\'s ' +
+      'statement) was re-serialized using canonical JSON encoding, and its ' +
+      'SHA-256 hash was compared to the hash recorded in the signed digest.',
+    pass: 'The manifest hash matches. The list of files and hashes has not ' +
+      'been altered.',
+    fail: 'The manifest hash does not match. The record may have been ' +
+      'modified after signing.',
+    skip: 'Bundle integrity verification was not applicable.',
+    significance: 'Establishes that the record is identical to what was ' +
+      'originally signed.',
+  },
+  signature: {
+    ...EXPLANATIONS.signature,
+    what: 'The digital signature on the record was verified using Ed25519 ' +
+      '(an elliptic-curve signature algorithm standardized in RFC 8032). ' +
+      'The signature covers the bundle hash, binding the listed file hashes ' +
+      'to the signing key.',
+    pass: 'The digital signature is valid. The record was signed by the ' +
+      'holder of the corresponding private key and has not been modified.',
+    fail: 'The digital signature is invalid. Either the record has been ' +
+      'modified after signing, or the wrong verification key was used.',
+    significance: 'Establishes that a specific party (identified by their ' +
+      'signing key) signed the listed hashes. That party did not receive the ' +
+      'files.',
+  },
+  timestamp: {
+    what: 'An independent timestamp was obtained from a Time Stamping ' +
+      'Authority (TSA) when the record was made, using the RFC 3161 ' +
+      'protocol. The TSA signed a timestamp token containing the bundle hash ' +
+      'and the current time.',
+    pass: 'The RFC 3161 timestamp is valid. The bundle hash embedded in the ' +
+      'timestamp token matches the record, confirming the record existed at ' +
+      'the recorded time. A file that matches a hash in the record existed ' +
+      'at that time.',
+    fail: 'The RFC 3161 timestamp verification failed. The timestamp may be ' +
+      'corrupt or may not correspond to this record.',
+    skip: 'This record has no independent timestamp.',
+    significance: 'Provides independent, third-party evidence of the date ' +
+      'and time at which the record existed in its current form.',
+  },
+  qualifiedTimestamp: {
+    ...EXPLANATIONS.qualifiedTimestamp,
+    pass: 'The qualified timestamp is valid. The bundle hash embedded in ' +
+      'the timestamp token matches the record.',
+  },
+  timestampChain: EXPLANATIONS.timestampChain,
+};
+
 const TRUST_MODELS = {
   embedded:
     'TRUST LEVEL: SELF-ASSERTED (LIMITED)\n\n' +
@@ -133,16 +203,62 @@ const TRUST_MODELS = {
     'this key belongs to the expected signing party.',
 };
 
+// Words that differ between a web resource capture and a file record
+const CAPTURE_TERMS = {
+  title: 'WEB RESOURCE CAPTURE',
+  noun: 'capture',
+  container: 'archive',
+  explanations: EXPLANATIONS,
+  embeddedTrust: TRUST_MODELS.embedded,
+  operator: 'the capture service operator',
+  timeLabel: 'Capture time:',
+  timeSource: 'self-asserted by capture service',
+  subject:
+    'A web resource capture is a snapshot of web content (HTML pages, ' +
+    'images, stylesheets, and other resources) preserved in a WACZ ' +
+    '(Web Archive Collection Zipped) archive format. The archive ' +
+    'includes a cryptographic manifest listing each captured resource ' +
+    'and its hash, a digital signature binding the manifest to a ' +
+    'signing key, and optionally one or more timestamps from ' +
+    'independent authorities.',
+  limitation: 'This tool verifies cryptographic integrity only. It does not ' +
+    'verify the accuracy, legality, or completeness of the captured ' +
+    'web content itself.',
+};
+
+const RECORD_TERMS = {
+  title: 'FILE RECORD',
+  noun: 'record',
+  container: 'record',
+  explanations: RECORD_EXPLANATIONS,
+  embeddedTrust: TRUST_MODELS.embedded.replaceAll('archive', 'record'),
+  operator: 'the operator',
+  timeLabel: 'Signing time:',
+  timeSource: 'stated by WRL',
+  subject:
+    'A file record is a list of SHA-256 hashes of files, signed by WRL ' +
+    'and timestamped by an independent authority. The files belong to an ' +
+    'account holder, who worked out the hashes and gave them to WRL. A ' +
+    'file that has one of these hashes existed at the time of the ' +
+    'timestamp and has not changed since. A record does not show who ' +
+    'wrote the content of a file, which app it comes from, or whether it ' +
+    'was complete or edited before its hash was recorded.',
+  limitation: 'This tool verifies cryptographic integrity only. It does not ' +
+    'verify the origin, accuracy, legality, or completeness of the files.',
+};
+
+function termsOf(result) {
+  return result.record ? RECORD_TERMS : CAPTURE_TERMS;
+}
+
 const LEGAL_DISCLAIMER =
   'This report is a technical verification document. It does not\n' +
   'constitute legal advice. The admissibility of this evidence and\n' +
   'the legal weight of the verification results are matters for\n' +
   'determination by the relevant court or tribunal.';
 
-const LIMITATIONS = [
-  'This tool verifies cryptographic integrity only. It does not ' +
-    'verify the accuracy, legality, or completeness of the captured ' +
-    'web content itself.',
+const LIMITATIONS = (terms) => [
+  terms.limitation,
   'CRL/OCSP certificate revocation checking is not performed. This ' +
     'tool is designed for offline verification where network access to ' +
     'revocation services may be unavailable.',
@@ -150,7 +266,7 @@ const LIMITATIONS = [
     'qualification status against the EU Trusted List. The ' +
     'qualification of a timestamp service provider should be ' +
     'confirmed through official channels.',
-  'Cryptographic verification is deterministic: the same archive ' +
+  `Cryptographic verification is deterministic: the same ${terms.container} ` +
     'and signing key will always produce the same verification result.',
 ];
 
@@ -216,10 +332,12 @@ export function formatLegal(result, opts = {}) {
   const out = [];
   const version = opts.version ?? '0.0.0';
   const verifiedAt = new Date().toISOString();
+  const { record } = result;
+  const terms = termsOf(result);
 
   // Header
   out.push(DOUBLE);
-  out.push('VERIFICATION REPORT: WEB RESOURCE CAPTURE');
+  out.push(`VERIFICATION REPORT: ${terms.title}`);
   out.push(DOUBLE);
   out.push('');
   out.push(`Format:    ${REPORT_FORMAT}`);
@@ -235,7 +353,7 @@ export function formatLegal(result, opts = {}) {
   // Trust model warning leads if embedded key
   const kr = result.keyResolution;
   if (kr?.source === 'embedded') {
-    out.push(TRUST_MODELS.embedded);
+    out.push(terms.embeddedTrust);
     out.push('');
   }
 
@@ -256,7 +374,9 @@ export function formatLegal(result, opts = {}) {
   const applicable = reportedChecks.filter(c => c.status !== 'skip');
   const failed = applicable.filter(c => c.status === 'fail');
 
-  if (failed.length === 0) {
+  if (record) {
+    out.push(wrap(`Result: ${recordVerdict(reportedChecks, record)}`));
+  } else if (failed.length === 0) {
     out.push(wrap(
       `Result: All ${applicable.length} cryptographic checks passed. ` +
       'No evidence of modification was detected.'
@@ -268,6 +388,9 @@ export function formatLegal(result, opts = {}) {
     ));
   }
   out.push('');
+  if (record) {
+    out.push(`App:       ${recordAppText(record)}`);
+  }
   if (result.capture?.url) {
     out.push(`Page:      ${result.capture.url}`);
   }
@@ -279,18 +402,14 @@ export function formatLegal(result, opts = {}) {
   out.push('2. SUBJECT OF VERIFICATION');
   out.push(LINE);
   out.push('');
-  out.push(wrap(
-    'A web resource capture is a snapshot of web content (HTML pages, ' +
-    'images, stylesheets, and other resources) preserved in a WACZ ' +
-    '(Web Archive Collection Zipped) archive format. The archive ' +
-    'includes a cryptographic manifest listing each captured resource ' +
-    'and its hash, a digital signature binding the manifest to a ' +
-    'signing key, and optionally one or more timestamps from ' +
-    'independent authorities.'
-  ));
+  out.push(wrap(terms.subject));
   out.push('');
 
-  const capture = result.capture ?? {};
+  const capture = record ?? result.capture ?? {};
+  if (record) {
+    out.push(`App:           ${recordAppText(record)}`);
+    out.push(`Record ID:     ${record.id ?? 'unknown'}`);
+  }
   if (capture.url) {
     out.push(`Captured page: ${capture.url}`);
   }
@@ -309,6 +428,25 @@ export function formatLegal(result, opts = {}) {
     out.push(`Bundle hash:   ${capture.bundleHash}`);
   }
   out.push('');
+
+  if (record) {
+    out.push('Files listed in the record:');
+    for (const file of record.files) {
+      out.push(`  ${file.path} (${file.bytes} bytes${file.supplied ? '' : ', not supplied'})`);
+      out.push(`  ${file.hash}`);
+    }
+    out.push('');
+    const note = unlistedFilesNote(record);
+    if (note) {
+      out.push(wrap(`${note}.`));
+      out.push('');
+    }
+    if (record.statement) {
+      out.push('Statement by WRL, covered by the signature:');
+      out.push(wrap(`"${record.statement}"`));
+      out.push('');
+    }
+  }
 
   const qualityNotes = captureQualityNotes(capture.quality);
   if (qualityNotes.length > 0) {
@@ -330,11 +468,13 @@ export function formatLegal(result, opts = {}) {
     if (!check) continue;
 
     const label = checkLabel(name);
-    const expl = EXPLANATIONS[name];
+    const expl = terms.explanations[name];
+    // Files that were not supplied: "not applicable" would hide that
+    const unchecked = record && name === 'artifactHashes' && check.status === 'skip';
 
     out.push(`3.${subNum} ${label}`);
     out.push('');
-    out.push(`Status: ${statusLabel(check.status)}`);
+    out.push(`Status: ${unchecked ? 'NOT CHECKED' : statusLabel(check.status)}`);
     out.push('');
 
     if (expl) {
@@ -389,7 +529,7 @@ export function formatLegal(result, opts = {}) {
   out.push(LINE);
   out.push('');
   out.push(wrap(
-    `The archive was obtained from: ${result.source ?? 'unknown'}`
+    `The ${terms.container} was obtained from: ${result.source ?? 'unknown'}`
   ));
   out.push('');
 
@@ -397,14 +537,14 @@ export function formatLegal(result, opts = {}) {
     if (kr.source === 'origin' && kr.origin) {
       out.push(wrap(
         `The signing key (ID: ${kr.keyId ?? 'unknown'}) was retrieved ` +
-        `from the capture service operator's HTTPS endpoint at ` +
+        `from ${terms.operator}'s HTTPS endpoint at ` +
         `${kr.origin}. The key retrieval was performed over an ` +
         'encrypted TLS connection.'
       ));
     } else if (kr.source === 'embedded') {
       out.push(wrap(
         `The signing key (ID: ${kr.keyId ?? 'unknown'}) was extracted ` +
-        'from the archive itself (embedded key). See the trust level ' +
+        `from the ${terms.container} itself (embedded key). See the trust level ` +
         'warning in Section 1.'
       ));
     } else if (kr.source === 'pinned') {
@@ -461,7 +601,7 @@ export function formatLegal(result, opts = {}) {
 
   if (hasQualified) {
     out.push(wrap(
-      'This capture includes a qualified electronic timestamp. Under ' +
+      `This ${terms.noun} includes a qualified electronic timestamp. Under ` +
       'Article 41(2), a qualified electronic timestamp enjoys a ' +
       'presumption of the accuracy of the date and time it indicates ' +
       'and of the integrity of the data to which the date and time ' +
@@ -497,7 +637,7 @@ export function formatLegal(result, opts = {}) {
   out.push('');
 
   out.push('Limitations:');
-  for (const lim of LIMITATIONS) {
+  for (const lim of LIMITATIONS(terms)) {
     out.push(wrap(`- ${lim}`, 2));
   }
   out.push('');
@@ -505,7 +645,7 @@ export function formatLegal(result, opts = {}) {
   // Reproducibility
   out.push('Reproducibility:');
   out.push(wrap(
-    'To independently verify this capture, install @w-r-l/verify ' +
+    `To independently verify this ${terms.noun}, install @w-r-l/verify ` +
     `version ${version} and run:`
   ));
   out.push('');
@@ -515,6 +655,9 @@ export function formatLegal(result, opts = {}) {
     cmd += ` --origin ${shellQuote(kr.origin)}`;
   } else if (kr?.source === 'embedded') {
     cmd += ' --trust-embedded';
+  }
+  if (record?.files.some(f => !f.supplied)) {
+    cmd += ' --without-files';
   }
   cmd += ' --legal';
   out.push(cmd);
@@ -557,7 +700,7 @@ export function formatLegal(result, opts = {}) {
     const sourceLabel = kr.source === 'origin'
       ? `operator (${kr.origin ?? 'unknown'})`
       : kr.source === 'embedded'
-        ? 'embedded in archive (self-asserted)'
+        ? `embedded in ${terms.container} (self-asserted)`
         : 'user-provided';
     out.push(`Key source:        ${sourceLabel}`);
   }
@@ -566,8 +709,8 @@ export function formatLegal(result, opts = {}) {
   out.push('Timestamps:');
   out.push('');
   if (capture.signedAt) {
-    out.push(`  Capture time:      ${capture.signedAt}`);
-    out.push('                     (self-asserted by capture service)');
+    out.push(`  ${terms.timeLabel}      ${capture.signedAt}`);
+    out.push(`                     (${terms.timeSource})`);
   }
   if (capture.timestamp) {
     out.push(`  TSA time:          ${capture.timestamp.genTime}`);
@@ -605,7 +748,9 @@ export function formatLegal(result, opts = {}) {
 export function formatLegalJson(result, opts = {}) {
   const version = opts.version ?? '0.0.0';
   const verifiedAt = new Date().toISOString();
-  const capture = result.capture ?? {};
+  const { record } = result;
+  const terms = termsOf(result);
+  const capture = record ?? result.capture ?? {};
   const kr = result.keyResolution ?? {};
   const checks = result.checks ?? [];
 
@@ -613,7 +758,9 @@ export function formatLegalJson(result, opts = {}) {
   const failed = applicable.filter(c => c.status === 'fail');
 
   let summaryStatement;
-  if (failed.length === 0) {
+  if (record) {
+    summaryStatement = recordVerdict(checks, record);
+  } else if (failed.length === 0) {
     summaryStatement =
       `All ${applicable.length} cryptographic checks passed. ` +
       'No evidence of modification was detected.';
@@ -624,7 +771,7 @@ export function formatLegalJson(result, opts = {}) {
   }
 
   const enrichedChecks = checks.map(c => {
-    const expl = EXPLANATIONS[c.name] ?? {};
+    const expl = terms.explanations[c.name] ?? {};
     return {
       name: c.name,
       label: checkLabel(c.name),
@@ -653,9 +800,9 @@ export function formatLegalJson(result, opts = {}) {
     };
   }
   if (capture.signedAt) {
-    timestamps.capture = {
+    timestamps[terms.noun] = {
       time: capture.signedAt,
-      source: 'self-asserted by capture service',
+      source: terms.timeSource,
     };
   }
   timestamps.verification = {
@@ -667,7 +814,7 @@ export function formatLegalJson(result, opts = {}) {
   let trustModel;
   if (kr.source === 'embedded') {
     trustModel = 'Self-asserted (limited). The signing key was embedded ' +
-      'in the archive. This proves internal consistency only, not provenance.';
+      `in the ${terms.container}. This proves internal consistency only, not provenance.`;
   } else if (kr.source === 'origin') {
     trustModel = `Operator-published. The signing key was retrieved from ` +
       `${kr.origin ?? 'the operator'} over HTTPS.`;
@@ -692,19 +839,31 @@ export function formatLegalJson(result, opts = {}) {
       statement: summaryStatement,
       verified: result.verified ?? null,
       source: result.source ?? null,
-      capturedUrl: capture.url ?? null,
-      captureDate: capture.signedAt ?? null,
+      ...(record
+        ? { recordedAt: record.signedAt ?? null }
+        : { capturedUrl: capture.url ?? null, captureDate: capture.signedAt ?? null }),
     },
     checks: enrichedChecks,
-    capture: {
+    [terms.noun]: {
       bundleHash: capture.bundleHash ?? null,
       signature: capture.signature ?? null,
       embeddedPublicKey: capture.publicKey ?? null,
       signedAt: capture.signedAt ?? null,
-      url: capture.url ?? null,
-      capturedAt: capture.capturedAt ?? null,
-      quality: capture.quality ?? null,
-      browserLocation: capture.browserLocation ?? null,
+      ...(record
+        ? {
+            id: record.id,
+            tool: record.tool,
+            toolStatedBy: record.toolStatedBy,
+            statement: record.statement,
+            files: record.files,
+            unlistedFiles: record.unlistedFiles,
+          }
+        : {
+            url: capture.url ?? null,
+            capturedAt: capture.capturedAt ?? null,
+            quality: capture.quality ?? null,
+            browserLocation: capture.browserLocation ?? null,
+          }),
     },
     timestamps,
     keyResolution: {
@@ -739,7 +898,7 @@ export function formatLegalJson(result, opts = {}) {
         purpose: a.purpose,
       })),
       cryptoLibrary: 'Node.js built-in crypto (Web Crypto API for Ed25519)',
-      limitations: LIMITATIONS,
+      limitations: LIMITATIONS(terms),
     },
     verifiedAt,
   };
