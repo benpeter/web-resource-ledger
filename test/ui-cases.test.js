@@ -45,13 +45,20 @@ const EXPOSED = [
 
 /**
  * The views with a document and an API that answers from `answers`: a map of
- * 'METHOD /path' (without the query) to [status, body], a function of the
- * request, or a list of them for one request after the other.
+ * 'METHOD /path' (without the query) to [status, body, headers], a function of
+ * the request, or a list of them for one request after the other.
  */
 function open(answers, hash = '#/cases') {
   const document = miniDocument();
   const sent = [];
   const timers = [];
+  const saved = []; // files the view saved, as [name, content]
+  class FileURL extends URL {
+    static createObjectURL(content) { saved.push([undefined, content]); return `blob:${saved.length}`; }
+    static revokeObjectURL() {}
+  }
+  const append = document.body.appendChild.bind(document.body);
+  document.body.appendChild = (el) => { if (el.download) saved.at(-1)[0] = el.download; return append(el); };
   const location = { hash, replace(to) { this.hash = to; } };
   const request = (path, options = {}) => {
     const method = options.method ?? 'GET';
@@ -61,20 +68,20 @@ function open(answers, hash = '#/cases') {
     if (Array.isArray(answer) && Array.isArray(answer[0])) answer = answer.length > 1 ? answer.shift() : answer[0];
     if (typeof answer === 'function') answer = answer(path, body);
     if (!answer) return Promise.reject(new TypeError('Failed to fetch'));
-    const [status, data] = answer;
-    return Promise.resolve({ ok: status < 400, status, headers: new Headers(), json: () => Promise.resolve(data) });
+    const [status, data, headers] = answer;
+    return Promise.resolve({ ok: status < 400, status, headers: new Headers(headers), json: () => Promise.resolve(data), blob: () => Promise.resolve(data) });
   };
   // eslint-disable-next-line no-new-func
-  const ui = new Function('document', 'location', 'window', 'request', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', `${SOURCE}
+  const ui = new Function('document', 'location', 'window', 'request', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'URL', `${SOURCE}
     apiFetch = request;
     _authMethod = 'session';
     return { ${EXPOSED.join(', ')} };`)(
     document, location, { addEventListener() {} }, request,
-    (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {},
+    (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {}, FileURL,
   );
   const view = document.getElementById('view');
   return {
-    ui, document, view, sent, location, timers,
+    ui, document, view, sent, saved, location, timers,
     text: () => view.textContent,
     button: (label) => view.querySelectorAll('button').find((b) => b.textContent === label),
     link: (label) => view.querySelectorAll('a').find((a) => a.textContent === label),
@@ -383,6 +390,77 @@ describe('#/cases/{caseId}', () => {
     expect(page.sent.at(-1)).toEqual(['PATCH', `/v1/cases/${CASE}`, { name: 'Northwind', description: 'New' }]);
     expect(page.view.querySelector('h1').textContent).toBe('Northwind');
     expect(page.document.activeElement).toBe(page.button('Edit'));
+  });
+
+  describe('Make report', () => {
+    const REPORT = `POST /v1/cases/${CASE}/report`;
+    const NAME = 'wrl-case-report-northwind-ltd-20261224T141238Z.zip';
+    const zip = [200, 'the ZIP', { 'Content-Disposition': `attachment; filename="${NAME}"` }];
+
+    it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
+      const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
+      expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
+        .toEqual(['Make report', 'Edit', 'Delete']);
+      page.button('Make report').click();
+      const panel = page.document.getElementById('case-panel');
+      expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');
+      const notes = page.byLabel('Include my description and notes');
+      expect(notes.checked).toBe(true);
+      expect(page.document.activeElement).toBe(notes);
+      const make = panel.querySelector('.btn--primary');
+      expect(make.textContent).toBe('Make report');
+      make.click();
+      expect([make.textContent, make.disabled]).toEqual(['Making the report...', true]);
+      await page.settle();
+      expect(page.sent.at(-1)).toEqual(['POST', `/v1/cases/${CASE}/report`, { notes: true }]);
+      expect(page.saved).toEqual([[NAME, 'the ZIP']]);
+      expect(panel.textContent).toContain(`Saved as ${NAME}. Keep the ZIP: the PDF cannot be checked without it.`);
+      expect([make.textContent, make.disabled]).toEqual(['Make report', false]);
+
+      notes.checked = false;
+      make.click();
+      await page.settle();
+      expect(page.sent.at(-1)[2]).toEqual({ notes: false });
+    });
+
+    it('says why there is no report', async () => {
+      const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], {
+        [REPORT]: [[503, { detail: 'The timestamp service did not answer, so no report was made. Try again in a minute.' }], [500, null]],
+      });
+      page.button('Make report').click();
+      const panel = page.document.getElementById('case-panel');
+      const make = panel.querySelector('.btn--primary');
+      make.click();
+      await page.settle();
+      expect(panel.textContent).toContain('The timestamp service did not answer, so no report was made. Try again in a minute.');
+      make.click();
+      await page.settle();
+      expect(panel.textContent).toContain('The report could not be made. Try again.');
+      expect(panel.textContent).not.toContain('timestamp service');
+      expect(page.saved).toEqual([]);
+    });
+
+    it('waits for a finished capture, and follows while captures run', async () => {
+      const at = (complete, pending) => ({ ...caseOf({ counts: counts({ captures: 3, complete, pending }) }), captures: [item(1), item(2), item(3)] });
+      const page = open({ [`GET /v1/cases/${CASE}`]: [[200, at(0, 3)], [200, at(1, 2)], [200, at(2, 1)], [200, at(3, 0)]] }, `#/cases/${CASE}`);
+      page.ui.renderCase(CASE);
+      page.ui.mountCase(CASE);
+      await page.settle();
+      page.button('Make report').click();
+      const panel = page.document.getElementById('case-panel');
+      const make = panel.querySelector('.btn--primary');
+      expect(panel.textContent).toContain('This case has no finished captures, so there is nothing to report yet.');
+      expect(make.hidden).toBe(true);
+      const next = async () => { page.tick(5000); await page.settle(); };
+      await next();
+      expect(make.hidden).toBe(false);
+      expect(panel.textContent).toContain('2 captures are still running. The report will list them as not captured.');
+      expect(panel.textContent).not.toContain('nothing to report yet');
+      await next();
+      expect(panel.textContent).toContain('1 capture is still running. The report will list it as not captured.');
+      await next();
+      expect(panel.textContent).not.toContain('still running');
+    });
   });
 
   it('deletes the case after a question', async () => {
