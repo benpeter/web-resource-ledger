@@ -181,6 +181,7 @@ describe('a crawl', () => {
       sitemap: true, robots: 'respect', qualifiedTimestamp: null, status: 'complete', endReason: 'all_pages_done', waitingUntil: null,
       counts: { found: 6, queued: 0, capturing: 0, captured: 6, failed: 0, leftOut: 0 },
       leftOutReasons: {}, linksOutsideScope: 1, notListed: 0, estimatedEndAt: null,
+      dashboardUrl: `https://api.webresourceledger.com/ui#/crawls/${id}`,
     });
     expect(crawl.finishedAt).toBe(new Date(T0 + 4 * MINUTE).toISOString());
     const { data } = await pages(id);
@@ -804,7 +805,7 @@ describe('the quota', () => {
     const days = (Date.parse(waiting.waitingUntil) - T0) / DAY;
     expect(days).toBeGreaterThanOrEqual(7);
     expect(days).toBeLessThan(7.01);
-    expect(emails.map((m) => m.notificationType)).toEqual(['limit_reached']);
+    expect(emails.map((m) => m.notificationType)).toEqual(['crawl_finished']);
 
     await run(4, 6);
     expect(emails).toHaveLength(1);
