@@ -1130,7 +1130,8 @@ describe('integration: final address of the page', () => {
       const { render, html } = await capturePath(`/script-to-other-host.html?after=${after}`, toPublicHosts);
       expect(html).toContain('stayed-marker');
       expect(render).not.toHaveProperty('finalUrl');
-    });
+      // After 0 ms the move ends the page's load, so WRL waits NAV_TIMEOUT_MS for it
+    }, 120_000);
 
     it(`fails when the page moves to an address where nothing answers after ${after} ms`, async () => {
       const { record } = await run(`/script-to-other-host.html?after=${after}&port=59999`, toAnyHost);
