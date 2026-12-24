@@ -266,6 +266,19 @@ test('a batch goes on after Chrome has stopped the service worker', async () => 
   await expect.poll(sentUrls, { timeout: 50_000 }).toHaveLength(12);
 });
 
+test('the results stay on the tabs page when the list is cleared in the popup', async () => {
+  await start();
+  await connect();
+  const settings = await open(chrome.page('options.html'));
+  const send = (message) => settings.evaluate((value) => chrome.runtime.sendMessage(value), message);
+  await send({ action: 'capture', run: 'r', urls: ['http://example.com/1'] });
+  const tabs = await open(`${chrome.page('tabs.html')}#r`);
+  await expect(tabs.getByRole('status')).toContainText('1 captured', { timeout: 20_000 });
+  await send({ action: 'clear' });
+  await tabs.waitForTimeout(1500); // the page counts down every second
+  await expect(tabs.getByRole('status')).toContainText('1 captured');
+});
+
 test('without the tabs permission nothing is listed until it is asked for', async () => {
   await start();
   await connect();
