@@ -10,6 +10,9 @@
  *     ZIP itself is that large (stored files, as in a file record)
  *   - File records (datapackage.wrlRecord): WRL's signature over the hashes of
  *     the user's own files; result.record instead of result.capture
+ *   - Case reports (also datapackage.wrlRecord): result.report instead
+ *   - A file the signed manifest does not list fails the check, except in a
+ *     file record, where it is counted
  *
  * Origin: https://github.com/benpeter/web-resource-ledger/blob/main/src/verify.js
  *
@@ -122,17 +125,81 @@ function readFileRecord(datapackage, files) {
   };
 }
 
-function printable(value) {
-  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 500) : null;
+function printable(value, max = 500) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, max) : null;
 }
 
 /**
- * Entries of the ZIP that the signed manifest does not list.
+ * Reads a case report: which captures are in the case, from the record.json
+ * that WRL signed with it. Keeps only the fields this tool knows, without
+ * control characters.
+ *
+ * @param {*} datapackage
+ * @param {Record<string, Uint8Array>} files  The unpacked ZIP
+ * @returns {object|null}  null when the archive is not a case report
  */
-function countUnlisted(resources, files) {
+function readCaseReport(datapackage, files) {
+  if (datapackage?.wrlRecord?.kind !== 'case-report') return null;
+  let raw = null;
+  try {
+    raw = JSON.parse(new TextDecoder().decode(files['record.json']));
+  } catch (err) {
+    // WRL signs valid JSON. Anything else fails the checks, and there is nothing to show.
+    if (!(err instanceof SyntaxError)) throw err;
+  }
+  const count = (value) => (Number.isInteger(value) && value >= 0 ? value : null);
+  const captures = Array.isArray(raw?.captures) ? raw.captures : [];
+  return {
+    name: printable(raw?.case?.name),
+    counts: {
+      captured:    count(raw?.counts?.captured),
+      notCaptured: count(raw?.counts?.notCaptured),
+      withheld:    count(raw?.counts?.withheld),
+    },
+    captures: captures.filter(c => c !== null && typeof c === 'object').map(c => ({
+      itemNo:     count(c.itemNo),
+      captureId:  /^cap_[0-9a-f]{32}$/.test(c.captureId) ? c.captureId : null,
+      url:        printable(c.url, 2048),
+      bundleHash: /^sha256:[0-9a-f]{64}$/.test(c.bundleHash) ? c.bundleHash : null,
+    })),
+  };
+}
+
+/**
+ * Entries of the ZIP that the signed manifest does not list. A folder entry
+ * holds nothing.
+ *
+ * @returns {string[]}
+ */
+function findUnlisted(resources, files) {
   const listed = new Set(['datapackage.json', 'datapackage-digest.json']);
   if (Array.isArray(resources)) for (const r of resources) listed.add(r?.path);
-  return Object.keys(files).filter(path => !listed.has(path) && !path.endsWith('/')).length;
+  return Object.keys(files).filter(path => !listed.has(path) && !path.endsWith('/'));
+}
+
+function unlistedText(unlisted) {
+  const names = unlisted.slice(0, 5).map(path => printable(path)).join(', ');
+  const more  = unlisted.length > 5 ? ` and ${unlisted.length - 5} more` : '';
+  return `This ZIP holds ${unlisted.length === 1 ? 'a file' : 'files'} WRL did not sign: ${names}${more}`;
+}
+
+/**
+ * Extracts the signedData object from WACZ bytes by reading
+ * datapackage-digest.json from the ZIP.
+ *
+ * @param {Uint8Array} waczBytes
+ * @returns {object|null}  signedData or null on failure
+ */
+export function extractSignedData(waczBytes) {
+  try {
+    const files = unzipSync(waczBytes, { filter: f => f.name === 'datapackage-digest.json' });
+    const digestRaw = files['datapackage-digest.json'];
+    if (!digestRaw) return null;
+    const digest = JSON.parse(new TextDecoder().decode(digestRaw));
+    return digest?.signedData ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -164,7 +231,8 @@ function checkRecordFiles(resources, record, files, withoutFiles) {
 }
 
 /**
- * Verifies a WACZ file or a file record against a trusted Ed25519 public key.
+ * Verifies a WACZ file, a file record or a case report against a trusted
+ * Ed25519 public key.
  *
  * @param {Uint8Array} waczBytes       Raw WACZ ZIP file bytes
  * @param {Uint8Array} publicKeyBytes  Trusted 32-byte Ed25519 public key
@@ -186,6 +254,8 @@ function checkRecordFiles(resources, record, files, withoutFiles) {
  *   },
  *   record?: object  In place of capture for a file record: the same signature
  *                    fields, and id, tool, statement, files, unlistedFiles
+ *   report?: object  In place of capture for a case report: the same signature
+ *                    fields, and name, counts, captures, unlistedFiles
  * }>}
  */
 export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
@@ -274,6 +344,8 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   let artifactPass = true;
   const resources = datapackage?.resources;
   const record = readFileRecord(datapackage, files);
+  const report = readCaseReport(datapackage, files);
+  const unlisted = findUnlisted(resources, files);
   if (record) {
     checks.push(checkRecordFiles(resources, record, files, withoutFiles));
   } else if (!Array.isArray(resources) || resources.length === 0) {
@@ -295,7 +367,9 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
       }
     }
     if (artifactPass) {
-      checks.push({ name: 'artifactHashes', status: 'pass' });
+      checks.push(unlisted.length === 0
+        ? { name: 'artifactHashes', status: 'pass' }
+        : { name: 'artifactHashes', status: 'fail', detail: unlistedText(unlisted) });
     }
   }
 
@@ -350,7 +424,7 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
     const tsEntry = sigs.find(s => s.type === 'rfc3161');
 
     if (!tsEntry) {
-      checks.push({ name: 'timestamp', status: 'skip', detail: `No independent timestamp was obtained for this ${record ? 'record' : 'capture'}` });
+      checks.push({ name: 'timestamp', status: 'skip', detail: `No independent timestamp was obtained for this ${record ? 'record' : report ? 'report' : 'capture'}` });
     } else {
       tsToken = tsEntry.token ?? null;
       try {
@@ -437,9 +511,9 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
       publicKey:  selfSig?.publicKey ?? null,   // informational only -- NOT used for verification
       // From datapackage.json: the signature does not cover signedData.created
       signedAt:   printable(datapackage?.created) ?? signedData.created ?? null,
-      unlistedFiles: countUnlisted(resources, files),
+      unlistedFiles: unlisted.length,
     };
-    const subject = record ? { ...signed, ...record } : {
+    const subject = record || report ? { ...signed, ...(record ?? report) } : {
       ...signed,
       // The captured page, from datapackage.json: covered by the bundle hash
       url:        typeof datapackage.mainPageUrl === 'string' ? datapackage.mainPageUrl : null,
@@ -456,7 +530,7 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
     if (qualifiedTimestampData) {
       subject.qualifiedTimestamp = qualifiedTimestampData;
     }
-    result[record ? 'record' : 'capture'] = subject;
+    result[record ? 'record' : report ? 'report' : 'capture'] = subject;
   }
 
   return result;

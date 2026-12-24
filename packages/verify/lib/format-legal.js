@@ -11,7 +11,8 @@
  */ // tva
 
 import {
-  checkLabel, captureQualityNotes, browserLocationText, recordAppText, recordVerdict, unlistedFilesNote,
+  checkLabel, captureQualityNotes, browserLocationText, recordAppText, recordVerdict, reportCountsText, reportVerdict,
+  unlistedFilesNote,
 } from './format.js';
 
 // ---------------------------------------------------------------------------
@@ -33,7 +34,8 @@ const EXPLANATIONS = {
     pass: 'All files within the archive match their recorded hashes. No ' +
       'file has been added, removed, or modified since the archive was created.',
     fail: 'One or more files within the archive do not match their recorded ' +
-      'hashes. The archive contents may have been modified after creation.',
+      'hashes, or the archive holds a file its manifest does not list. The ' +
+      'archive contents may have been modified after creation.',
     skip: 'File integrity verification was not applicable for this archive.',
     significance: 'Establishes that the individual captured resources ' +
       '(HTML pages, images, scripts) are identical to those recorded at ' +
@@ -181,6 +183,71 @@ const RECORD_EXPLANATIONS = {
   timestampChain: EXPLANATIONS.timestampChain,
 };
 
+// The same checks on the report of a case: a PDF and lists that WRL made and signed.
+const REPORT_EXPLANATIONS = {
+  artifactHashes: {
+    what: 'The SHA-256 hash (a cryptographic fingerprint standardized by NIST ' +
+      'in FIPS 180-4) of each file of the report was computed again and ' +
+      'compared with the hash in the signed manifest. The files are the PDF, ' +
+      'the list of captures and, when they were included, the notes.',
+    pass: 'All files of the report match their recorded hashes. No file has ' +
+      'been added, removed, or changed since WRL signed the report.',
+    fail: 'One or more files of the report do not match their recorded hashes, ' +
+      'or the ZIP holds a file the signed manifest does not list.',
+    skip: 'File integrity verification was not applicable.',
+    significance: 'Establishes that the PDF and the lists are the ones WRL ' +
+      'made. It does not check the bundles of the listed captures, which are ' +
+      'separate files.',
+  },
+  bundleHash: {
+    what: 'The manifest of the report (a JSON document listing the hash and ' +
+      'size of each file) was re-serialized using canonical JSON encoding, ' +
+      'and its SHA-256 hash was compared to the hash recorded in the signed ' +
+      'digest.',
+    pass: 'The manifest hash matches. The list of files and hashes has not ' +
+      'been altered.',
+    fail: 'The manifest hash does not match. The report may have been ' +
+      'modified after signing.',
+    skip: 'Bundle integrity verification was not applicable.',
+    significance: 'Establishes that the manifest is identical to what was ' +
+      'originally signed.',
+  },
+  signature: {
+    ...EXPLANATIONS.signature,
+    what: 'The digital signature on the report was verified using Ed25519 ' +
+      '(an elliptic-curve signature algorithm standardized in RFC 8032). ' +
+      'The signature covers the bundle hash, binding the files of the report ' +
+      'to the signing key.',
+    pass: 'The digital signature is valid. The report was signed by the ' +
+      'holder of the corresponding private key and has not been modified.',
+    fail: 'The digital signature is invalid. Either the report has been ' +
+      'modified after signing, or the wrong verification key was used.',
+    significance: 'Establishes that a specific party (identified by their ' +
+      'signing key) made the report from its records.',
+  },
+  timestamp: {
+    what: 'An independent timestamp was obtained from a Time Stamping ' +
+      'Authority (TSA) when the report was made, using the RFC 3161 ' +
+      'protocol. The TSA signed a timestamp token containing the bundle hash ' +
+      'and the current time.',
+    pass: 'The RFC 3161 timestamp is valid. The bundle hash embedded in the ' +
+      'timestamp token matches the report, confirming the report existed at ' +
+      'the recorded time.',
+    fail: 'The RFC 3161 timestamp verification failed. The timestamp may be ' +
+      'corrupt or may not correspond to this report.',
+    skip: 'This report has no independent timestamp.',
+    significance: 'Provides independent, third-party evidence of the date ' +
+      'and time at which the report existed in its current form. The ' +
+      'timestamps of a listed capture are in its bundle.',
+  },
+  qualifiedTimestamp: {
+    ...EXPLANATIONS.qualifiedTimestamp,
+    pass: 'The qualified timestamp is valid. The bundle hash embedded in ' +
+      'the timestamp token matches the report.',
+  },
+  timestampChain: EXPLANATIONS.timestampChain,
+};
+
 const TRUST_MODELS = {
   embedded:
     'TRUST LEVEL: SELF-ASSERTED (LIMITED)\n\n' +
@@ -203,7 +270,7 @@ const TRUST_MODELS = {
     'this key belongs to the expected signing party.',
 };
 
-// Words that differ between a web resource capture and a file record
+// Words that differ between a web resource capture, a file record and a case report
 const CAPTURE_TERMS = {
   title: 'WEB RESOURCE CAPTURE',
   noun: 'capture',
@@ -247,8 +314,30 @@ const RECORD_TERMS = {
     'verify the origin, accuracy, legality, or completeness of the files.',
 };
 
+const REPORT_TERMS = {
+  title: 'CASE REPORT',
+  noun: 'report',
+  container: 'report',
+  explanations: REPORT_EXPLANATIONS,
+  embeddedTrust: TRUST_MODELS.embedded.replaceAll('archive', 'report'),
+  operator: 'the operator',
+  timeLabel: 'Report time: ',
+  timeSource: 'stated by WRL',
+  subject:
+    'A case report is a ZIP with a PDF and a list of web resource captures ' +
+    'that an account holder put into one case. WRL made it from its records, ' +
+    'signed it and had it timestamped by an independent authority. The name ' +
+    'of the case and the notes are the words of the account holder. The ' +
+    'report lists the hash of the bundle of each capture. The bundles hold ' +
+    'the captured pages and are separate files.',
+  limitation: 'This tool verifies cryptographic integrity only. It does not ' +
+    'verify the accuracy, legality, or completeness of the captured pages or ' +
+    'of the notes, or whether the case holds everything it should.',
+};
+
 function termsOf(result) {
-  return result.record ? RECORD_TERMS : CAPTURE_TERMS;
+  if (result.record) return RECORD_TERMS;
+  return result.report ? REPORT_TERMS : CAPTURE_TERMS;
 }
 
 const LEGAL_DISCLAIMER =
@@ -332,7 +421,7 @@ export function formatLegal(result, opts = {}) {
   const out = [];
   const version = opts.version ?? '0.0.0';
   const verifiedAt = new Date().toISOString();
-  const { record } = result;
+  const { record, report } = result;
   const terms = termsOf(result);
 
   // Header
@@ -376,6 +465,8 @@ export function formatLegal(result, opts = {}) {
 
   if (record) {
     out.push(wrap(`Result: ${recordVerdict(reportedChecks, record)}`));
+  } else if (report) {
+    out.push(wrap(`Result: ${reportVerdict(reportedChecks, report)}`));
   } else if (failed.length === 0) {
     out.push(wrap(
       `Result: All ${applicable.length} cryptographic checks passed. ` +
@@ -391,6 +482,9 @@ export function formatLegal(result, opts = {}) {
   if (record) {
     out.push(`App:       ${recordAppText(record)}`);
   }
+  if (report) {
+    out.push(`Case:      ${report.name ?? 'unknown'}`);
+  }
   if (result.capture?.url) {
     out.push(`Page:      ${result.capture.url}`);
   }
@@ -405,10 +499,14 @@ export function formatLegal(result, opts = {}) {
   out.push(wrap(terms.subject));
   out.push('');
 
-  const capture = record ?? result.capture ?? {};
+  const capture = record ?? report ?? result.capture ?? {};
   if (record) {
     out.push(`App:           ${recordAppText(record)}`);
     out.push(`Record ID:     ${record.id ?? 'unknown'}`);
+  }
+  if (report) {
+    out.push(`Case:          ${report.name ?? 'unknown'}`);
+    out.push(`Captures:      ${reportCountsText(report.counts)}`);
   }
   if (capture.url) {
     out.push(`Captured page: ${capture.url}`);
@@ -444,6 +542,17 @@ export function formatLegal(result, opts = {}) {
       out.push(wrap(`"${record.statement}"`));
       out.push('');
     }
+  }
+
+  if (report && report.captures.length > 0) {
+    out.push('Bundles of the captures listed in the report:');
+    for (const { itemNo, url, bundleHash, status, detail } of report.captures) {
+      out.push(`  ${itemNo ?? '?'}  ${url ?? 'unknown'}`);
+      out.push(bundleHash
+        ? `     ${bundleHash}  ${status ?? 'not checked'}${detail ? `: ${detail}` : ''}`
+        : '     WRL has no bundle of this capture');
+    }
+    out.push('');
   }
 
   const unlisted = unlistedFilesNote(result);
@@ -663,6 +772,9 @@ export function formatLegal(result, opts = {}) {
   if (record?.files.some(f => !f.supplied)) {
     cmd += ' --without-files';
   }
+  if (report?.captures[0]?.status) {
+    cmd += " --captures '<folder>'";
+  }
   cmd += ' --legal';
   out.push(cmd);
   out.push('');
@@ -752,9 +864,9 @@ export function formatLegal(result, opts = {}) {
 export function formatLegalJson(result, opts = {}) {
   const version = opts.version ?? '0.0.0';
   const verifiedAt = new Date().toISOString();
-  const { record } = result;
+  const { record, report } = result;
   const terms = termsOf(result);
-  const capture = record ?? result.capture ?? {};
+  const capture = record ?? report ?? result.capture ?? {};
   const kr = result.keyResolution ?? {};
   const checks = result.checks ?? [];
 
@@ -764,6 +876,8 @@ export function formatLegalJson(result, opts = {}) {
   let summaryStatement;
   if (record) {
     summaryStatement = recordVerdict(checks, record);
+  } else if (report) {
+    summaryStatement = reportVerdict(checks, report);
   } else if (failed.length === 0) {
     summaryStatement =
       `All ${applicable.length} cryptographic checks passed. ` +
@@ -845,7 +959,9 @@ export function formatLegalJson(result, opts = {}) {
       source: result.source ?? null,
       ...(record
         ? { recordedAt: record.signedAt ?? null }
-        : { capturedUrl: capture.url ?? null, captureDate: capture.signedAt ?? null }),
+        : report
+          ? { reportedAt: report.signedAt ?? null }
+          : { capturedUrl: capture.url ?? null, captureDate: capture.signedAt ?? null }),
     },
     checks: enrichedChecks,
     [terms.noun]: {
@@ -862,13 +978,15 @@ export function formatLegalJson(result, opts = {}) {
             statement: record.statement,
             files: record.files,
           }
-        : {
-            url: capture.url ?? null,
-            finalUrl: capture.finalUrl ?? null,
-            capturedAt: capture.capturedAt ?? null,
-            quality: capture.quality ?? null,
-            browserLocation: capture.browserLocation ?? null,
-          }),
+        : report
+          ? { name: report.name, counts: report.counts, captures: report.captures }
+          : {
+              url: capture.url ?? null,
+              finalUrl: capture.finalUrl ?? null,
+              capturedAt: capture.capturedAt ?? null,
+              quality: capture.quality ?? null,
+              browserLocation: capture.browserLocation ?? null,
+            }),
     },
     timestamps,
     keyResolution: {

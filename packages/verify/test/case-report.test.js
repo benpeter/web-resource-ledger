@@ -10,6 +10,7 @@
 import { describe, it, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { verifyWacz } from '../lib/verify.js';
 import { formatHuman } from '../lib/format.js';
 import { parseArgs } from '../lib/cli.js';
+import { checkBundles } from '../lib/case-bundles.js';
 import { buildTestCaseReport, buildTestRecord, buildTestWaczV2, buildValidToken, generateKeyPair } from './helpers/build-wacz.js';
 
 const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'wrl-verify.js');
@@ -208,6 +210,24 @@ describe('--captures', () => {
     const { status, flat } = runCli((await report([item(1)])).zipBytes, '--captures', folder);
     assert.strictEqual(status, 1);
     assert.ok(flat.includes('1 FAIL https://example.com/1 Ed25519 signature verification failed'));
+  });
+
+  it('looks up the key of each bundle, because WRL can have changed its key', async () => {
+    const old = await generateKeyPair();
+    const oldId = createHash('sha256').update(old.publicKeyBytes).digest('hex').slice(0, 8);
+    const early = await buildTestWaczV2(old.privateKey, old.publicKeyBytes, { mainPageUrl: 'https://example.com/early', keyId: oldId });
+    put('early.wacz', early.waczBytes);
+    put('1.wacz', bundles[1].waczBytes);
+    const original = globalThis.fetch;
+    globalThis.fetch = async () => new Response(JSON.stringify({ keys: [
+      { keyId: oldId, publicKey: old.publicKeyBase64 }, { keyId: 'aaaabbbb', publicKey: pubBase64 },
+    ] }));
+    try {
+      const checked = await checkBundles({ captures: [item(1), item(2, { bundleHash: early.bundleHash })] }, folder, { origin: 'https://wrl.example' }, {});
+      assert.deepStrictEqual(checked.map(({ status, detail }) => [status, detail]), [['pass', null], ['pass', null]]);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   it('skips a capture WRL has no bundle of', async () => {
