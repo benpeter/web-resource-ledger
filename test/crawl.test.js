@@ -840,6 +840,22 @@ describe('the quota', () => {
     expect((await get(id)).endReason).toBe('time_limit');
   });
 
+  it('says when a second wait ends: 14 days after the start at the latest', async () => {
+    website('example.com', { '/': links(...page) });
+    await useCaptures('default', 199);
+    const id = await start({ url: `${HOST}/` });
+    await run(0, 1);
+    const used = (count) => env.DB.prepare("UPDATE usage_counters SET capture_count = ? WHERE tenant_id = 'default'").bind(count).run();
+    await used(100);
+    await tick(6 * 24 * 60);
+    await consume();
+    await used(200);
+    await tick(8 * 24 * 60);
+    const again = await get(id);
+    expect(again.status).toBe('waiting');
+    expect(Date.parse(again.waitingUntil) - Date.parse(again.createdAt)).toBe(14 * DAY);
+  });
+
   it('ends a crawl when the account may not capture any more', async () => {
     website('example.com', { '/': links(...page) });
     const id = await start({ url: `${HOST}/` });
