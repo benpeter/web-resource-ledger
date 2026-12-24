@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
 - Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
 - The pages CSV of a site has a `latest_http_status` column, so error answers show in the file.
 - `GET /v1/sites/{host}` gives `capturedPages`, the pages with a complete capture. MCP `list_site_pages` adds a sitemap line with the counts of the last check and says "1 needs attention".
@@ -23,12 +24,16 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- A run of a schedule starts up to 10 captures a minute, and at most 10 a minute on one host, so a long list is spread over some minutes. The next run starts only when all pages of the run before have been started.
+- A run that doesn't fit into the monthly quota captures the first URLs of its list and leaves out the rest. It used to be skipped as a whole. Captures in progress count as used, also for site checks.
+- Pausing or deleting a schedule stops the pages of its current run that haven't been started.
 - When the first run of Add a site can't take every page, the form says that the daily check captures the other pages, up to 100 per check.
 - The site tree shows a folder with only one page under it as that page, and sorts numbers in paths by value (`/page2` before `/page10`).
 - The dashboard's list and sitemap import under Captures points site owners to Sites, which keeps a site's record current.
 
 ### Fixed
 
+- A capture ends as failed, with the reason, when its host no longer resolves or resolves to a private address. It used to stay pending for a day.
 - The page of a site the account has no captures of no longer shows Settings, the pages CSV, the filters and the search, and offers **Set up this site**.
 - Add a site offers the www name (**Use www.example.com**) when the sitemap of a bare host such as `example.com` can't be read.
 - The page history's answer for a date gives both captures their `httpStatus`, and MCP `get_page_history` names a capture of an error answer (`error answer HTTP 429`), as the dashboard does.

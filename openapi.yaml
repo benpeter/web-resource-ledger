@@ -2556,7 +2556,16 @@ components:
             the schedule has not run yet.
         lastCaptureStatus:
           type: ['string', 'null']
-          description: Status of the most recent capture. Null when the schedule has not run yet.
+          description: >
+            Status of the most recent capture: pending, complete or failed. It is
+            skipped when no page of the last run could be captured because the
+            monthly quota was used up, and blocked when all of its URLs are listed
+            as unsafe. Null when the schedule has not run yet.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ScheduleRun'
+            - type: 'null'
+          description: The newest run with its pages. Null when the schedule has not run yet, and for runs that ended more than 30 days ago.
         changeSummary:
           oneOf:
             - $ref: '#/components/schemas/ChangeSummary'
@@ -2573,6 +2582,74 @@ components:
           type: ['string', 'null']
           format: date-time
           description: ISO 8601 timestamp of the last change to the schedule (edit, pause, resume or run). Null for a schedule that was never changed.
+
+    ScheduleRun:
+      type: object
+      description: >
+        One run of a schedule. WRL starts at most 10 captures a minute for an
+        account and at most 10 a minute on one host, so a long list is captured over
+        several minutes. The next run starts only when all pages of this one
+        have been started.
+      required: [crawlId, status, startedAt, finishedAt, counts, changed, skippedStarts]
+      properties:
+        crawlId:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+          description: ID of the run.
+          example: 'crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
+        status:
+          type: string
+          enum: [running, complete, cancelled, stopped]
+          description: >
+            running while pages wait or are being captured. complete when all pages
+            have been tried. cancelled when the schedule was paused before all pages
+            were started. stopped when WRL left pages out because the quota was
+            used up, the account can't capture, or the run took 7 days.
+        startedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp of the start of the run.
+        finishedAt:
+          type: ['string', 'null']
+          format: date-time
+          description: ISO 8601 timestamp when the last page was done. Null while the run is going.
+        counts:
+          type: object
+          description: The pages of the run by state.
+          required: [found, queued, capturing, captured, failed, leftOut]
+          properties:
+            found:
+              type: integer
+              description: All pages of the run, the sum of the other counts.
+            queued:
+              type: integer
+              description: Pages that wait to be started.
+            capturing:
+              type: integer
+              description: Pages being captured.
+            captured:
+              type: integer
+              description: Pages with a complete capture.
+            failed:
+              type: integer
+              description: Pages whose capture failed.
+            leftOut:
+              type: integer
+              description: Pages that were not captured, for example because the monthly quota was used up.
+        changed:
+          type: integer
+          description: Captures of this run whose page text differs from the previous capture of the same URL.
+        skippedStarts:
+          type: integer
+          description: How often the schedule was due while pages of this run were still waiting to be started. Those starts are not made up for.
+      example:
+        crawlId: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        status: running
+        startedAt: '2026-12-26T09:00:00.000Z'
+        finishedAt: null
+        counts: {found: 40, queued: 20, capturing: 8, captured: 11, failed: 1, leftOut: 0}
+        changed: 2
+        skippedStarts: 0
 
     ScheduleCreate:
       type: object
@@ -7953,6 +8030,14 @@ paths:
                         lastRunAt: '2026-03-23T10:00:00.000Z'
                         lastCaptureId: 'cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7'
                         lastCaptureStatus: 'complete'
+                        lastRun:
+                          crawlId: 'crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
+                          status: complete
+                          startedAt: '2026-03-23T10:00:00.000Z'
+                          finishedAt: '2026-03-23T10:01:00.000Z'
+                          counts: {found: 1, queued: 0, capturing: 0, captured: 1, failed: 0, leftOut: 0}
+                          changed: 0
+                          skippedStarts: 0
                         createdAt: '2026-03-15T08:30:00.000Z'
                     limit: 10
         '401':
@@ -8028,7 +8113,8 @@ paths:
         addresses, at most hourly). `url` makes the schedule capture that one
         page; `urls` replaces the list. Resuming a paused schedule, or changing its cron, sets
         `nextRunAt` to the next matching time from now, so missed runs are not
-        caught up. Changing the URL starts change detection afresh: the next
+        caught up. Pausing also stops the run that is going: captures in progress
+        finish, and pages that have not been started are left out. Changing the URL starts change detection afresh: the next
         capture is compared only with earlier captures of the new URL.
       tags: [schedules]
       security:
@@ -8132,9 +8218,9 @@ paths:
       operationId: deleteSchedule
       summary: Delete a schedule
       description: >
-        Permanently deletes the schedule. Any capture currently in progress from
-        the schedule's last run is not affected. The schedule will not trigger any
-        further captures after deletion.
+        Permanently deletes the schedule. Captures in progress finish, and pages of
+        the current run that have not been started are left out. The captures made
+        so far stay.
       tags: [schedules]
       security:
         - bearerAuth: []
