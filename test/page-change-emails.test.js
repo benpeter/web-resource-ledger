@@ -379,7 +379,8 @@ describe('a run of a schedule that crawls (phase 0312)', () => {
   it('lists a page that answers 404 now once, as gone', async () => {
     await capture(day('08:00'), 'one', { url: page('/old') });
     await crawled(RUN, day('09:00'), day('09:12'), [['/old', 'gone', 404], ['/lost', 'gone']]);
-    await change(day('09:05'), 'nope', { url: page('/old'), status: 404, crawlId: RUN, scheduleId: TEST_SCHEDULE_ID });
+    const id = await change(day('09:05'), 'nope', { url: page('/old'), status: 404, crawlId: RUN, scheduleId: TEST_SCHEDULE_ID });
+    await env.DB.prepare('UPDATE crawl_pages SET capture_id = ? WHERE url = ?').bind(id, page('/old')).run();
     await tick('09:12');
     expect(sent.map((m) => m.subject)).toEqual(['Competitor pricing: 2 pages gone']);
     expect(sent[0].text).toContain('Gone:\n  https://example.com/old (answers HTTP 404)\n  https://example.com/lost (no link leads to it any more)\n');

@@ -2154,6 +2154,12 @@ export async function deleteSessionsForUser(db, githubId) {
 const choiceFromRow = (value) => (value === null || value === undefined ? null : value === 1);
 const choiceToRow = (choice) => (choice === null || choice === undefined ? null : choice ? 1 : 0);
 
+/** What a run of a schedule found compared with the run before (crawl-compare.js), or null when there was none. */
+export function readComparison(text) {
+  const { at: _, ...compared } = JSON.parse(text ?? '{}');
+  return compared.previousCrawlId ? compared : null;
+}
+
 const URL_COUNT = 'json_array_length(s.urls) AS url_count'; // NULL for a single URL
 const LISTED_URLS = 100;
 
@@ -2177,6 +2183,7 @@ function rowToSchedule(row) {
     cron: row.cron,
     paused: Boolean(row.paused),
     qualifiedTimestamp: choiceFromRow(row.qualified_timestamp),
+    crawl: row.crawl ? JSON.parse(row.crawl) : null,
     nextRunAt: row.next_run_at,
     lastRunAt: row.last_run_at ?? null,
     lastCaptureId: row.last_capture_id ?? null,
@@ -2218,16 +2225,19 @@ async function withLastRuns(db, schedules) {
     const run = bySchedule.get(schedule.id);
     if (!run) continue;
     const { queued = 0, capturing = 0, captured = 0, failed = 0, left_out: leftOut = 0 } = going.get(run.id) ?? {};
+    // The reasons of a crawl are in the crawl
+    const { reasons: _, ...counts } = JSON.parse(run.counts ?? '{}');
     schedule.lastRun = {
       crawlId: run.id,
       status: run.status,
       startedAt: run.created_at,
       finishedAt: run.finished_at ?? null,
       counts: run.counts
-        ? JSON.parse(run.counts)
+        ? counts
         : { found: queued + capturing + captured + failed + leftOut, queued, capturing, captured, failed, leftOut },
       endReason: run.end_reason ?? null,
       changed: run.changed,
+      compared: readComparison(run.compared),
       skippedStarts: run.skipped_starts,
     };
   }
@@ -2237,6 +2247,8 @@ async function withLastRuns(db, schedules) {
 // The newest run of a schedule. Only this one can have pages that wait to be started.
 const NEWEST_RUN = '(SELECT id FROM crawls WHERE schedule_id = ? ORDER BY created_at DESC LIMIT 1)';
 const PAGES_WAIT = "EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')";
+// Without a page that waits, a list is done. A crawl can still find pages until it ends.
+const STILL_STARTS = `(${PAGES_WAIT} OR (scope <> 'list' AND finished_at IS NULL AND end_reason IS NULL))`;
 
 /**
  * Statements that cancel the run of a schedule: pages that wait are left out,
@@ -2244,7 +2256,7 @@ const PAGES_WAIT = "EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawl
  */
 function cancelRunStatements(db, scheduleId) {
   return [
-    db.prepare(`UPDATE crawls SET end_reason = 'cancelled' WHERE id = ${NEWEST_RUN} AND ${PAGES_WAIT}`).bind(scheduleId),
+    db.prepare(`UPDATE crawls SET end_reason = 'cancelled' WHERE id = ${NEWEST_RUN} AND ${STILL_STARTS}`).bind(scheduleId),
     db.prepare(
       `UPDATE crawl_pages SET state = 'left_out', reason = 'cancelled' WHERE state = 'queued' AND crawl_id = ${NEWEST_RUN}`,
     ).bind(scheduleId),
@@ -2265,15 +2277,16 @@ function cancelRunStatements(db, scheduleId) {
  * @param {string[]|null} [urls]  All URLs of a watch list (url is the first);
  *                               null or one entry for a single-URL schedule
  * @param {boolean|null} [qualifiedTimestamp]  null follows the account setting
+ * @param {object|null} [crawl]  The crawl that starts at the URLs (crawl-settings.js); null captures them only
  * @returns {Promise<object>}  The created schedule record
  */
-export async function createSchedule(db, id, tenantId, url, name, cron, nextRunAt, urls = null, qualifiedTimestamp = null) {
+export async function createSchedule(db, id, tenantId, url, name, cron, nextRunAt, urls = null, qualifiedTimestamp = null, crawl = null) {
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      `INSERT INTO schedules (id, tenant_id, url, urls, name, cron, next_run_at, qualified_timestamp)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, tenantId, url, urls && urls.length > 1 ? JSON.stringify(urls) : null, name, cron, nextRunAt, choiceToRow(qualifiedTimestamp)),
+      `INSERT INTO schedules (id, tenant_id, url, urls, name, cron, next_run_at, qualified_timestamp, crawl)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, tenantId, url, urls && urls.length > 1 ? JSON.stringify(urls) : null, name, cron, nextRunAt, choiceToRow(qualifiedTimestamp), crawl && JSON.stringify(crawl)),
   ]);
 
   const row = await db.prepare(`SELECT *, ${URL_COUNT} FROM schedules s WHERE id = ?`).bind(id).first();
@@ -2307,7 +2320,7 @@ export async function getSchedule(db, id, tenantId) {
  */
 export async function listSchedules(db, tenantId) {
   const rows = await db.prepare(
-    `SELECT s.id, s.tenant_id, s.url, s.name, s.cron, s.paused, s.qualified_timestamp, s.next_run_at, s.last_run_at,
+    `SELECT s.id, s.tenant_id, s.url, s.name, s.cron, s.paused, s.qualified_timestamp, s.crawl, s.next_run_at, s.last_run_at,
             s.last_capture_id, s.last_capture_status, s.created_at, s.updated_at, c.change_summary, ${URL_COUNT},
             IIF(json_array_length(s.urls) > ${LISTED_URLS},
                 (SELECT json_group_array(value) FROM (SELECT value FROM json_each(s.urls) LIMIT ${LISTED_URLS})),
@@ -2355,7 +2368,8 @@ export async function deleteSchedule(db, id, tenantId) {
 
 /**
  * The statements that delete the change notifications of a schedule, a site or a page
- * (src/change-watches.js), with the changes that were reported for them.
+ * (src/change-watches.js), with the changes that were reported for them. What waits for
+ * an email of a schedule, the new and gone pages of its runs, is not sent any more.
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -2369,12 +2383,16 @@ export function deleteWatchStatements(db, tenantId, scope, target) {
       'DELETE FROM change_events WHERE watch_id = (SELECT id FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?)',
     ).bind(tenantId, scope, target),
     db.prepare('DELETE FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?').bind(tenantId, scope, target),
+    ...(scope === 'schedule' ? [db.prepare(
+      `UPDATE crawls SET pages_notified_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE tenant_id = ? AND schedule_id = ? AND compared IS NOT NULL AND pages_notified_at IS NULL`,
+    ).bind(tenantId, target)] : []),
   ];
 }
 
 /**
- * Update a schedule's name, url, urls, cron, paused flag, qualified timestamp choice
- * and/or next run time, scoped to tenantId (IDOR protection). Only the fields present
+ * Update a schedule's name, url, urls, cron, paused flag, qualified timestamp choice,
+ * crawl and/or next run time, scoped to tenantId (IDOR protection). Only the fields present
  * in `fields` change. Pausing also cancels the run that is going: with a long list,
  * pages could go on starting for hours.
  * Returns the updated record, or null if not found or wrong tenant.
@@ -2382,11 +2400,11 @@ export function deleteWatchStatements(db, tenantId, scope, target) {
  * @param {D1Database} db
  * @param {string} id
  * @param {string} tenantId
- * @param {{ name?: string, url?: string, urls?: string[]|null, cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, nextRunAt?: string }} fields
+ * @param {{ name?: string, url?: string, urls?: string[]|null, cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, crawl?: object|null, nextRunAt?: string }} fields
  * @returns {Promise<object|null>}
  */
 export async function updateSchedule(db, id, tenantId, fields) {
-  const columns = { name: 'name', url: 'url', urls: 'urls', cron: 'cron', paused: 'paused', qualifiedTimestamp: 'qualified_timestamp', nextRunAt: 'next_run_at' };
+  const columns = { name: 'name', url: 'url', urls: 'urls', cron: 'cron', paused: 'paused', qualifiedTimestamp: 'qualified_timestamp', crawl: 'crawl', nextRunAt: 'next_run_at' };
   const sets = [];
   const params = [];
   for (const [key, column] of Object.entries(columns)) {
@@ -2394,6 +2412,7 @@ export async function updateSchedule(db, id, tenantId, fields) {
     sets.push(`${column} = ?`);
     if (key === 'paused') params.push(fields[key] ? 1 : 0);
     else if (key === 'qualifiedTimestamp') params.push(choiceToRow(fields[key]));
+    else if (key === 'crawl') params.push(fields.crawl && JSON.stringify(fields.crawl));
     else if (key === 'urls') params.push(fields.urls && fields.urls.length > 1 ? JSON.stringify(fields.urls) : null);
     else params.push(fields[key]);
   }
@@ -2433,11 +2452,11 @@ export async function countSchedules(db, tenantId) {
  * @param {D1Database} db
  * @param {string} asOf  ISO 8601 timestamp (e.g. new Date().toISOString())
  * @param {number} [limit]
- * @returns {Promise<{ id: string, tenant_id: string, url: string, cron: string, nextRunAt: string, qualifiedTimestamp: boolean|null }[]>}
+ * @returns {Promise<{ id: string, tenant_id: string, url: string, name: string, cron: string, nextRunAt: string, qualifiedTimestamp: boolean|null, crawl: object|null }[]>}
  */
 export async function getDueSchedules(db, asOf, limit = 500) {
   const rows = await db.prepare(
-    `SELECT id, tenant_id, url, cron, next_run_at, qualified_timestamp FROM schedules
+    `SELECT id, tenant_id, url, name, cron, next_run_at, qualified_timestamp, crawl FROM schedules
      WHERE paused = 0 AND next_run_at <= ?
      ORDER BY ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY next_run_at, id), next_run_at, id LIMIT ?`,
   ).bind(asOf, limit).all();
@@ -2445,9 +2464,11 @@ export async function getDueSchedules(db, asOf, limit = 500) {
     id: row.id,
     tenant_id: row.tenant_id,
     url: row.url,
+    name: row.name,
     cron: row.cron,
     nextRunAt: row.next_run_at,
     qualifiedTimestamp: choiceFromRow(row.qualified_timestamp),
+    crawl: row.crawl ? JSON.parse(row.crawl) : null,
   }));
 }
 
@@ -2484,15 +2505,15 @@ export async function claimDueSchedule(db, schedule, nextRunAt) {
 
 /**
  * Count a skipped start on the run of a schedule that still has pages waiting to
- * be started.
+ * be started, or that crawls and has not ended.
  *
  * @param {D1Database} db
  * @param {string} id  Schedule ID
- * @returns {Promise<boolean>}  false when no page waits, so the next run may start
+ * @returns {Promise<boolean>}  false when the next run may start
  */
 export async function skipStartIfWaiting(db, id) {
   const result = await db.prepare(
-    `UPDATE crawls SET skipped_starts = skipped_starts + 1 WHERE id = ${NEWEST_RUN} AND ${PAGES_WAIT}`,
+    `UPDATE crawls SET skipped_starts = skipped_starts + 1 WHERE id = ${NEWEST_RUN} AND (${PAGES_WAIT} OR (scope <> 'list' AND finished_at IS NULL))`,
   ).bind(id).run();
   return result.meta.changes > 0;
 }

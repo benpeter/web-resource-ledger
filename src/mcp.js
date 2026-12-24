@@ -9,7 +9,8 @@
  *   set_change_notifications, get_certificate,
  *   list_sites, list_site_pages, check_site, get_page_history, list_site_changes,
  *   create_file_record, get_file_record,
- *   create_case, list_cases, get_case, add_to_case
+ *   create_case, list_cases, get_case, add_to_case,
+ *   start_crawl, get_crawl, list_crawls, cancel_crawl
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
  * All tool handlers call existing business logic directly -- no HTTP self-calls.
@@ -36,12 +37,16 @@ import {
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
-  getFileRecord, getCase, listCases, listCaseItems,
+  getFileRecord, getCase, listCases, listCaseItems, SCHEDULE_ID_RE,
 } from './db.js';
 import { createFileRecord, publicRecord, MAX_NOTE_LENGTH, MAX_RECORD_FILES, RECORD_NOT_FOUND, RECORD_TOOLS } from './records.js';
-import { estimateUpdate, updateChangeNotifications, validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { checkCrawlUpdate, checkScheduleCrawl, estimateUpdate, updateChangeNotifications, validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { prepareCrawl, startCrawl, stopCrawl, listCrawls, readBefore } from './crawl-routes.js';
+import { describeCrawls, getCrawlRow, listCrawlPages, PAGE_CHANGES, PAGE_STATES } from './crawl-store.js';
+import { parseScheduleCrawl, DEFAULT_CRAWL_PAGES, MAX_CRAWL_PAGES } from './crawl-settings.js';
+import { PAGE_REASON_TEXT } from './crawl-reasons.js';
 import { emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
-import { estimateSchedule } from './estimate.js';
+import { estimateSchedule, durationText } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
 import { log } from './log.js';
@@ -71,6 +76,8 @@ import {
 // 5 ms; the 120,000 that fit into the body cost over 100 MB (phase 0288).
 const MAX_TOOL_INPUT_ELEMENTS = 5000;
 const MAX_REQUEST_BODY_BYTES = 256 * 1024;
+
+const CRAWL_ID_RE = /^crl_[a-f0-9]{32}$/;
 
 // MCP methods that show what WRL offers. MCP directories call them without a
 // key, so they answer without one; tools/call still needs a key. server/discover
@@ -254,26 +261,25 @@ const maxCostParam = z.number().optional().describe('The highest cost in euros a
 
 // A person sees the cost of a schedule in the form. An agent has to pass it on: the
 // tool refuses until max_cost_eur covers it. null when there is nothing to ask.
-function mcpCostRefusal(tool, { cost, captures, hasPaymentMethod }, maxCostEur) {
+function mcpCostRefusal(tool, { cost, captures, atMost, hasPaymentMethod }, maxCostEur) {
   if (!hasPaymentMethod || cost.amount <= 0 || maxCostEur >= cost.amount) return null;
   return {
     isError: true,
     content: [{
       type: 'text',
-      text: `This schedule costs about ${euros(cost.amount)} a month (${count(captures)} captures). Ask the user. Then call ${tool} again with max_cost_eur set to at least ${cost.amount}.`,
+      text: `This schedule costs ${atMost ? 'at most' : 'about'} ${euros(cost.amount)} a month (${atMost ? 'at most ' : ''}${count(captures)} captures). Ask the user. Then call ${tool} again with max_cost_eur set to at least ${cost.amount}.`,
     }],
   };
 }
 
-function scheduleCostText({ cost, captures, hasPaymentMethod, allSchedules, free }) {
-  if (hasPaymentMethod) {
-    return cost.amount > 0
-      ? `about ${euros(cost.amount)} a month (${count(captures)} captures)`
-      : `free (about ${count(captures)} captures a month)`;
+function scheduleCostText({ cost, captures, atMost, hasPaymentMethod, allSchedules, free }) {
+  if (hasPaymentMethod && cost.amount > 0) {
+    return atMost ? `at most ${euros(cost.amount)} a month (at most ${count(captures)} captures)` : `about ${euros(cost.amount)} a month (${count(captures)} captures)`;
   }
-  if (allSchedules.captures <= free.perMonth) return `free (about ${count(captures)} captures a month)`;
-  const needs = allSchedules.captures > captures ? 'your schedules together need' : 'it needs';
-  return `free, but ${needs} about ${count(allSchedules.captures)} captures a month and only ${count(free.perMonth)} are free. Without a payment method it captures nothing more once they are used.`;
+  if (hasPaymentMethod || allSchedules.captures <= free.perMonth) return `free (${atMost ? 'at most' : 'about'} ${count(captures)} captures a month)`;
+  const together = allSchedules.captures > captures;
+  const needs = `${together ? 'your schedules together' : 'it'} ${allSchedules.atMost ? 'can need up to' : `${together ? 'need' : 'needs'} about`}`;
+  return `free, but ${needs} ${count(allSchedules.captures)} captures a month and only ${count(free.perMonth)} are free. Without a payment method it captures nothing more once they are used.`;
 }
 
 const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
@@ -293,12 +299,121 @@ function noEmailLines(watch, blocked, origin) {
   }[blocked]];
 }
 
-function lastRunText({ startedAt, status, endReason, counts }) {
+function lastRunText({ startedAt, status, endReason, counts, compared }) {
   const parts = [`${count(counts.captured)} captured`, `${count(counts.failed)} failed`];
   const waiting = counts.queued + counts.capturing;
   if (waiting > 0) parts.push(`${count(waiting)} waiting`);
   if (counts.leftOut > 0) parts.push(`${count(counts.leftOut)} left out`);
+  if (compared) parts.push(comparedText(compared));
   return `${startedAt}, ${status}${status === 'stopped' ? ` (${endReason})` : ''}: ${parts.join(', ')}`;
+}
+
+// ---------------------------------------------------------------------------
+// Crawls (phase 0312), shared by the crawl tools and the schedule tools
+// ---------------------------------------------------------------------------
+
+const comparedText = ({ newPages, changedPages, gonePages }) => `${count(newPages)} new, ${count(changedPages)} changed, ${count(gonePages)} gone`;
+
+/** The input fields of a crawl that follows links. robots.txt is not one of them: an agent has to follow it. */
+const crawlFields = {
+  path_prefix: z.string().optional().describe('Only follow links to addresses that start with this path, such as /blog/.'),
+  max_depth: z.number().int().optional().describe('How many links deep to go from the start address, 1 or more. Leave out for no limit.'),
+  max_pages: z.number().int().optional().describe(`At most this many pages, 1 to ${count(MAX_CRAWL_PAGES)}. Default ${DEFAULT_CRAWL_PAGES}. Each page counts as one capture.`),
+  sitemap: z.boolean().optional().describe('false: do not use the sitemap of the site. By default WRL captures the pages it lists too.'),
+};
+
+const scheduleCrawlParam = (what) => z.strictObject({
+  scope: z.enum(['host', 'subdomains']).optional().describe('host (default): the pages of the same host. subdomains: also those of its subdomains.'),
+  ...crawlFields,
+}).nullable().optional().describe(`${what} Each run captures all pages it finds, and WRL compares it with the run before: new, changed and gone pages.`);
+
+const API_NAMES = { path_prefix: 'pathPrefix', max_depth: 'maxDepth', max_pages: 'maxPages' };
+
+/** The settings of a crawl as the API takes them, without the fields that were not given. */
+const toApiCrawl = (crawl) => crawl && Object.fromEntries(Object.entries(crawl).filter(([, value]) => value !== undefined).map(([name, value]) => [API_NAMES[name] ?? name, value]));
+
+/** A detail of the API with the names the tool has: "Field 'maxPages' must ..." -> "'max_pages' must ..." */
+const toolDetail = (detail) => Object.entries(API_NAMES).reduce((text, [name, api]) => text.replace(new RegExp(`'(crawl\\.)?${api}'`), `'$1${name}'`), detail).replace(/^Field '/, "'");
+
+/** 'https://example.com/ and 1 more' */
+const startText = (urls, total = urls.length) => `${urls[0].slice(0, 200)}${total > 1 ? ` and ${count(total - 1)} more` : ''}`;
+
+/** 'this host, only below /blog/, at most 3 links deep, at most 40 pages' */
+function crawlScopeText({ scope, startUrls, pathPrefix, maxDepth, maxPages, robots }) {
+  if (scope === 'list') return maxPages === 1 ? 'the page of the list' : `the ${count(maxPages)} pages of the list`;
+  const several = new Set(startUrls.map(hostOf)).size > 1;
+  return [
+    `${several ? 'these hosts' : 'this host'}${scope === 'subdomains' ? ` and ${several ? 'their' : 'its'} subdomains` : ''}`,
+    ...(pathPrefix ? [`only below ${pathPrefix}`] : []),
+    ...(maxDepth ? [`at most ${maxDepth === 1 ? '1 link' : `${count(maxDepth)} links`} deep`] : []),
+    `at most ${maxPages === 1 ? '1 page' : `${count(maxPages)} pages`}`,
+    ...(robots === 'ignore' ? ['robots.txt is ignored'] : []),
+  ].join(', ');
+}
+
+const captureCount = (n) => `${count(n)} capture${n === 1 ? '' : 's'}`;
+
+function crawlCostText({ cost, captures, atMost, hasPaymentMethod, free }) {
+  const most = atMost ? 'at most ' : '';
+  if (cost.amount > 0 && hasPaymentMethod) return `${most}${euros(cost.amount)} (${most}${captureCount(captures)}, ${count(Math.min(captures, free.leftThisMonth))} of them free)`;
+  if (captures <= free.leftThisMonth || hasPaymentMethod) return `free (${most}${captureCount(captures)}, ${count(free.leftThisMonth)} free captures left this month)`;
+  return `free, but only ${count(free.leftThisMonth)} free captures are left this month and the crawl ${atMost ? 'can need' : 'needs'} ${count(captures)}. Without a payment method it waits up to 7 days for new ones, then it ends.`;
+}
+
+/** As mcpCostRefusal(), for a crawl that runs once. */
+function mcpCrawlCostRefusal({ cost, captures, atMost, hasPaymentMethod, free }, maxCostEur) {
+  if (!hasPaymentMethod || cost.amount <= 0 || maxCostEur >= cost.amount) return null;
+  return toolError(`This crawl ${atMost ? 'can cost up to' : 'costs'} ${euros(cost.amount)} (${count(captures)} pages, ${count(Math.min(captures, free.leftThisMonth))} of them free). Ask the user. Then call start_crawl again with max_cost_eur set to at least ${cost.amount}.`);
+}
+
+function crawlStatusText({ status, endReason, estimatedEndAt, waitingUntil }) {
+  if (status === 'running' && estimatedEndAt) return `running, done at about ${estimatedEndAt}`;
+  if (status === 'waiting') return `waiting for new captures, until ${waitingUntil}`;
+  return endReason && !['all_pages_done', 'cancelled'].includes(endReason) ? `${status} (${endReason})` : status;
+}
+
+function crawlCountsText({ captured, failed, leftOut, queued, capturing }) {
+  const parts = [[failed, 'failed'], [leftOut, 'left out'], [queued + capturing, 'waiting']].filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`);
+  return [`${count(captured)} captured`, ...parts].join(', ');
+}
+
+/** A crawl as text, one fact a line. */
+function crawlText(crawl) {
+  const reasons = Object.entries(crawl.leftOutReasons).map(([reason, n]) => `${count(n)} ${PAGE_REASON_TEXT[reason] ?? reason}`);
+  return [
+    `Crawl: ${crawl.name ?? hostOf(crawl.startUrls[0])}`,
+    `ID: ${crawl.id}`,
+    `Status: ${crawlStatusText(crawl)}`,
+    `Start: ${startText(crawl.startUrls, crawl.scope === 'list' ? crawl.maxPages : undefined)}`,
+    `Scope: ${crawlScopeText(crawl)}`,
+    `Pages: ${crawlCountsText(crawl.counts)}`,
+    ...(reasons.length > 0 ? [`Left out: ${reasons.join('; ')}`] : []),
+    ...(crawl.notListed > 0 ? [`Found but not listed: ${count(crawl.notListed)}`] : []),
+    `Started: ${crawl.createdAt}`,
+    ...(crawl.finishedAt ? [`Ended: ${crawl.finishedAt}`] : []),
+    ...(crawl.scheduleId ? [`Schedule: ${crawl.scheduleId}`] : []),
+    ...(crawl.compared ? [`Compared with ${crawl.compared.previousCrawlId} of ${crawl.compared.previousStartedAt}: ${comparedText(crawl.compared)}`] : []),
+    ...(crawl.verifyUrl ? [`Signed list: ${crawl.verifyUrl}`] : []),
+    `Dashboard: ${crawl.dashboardUrl}`,
+  ];
+}
+
+function crawlPageText({ url, httpStatus, captureId, reason, error, finalUrl }) {
+  const facts = [
+    ...(httpStatus ? [`HTTP ${httpStatus}`] : []),
+    ...(finalUrl ? [`redirected to ${finalUrl}`] : []),
+    ...(error ? [error] : reason ? [PAGE_REASON_TEXT[reason] ?? reason] : []),
+    ...(captureId ? [captureId] : []),
+  ];
+  return `  ${url}${facts.length > 0 ? ` (${facts.join(', ')})` : ''}`;
+}
+
+/** The lines of a schedule that say what it captures: a crawl, a list or one page. */
+function scheduleCrawlLines({ crawl, url, urls, urlCount }, pad = 0) {
+  return crawl && [
+    `${'Start:'.padEnd(pad)} ${startText([url], urlCount)}`,
+    `${'Crawl:'.padEnd(pad)} ${crawlScopeText({ ...crawl, startUrls: urls })}`,
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -610,7 +725,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_captures',
-    'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, host, date range, schedule, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
+    'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, host, date range, schedule, crawl, changed text, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
     {
       status: z.enum(['pending', 'complete', 'failed']).optional().describe('Filter by capture status.'),
       limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of captures to return (1-100, default 20).'),
@@ -621,8 +736,10 @@ function createMcpServer(env, ctx, auth, origin) {
       sort: z.enum(['created_at', '-created_at']).optional().describe('Sort order: -created_at (newest first, default) or created_at (oldest first).'),
       schedule_id: z.string().optional().describe('Only captures made by this schedule (sch_ followed by 32 hex characters). Use list_schedules to find schedule IDs.'),
       host: z.string().optional().describe("Only captures of this host, http and https together, such as 'example.com' or 'example.com:8443'."),
+      crawl_id: z.string().optional().describe('Only the captures of this crawl (crl_ followed by 32 hex characters). Use list_crawls to find crawl IDs.'),
+      changed: z.boolean().optional().describe('true: only captures whose text differs from the previous capture of the same page.'),
     },
-    async ({ status, limit = 20, offset = 0, url, created_after, created_before, sort = '-created_at', schedule_id, host }) => {
+    async ({ status, limit = 20, offset = 0, url, created_after, created_before, sort = '-created_at', schedule_id, host, crawl_id, changed }) => {
       let hostKey;
       if (host !== undefined) {
         hostKey = parseHost(host);
@@ -639,9 +756,10 @@ function createMcpServer(env, ctx, auth, origin) {
           content: [{ type: 'text', text: 'Invalid schedule ID format (sch_ followed by 32 hex characters).' }],
         };
       }
+      if (crawl_id !== undefined && !CRAWL_ID_RE.test(crawl_id)) return toolError('Invalid crawl ID format (crl_ followed by 32 hex characters).');
       let result;
       try {
-        result = await listCaptures(env.DB, auth.tenantId, { offset, limit, status, url, created_after, created_before, sort, schedule_id, host: hostKey });
+        result = await listCaptures(env.DB, auth.tenantId, { offset, limit, status, url, created_after, created_before, sort, schedule_id, host: hostKey, crawl_id, changed });
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'capture', {
           event: 'capture.list_fail',
@@ -1573,7 +1691,10 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`  ID:       ${r.id}`);
         lines.push(`  Name:     ${r.name}`);
-        if (r.urlCount > 1) {
+        const crawlLines = scheduleCrawlLines(r, 9);
+        if (crawlLines) {
+          lines.push(...crawlLines.map((line) => `  ${line}`));
+        } else if (r.urlCount > 1) {
           lines.push(`  URLs:     ${r.urlCount} (watch list)`);
           for (const u of r.urls.slice(0, 10)) lines.push(`            ${u.replace(/#.*$/, '').slice(0, 80)}`);
           if (r.urlCount > 10) lines.push(`            and ${count(r.urlCount - 10)} more`);
@@ -1601,17 +1722,18 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'create_schedule',
-    'Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs (urls), using a cron expression. Requires capture scope. A schedule runs at most once a minute, and WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. If the schedule costs money, the tool names the cost and asks for max_cost_eur. Returns the new schedule ID, the next scheduled run time and the cost. Use list_schedules to see all schedules or delete_schedule to remove one.',
+    'Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs (urls), using a cron expression. Requires capture scope. A schedule runs at most once a minute, and WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. With crawl, each run captures a whole website instead: it starts at url and follows the links. If the schedule costs money, the tool names the cost and asks for max_cost_eur. Returns the new schedule ID, the next scheduled run time and the cost. Use list_schedules to see all schedules or delete_schedule to remove one.',
     {
       url: z.string().optional().describe('The URL to capture on each scheduled run (http:// or https://). Give url or urls, not both.'),
       urls: z.array(z.string()).optional().describe('A watch list: 1 to 10,000 URLs, each captured on every run. Every URL counts against the monthly capture limit on each run. A call can have 256 KB, about 2,500 URLs. For longer lists use the REST API.'),
       name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
       cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
+      crawl: scheduleCrawlParam('Capture a website by following its links, starting at url (or at up to 100 urls). {} takes the defaults.'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
       change_emails: changeEmailsParam,
       max_cost_eur: maxCostParam,
     },
-    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
+    async ({ url, urls, name, cron, crawl: crawlInput, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
       // Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -1652,6 +1774,12 @@ function createMcpServer(env, ctx, auth, origin) {
         };
       }
 
+      const crawlCheck = parseScheduleCrawl(toApiCrawl(crawlInput));
+      if (!crawlCheck.ok) return toolError(toolDetail(crawlCheck.detail));
+      const crawl = crawlCheck.value ?? null;
+      const startCheck = await checkScheduleCrawl(env.DB, auth.tenantId, crawl, urlCheck.urls);
+      if (!startCheck.ok) return toolError(startCheck.detail);
+
       // Validate cron expression
       const cronCheck = validateCron(cron);
       if (!cronCheck.ok) {
@@ -1674,7 +1802,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
 
       const estimate = await estimateSchedule(env.DB, auth.tenantId, {
-        cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedTimestamp ?? null,
+        cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedTimestamp ?? null, crawl,
       });
       const costRefusal = mcpCostRefusal('create_schedule', estimate, maxCostEur);
       if (costRefusal) return costRefusal;
@@ -1691,7 +1819,7 @@ function createMcpServer(env, ctx, auth, origin) {
           watch = await saveWatch(env.DB, auth.tenantId, 'schedule', id, { email: changeEmails });
           if (!watch) return { isError: true, content: [{ type: 'text', text: WATCHES_FULL }] };
         }
-        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null);
+        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null, crawl);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'schedule', {
           event: 'schedule.create_fail',
@@ -1716,6 +1844,7 @@ function createMcpServer(env, ctx, auth, origin) {
         tenantId: auth.tenantId,
         url: urlCheck.url,
         urlCount: urlCheck.urls.length,
+        maxPages: crawl?.maxPages ?? null,
         cron: cronCheck.cron,
         keyHashPrefix: auth.keyHashPrefix,
         authMethod: auth.authMethod,
@@ -1732,9 +1861,9 @@ function createMcpServer(env, ctx, auth, origin) {
             `Schedule created.`,
             `ID:       ${record.id ?? id}`,
             `Name:     ${name}`,
-            urlCheck.urls.length > 1
+            ...(scheduleCrawlLines(record, 9) ?? [urlCheck.urls.length > 1
               ? `URLs:     ${urlCheck.urls.length}, from ${displayUrl}`
-              : `URL:      ${displayUrl}`,
+              : `URL:      ${displayUrl}`]),
             `Cron:     ${cronCheck.cron}`,
             `Next run: ${nextRunAt}`,
             `Cost:     ${scheduleCostText(estimate)}`,
@@ -1835,19 +1964,20 @@ function createMcpServer(env, ctx, auth, origin) {
   // -------------------------------------------------------------------------
   server.tool(
     'update_schedule',
-    'Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, turn emails about page changes on or off, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
+    'Change a schedule: rename it, point it at a different URL or list of URLs, let it crawl a website or stop that, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, turn emails about page changes on or off, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
     {
       schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
       name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
       url: z.string().optional().describe('New URL to capture (http or https, public address). Replaces a watch list with this one URL.'),
       urls: z.array(z.string()).optional().describe('New watch list: 1 to 10,000 URLs, replacing the current URL or list. Give url or urls, not both. For lists over 256 KB use the REST API.'),
       cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
+      crawl: scheduleCrawlParam('Capture a website by following its links. Replaces all crawl settings there are. null: capture only the URL or the list again.'),
       paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
       qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
       change_emails: changeEmailsParam,
       max_cost_eur: maxCostParam,
     },
-    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, ...rest }) => {
+    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, crawl, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: 'Your API key does not have the capture scope required to change schedules.' }] };
       }
@@ -1861,11 +1991,13 @@ function createMcpServer(env, ctx, auth, origin) {
       }
 
       const changeNotifications = changeEmails && { email: changeEmails };
-      const body = Object.fromEntries(Object.entries({ ...rest, qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
+      const body = Object.fromEntries(Object.entries({ ...rest, crawl: toApiCrawl(crawl), qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
       const checked = await validateScheduleUpdate(body, env);
       if (!checked.ok) {
-        return { isError: true, content: [{ type: 'text', text: checked.detail }] };
+        return { isError: true, content: [{ type: 'text', text: toolDetail(checked.detail) }] };
       }
+      const crawlCheck = await checkCrawlUpdate(env.DB, auth.tenantId, existing, checked.fields);
+      if (!crawlCheck.ok) return toolError(crawlCheck.detail);
 
       // Only a change that makes it cost more needs the user's agreement: renaming or
       // pausing a schedule doesn't
@@ -1892,7 +2024,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const lines = [
         `Schedule updated: ${updated.id}`,
         `Name: ${updated.name ?? '(none)'}`,
-        updated.urlCount > 1 ? `URLs: ${updated.urlCount}, from ${updated.url}` : `URL: ${updated.url}`,
+        ...(scheduleCrawlLines(updated) ?? [updated.urlCount > 1 ? `URLs: ${updated.urlCount}, from ${updated.url}` : `URL: ${updated.url}`]),
         `Cron: ${updated.cron}`,
         `Status: ${updated.paused ? 'paused' : 'active'}`,
         `Next run: ${updated.paused ? '(paused)' : updated.nextRunAt}`,
@@ -2186,8 +2318,134 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
+  // -------------------------------------------------------------------------
+  // Tools: start_crawl, get_crawl, list_crawls, cancel_crawl (phase 0312)
+  // -------------------------------------------------------------------------
+
+  const crawlIdInput = z.string().describe('The crawl ID (crl_ and 32 hex characters).');
+  /** The crawl of another account answers as one that doesn't exist. */
+  const findCrawl = (id) => getCrawlRow(env.DB, auth.tenantId, id);
+
+  server.registerTool(
+    'start_crawl',
+    {
+      description: 'Capture a whole website, or a part of it: WRL starts at a page, follows the links, reads the sitemap, and signs and timestamps each page. It follows robots.txt and starts about 10 pages a minute. Returns at once with the crawl ID, how long it takes and what it costs. Use get_crawl to see the progress. Each page counts as one capture. If the crawl can cost money, the tool names the cost and asks for max_cost_eur. For a few known pages use batch_capture.',
+      inputSchema: {
+        url: z.string().optional().describe('Where to start (http:// or https://). Give url or urls, not both.'),
+        urls: z.array(z.string()).optional().describe('Up to 100 pages to start at, or with scope list the pages to capture, up to 10,000. A call can have 256 KB, about 2,500 addresses.'),
+        scope: z.enum(['host', 'subdomains', 'list']).optional().describe('host (default): the pages of the same host. subdomains: also those of its subdomains. list: only the given urls, without following links.'),
+        ...crawlFields,
+        name: z.string().optional().describe('A name for your own list: 1-128 characters, letters, digits, spaces and _ . : -'),
+        qualified_timestamp: qualifiedTimestampParam('the account setting'),
+        max_cost_eur: z.number().optional().describe('The highest cost in euros that the user has agreed to. Needed only when the account has a payment method and the crawl can cost something.'),
+      },
+    },
+    async ({ qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur, ...input }) => {
+      if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
+      if (input.url === undefined && input.urls === undefined) return toolError("Give 'url' or 'urls'.");
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimitRefusal) return rateLimitRefusal;
+
+      const { settings, estimate, refusal } = await prepareCrawl(env, ctx, auth.tenantId, toApiCrawl({ ...input, qualifiedTimestamp }));
+      if (refusal) return toolError(toolDetail(refusal.detail));
+      const costRefusal = mcpCrawlCostRefusal(estimate, maxCostEur);
+      if (costRefusal) return costRefusal;
+      const crawl = await startCrawl(env, ctx, auth.tenantId, settings);
+
+      const lines = [
+        'Crawl started.',
+        '',
+        `ID:      ${crawl.id}`,
+        `Start:   ${startText(settings.startUrls)}`,
+        `Scope:   ${crawlScopeText(settings)}`,
+        `Time:    about ${durationText(estimate.minutes)}${estimate.atMost ? ' at most' : ''}`,
+        `Cost:    ${crawlCostText(estimate)}`,
+        '',
+        'Use get_crawl to see the progress, or cancel_crawl to stop it.',
+      ];
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.registerTool(
+    'get_crawl',
+    {
+      description: 'How far a crawl is, how it ended, and its pages. Pass state or change to list pages: each with its address, HTTP status and capture ID, or the reason it was left out or failed. change is for the crawls of a schedule, which are compared with the run before.',
+      inputSchema: {
+        crawl_id: crawlIdInput,
+        state: z.enum(PAGE_STATES).optional().describe('List the pages in this state.'),
+        change: z.enum(PAGE_CHANGES).optional().describe('List the pages that are new, changed or gone since the run before.'),
+        limit: z.number().int().min(1).max(500).optional().describe('Pages to list, 1 to 500. Default 100.'),
+        after: z.number().int().min(0).optional().describe('The value the answer before gave, for the next pages.'),
+      },
+    },
+    async ({ crawl_id: crawlId, state, change, limit = 100, after = 0 }) => {
+      const row = await findCrawl(crawlId);
+      if (!row) return toolError(CRAWL_NOT_FOUND);
+      const [crawl] = await describeCrawls(env, auth.tenantId, [row], new Date());
+      const lines = crawlText(crawl);
+      if (state || change) {
+        const pages = await listCrawlPages(env, row.id, { state, change, after, limit: limit + 1 });
+        const title = `Pages, ${[state?.replace('_', ' '), change].filter(Boolean).join(', ')}:`;
+        lines.push('', ...(pages.length === 0 ? [`${title} none`] : [title, ...pages.slice(0, limit).map(crawlPageText)]));
+        if (pages.length > limit) lines.push('', `More pages: call get_crawl again with after=${pages[limit - 1].n}.`);
+      }
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.registerTool(
+    'list_crawls',
+    {
+      description: 'List your crawls, newest first, each with its status and the number of pages. With schedule_id: the runs of that schedule.',
+      inputSchema: {
+        limit: z.number().int().min(1).max(100).optional().describe('Crawls to list, 1 to 100. Default 20.'),
+        before: z.string().optional().describe('The value the answer before gave, for older crawls.'),
+        schedule_id: z.string().optional().describe('Only the runs of this schedule (sch_ and 32 hex characters).'),
+      },
+    },
+    async ({ limit = 20, before, schedule_id: scheduleId }) => {
+      if (scheduleId !== undefined && !SCHEDULE_ID_RE.test(scheduleId)) return toolError('Invalid schedule ID format (sch_ followed by 32 hex characters).');
+      const place = before === undefined ? null : readBefore(before);
+      if (before !== undefined && !place) return toolError("'before' must be the value of the answer before, or an ISO 8601 date.");
+      const { data, next } = await listCrawls(env, auth.tenantId, { scheduleId, before: place, limit });
+      if (data.length === 0) return { content: [{ type: 'text', text: 'No crawls found. Use start_crawl to start one.' }] };
+      const text = [
+        `${count(data.length)} crawl${data.length === 1 ? '' : 's'}:`,
+        ...data.map((crawl) => [
+          `  ID: ${crawl.id}`,
+          ...(crawl.name ? [`  Name: ${crawl.name}`] : []),
+          `  Start: ${startText(crawl.startUrls, crawl.scope === 'list' ? crawl.maxPages : undefined)}`,
+          `  Status: ${crawl.status === 'running' ? 'running' : crawlStatusText(crawl)}`,
+          `  Pages: ${crawlCountsText(crawl.counts)}`,
+          ...(crawl.compared ? [`  Since the run before: ${comparedText(crawl.compared)}`] : []),
+          `  Started: ${crawl.createdAt}`,
+        ].join('\n')),
+        ...(next ? [`More crawls: call list_crawls again with before=${next} for older ones.`] : []),
+      ].join('\n\n');
+      return { content: [{ type: 'text', text }] };
+    },
+  );
+
+  server.registerTool(
+    'cancel_crawl',
+    {
+      description: 'Stop a crawl. Pages that wait are left out, captures that have started finish, and the captures made so far stay. It cannot go on later.',
+      inputSchema: { crawl_id: crawlIdInput },
+    },
+    async ({ crawl_id: crawlId }) => {
+      if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
+      if (!await findCrawl(crawlId)) return toolError(CRAWL_NOT_FOUND);
+      const { crawl, detail } = await stopCrawl(env, ctx, auth.tenantId, crawlId);
+      if (!crawl) return toolError(detail);
+      return { content: [{ type: 'text', text: `Crawl cancelled: ${crawl.id}\nCaptures made so far stay. Pages that are being captured finish: ${count(crawl.counts.capturing)}.` }] };
+    },
+  );
+
   return server;
 }
+
+const CRAWL_NOT_FOUND = 'Crawl not found.';
 
 const toolError = (text) => ({ isError: true, content: [{ type: 'text', text }] });
 

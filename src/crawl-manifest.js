@@ -43,9 +43,13 @@ const PAGES_PER_READ = 2000;
 // ordinary site have about 5 million. Beyond it, pages that were left out are only counted.
 const MAX_ADDRESS_CHARS = 16_000_000;
 
-/** The crawl whose list is made next: the one tried least often, then the one that ended first. */
+/**
+ * The crawl whose list is made next: the one tried least often, then the one that ended
+ * first. The run of a schedule is compared before (crawl-compare.js), for the webhook.
+ */
 export const NEXT_LIST = `SELECT id FROM crawls INDEXED BY idx_crawls_list
-  WHERE manifest_state = 'due' AND finished_at IS NOT NULL ORDER BY list_tries, finished_at LIMIT 1`;
+  WHERE manifest_state = 'due' AND finished_at IS NOT NULL AND (schedule_id IS NULL OR compared IS NOT NULL)
+  ORDER BY list_tries, finished_at LIMIT 1`;
 
 export const listKey = (crawlId, hash) => `crawls/${crawlId}/${hash}.zip`;
 

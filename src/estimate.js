@@ -79,19 +79,21 @@ export function runsInDays(cron, from, days) {
  *
  * @param {D1Database} db
  * @param {string} tenantId
- * @param {{ cron: string, urlCount: number, qualifiedTimestamp: boolean|null, paused?: boolean, scheduleId?: string|null }} schedule
+ * @param {{ cron: string, urlCount: number, qualifiedTimestamp: boolean|null, crawl?: { maxPages: number }|null, paused?: boolean, scheduleId?: string|null }} schedule
  *   scheduleId: the schedule that is changed, so that it isn't counted twice.
- *   A paused schedule captures nothing
+ *   A paused schedule captures nothing. crawl: its page limit counts for each run, because
+ *   nobody knows how many pages the site will have
  * @param {Date} [now]
  * @returns {Promise<object>}  ScheduleEstimate in openapi.yaml
  */
-export async function estimateSchedule(db, tenantId, { cron, urlCount, qualifiedTimestamp, paused = false, scheduleId = null }, now = new Date()) {
+export async function estimateSchedule(db, tenantId, { cron, urlCount, qualifiedTimestamp, crawl = null, paused = false, scheduleId = null }, now = new Date()) {
   const [usage, { results: others }] = await Promise.all([
     readTenantUsage(db, tenantId, computePeriod(now)),
     db.prepare(
-      `SELECT cron, qualified_timestamp, COALESCE(json_array_length(urls), 1) AS pages, COUNT(*) AS n
+      `SELECT cron, qualified_timestamp, COALESCE(json_extract(crawl, '$.maxPages'), json_array_length(urls), 1) AS pages,
+              crawl IS NOT NULL AS crawls, COUNT(*) AS n
        FROM schedules WHERE tenant_id = ? AND paused = 0 AND id <> ?
-       GROUP BY cron, qualified_timestamp, pages`,
+       GROUP BY cron, qualified_timestamp, pages, crawls`,
     ).bind(tenantId, scheduleId ?? '').all(),
   ]);
 
@@ -102,38 +104,42 @@ export async function estimateSchedule(db, tenantId, { cron, urlCount, qualified
   const keep = hasPaymentMethod ? 0 : leftThisMonth + 2 * perMonth + 1;
 
   const pace = getEffectiveLimit(usage?.config ?? null, 'capture').limit;
-  const plan = (expression, pages, choice, n = 1) => {
+  const plan = (expression, pages, choice, crawls, n = 1) => {
     const minutesPerRun = Math.ceil(pages / pace);
-    const { count, starts } = runStarts(expression, now, ESTIMATE_DAYS, { minutesPerRun, keep });
+    // A crawl can find fewer pages than its limit and be done sooner. So every start counts,
+    // up to what the pace allows in the whole time.
+    const { count, starts } = runStarts(expression, now, ESTIMATE_DAYS, { minutesPerRun: crawls ? 1 : minutesPerRun, keep });
+    const captures = Math.min(count * pages, ESTIMATE_DAYS * 24 * 60 * pace);
     return {
-      runs: count, starts, minutesPerRun, pages: pages * n, captures: count * pages * n,
+      runs: count, starts, minutesPerRun, crawls, pages: pages * n, captures: captures * n,
       qualified: choice ?? usage?.eidasQualified ?? false,
     };
   };
-  const mine = plan(cron, urlCount, qualifiedTimestamp);
+  const pagesPerRun = crawl ? crawl.maxPages : urlCount;
+  const mine = plan(cron, pagesPerRun, qualifiedTimestamp, crawl !== null);
   if (paused) Object.assign(mine, { runs: 0, starts: [], captures: 0 });
-  const rest = others.map((row) => plan(row.cron, row.pages, row.qualified_timestamp === null ? null : row.qualified_timestamp === 1, row.n));
+  const rest = others.map((row) => plan(row.cron, row.pages, row.qualified_timestamp === null ? null : row.qualified_timestamp === 1, row.crawls === 1, row.n));
   const all = price([mine, ...rest]);
   const without = price(rest);
 
   return {
     days: ESTIMATE_DAYS,
     runs: mine.runs,
-    capturesPerRun: urlCount,
+    capturesPerRun: pagesPerRun,
     captures: mine.captures,
-    atMost: false,
+    atMost: mine.crawls,
     minutesPerRun: mine.minutesPerRun,
     cost: {
       currency: 'EUR',
       amount: cents(all.amount - without.amount),
       qualifiedTimestamps: cents(all.qualifiedTimestamps - without.qualifiedTimestamps),
     },
-    allSchedules: { captures: all.captures, amount: all.amount },
+    allSchedules: { captures: all.captures, amount: all.amount, atMost: [mine, ...rest].some((plan) => plan.crawls && plan.captures > 0) },
     free: { perMonth, leftThisMonth },
     hasPaymentMethod,
     freeCapturesLastUntil: hasPaymentMethod ? null : freeCapturesLastUntil([mine, ...rest], leftThisMonth, perMonth, now),
     nextRuns: paused ? [] : new Cron(cron, { legacyMode: false }).nextRuns(3, now).map((run) => run.toISOString()),
-    notes: tooOftenNotes(cron, urlCount, mine, now),
+    notes: tooOftenNotes(cron, pagesPerRun, mine, now),
   };
 }
 
@@ -206,19 +212,20 @@ function freeCapturesLastUntil(plans, leftThisMonth, perMonth, now) {
 }
 
 /** Says so when a run takes longer than the time to the next one. */
-function tooOftenNotes(cron, urlCount, { runs, minutesPerRun }, now) {
+function tooOftenNotes(cron, pages, { runs, minutesPerRun, crawls }, now) {
   if (minutesPerRun === 1 || runs === 0) return [];
   const { count, starts } = runStarts(cron, now, ESTIMATE_DAYS);
-  if (count === runs) return [];
+  if (!crawls && count === runs) return [];
   let interval = Infinity;
   for (let i = 1; i < starts.length; i++) interval = Math.min(interval, (starts[i] - starts[i - 1]) / MINUTE_MS);
   const takes = durationText(minutesPerRun);
+  if (crawls) return interval < minutesPerRun ? [`A run of up to ${pages.toLocaleString('en-US')} pages can take about ${takes}. The next one starts when it is done.`] : [];
   // "every 10 minutes, not every 5", but "every 2 hours, not every 60 minutes"
   const instead = minutesPerRun < 120 ? interval : durationText(interval);
-  return [`A run of ${urlCount.toLocaleString('en-US')} pages takes about ${takes}, so it can start about every ${takes}, not every ${instead}.`];
+  return [`A run of ${pages.toLocaleString('en-US')} pages takes about ${takes}, so it can start about every ${takes}, not every ${instead}.`];
 }
 
-function durationText(minutes) {
+export function durationText(minutes) {
   if (minutes < 120) return minutes === 1 ? '1 minute' : `${minutes} minutes`;
   const rest = minutes % 60;
   return `${Math.floor(minutes / 60)} hours${rest === 0 ? '' : rest === 1 ? ' 1 minute' : ` ${rest} minutes`}`;

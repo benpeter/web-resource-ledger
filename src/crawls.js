@@ -7,10 +7,9 @@
  * the account's pace, its quota, the host of the page and the free slots allow.
  * So a long list can't hold up another account or a small schedule.
  *
- * There are two kinds. A list (scope 'list') captures the pages it was given:
- * src/scheduler.js makes one for each run of a schedule, and POST /v1/crawls
- * for a list. The others start from a few pages and grow while they run
- * (src/crawl-discovery.js).
+ * There are two kinds. A list (scope 'list') captures the pages it was given. The
+ * others start from a few pages and grow while they run (src/crawl-discovery.js).
+ * POST /v1/crawls and the runs of schedules (src/scheduler.js) make both.
  *
  * State of a page: queued -> capturing -> captured | failed, or left_out with a
  * reason. A page is claimed in the same transaction that creates its capture, and
@@ -30,6 +29,7 @@ import { resolveOnce } from './url-validation.js';
 import { answeredStatus, isRefusal, slowDownSeconds } from './site-refusal.js';
 import { prepareCrawls, readLateLinks, refusedAddress } from './crawl-discovery.js';
 import { sendWaitingEmail } from './crawl-emails.js';
+import { compareRuns } from './crawl-compare.js';
 import { signCrawlList } from './crawl-manifest.js';
 import {
   ACTIVE_CRAWLS, PAGES_BY_STATE, UNCHECKED, HOST_STARTS_PER_MINUTE, MAX_CRAWL_MS, MAX_WAIT_MS, hostPace, hostPath, jsonChunks, mergeHosts,
@@ -96,8 +96,13 @@ export async function createCrawl(db, {
 }) {
   const id = 'crl_' + crypto.randomUUID().replace(/-/g, '');
   const at = now.toISOString();
-  const unique = [...new Set(urls)];
   const isList = scope === 'list';
+  // In a list the user named each address, so the address itself is its key
+  const seen = new Set();
+  const unique = urls.filter((url) => {
+    const page = isList ? url : urlKey(url);
+    return !seen.has(page) && seen.add(page);
+  });
   const hosts = {};
   if (!isList) {
     for (const url of unique) hosts[hostOf(url)] ??= { start: 1, origin: new URL(url).origin, ...(sitemap ? { sitemapDue: 1 } : {}) };
@@ -117,7 +122,6 @@ export async function createCrawl(db, {
     ),
   ];
   let before = 0;
-  // In a list the user named each address, so the address itself is its key
   for (const { json, size } of jsonChunks(unique.map((url) => ({ url, host: hostOf(url), ...(isList ? {} : { key: urlKey(url) }) })))) {
     statements.push(db.prepare(
       `INSERT INTO crawl_pages (crawl_id, n, url, url_key, host, found_by)
@@ -163,6 +167,7 @@ export async function cancelCrawl(db, id) {
 export async function advanceCrawls(env, ctx, now, deps = {}) {
   const active = await env.DB.prepare(`SELECT 1 FROM ${ACTIVE_CRAWLS} LIMIT 1`).first();
   if (active) await advanceActive(env, ctx, now, deps);
+  await compareRuns(env, ctx, now);
   await signCrawlList(env, ctx, now);
 }
 
@@ -264,13 +269,13 @@ async function retryAfter(env, ctx, key) {
 }
 
 /**
- * Leaves a host alone when it refused the last five pages of a crawl. Not for runs of a
- * schedule: its user watches these pages, and an error page is a result.
+ * Leaves a host alone when it refused the last five pages of a crawl. Not for a schedule
+ * with a list: its user watches these pages, and an error page is a result.
  */
 async function stopAtHost(env, ctx, crawlId, host) {
   const { results } = await env.DB.prepare(
     `SELECT p.http_status AS httpStatus, cap.error FROM crawl_pages p
-     JOIN crawls c ON c.id = p.crawl_id AND c.schedule_id IS NULL AND c.end_reason IS NULL
+     JOIN crawls c ON c.id = p.crawl_id AND (c.schedule_id IS NULL OR c.scope <> 'list') AND c.end_reason IS NULL
      LEFT JOIN captures cap ON cap.id = p.capture_id
      WHERE p.crawl_id = ? AND p.host = ? AND p.state IN ('captured', 'failed') AND p.started_at IS NOT NULL
      ORDER BY p.started_at DESC, p.depth DESC, p.n DESC LIMIT ${REFUSALS_IN_A_ROW}`,
@@ -679,13 +684,13 @@ async function pauseWithoutRoom(env, ctx, account, now) {
     await env.DB.batch(leaveOut(env.DB, 'tenant_id = ?2', 'account', tenantId));
     return;
   }
+  // A crawl without a page that waits, or at its page limit, may be done without another capture
+  const needsMore = `max_pages > ${STARTED} AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')`;
   const [ended, , waiting] = await env.DB.batch([
-    ...leaveOut(env.DB, 'tenant_id = ?2 AND schedule_id IS NOT NULL', 'quota', tenantId),
+    ...leaveOut(env.DB, `tenant_id = ?2 AND schedule_id IS NOT NULL AND (scope = 'list' OR (${needsMore}))`, 'quota', tenantId),
     env.DB.prepare(
       `UPDATE crawls SET status = 'waiting', waiting_since = ?2, notified_at = COALESCE(notified_at, ?2)
-       WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND status = 'running' AND tenant_id = ?1 AND end_reason IS NULL AND schedule_id IS NULL
-                      AND max_pages > ${STARTED}
-                      AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued'))
+       WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND status = 'running' AND tenant_id = ?1 AND end_reason IS NULL AND schedule_id IS NULL AND ${needsMore})
        RETURNING id, notified_at = ?2 AS first`,
     ).bind(tenantId, now.toISOString()),
   ]);
@@ -738,7 +743,7 @@ async function finishCrawls(env, ctx, now) {
            (SELECT json_object('found', COUNT(*), 'queued', 0, 'capturing', 0, 'captured', SUM(state = 'captured'),
                                'failed', SUM(state = 'failed'), 'leftOut', SUM(state = 'left_out'))
             FROM crawl_pages WHERE crawl_id = crawls.id),
-           -- Runs of schedules are read through lastRun, which has no reasons
+           -- Runs of a schedule with a list are read through lastRun, which has no reasons
            IIF(manifest_state IS NULL, '{}', json_object('reasons', json(
              (SELECT json_group_object(reason, pages)
               FROM (SELECT reason, COUNT(*) AS pages FROM crawl_pages WHERE crawl_id = crawls.id AND state = 'left_out' GROUP BY reason))))))

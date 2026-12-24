@@ -392,7 +392,7 @@ describe('the comparison with the run before', () => {
     site = { '/': links('/a', '/b'), '/a': links('/a/1'), '/a/1': '', '/b': '' };
     await schedule();
     await run(0);
-    await seedUsageCounter(env.DB, { tenantId: 'default', period: computePeriod(), captureCount: 198 });
+    await env.DB.prepare('UPDATE usage_counters SET capture_count = 198').run();
     expect((await getCrawl(await run(10))).endReason).toBe('quota');
     await env.DB.prepare('DELETE FROM usage_counters').run();
     site['/b'] = links('/b/new');
@@ -469,7 +469,8 @@ describe('the comparison with the run before', () => {
     for (const [sql, args] of seen) {
       if (!/\bcrawls\b|\bcrawl_pages\b/.test(sql)) continue;
       const plan = (await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).bind(...args).all()).results.map((r) => r.detail);
-      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|cap|[a-z])\b/.test(step) && !/idx_crawls_active|idx_crawls_list|idx_crawls_compare|VIRTUAL TABLE/.test(step)));
+      // "d" is the list of new addresses in addPages(), not a table
+      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|cap|old|same|parent|here|[a-ce-z])\b/.test(step) && !/idx_crawls_active|idx_crawls_list|idx_crawls_compare|VIRTUAL TABLE/.test(step)));
     }
     expect(scans).toEqual([]);
   });
