@@ -18,28 +18,51 @@ const FETCH_TIMEOUT_MS = 10_000;
 const USER_AGENT = 'WebResourceLedger/1.0 (+https://webresourceledger.com)';
 
 /**
+ * The contents of the elements <name>...</name>, in upper or lower case. A search
+ * for the two tags, not a regular expression: the file comes from any site, and an
+ * expression that has to find the closing tag can take minutes for a small file.
+ *
+ * @param {string} xml
+ * @param {string} lower  The same text with A-Z in lower case
+ */
+function* elements(xml, lower, name) {
+  const open = `<${name}>`;
+  const close = `</${name}>`;
+  let start = lower.indexOf(open);
+  while (start !== -1) {
+    const end = lower.indexOf(close, start + open.length);
+    if (end === -1) return;
+    yield { text: xml.slice(start + open.length, end).trim(), lower: lower.slice(start + open.length, end).trim() };
+    start = lower.indexOf(open, end + close.length);
+  }
+}
+
+/** The address in a <loc>, which may be written as CDATA. */
+function readLoc(text) {
+  const cdata = text.startsWith('<![CDATA[') && text.endsWith(']]>');
+  return (cdata ? text.slice(9, -3) : decodeEntities(text)).trim();
+}
+
+/**
  * Extract <loc> values. Namespaced locations such as <image:loc> don't match.
- * @returns {{ type: 'urlset'|'index'|'unknown', locs: string[] }}
+ * @returns {{ type: 'urlset'|'index'|'unknown', locs: string[], entries: Array<{ loc: string, lastmod: string|null }> }}
  */
 export function parseSitemap(xml) {
   const type = /<sitemapindex[\s>]/i.test(xml) ? 'index' : /<urlset[\s>]/i.test(xml) ? 'urlset' : 'unknown';
+  // Only A-Z: other letters can get longer in lower case, and the positions have to match
+  const lower = xml.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
   const locs = [];
-  const re = /<loc>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?))\s*<\/loc>/gi;
-  let m;
-  while ((m = re.exec(xml)) !== null) {
-    const value = m[1] !== undefined ? m[1] : decodeEntities(m[2]);
-    if (value.trim()) locs.push(value.trim());
+  for (const { text } of elements(xml, lower, 'loc')) {
+    const loc = readLoc(text);
+    if (loc) locs.push(loc);
   }
   const entries = [];
-  const urlRe = /<url>([\s\S]*?)<\/url>/gi;
-  while ((m = urlRe.exec(xml)) !== null) {
-    const block = m[1];
-    const loc = /<loc>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?))\s*<\/loc>/i.exec(block);
-    if (!loc) continue;
-    const value = (loc[1] !== undefined ? loc[1] : decodeEntities(loc[2])).trim();
+  for (const block of elements(xml, lower, 'url')) {
+    const [loc] = elements(block.text, block.lower, 'loc');
+    const value = loc ? readLoc(loc.text) : '';
     if (!value) continue;
-    const lm = /<lastmod>\s*([^<]*?)\s*<\/lastmod>/i.exec(block);
-    entries.push({ loc: value, lastmod: lm ? parseLastmod(lm[1]) : null });
+    const [lastmod] = elements(block.text, block.lower, 'lastmod');
+    entries.push({ loc: value, lastmod: lastmod ? parseLastmod(lastmod.text) : null });
   }
   return { type, locs, entries };
 }
