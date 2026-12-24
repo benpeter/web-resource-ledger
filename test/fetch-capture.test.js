@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { unzipSync } from 'fflate';
 import { performCapture, isFetchCapture, startsWithMarkup, pickFileAnswer, exceedsFetchLimit, categorizeError, MAX_FETCH_BYTES } from '../src/capture.js';
 import { createCapture, getCapture } from '../src/db.js';
+import { performVerification } from '../src/verify.js';
 import { TEST_TENANT_KEY, seedApiKey } from './fixtures.js';
 
 const ID = 'cap_fe7c0001234567890abcdef123450001';
@@ -98,7 +99,35 @@ describe('performCapture -- a PDF', () => {
     expect(result).toMatchObject({ ok: false, retryable: false });
     const record = await getCapture(env.DB, ID);
     expect(record.status).toBe('failed');
-    expect(record.error).toMatch(/larger than 10 MB/);
+    expect(record.error).toMatch(/larger than 25 MB/);
+  });
+
+  it('stores and signs a file of 25 MB whose size the site does not announce', async () => {
+    const large = new Uint8Array(25 * 1024 * 1024).fill(0x2e);
+    large.set(PDF);
+    mockFile(large, { 'content-type': 'application/pdf' });
+    await createCapture(env.DB, ID, PDF_URL, '93.184.216.34', 'default');
+
+    const result = await performCapture(env, PDF_URL, '93.184.216.34', ID, 'default', undefined, neverRender);
+
+    expect(result.ok).toBe(true);
+    const record = await getCapture(env.DB, ID);
+    expect(record.render.bytes).toBe(large.byteLength);
+    const sha256 = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].join();
+    const expected = await sha256(large);
+    expect(await sha256(await (await env.BUCKET.get(record.artifacts.resource)).arrayBuffer())).toBe(expected);
+    const verified = await performVerification({ DB: env.DB, BUCKET: env.BUCKET, SIGNING_KEY: env.SIGNING_KEY }, ID);
+    expect(verified.result.verified).toBe(true);
+    expect((await env.BUCKET.head(record.wacz.key)).size).toBe(record.wacz.size);
+  });
+
+  it('fails when a file without an announced size turns out to be larger', async () => {
+    mockFile(new Uint8Array(25 * 1024 * 1024 + 1), { 'content-type': 'application/pdf' });
+    await createCapture(env.DB, ID, PDF_URL, '93.184.216.34', 'default');
+
+    await performCapture(env, PDF_URL, '93.184.216.34', ID, 'default', undefined, neverRender);
+
+    expect((await getCapture(env.DB, ID)).error).toMatch(/larger than 25 MB/);
   });
 });
 
@@ -156,7 +185,7 @@ describe('performCapture -- a download the browser started', () => {
     }
   }
 
-  it('fetches the file instead and fails without retrying when it is larger than 10 MB', async () => {
+  it('fetches the file instead and fails without retrying when it is larger than 25 MB', async () => {
     mockZip(
       [406, 'refused', { 'content-type': 'text/html' }],
       [200, PDF, { 'content-type': 'application/zip', 'content-length': String(MAX_FETCH_BYTES * 30) }],
@@ -169,7 +198,7 @@ describe('performCapture -- a download the browser started', () => {
     expect(result).toMatchObject({ ok: false, retryable: false });
     const record = await getCapture(env.DB, ID);
     expect(record.status).toBe('failed');
-    expect(record.error).toMatch(/larger than 10 MB/);
+    expect(record.error).toMatch(/larger than 25 MB/);
   });
 
   it('fetches and signs a download that fits', async () => {

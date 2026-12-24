@@ -1308,3 +1308,41 @@ describe('integration: final address of the page', () => {
     expect(render).not.toHaveProperty('finalUrl');
   });
 });
+
+// ---------------------------------------------------------------------------
+// integration: file that only the browser gets (phase 0309)
+// ---------------------------------------------------------------------------
+
+describe('integration: file that only the browser gets', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c2';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  // Chromium hands over its viewer page for a PDF, and the file itself for an image
+  it.each([
+    ['application/pdf', '%PDF-1.7'],
+    ['image/png', '\x89PNG'],
+  ])('signs a file of 24 MB, %s, byte for byte', async (type, start) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/browser-only-file?mb=24&type=${type}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.error).toBeFalsy();
+    expect(record.status).toBe('complete');
+    expect(record.captureSettings).toMatchObject({ method: 'fetch', fetchedBy: 'browser' });
+    const bytes = new Uint8Array(await (await env.BUCKET.get(record.artifacts.resource)).arrayBuffer());
+    expect(bytes).toHaveLength(24 * 1024 * 1024);
+    const text = (from, to) => new TextDecoder('latin1').decode(bytes.subarray(from, to));
+    expect(text(0, start.length)).toBe(start);
+    expect(text(-3)).toBe('end');
+    // Every byte in between, which the server repeats every four bytes
+    for (let at = 12; at < bytes.length - 4; at += 4) {
+      if (bytes[at] !== 0x57 || bytes[at + 1] !== 0x52 || bytes[at + 2] !== 0x4c || bytes[at + 3] !== 0x2d) throw new Error(`wrong bytes at ${at}`);
+    }
+  }, 90000);
+});
