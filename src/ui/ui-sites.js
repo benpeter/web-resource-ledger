@@ -1448,7 +1448,7 @@ function sites_addSiteForm(addHost) {
   form.noValidate = true;
   var intro = document.createElement('p');
   intro.className = 'sites-add__intro';
-  intro.textContent = 'Enter your website\\u2019s address. WRL reads its sitemap, tells you how many pages it lists and what capturing them costs, and then captures them in the background. WRL doesn\\u2019t follow links, so the site needs a sitemap.';
+  intro.textContent = 'Enter your website\\u2019s address. WRL reads its sitemap, tells you how many pages it lists and what capturing them costs, and then captures them in the background. This doesn\\u2019t follow links, so the site needs a sitemap.';
   form.appendChild(intro);
 
   function field(id, labelText, type, placeholder) {
