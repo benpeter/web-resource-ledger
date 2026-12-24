@@ -500,8 +500,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     // A screenshot stops at a fixed height; say so when the page was taller
     var render = retrievalData && retrievalData.render;
     var clipNote = render && render.screenshotClipped
-      ? 'Shows the top ' + Number(render.screenshotHeight).toLocaleString('en-US') + ' px of a ' +
-        Number(render.pageHeight).toLocaleString('en-US') + ' px page. The HTML in the bundle has the whole page.'
+      ? 'Shows the top ' + Number(render.screenshotHeight).toLocaleString('en-US') + ' px of ' +
+        (render.pageHeight ? 'a ' + Number(render.pageHeight).toLocaleString('en-US') + ' px page' : 'the page') +
+        '. The HTML in the bundle has the whole page.'
       : null;
     // WRL holds back new requests while it takes the screenshot (backlog #105)
     var heldBack = render ? Number(render.requestsHeldBack) : 0;
@@ -529,8 +530,19 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       ? captureSettings.consent.result
       : null;
 
+    // The page stopped answering before the last screenshot, so the one from
+    // before the banner was answered stands in for it (phase 0308)
+    var keptEarlier = !!(render && render.screenshotFallback === 'earlier');
+
     // Append consent check if CMP was found
-    if (consentResult === 'success') {
+    if (consentResult === 'success' && keptEarlier) {
+      checks = checks.concat([{
+        name: 'consentHandling',
+        status: 'skip',
+        desc: 'The capture declined the cookie consent banner. The screenshot and the HTML are from before that.',
+        detail: wallButtonText(captureSettings.consent),
+      }]);
+    } else if (consentResult === 'success') {
       checks = checks.concat([{
         name: 'consentHandling',
         status: 'pass',
@@ -542,7 +554,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       checks = checks.concat([{
         name: 'consentHandling',
         status: 'skip',
-        desc: 'The cookie consent banner offered no way to decline, so the capture accepted it. The page shows what a visitor who accepts cookies sees.',
+        desc: 'The cookie consent banner offered no way to decline, so the capture accepted it. ' + (keptEarlier
+          ? 'The screenshot and the HTML are from before that.'
+          : 'The page shows what a visitor who accepts cookies sees.'),
         detail: captureSettings.consent.button ? 'Clicked: "' + captureSettings.consent.button + '"' : null,
       }]);
     } else if (consentResult === 'paywall') {
@@ -563,7 +577,12 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
     // A partial render is signed like a full one; say so next to the checks
     if (capture.renderQuality === 'partial') {
-      checks = checks.concat([render && render.subresourceLimitReached && !render.timedOut
+      var bannerAnswered = consentResult === 'success' || consentResult === 'accepted';
+      checks = checks.concat([keptEarlier
+        ? { name: 'renderQuality', status: 'skip', desc: (bannerAnswered ? 'The page stopped answering after the cookie banner was gone' : 'The page changed and then stopped answering') + ', so the screenshot and the HTML are from the moment before.' }
+        : render && render.screenshotFallback === 'window'
+        ? { name: 'renderQuality', status: 'skip', desc: 'The browser could not take a screenshot of the whole page, so this one shows only the part that was in the window.' }
+        : render && render.subresourceLimitReached && !render.timedOut
         ? { name: 'renderQuality', status: 'skip', desc: 'The page made more requests than WRL allows for one capture. WRL blocked the rest, so images or content that load later may be missing.' }
         : render && render.sizeLimitReached && !render.timedOut
           ? { name: 'renderQuality', status: 'skip', desc: 'The page loaded more data than WRL allows for one capture. WRL blocked the rest, so images or content that load later may be missing.' }
@@ -737,6 +756,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var consentResult = captureSettings && captureSettings.consent
       ? captureSettings.consent.result
       : null;
+    // A screenshot from before the banner was answered shows none of its effect (phase 0308)
+    var render = retrievalData && retrievalData.render;
+    var shownConsent = render && render.screenshotFallback === 'earlier' ? null : consentResult;
 
     // Populate capture metadata using textContent (no innerHTML for user data)
     var capturedUrl = capture.url || (retrievalData ? (retrievalData.url || null) : null);
@@ -802,9 +824,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           img.className = 'screenshot-img';
           var altDate = capture.completedAt ? fmtDate(capture.completedAt) : 'unknown date';
           var altUrl  = capturedUrl || 'unknown URL';
-          if (consentResult === 'success' || consentResult === 'paywall') {
+          if (shownConsent === 'success' || shownConsent === 'paywall') {
             img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate + ', after cookie consent dismissal';
-          } else if (consentResult === 'accepted') {
+          } else if (shownConsent === 'accepted') {
             img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate + ', after accepting cookie consent';
           } else {
             img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate;
@@ -826,13 +848,13 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       }
 
       // Screenshot caption (only when consent was dismissed)
-      if (consentResult === 'success') {
+      if (shownConsent === 'success') {
         var captionEl = document.getElementById('screenshot-caption');
         if (captionEl) captionEl.textContent = 'Page after cookie consent dismissal';
-      } else if (consentResult === 'accepted') {
+      } else if (shownConsent === 'accepted') {
         var acceptedCaptionEl = document.getElementById('screenshot-caption');
         if (acceptedCaptionEl) acceptedCaptionEl.textContent = 'Page after accepting cookie consent, since the banner offered no way to decline';
-      } else if (consentResult === 'paywall') {
+      } else if (shownConsent === 'paywall') {
         var paywallCaptionEl = document.getElementById('screenshot-caption');
         if (paywallCaptionEl) paywallCaptionEl.textContent = 'What the site showed after cookies were declined';
       }

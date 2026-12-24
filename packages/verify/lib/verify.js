@@ -40,6 +40,7 @@ const MAX_DECOMPRESSED = 100 * 1024 * 1024; // 100 MB
 const WAIT_MILESTONES = ['domcontentloaded', 'load', 'networkidle'];
 const QUALITY_FLAGS    = ['timedOut', 'subresourceLimitReached', 'sizeLimitReached', 'screenshotClipped'];
 const QUALITY_NUMBERS  = ['pageHeight', 'screenshotHeight', 'httpStatus', 'requestsHeldBack'];
+const SCREENSHOT_FALLBACKS = ['window', 'earlier'];
 
 /**
  * Reads captureSettings.browserLocation of datapackage.json: the Cloudflare
@@ -78,6 +79,7 @@ function readCaptureQuality(raw) {
   for (const name of QUALITY_NUMBERS) {
     if (Number.isInteger(raw[name])) quality[name] = raw[name];
   }
+  if (SCREENSHOT_FALLBACKS.includes(raw.screenshotFallback)) quality.screenshotFallback = raw.screenshotFallback;
   return Object.keys(quality).length > 0 ? quality : null;
 }
 

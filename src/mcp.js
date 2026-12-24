@@ -502,8 +502,14 @@ function createMcpServer(env, ctx, auth, origin) {
         ...(record.captureSettings?.consent?.result === 'paywall'
           ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
           : []),
+        ...(record.render?.screenshotFallback === 'window'
+          ? ['The browser could not take a screenshot of the whole page; this one shows only the part that was in the window.']
+          : []),
+        ...(record.render?.screenshotFallback === 'earlier'
+          ? ['The page stopped answering before the last screenshot; the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed.']
+          : []),
         ...(record.render?.screenshotClipped
-          ? [`Screenshot covers the top ${record.render.screenshotHeight} px of a ${record.render.pageHeight} px page; the HTML has the whole page.`]
+          ? [`Screenshot covers the top ${record.render.screenshotHeight} px of ${record.render.pageHeight ? `a ${record.render.pageHeight} px page` : 'the page'}; the HTML has the whole page.`]
           : []),
         '',
         'Artifacts:',

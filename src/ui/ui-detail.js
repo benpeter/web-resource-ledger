@@ -161,6 +161,10 @@ function buildMetadataSection(data) {
   var loginText = detail_loginWallText(data.render);
   if (loginText) addDataRow(grid, 'Login', loginText);
 
+  // Which screenshot stands in for the last one of the whole page (phase 0308)
+  var fallbackText = detail_screenshotFallbackText(data.render);
+  if (fallbackText) addDataRow(grid, 'Screenshot', fallbackText);
+
   // Where the browser went out to the web (backlog #108)
   var loc = data.captureSettings && data.captureSettings.browserLocation;
   if (loc && /^[A-Z]{3}$/.test(loc.colo) && /^[A-Z]{2}$/.test(loc.country)) {
@@ -200,6 +204,13 @@ function buildMetadataSection(data) {
 function detail_loginWallText(render) {
   if (render && render.loginWall === 'dialog') return 'A login dialog was open over the page';
   if (render && render.loginWall === 'form') return 'The page is a login form';
+  return null;
+}
+
+// Why the screenshot isn't the last one of the whole page. null when it is.
+function detail_screenshotFallbackText(render) {
+  if (render && render.screenshotFallback === 'window') return 'Only the part in the window. The browser could not take the whole page';
+  if (render && render.screenshotFallback === 'earlier') return 'From before the cookie banner was answered or the page changed, as is the HTML. The page then stopped answering';
   return null;
 }
 
