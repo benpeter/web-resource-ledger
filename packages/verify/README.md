@@ -1,6 +1,6 @@
 # @w-r-l/verify
 
-Verify the cryptographic integrity of [WRL](https://github.com/benpeter/web-resource-ledger) WACZ capture bundles and file records: offline, zero-install.
+Verify the cryptographic integrity of [WRL](https://github.com/benpeter/web-resource-ledger) WACZ capture bundles, file records and case reports: offline, zero-install.
 
 ```bash
 npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com
@@ -10,7 +10,7 @@ npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com
 
 | Check | What it proves |
 |-------|---------------|
-| File integrity | Each file in the archive matches its SHA-256 hash |
+| File integrity | Each file in the archive matches its SHA-256 hash, and no file was added |
 | Bundle integrity | The archive manifest has not been modified |
 | Digital signature | The bundle was signed by the operator's Ed25519 key |
 | Timestamp imprint | The RFC 3161 timestamp references the correct bundle hash |
@@ -85,6 +85,32 @@ A file in the ZIP that the record does not list is not covered by the signature.
 
 With `--json` a file record has `record` in place of `capture`: `id`, `tool` (the app the account holder selected), `toolStatedBy`, `statement` (signed by WRL), `signedAt`, `files` (each with `path`, `hash`, `bytes` and `supplied`), `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey`, `timestamp` and `qualifiedTimestamp`.
 
+### Case report
+
+A case report is the ZIP that WRL makes for a case, a named group of captures: a PDF, a list of the captures with the hash of each bundle, and WRL's signature and timestamp over them. Version 0.8.0 or later checks it:
+
+```bash
+npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceledger.com
+```
+
+The bundles of the captures are separate files. To check them too, put them into a folder, such as the unpacked download of the case, and name the folder:
+
+```bash
+npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceledger.com --captures ./bundles
+```
+
+```
+    1  pass     https://example.com/
+    2  missing  https://example.com/jobs  cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+    3  skip     https://example.com/news  WRL has no bundle of this capture
+
+Verdict: This case report has not been modified since WRL signed it. Of its 2 bundles, 1 is missing.
+```
+
+The tool reads every `.wacz` file in the folder and its subfolders and finds the bundles by their hash, so their names don't matter. `FAIL` means that a bundle was changed, or that a file with the capture's ID in its name is another bundle. A failed or missing bundle makes the exit code `1`.
+
+With `--json` a case report has `report` in place of `capture`: `name`, `counts` (`captured`, `notCaptured`, `withheld`), `captures` (each with `itemNo`, `captureId`, `url` and `bundleHash`, and after `--captures` also `status` and `detail`), `signedAt`, `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey` and `timestamp`.
+
 ### Legal report
 
 ```bash
@@ -152,7 +178,7 @@ Outputs a single JSON object to stdout. All human messages go to stderr in JSON 
 
 `capture.finalUrl` is the address of the page the capture shows, when a redirect or the page's own script led away from `capture.url`. It is covered by the signature, and `null` when the page was at the captured address. WRL captures have it since 24 December 2026.
 
-`capture.unlistedFiles` is the number of files in the archive that its signed manifest does not list. They were not checked. WRL writes none.
+`capture.unlistedFiles` is the number of files in the archive that its signed manifest does not list. WRL writes none, so with such a file the archive fails the `artifactHashes` check, whose `detail` names it.
 
 `capture.browserLocation` is where the capture service's browser went out to the web: the Cloudflare data center (`colo`, its three-letter airport code) and the country (`country`), from `captureSettings` in `datapackage.json`, so also covered by the signature. A site can show visitors in one place something it doesn't show elsewhere, a cookie banner for example. The standard output shows it as `From      LAX, US (Cloudflare data center)` and the legal report as `Captured from:`. It is `null` for archives that record none; WRL captures have it since 25 November 2026.
 
@@ -179,6 +205,7 @@ The tool bundles the DigiCert Trusted Root G4 certificate. Use `--trust-root` to
 --trust-embedded     Use the embedded key (insecure)
 --trust-root <path>  Additional trusted root certificate (PEM)
 --without-files      Accept a file record without its files, which are then not checked
+--captures <folder>  Also check the bundles a case report lists
 --legal              Produce a structured plain-text legal report (WRL-LEGAL-1.0)
 --json               Output machine-readable JSON to stdout
 --no-color           Disable colored output
