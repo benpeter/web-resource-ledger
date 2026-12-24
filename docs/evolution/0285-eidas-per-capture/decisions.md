@@ -26,8 +26,10 @@
 - **The publish hook ignores the field**, like `maxCaptures`: a leaked hook URL
   can't turn on paid timestamps. The site's setting applies to its captures.
 - **A plain `POST /v1/captures` doesn't look up the site.** The site's choice is
-  for its checks and hook. The dashboard's Capture button on a page of a site
-  sends the site's choice itself.
+  for its checks and hook. The dashboard's Capture buttons in a site's page list
+  and in a page's history send the site's choice themselves. The history reads
+  the site's settings for it, so it never sends the choice of another site
+  opened before.
 - **The capture scope is enough.** The account setting takes a session; a
   capture's, schedule's or site's choice also takes an API key with the
   `capture` scope, since those routes do.
