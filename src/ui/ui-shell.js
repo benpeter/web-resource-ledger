@@ -5,6 +5,7 @@ import { AUTH_JS } from './ui-auth.js';
 import { LOGIN_JS } from './ui-login.js';
 import { WELCOME_JS } from './ui-welcome.js';
 import { TOS_JS } from './ui-tos.js';
+import { QUALIFIED_JS } from './ui-qualified.js';
 import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
@@ -52,6 +53,9 @@ ${WELCOME_JS}
 
 // === TOS ===
 ${TOS_JS}
+
+// === QUALIFIED TIMESTAMPS ===
+${QUALIFIED_JS}
 
 // === SETTINGS ===
 ${SETTINGS_JS}

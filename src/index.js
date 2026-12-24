@@ -13,6 +13,7 @@ import { createCapture, getCapture, failCapture, failCaptureAfterRetries, record
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
+import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { rateLimitCounter } from './kv.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
@@ -1130,6 +1131,11 @@ async function handleCreateCapture(request, env, ctx) {
   if (!viewportCheck.ok) {
     return problemResponse(400, viewportCheck.detail);
   }
+  // Optional qualifiedTimestamp (phase 0285); null follows the account setting
+  const qualifiedCheck = parseQualifiedTimestamp(body.qualifiedTimestamp, env);
+  if (!qualifiedCheck.ok) {
+    return problemResponse(qualifiedCheck.status, qualifiedCheck.detail);
+  }
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1204,9 +1210,10 @@ async function handleCreateCapture(request, env, ctx) {
   }) ?? Promise.resolve());
 
   // Step 10a: Dispatch to queue
-  // eIDAS setting captured at quota-check time (quotaCheck.eidasQualified) —
-  // no extra D1 round-trip. Legacy auth tenants cannot enable eIDAS (no session to change the setting).
-  const eidasQualified = quotaCheck?.eidasQualified ?? false;
+  // The capture's own choice, else the eIDAS setting captured at quota-check time
+  // (quotaCheck.eidasQualified) — no extra D1 round-trip. The legacy key has no
+  // account setting (no session to change it).
+  const eidasQualified = qualifiedCheck.value ?? quotaCheck?.eidasQualified ?? false;
   try {
     await env.CAPTURE_QUEUE.send({
       captureId, url: result.url, ip: result.ip, tenantId, cip,
@@ -1395,6 +1402,11 @@ async function handleBatchCapture(request, env, ctx) {
   const maxBatchSize = Math.min(parseInt(env.MAX_BATCH_SIZE, 10) || 20, ABSOLUTE_MAX_BATCH_SIZE);
   if (body.urls.length > maxBatchSize) {
     return problemResponse(400, `Batch size exceeds the maximum of ${maxBatchSize} items`);
+  }
+  // Optional qualifiedTimestamp for the whole batch (phase 0285)
+  const qualifiedCheck = parseQualifiedTimestamp(body.qualifiedTimestamp, env);
+  if (!qualifiedCheck.ok) {
+    return problemResponse(qualifiedCheck.status, qualifiedCheck.detail);
   }
 
   // Step 5: Per-tenant rate limit (KV auth: upfront check for entire batch; legacy: single pre-check)
@@ -1630,7 +1642,7 @@ async function handleBatchCapture(request, env, ctx) {
     queueMessages.push({
       body: {
         captureId, url: result.url, ip: result.ip, tenantId, cip, enqueuedAt: Date.now(),
-        qualifiedTimestamps: quotaCheck?.eidasQualified ?? false,
+        qualifiedTimestamps: qualifiedCheck.value ?? quotaCheck?.eidasQualified ?? false,
         source: authMethod === 'session' ? 'dashboard' : 'api',
         ua: request.headers.get('User-Agent')?.slice(0, 256) || undefined,
       },

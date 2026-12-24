@@ -31,7 +31,7 @@ The diagram highlights two design decisions that matter for trust.
 <details>
 <summary>eIDAS qualified timestamps</summary>
 
-RFC 3161 timestamps are included in every capture by default. The eIDAS qualified timestamp is opt-in and can be enabled account-wide via `PATCH /v1/account/settings`. When enabled, the capture pipeline requests a second timestamp from a qualified trust service provider in addition to the standard RFC 3161 timestamp. Both timestamps cover the same `bundleHash`, so both are independently verifiable. The qualified timestamp carries the legal weight of a qualified electronic timestamp under eIDAS Article 41 and is relevant for evidence in EU legal proceedings. See [Legal Evidence](/legal-evidence/) for how this maps to specific legal standards.
+RFC 3161 timestamps are included in every capture by default. The eIDAS qualified timestamp is opt-in. It can be turned on for the whole account with `PATCH /v1/account/settings`, and chosen per capture, schedule or site with `qualifiedTimestamp`. For a capture that has it turned on, the capture pipeline requests a second timestamp from a qualified trust service provider in addition to the standard RFC 3161 timestamp. Both timestamps cover the same `bundleHash`, so both are independently verifiable. The qualified timestamp carries the legal weight of a qualified electronic timestamp under eIDAS Article 41 and is relevant for evidence in EU legal proceedings. See [Legal Evidence](/legal-evidence/) for how this maps to specific legal standards.
 
 </details>
 

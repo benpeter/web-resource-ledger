@@ -25,6 +25,7 @@ import {
   MAX_SITES_WITH_SETTINGS, MAX_HOOK_BODY_BYTES, HOOK_CALLS_PER_HOUR,
 } from './site-check.js';
 import { RATE_LIMITS } from './rate-limits.js';
+import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { hostOf, parseHost } from './host.js';
 
 export { hostOf, parseHost };
@@ -63,6 +64,7 @@ export function publicSettings(site) {
     dailyCheck: site.dailyCheck,
     maxCapturesPerCheck: site.maxCapturesPerCheck,
     hookDelaySeconds: site.hookDelaySeconds,
+    qualifiedTimestamp: site.qualifiedTimestamp,
     hook: site.hook ? { createdAt: site.hook.createdAt, lastCallAt: site.hook.lastCallAt, lastCall: site.hook.lastCall } : null,
     checkRequestedAt: site.checkRequestedAt,
     checkRequestMax: site.checkRequestMax ?? null,
@@ -95,10 +97,10 @@ async function readBodyCapped(request, maxBytes) {
   return new TextDecoder().decode(out);
 }
 
-/** Checks a settings body. Returns { error } or the fields to store. */
-export function validateSiteSettings(body, host) {
+/** Checks a settings body. Returns { error, status? } or the fields to store. */
+export function validateSiteSettings(body, host, env) {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return { error: 'The body must be a JSON object.' };
-  const allowed = ['sitemapUrl', 'dailyCheck', 'maxCapturesPerCheck', 'hookDelaySeconds'];
+  const allowed = ['sitemapUrl', 'dailyCheck', 'maxCapturesPerCheck', 'hookDelaySeconds', 'qualifiedTimestamp'];
   const unknown = Object.keys(body).filter((k) => !allowed.includes(k));
   if (unknown.length) return { error: `Unknown field '${unknown[0]}'. Allowed: ${allowed.join(', ')}.` };
   const out = {};
@@ -125,6 +127,11 @@ export function validateSiteSettings(body, host) {
     }
     out.hookDelaySeconds = body.hookDelaySeconds;
   }
+  if (body.qualifiedTimestamp !== undefined) {
+    const qualified = parseQualifiedTimestamp(body.qualifiedTimestamp, env);
+    if (!qualified.ok) return { error: qualified.detail, status: qualified.status };
+    out.qualifiedTimestamp = qualified.value;
+  }
   return { fields: out };
 }
 
@@ -140,18 +147,25 @@ async function ensureSite(env, tenantId, host, fields = {}) {
 
 /**
  * What a hook call or POST /v1/sites/{host}/check does with its body: capture
- * the URLs it names, or ask for a check.
+ * the URLs it names, or ask for a check. readOptions: the body may also set
+ * maxCaptures and qualifiedTimestamp for this one call; a hook call may not.
  */
-async function runSiteRequest(env, ctx, site, text, delaySeconds, { readMaxCaptures = false } = {}) {
-  const parsed = parseHookBody(text, site.host, { readMaxCaptures });
+async function runSiteRequest(env, ctx, site, text, delaySeconds, { readOptions = false } = {}) {
+  const parsed = parseHookBody(text, site.host, { readOptions });
   if (parsed.error) return { status: 400, error: parsed.error };
+  const qualified = parseQualifiedTimestamp(parsed.qualifiedTimestamp, env);
+  if (!qualified.ok) return { status: qualified.status, error: qualified.detail };
   if (parsed.urls === null) {
-    await requestSiteCheck(env.DB, site.tenantId, site.host, new Date().toISOString(), parsed.maxCaptures ?? null);
+    await requestSiteCheck(env.DB, site.tenantId, site.host, new Date().toISOString(), parsed.maxCaptures ?? null, qualified.value);
     const body = { site: site.host, mode: 'check', status: 'queued' };
     if (parsed.maxCaptures) body.maxCaptures = parsed.maxCaptures;
+    if (qualified.value !== null) body.qualifiedTimestamp = qualified.value;
     return { status: 202, body };
   }
-  const job = await capturePages(env, ctx, { tenantId: site.tenantId, host: site.host, urls: parsed.urls, source: 'publish', delaySeconds });
+  const job = await capturePages(env, ctx, {
+    tenantId: site.tenantId, host: site.host, urls: parsed.urls, source: 'publish', delaySeconds,
+    qualifiedTimestamp: qualified.value ?? site.qualifiedTimestamp,
+  });
   return {
     status: 202,
     body: {
@@ -265,8 +279,8 @@ export async function handlePutSite(request, env, ctx, match) {
   if (text === null) return problemResponse(413, 'The body is larger than 8 KB.');
   let body;
   try { body = text.trim() ? JSON.parse(text) : {}; } catch { return problemResponse(400, 'The body must be JSON.'); }
-  const checked = validateSiteSettings(body, host);
-  if (checked.error) return problemResponse(400, checked.error);
+  const checked = validateSiteSettings(body, host, env);
+  if (checked.error) return problemResponse(checked.status ?? 400, checked.error);
   const { site, response } = await ensureSite(env, auth.tenantId, host, checked.fields);
   if (response) return response;
   const saved = Object.keys(checked.fields).length ? site : await upsertSiteSettings(env.DB, auth.tenantId, host, {});
@@ -324,7 +338,7 @@ export async function handleSiteCheck(request, env, ctx, match) {
   if (text === null) return problemResponse(413, 'The body is larger than 256 KB.');
   const { site, response } = await ensureSite(env, auth.tenantId, host);
   if (response) return response;
-  const out = await runSiteRequest(env, ctx, site, text, 0, { readMaxCaptures: true });
+  const out = await runSiteRequest(env, ctx, site, text, 0, { readOptions: true });
   if (out.error) return problemResponse(out.status, out.error);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.check_request', tenantId: auth.tenantId, host, mode: out.body.mode, authMethod: auth.authMethod, responseStatus: out.status }) ?? Promise.resolve());
   return jsonResponse(out.body, out.status);
@@ -459,7 +473,7 @@ export async function handleSiteHook(request, env, ctx, match) {
 export async function siteRequest(env, ctx, tenantId, host, text) {
   const { site, response } = await ensureSite(env, tenantId, host);
   if (response) return { status: response.status, error: (await response.json()).detail };
-  return runSiteRequest(env, ctx, site, text, 0);
+  return runSiteRequest(env, ctx, site, text, 0, { readOptions: true });
 }
 
 export function handleSiteHookMethodNotAllowed() {

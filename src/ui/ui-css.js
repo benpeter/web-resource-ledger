@@ -428,6 +428,23 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+/* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
+.qualified-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.qualified-row .input {
+  width: auto;
+  max-width: 100%;
+  font-size: var(--text-sm);
+}
+
 /* Bulk capture: pasted list or sitemap (phase 0130) */
 .bulk-capture {
   margin-top: var(--space-4);
@@ -1437,6 +1454,11 @@ input, select, textarea {
   resize: vertical;
   font-family: inherit;
   line-height: 1.4;
+}
+
+.schedule-edit-form .qualified-row {
+  grid-column: 1 / -1;
+  margin-top: 0;
 }
 
 .schedule-edit-error {

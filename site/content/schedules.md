@@ -41,6 +41,7 @@ The response is `201 Created` with the new schedule record.
   "name": "Daily homepage capture",
   "cron": "0 0 * * *",
   "paused": false,
+  "qualifiedTimestamp": null,
   "nextRunAt": "2026-04-01T00:00:00.000Z",
   "lastRunAt": null,
   "lastCaptureId": null,
@@ -82,6 +83,21 @@ Every URL is checked like `url`, and a URL listed twice is refused. Each URL cou
 
 ---
 
+## Choose qualified timestamps
+
+The captures of a schedule follow your account setting for [qualified (eIDAS) timestamps](/legal-evidence/#turn-on-qualified-timestamps). To decide it for one schedule, send `qualifiedTimestamp` when you create or change it: `true` for a qualified timestamp on every capture, `false` for none, `null` to go back to the account setting.
+
+```bash
+curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4 \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"qualifiedTimestamp": true}'
+```
+
+The change applies from the next run. The schedule's record has the stored value, `null` when it follows the account. The first 50 qualified timestamps each month are free, then they cost €0.10 each. In the dashboard, the same choice is the **Qualified Timestamps (eIDAS)** list in the form for a new schedule and under **Edit**: use the account setting, always or never.
+
+---
+
 ## List schedules
 
 ```bash
@@ -99,6 +115,7 @@ curl https://api.webresourceledger.com/v1/schedules \
       "name": "Daily homepage capture",
       "cron": "0 0 * * *",
       "paused": false,
+      "qualifiedTimestamp": null,
       "nextRunAt": "2026-04-01T00:00:00.000Z",
       "lastRunAt": "2026-03-31T00:00:00.000Z",
       "lastCaptureId": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",

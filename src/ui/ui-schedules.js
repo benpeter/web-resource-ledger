@@ -118,7 +118,8 @@ function scheduleUrlFields(lines) {
 
 // The PATCH body for an edit: only fields whose trimmed value differs from the
 // schedule. An empty name is left out, since the API needs 1-128 characters.
-// values.url holds the URL field's text, one URL per line (backlog #59).
+// values.url holds the URL field's text, one URL per line (backlog #59);
+// values.qualifiedTimestamp is true, false or null for the account setting.
 function scheduleUpdateBody(schedule, values) {
   var body = {};
   var name = (values.name || '').trim();
@@ -131,6 +132,10 @@ function scheduleUpdateBody(schedule, values) {
     if (urlFields.url) body.url = urlFields.url; else body.urls = urlFields.urls;
   }
   if (cron && cron !== (schedule.cron || '')) body.cron = cron;
+  var currentQualified = typeof schedule.qualifiedTimestamp === 'boolean' ? schedule.qualifiedTimestamp : null;
+  if (values.qualifiedTimestamp !== undefined && values.qualifiedTimestamp !== currentQualified) {
+    body.qualifiedTimestamp = values.qualifiedTimestamp;
+  }
   return body;
 }
 
@@ -300,6 +305,23 @@ function renderSchedules() {
   nameInput.maxLength = 128;
   form.appendChild(nameInput);
 
+  // Qualified timestamp choice
+  var qualifiedLabel = document.createElement('label');
+  qualifiedLabel.htmlFor = 'schedule-qualified';
+  qualifiedLabel.className = 'schedule-field-label';
+  qualifiedLabel.textContent = QUALIFIED_LABEL;
+  form.appendChild(qualifiedLabel);
+
+  var qualifiedSelect = qualified_select('schedule-qualified', null);
+  qualifiedSelect.setAttribute('aria-describedby', 'schedule-qualified-price');
+  form.appendChild(qualifiedSelect);
+
+  var qualifiedPrice = document.createElement('p');
+  qualifiedPrice.id = 'schedule-qualified-price';
+  qualifiedPrice.className = 'schedule-form-preview';
+  qualifiedPrice.textContent = QUALIFIED_PRICE;
+  form.appendChild(qualifiedPrice);
+
   // Form status region (success / error announcements)
   var statusEl = document.createElement('div');
   statusEl.id = 'schedule-form-status';
@@ -387,6 +409,7 @@ function renderSchedules() {
   form._customCronInput = customCronInput;
   form._previewEl = previewEl;
   form._nameInput = nameInput;
+  form._qualifiedSelect = qualifiedSelect;
   form._statusEl = statusEl;
   form._formErrorEl = formErrorEl;
   form._createBtn = createBtn;
@@ -537,6 +560,8 @@ function buildScheduleRow(schedule, listEl) {
   var editUrls = schedule.urls || (schedule.url ? [schedule.url] : []);
   var urlInput = editField('URLs, one per line', editUrls.join('\\n'), 'https://', Math.min(Math.max(editUrls.length, 1), 8));
   var cronInput = editField('Cron (UTC, at most hourly)', schedule.cron, '0 * * * *');
+  var editQualified = qualified_select('edit-qualified-' + (schedule.id || ''), schedule.qualifiedTimestamp);
+  editForm.appendChild(qualified_row(editQualified));
 
   var editError = document.createElement('p');
   editError.className = 'schedule-edit-error';
@@ -572,7 +597,7 @@ function buildScheduleRow(schedule, listEl) {
   cancelEditBtn.addEventListener('click', closeEdit);
   editForm.addEventListener('submit', function(e) {
     e.preventDefault();
-    var body = scheduleUpdateBody(schedule, { name: nameInput.value, url: urlInput.value, cron: cronInput.value });
+    var body = scheduleUpdateBody(schedule, { name: nameInput.value, url: urlInput.value, cron: cronInput.value, qualifiedTimestamp: qualified_fromValue(editQualified.value) });
     if (Object.keys(body).length === 0) { closeEdit(); return; }
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving...';
@@ -742,6 +767,7 @@ function mountSchedules() {
   if (!form) return;
 
   var listEl = form._listEl;
+  qualified_loadAccount();
 
   // Fetch existing schedules
   apiFetch('/v1/schedules').then(function(res) {
@@ -871,13 +897,17 @@ function handleCreateSchedule(form) {
     return;
   }
 
+  var createBody = Object.assign(scheduleUrlFields(urlLines), { cron: cron, name: name });
+  var qualified = qualified_fromValue(form._qualifiedSelect.value);
+  if (qualified !== null) createBody.qualifiedTimestamp = qualified;
+
   createBtn.disabled = true;
   createBtn.textContent = 'Creating...';
 
   apiFetch('/v1/schedules', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(Object.assign(scheduleUrlFields(urlLines), { cron: cron, name: name })),
+    body: JSON.stringify(createBody),
   }).then(function(res) {
     if (!res) {
       createBtn.disabled = false;
@@ -909,6 +939,7 @@ function handleCreateSchedule(form) {
         urlInput.value = '';
         nameInput.value = '';
         freqSelect.selectedIndex = 0;
+        form._qualifiedSelect.value = 'account';
         form._customCronWrap.style.display = 'none';
         customCronInput.value = '';
         form._previewEl.textContent = cronNextPreview(freqSelect.value);
