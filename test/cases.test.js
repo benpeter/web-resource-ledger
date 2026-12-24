@@ -59,6 +59,7 @@ describe('a case from start to end', () => {
       createdAt: expect.any(String),
       updatedAt: made.createdAt,
       counts: { captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0 },
+      share: null,
     });
     await add(made.id, { captureIds: [cap(1)] });
 

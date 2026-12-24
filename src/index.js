@@ -17,8 +17,9 @@ import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
-  handleCaseReport,
+  handleCaseReport, handleShareCase, handleUnshareCase,
 } from './cases.js';
+import { sharedCaseResponse } from './shared-case.js';
 import { rateLimitCounter } from './kv.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
@@ -169,6 +170,10 @@ const routes = [
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
+  ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleUnshareCase],
+  // Any address under it, so a cut off link gets a page that says so
+  ['GET',    /^\/v1\/shared-cases\/([^/]+)$/, handleSharedCase],
   // Schedule routes
   ['POST',   /^\/v1\/schedules$/, handleCreateSchedule],
   ['GET',    /^\/v1\/schedules$/, handleListSchedules],
@@ -220,6 +225,7 @@ const HEAD_PATHS = [
   /^\/ui$/,
   /^\/tools\/link-rot-checker$/,
   /^\/v1\/verify\/cap_[a-f0-9]{32}$/,
+  /^\/v1\/shared-cases\/[^/]+$/,
   /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
@@ -239,7 +245,7 @@ function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/admin/')) return 'admin';
   if (pathname === '/v1/captures' || pathname === '/v1/captures/batch') return 'capture';
   if (pathname.startsWith('/v1/schedules')) return 'capture';
-  if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
+  if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/v1/shared-cases/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
   // Account and billing routes share AUTH_RATE_LIMITER with sign-in
   if (pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/')) return 'auth';
   if (pathname.startsWith('/auth/')) return 'auth';
@@ -629,6 +635,7 @@ export default {
     if (url.hostname.startsWith('verify')) {
       const VERIFY_ALLOWLIST = [
         /^\/v1\/verify\/cap_[a-f0-9]{32}$/,
+        /^\/v1\/shared-cases\/[^/]+$/,
         // The verification page loads the keyless capture record from its own origin.
         /^\/v1\/captures\/cap_[a-f0-9]{32}$/,
         /^\/\.well-known\/signing-keys?$/,
@@ -2238,6 +2245,12 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
       'Access-Control-Allow-Origin': '*',
     },
   });
+}
+
+// GET /v1/shared-cases/{token} -- the page of a shared case, for anyone who has
+// the link (phase 0302). Never log the path: it holds the token.
+async function handleSharedCase(request, env, ctx, match) {
+  return await limitPublicCaptureRequest(request, env, ctx, null, 'shared_case') ?? sharedCaseResponse(request, env, match[1]);
 }
 
 // Public endpoint -- no authentication required (#169).

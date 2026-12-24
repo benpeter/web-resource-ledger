@@ -150,6 +150,7 @@ describe('the shared page', () => {
     for (const words of [
       'Northwind Ltd', '2 captures. This page shows the case as it is now.', '1 https://example.com/1', 'Captured 23 Dec 2026, 09:01 UTC · Qualified timestamp (eIDAS)',
       'Download bundle (WACZ, 0.2 MB)', '4 https://flagged.example/', 'Withheld. A security check flagged this page, so its files are closed.',
+      '5 https://example.com/5 Captured 23 Dec 2026, 09:01 UTC · No independent timestamp WRL could not make a signed bundle of this capture.',
       '2 captures did not finish and are not listed.', 'Terms · Report Abuse',
     ]) expect(shown).toContain(words);
     expect(shown.match(/Qualified timestamp/g)).toHaveLength(1);
@@ -162,7 +163,7 @@ describe('the shared page', () => {
   it('has the words of the owner only when the owner shows them', async () => {
     const id = await makeCase({ name: 'N', description: 'SECRET-D\nline two' }, [complete(), complete()], { 2: 'SECRET-N' });
     const path = pathOf(await share(id));
-    for (const answer of [await html(path), JSON.stringify(await json(path))]) expect(answer).not.toMatch(/SECRET|"note"|description"|Case owner/);
+    for (const answer of [await html(path), JSON.stringify(await json(path))]) expect(answer).not.toMatch(/SECRET|"note"|"description"|Case owner/);
     await share(id, { notes: true });
     const shown = plain(await html(path));
     expect(shown).toContain('Case owner: description SECRET-D line two');
