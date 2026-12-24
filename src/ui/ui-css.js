@@ -3128,6 +3128,25 @@ span.sites-page-link:hover {
   min-width: 0;
 }
 
+.cases-files {
+  list-style: none;
+  margin: var(--space-3) 0;
+}
+
+.cases-files a {
+  color: var(--color-accent-hover);
+  display: inline-block;
+  padding: var(--space-1) 0;
+}
+
+.cases-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--color-surface-muted);
+  padding: var(--space-3);
+  margin-top: var(--space-2);
+}
+
 .cases-actions {
   display: flex;
   flex-wrap: wrap;

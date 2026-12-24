@@ -173,6 +173,7 @@ A case is a named group of your captures with a note per capture. Cases are free
 | Case description, and the note of a capture | 2,000 characters each |
 | Body of a request to `/v1/cases` | 64 KB |
 | Reports | 10 a minute per account |
+| ZIP file with bundles | 500 MB. A larger case is split, and `GET /v1/cases/{caseId}` lists the files under `export` |
 
 One case or capture too many answers `409`. For a case, `limitType` is `"cases"`:
 

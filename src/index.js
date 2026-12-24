@@ -17,7 +17,7 @@ import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
-  handleCaseReport, handleShareCase, handleUnshareCase,
+  handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
 import { sharedCaseResponse } from './shared-case.js';
 import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
@@ -177,6 +177,7 @@ const routes = [
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
+  ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/export$/, handleCaseExport],
   ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleUnshareCase],
   // Any address under it, so a cut off link gets a page that says so

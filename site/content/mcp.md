@@ -147,6 +147,10 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
 | `create_file_record` | Sign and timestamp the hashes of files you have, such as a chat export | `capture` |
 | `get_file_record` | Get one file record | `read` |
+| `create_case` | Make a case, a named group of captures about one subject | `capture` |
+| `list_cases` | List your cases | `read` |
+| `get_case` | Read a case with its captures and notes | `read` |
+| `add_to_case` | Add captures to a case, or set a note | `capture` |
 
 ---
 
@@ -162,7 +166,7 @@ Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendere
 |-----------|------|----------|-------------|
 | `url` | string | yes | The URL to capture (`http://` or `https://`) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
-| `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `POST /v1/cases` |
+| `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `create_case` |
 
 **Example output:**
 
@@ -617,6 +621,99 @@ Get one file record of your account by ID, with the output of `create_file_recor
 
 ---
 
+### Cases
+
+A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url` and `batch_capture`, or add captures you already made.
+
+#### `create_case`
+
+Make a case. Returns the case ID.
+
+**Requires:** `capture` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `name` | string | yes | The subject in one line, up to 120 characters |
+| `description` | string | no | What the case is about, up to 2,000 characters |
+| `capture_ids` | array of strings | no | Captures you already made, 1 to 500. They get their numbers in this order |
+
+**Example output:**
+
+```
+Case created: Northwind Ltd
+Case ID: case_5f0c2a9be1d34c7f8a6b0d1e2f3a4b5c
+Pass it as case_id to capture_url or batch_capture.
+```
+
+---
+
+#### `list_cases`
+
+List your cases, last changed first, with the case ID and the number of captures by state. No parameters.
+
+**Requires:** `read` scope
+
+---
+
+#### `get_case`
+
+Read a case: the description, and each capture with its item number, ID, state, verification link and note. Lists up to 100 captures and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
+
+**Requires:** `read` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `case_id` | string | yes | The case ID (`case_` and 32 hex characters) |
+
+**Example output:**
+
+```
+Case: Northwind Ltd
+Case ID: case_5f0c2a9be1d34c7f8a6b0d1e2f3a4b5c
+2 captures: 1 complete, 1 failed
+Description:
+    Website and job ads before the relaunch.
+
+1. https://example.com/
+  Capture ID: cap_86fc003e357f41f8960cc88f6b444814
+  Status: complete, 2026-12-24T10:00:48.000Z
+  Verification: https://api.webresourceledger.com/v1/verify/cap_86fc003e357f41f8960cc88f6b444814
+  Note:
+    Lists the Leeds office, which the company denies having.
+
+2. https://example.org/news
+  Capture ID: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+  Status: failed (The site refused the connection.)
+
+Report: POST /v1/cases/case_5f0c2a9be1d34c7f8a6b0d1e2f3a4b5c/report. Share link: in the dashboard.
+```
+
+Notes are your words or an agent's, and WRL has not checked them. A note can hold text an agent copied from a web page. Every line of it is indented, so it can't pass for a line of the tool.
+
+---
+
+#### `add_to_case`
+
+Add captures you already made. A capture that is in the case already keeps its number. With one capture ID you can set a note, which replaces the present one.
+
+**Requires:** `capture` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `case_id` | string | yes | The case ID (`case_` and 32 hex characters) |
+| `capture_ids` | array of strings | yes | The captures, 1 to 500 |
+| `note` | string | no | What the capture shows, up to 2,000 characters. Only with one capture ID |
+
+**Example output:**
+
+```
+Added: 2
+Not found: cap_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+The case has 36 captures: 33 complete, 3 failed.
+```
+
+---
+
 ### Account & scheduling
 
 #### `get_usage`
@@ -773,6 +870,8 @@ Not every WRL API endpoint is exposed as an MCP tool. The following are delibera
 - **Binary artifact downloads**: `get_capture` returns artifact URLs. MCP is text-based; binary transfer belongs in the HTTP layer. Agents receive URLs and can fetch them as needed.
 - **Health, CORS, and signing-key endpoints**: Infrastructure, not agent tasks.
 - **Notification and unsubscribe UI endpoints**: Browser-rendered HTML flows, not API operations.
+- **Sharing and deleting cases, and taking captures out**: Making a case public and deleting notes are decisions of a person. Both are in the dashboard under Cases and in the REST API.
+- **The report of a case and the download of its bundles**: Binary files. `get_case` names the endpoint for the report, and `GET /v1/cases/{caseId}` lists the download links.
 - **Listing and deleting file records**: In the dashboard under Chat exports, or with `GET` and `DELETE` on `/v1/records`.
 - **Status endpoint**: Redundant with `get_capture`, which returns the same information in a richer format.
 
@@ -844,7 +943,7 @@ All four checks passing confirms: the screenshot, HTML, and HTTP headers match w
 
 ### "Insufficient scope: API key does not grant 'capture' scope"
 
-Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, `list_site_changes`, and `get_file_record` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `create_file_record`, `list_schedules`, `create_schedule`, `update_schedule`, and `delete_schedule` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
+Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, `list_site_changes`, `get_file_record`, `list_cases`, and `get_case` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `create_file_record`, `create_case`, `add_to_case`, `list_schedules`, `create_schedule`, `update_schedule`, and `delete_schedule` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
 
 ### The tools are listed, but every call answers 401
 

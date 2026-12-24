@@ -339,6 +339,7 @@ function mountCase(caseId) {
 // element it gets and returns the control that gets the focus.
 var CASES_PANELS = [
   { label: 'Make report', build: cases_reportPanel },
+  { label: 'Download bundles', build: cases_downloadPanel },
   { label: 'Share', build: cases_sharePanel },
   { label: 'Edit', build: cases_editPanel },
   { label: 'Delete', build: cases_deletePanel },
@@ -716,6 +717,50 @@ function cases_reportPanel(page, panel) {
   };
   page.onUpdate();
   return notes;
+}
+
+// The bundles as ZIP files. Plain links, so the browser writes them to disk: a
+// file has up to 500 MB. A link carries the session, but not an API key.
+function cases_downloadPanel(page, panel) {
+  panel.appendChild(cases_el('h2', 'sites-group-heading', 'Download bundles'));
+  var box = cases_el('div');
+  panel.appendChild(box);
+  var shown = null;
+
+  page.onUpdate = function() {
+    var all = page.record.export;
+    if (JSON.stringify(all) === shown) return;
+    shown = JSON.stringify(all);
+    box.textContent = '';
+    if (all.parts.length === 0) {
+      box.appendChild(cases_el('p', 'sites-hint', 'This case has no finished captures, so there is nothing to download yet.'));
+      return;
+    }
+    box.appendChild(cases_el('p', 'sites-intro', 'The signed bundles (WACZ) of this case, ' + formatBytes(all.bytes) +
+      (all.parts.length > 1 ? ' in ' + all.parts.length + ' files.' : '.')));
+    if (_authMethod !== 'session') {
+      box.appendChild(cases_el('p', 'sites-hint', 'A browser download needs a sign-in with GitHub or email. With your API key, use:'));
+      all.parts.forEach(function(part) {
+        var pre = cases_el('pre', 'cases-command');
+        pre.appendChild(cases_el('code', '', 'curl -OJ -H "Authorization: Bearer YOUR_API_KEY" "' + part.url + '"'));
+        box.appendChild(pre);
+      });
+      return;
+    }
+    var list = cases_el('ul', 'cases-files');
+    all.parts.forEach(function(part) {
+      var row = cases_el('li');
+      var link = cases_link(part.url, (part.from === part.to ? 'Item ' + part.from : 'Items ' + part.from + ' to ' + part.to) +
+        ' (' + formatBytes(part.bytes) + ')');
+      link.setAttribute('download', '');
+      row.appendChild(link);
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+    box.appendChild(cases_el('p', 'sites-hint', 'If a download stops, start that file again.'));
+  };
+  page.onUpdate();
+  return box.querySelector('a');
 }
 
 function cases_sharePanel(page, panel) {

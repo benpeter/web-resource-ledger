@@ -286,7 +286,7 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 
 | Sev | Event | Meaning |
 |-----|-------|---------|
-| 3 | `case.created` | Case made |
+| 3 | `case.created` | Case made (`via` is `mcp` for the MCP tools, also on `case.captures_added`) |
 | 3 | `case.updated` | Name or description changed (`fields`, a list of their names) |
 | 3 | `case.deleted` | Case deleted; its captures stay |
 | 3 | `case.captures_added` | Captures the account has were added (`count`; `byTime` when they were chosen by time span) |
@@ -295,6 +295,9 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 | 3 | `case.shared` | Link turned on, or the choice about the notes changed (`notes`, `captures`) |
 | 3 | `case.share_ended` | Link turned off |
 | 3 | `case.report_made` | Report made (`captured`, `notCaptured`, `withheld`, `notes` true when the owner's words are in it, `bytes`, `durationMs`) |
+| 3 | `case.exported` | Bundles downloaded (`from`, `to`, `captures`, `bytes`, `durationMs`) |
+| 3 | `case.export_stopped` | The client left before the end of a download (same fields) |
+| 5 | `case.export_fail` | A bundle is missing in R2 or has another size than D1 says, so the download broke off: `captureId`, `errorMessage` |
 | 4 | `case.report_fail` | No report, the user can try again: `step` is `browser` (none free) or `timestamp` (the authority did not answer) |
 | 5 | `case.report_fail` | No report, someone has to look: `step` is `pdf` (the browser failed to print) or `signing` (no signing key) |
 
