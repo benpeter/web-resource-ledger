@@ -37,7 +37,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 **Capture data is kept indefinitely by design.** WRL exists to create tamper-evident archival records. Deleting captures on a schedule would undermine that purpose. If you need to remove specific captures before account closure, contact support.
 
-**File records are yours to delete.** A file record holds the hashes of files that stay with you, never the files or their names. Deleting one takes effect at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted record can still be in those backups. A record you downloaded before can still be checked.
+**File records are yours to delete.** WRL stores the hashes of your files, never the files or their names. When you delete a record, it is gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted record can still be in those backups. If you downloaded the record before, you can still check it.
 
 **Quarantined captures are different.** When a capture is flagged by threat detection, its artifacts are quarantined rather than served normally. Quarantined content is automatically purged after 90 days regardless of account status.
 

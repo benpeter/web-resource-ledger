@@ -97,7 +97,7 @@ See [Batch Captures](/batch/) for full batch error handling patterns.
 
 ### File Records and Quotas
 
-A file record (`POST /v1/records`) counts as one capture, whatever the number of files in it, and it uses no storage. It holds up to 20 files with 500 MB together. WRL gets their hashes, not the files. If the timestamp service doesn't answer, the request returns `503` and nothing is counted.
+A file record (`POST /v1/records`) counts as one capture, whatever the number of files in it, and it uses no storage. A record can have up to 20 files, 500 MB together. WRL gets their hashes, not the files. If the timestamp service doesn't answer, the request returns `503` and nothing is counted.
 
 ### MCP Captures and Quotas
 
