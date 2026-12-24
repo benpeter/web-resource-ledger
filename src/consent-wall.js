@@ -44,6 +44,14 @@ const PAGE_LOAD_MS = 8000;
 /** How long the page gets to react to a click. */
 const AFTER_CLICK_MS = 1000;
 
+/**
+ * How long one look at the page may take. A page can keep its script busy once
+ * the wall was answered (cnn.com), and a call without a limit then waits as long
+ * as the page does, with the browser held.
+ */
+const ANSWER_MAX_MS = 15000;
+const NO_ANSWER = 'The page stopped answering while WRL looked for a cookie wall';
+
 // A decline that costs money. Checked first: "Rifiuta e abbonati" is not a decline.
 const PAY = /abonn|abbonat|subscri|suscri|\babo\b|\bpur\b|werbefrei|ad-free|\bzahlen\b|acquist|kaufen|\bbuy\b|purchase|offert|€/i;
 const DECLINE = /\b(reject|decline|refuse|deny)\b|ablehnen|nicht (akzeptieren|zustimmen)|nur (notwendige|erforderliche|essenzielle|technisch)|only (necessary|essential|required)|(necessary|essential) only|rifiut|refuser|sans accepter|ne pas accepter|weiger|rechaz|continue without|weiter ohne|continua senza|do not accept|don['’]t accept/i;
@@ -168,13 +176,20 @@ export async function dismissConsentWall(page) {
   const startUrl = pageUrl();
   // A click may reload the page; the scan then runs again on the new document
   const answers = (buttons) => buttons.some((b) => b.kind === 'decline' || b.kind === 'accept' || b.kind === 'save');
+  const evaluate = (fn, arg) => {
+    let timer;
+    return Promise.race([
+      page.evaluate(fn, arg),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(NO_ANSWER)), ANSWER_MAX_MS); }),
+    ]).finally(() => clearTimeout(timer));
+  };
   const evaluateScan = async (options) => {
     try {
-      return await page.evaluate(scanWall, options);
+      return await evaluate(scanWall, options);
     } catch (err) {
       if (!/context was destroyed|navigat/i.test(String(err?.message ?? ''))) throw err;
       await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => {});
-      return page.evaluate(scanWall, options);
+      return evaluate(scanWall, options);
     }
   };
   const scanOnce = async (untick) => {
@@ -197,7 +212,7 @@ export async function dismissConsentWall(page) {
       await page.locator(target).first().click({ timeout: 2000 });
     } catch {
       // Something covers the button or it moves: click it from inside the page
-      await page.evaluate((sel) => document.querySelector(sel)?.click(), target);
+      await evaluate((sel) => document.querySelector(sel)?.click(), target);
     }
     // The click may open another page (settings of their own) or reload this one
     const navigated = await page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: AFTER_CLICK_MS })
@@ -222,10 +237,21 @@ export async function dismissConsentWall(page) {
   let declined = false;
   let route = null;
   let last = null;
+  // The page stopped answering after a click. An accept is on record as one,
+  // because WRL gave it; whether a refusal went through nobody can say.
+  const unanswered = (err) => {
+    if (clicks.length === 0 || err?.message !== NO_ANSWER) throw err;
+    return route === 'accept' ? done('dismissed', route, last, clicks) : done('failed', null, null, clicks);
+  };
   for (let round = 0; round <= MAX_CLICKS; round++) {
     // Gone when no button that answers the wall is left. A "Cookie
     // settings" link that some sites keep on screen afterwards doesn't count.
-    const buttons = await scan(inSettings);
+    let buttons;
+    try {
+      buttons = await scan(inSettings);
+    } catch (err) {
+      return unanswered(err);
+    }
     if (!answers(buttons)) {
       if (round === 0) return null;
       await backToStart();
@@ -253,7 +279,11 @@ export async function dismissConsentWall(page) {
     else if (next.kind === 'decline') route = inSettings ? 'settings' : 'decline';
     else route = 'settings';
     last = next;
-    await click(next);
+    try {
+      await click(next);
+    } catch (err) {
+      return unanswered(err);
+    }
     if (next.kind === 'settings' || next.kind === 'decline') inSettings = true;
     if (next.kind === 'decline') declined = true;
   }

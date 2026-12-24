@@ -168,7 +168,11 @@ export function captureQualityNotes(quality) {
   if (!quality) return [];
   const notes = [];
   if (quality.renderQuality === 'partial') {
-    if (quality.subresourceLimitReached && !quality.timedOut) {
+    if (quality.screenshotFallback === 'earlier') {
+      notes.push('Partial capture: the page stopped answering before the last screenshot, so the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed');
+    } else if (quality.screenshotFallback === 'window') {
+      notes.push('Partial capture: the browser could not take a screenshot of the whole page, so it shows only the part that was in the window');
+    } else if (quality.subresourceLimitReached && !quality.timedOut) {
       notes.push('Partial capture: the page made more requests than the capture service allows, so content that loads late may be missing');
     } else if (quality.sizeLimitReached && !quality.timedOut) {
       notes.push('Partial capture: the page loaded more data than the capture service allows, so content that loads late may be missing');

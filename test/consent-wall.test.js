@@ -3,8 +3,8 @@
 // the buttons of a wall that is still showing: it declines when it can,
 // tries the settings when it can't, never takes a "reject and subscribe"
 // button, and accepts only when nothing else is left.
-import { describe, it, expect } from 'vitest';
-import { classifyConsentButton, wallConsentSettings } from '../src/consent-wall.js';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { classifyConsentButton, dismissConsentWall, wallConsentSettings } from '../src/consent-wall.js';
 
 describe('classifyConsentButton', () => {
   it('reads decline buttons in the languages of the sites WRL sees', () => {
@@ -65,5 +65,44 @@ describe('wallConsentSettings', () => {
 
   it('discloses an accept as accepted, not as a success', () => {
     expect(wallConsentSettings('accept')).toEqual({ library: 'wrl-consent-wall', action: 'acceptAll', route: 'accept', result: 'accepted' });
+  });
+});
+
+// Phase 0308: cnn.com keeps its script busy once "Agree" is clicked. The wall
+// step waited for the page without a limit, with the browser held.
+describe('dismissConsentWall on a page that stops answering', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** A wall with one button; the page answers `answers` scans and then no more. */
+  const fakePage = (label, answers) => {
+    let scans = 0;
+    return {
+      url: () => 'https://example.com/',
+      mainFrame: () => null,
+      evaluate: () => (scans++ < answers ? Promise.resolve({ buttons: [label] }) : new Promise(() => {})),
+      locator: () => ({ first: () => ({ click: async () => {} }) }),
+      waitForEvent: async () => { throw new Error('no navigation'); },
+    };
+  };
+  const run = async (page) => {
+    vi.useFakeTimers();
+    const result = dismissConsentWall(page).catch((err) => err);
+    await vi.advanceTimersByTimeAsync(16000);
+    return Promise.race([result, Promise.resolve('still waiting')]);
+  };
+
+  it('records the acceptance when "Agree" was clicked', async () => {
+    const wall = await run(fakePage('Agree', 1));
+    expect(wall).toMatchObject({ status: 'dismissed', route: 'accept', button: 'Agree', clicks: ['accept:Agree'] });
+  });
+
+  it('claims no refusal when nobody can say whether it worked', async () => {
+    const wall = await run(fakePage('Reject all', 1));
+    expect(wall).toMatchObject({ status: 'failed', route: null, clicks: ['decline:Reject all'] });
+  });
+
+  it('fails when the page never answered', async () => {
+    const error = await run(fakePage('Agree', 0));
+    expect(error.message).toBe('The page stopped answering while WRL looked for a cookie wall');
   });
 });

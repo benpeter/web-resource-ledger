@@ -719,6 +719,28 @@ describe('tool: get_capture -- overlays and paywall signals (#51)', () => {
   });
 });
 
+describe('tool: get_capture -- another screenshot in place of the last one (phase 0308)', () => {
+  afterEach(cleanupCaptures);
+
+  const textFor = async (render) => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'x', html: 'y' }, null, 'partial', { durationMs: 4000, ...render });
+    return (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result.content[0].text;
+  };
+
+  it('says that only the visible window could be taken', async () => {
+    const text = await textFor({ screenshotFallback: 'window', screenshotClipped: true, screenshotHeight: 720 });
+    expect(text).toContain('The browser could not take a screenshot of the whole page; this one shows only the part that was in the window.');
+    expect(text).toContain('Screenshot covers the top 720 px of the page; the HTML has the whole page.');
+  });
+
+  it('says that the screenshot and the HTML are from an earlier moment', async () => {
+    const text = await textFor({ screenshotFallback: 'earlier' });
+    expect(text).toContain('The page stopped answering before the last screenshot; the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed.');
+  });
+});
+
 describe('tool: get_capture -- page that asks for a login (phase 0307)', () => {
   afterEach(cleanupCaptures);
 

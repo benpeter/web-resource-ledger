@@ -62,6 +62,41 @@ async function cleanupCapture(captureId) {
 }
 
 // ---------------------------------------------------------------------------
+// Colours in a stored screenshot
+// ---------------------------------------------------------------------------
+
+/**
+ * The colours of a stored screenshot 100 px from the left at the given heights,
+ * in CSS pixels from the top. The browser reads the PNG, so a test can tell a section
+ * that was drawn from one that stayed blank.
+ */
+async function screenshotColors(key, tops) {
+  const png = new Uint8Array(await (await env.BUCKET.get(key)).arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < png.length; i += 32768) binary += String.fromCharCode(...png.subarray(i, i + 32768));
+  const session = await acquire(env.BROWSER);
+  const browser = await connect(env.BROWSER, session.sessionId);
+  try {
+    const page = await browser.newPage();
+    return await page.evaluate(async ({ src, tops }) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      const scale = img.naturalWidth / 1280;
+      return tops.map((top) => {
+        context.clearRect(0, 0, 1, 1);
+        context.drawImage(img, 100 * scale, top * scale, 1, 1, 0, 0, 1, 1);
+        return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+      });
+    }, { src: `data:image/png;base64,${btoa(binary)}`, tops });
+  } finally {
+    await browser.close();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Baseline sanity: fast static page
 // ---------------------------------------------------------------------------
 
@@ -809,6 +844,104 @@ describe('integration: lazy-load triggering', () => {
   });
 });
 
+// Phase 0308: many pages draw a section only while it is in the window, so in a
+// window of 720 px everything below was blank in the screenshot. WRL makes the
+// window as high as the page for the screenshot, unless that changes the page.
+describe('integration: sections drawn only while they are in the window', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b8';
+  const GREEN = [0, 128, 0];
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/drawn-in-view.html${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('full');
+    return record;
+  };
+
+  it('shows them all', async () => {
+    const record = await capture('');
+    expect(await screenshotColors(record.artifacts.screenshot, [300, 1500, 3900, 5700])).toEqual([GREEN, GREEN, GREEN, GREEN]);
+    expect(record.render.windowHeight).toBe(record.render.pageHeight);
+    expect(record.render.pageHeight).toBeGreaterThanOrEqual(6000);
+    // The page is in its usual window again for the checks after the screenshot
+    expect(record.captureSettings.viewport).toEqual({ width: 1280, height: 720 });
+  });
+
+  it('keeps the window when sections are as high as the window', async () => {
+    const record = await capture('?window');
+    expect(record.render.pageHeight).toBeLessThan(2300);
+    expect(record.render.windowHeight).toBe(720);
+  });
+
+  it.each(['?backdrop', '?shadow'])('keeps the window when a popup with a backdrop covers it (%s)', async (variant) => {
+    const record = await capture(variant);
+    // The backdrop darkens the first window and nothing below it
+    const [first, below] = await screenshotColors(record.artifacts.screenshot, [700, 5700]);
+    expect(first[1]).toBeLessThan(60);
+    expect(below).toEqual([255, 255, 255]);
+    expect(record.render.windowHeight).toBe(720);
+  });
+
+  it('shows what a growing list adds', async () => {
+    const record = await capture('?list');
+    expect(record.render.pageHeight).toBeGreaterThanOrEqual(5400);
+    expect(await screenshotColors(record.artifacts.screenshot, [300, 2100, 5100])).toEqual([GREEN, GREEN, GREEN]);
+  });
+
+  it('answers a cookie wall in the usual window and shows the whole page after it', async () => {
+    const record = await capture('?wall');
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    expect(html).toContain('<p id="clicked">clicked at 720</p>');
+    expect(await screenshotColors(record.artifacts.screenshot, [300, 5700])).toEqual([GREEN, GREEN]);
+  });
+});
+
+// Phase 0308: on cnn.com the page hangs once "Agree" is clicked, and all four
+// attempts failed, each after minutes, with a good screenshot in hand.
+describe('integration: page that hangs after its cookie wall was answered', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b9';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  it('signs the screenshot and the HTML from before the click, and says so', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/hangs-after-agree.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    const result = await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    expect(result.ok).toBe(true);
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('partial');
+    expect(record.render.screenshotFallback).toBe('earlier');
+    // What WRL clicked stays on record
+    expect(record.captureSettings.consent).toEqual({
+      library: 'wrl-consent-wall', action: 'acceptAll', route: 'accept', result: 'accepted', button: 'Agree',
+    });
+    // One screenshot, and the HTML of the same moment
+    expect(record.artifacts.screenshotBefore).toBeUndefined();
+    expect(await screenshotColors(record.artifacts.screenshot, [300])).toEqual([[0, 128, 0]]);
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    expect(html).toContain('<h1 id="hang-marker">The page before the click</h1>');
+    expect(html).toContain('<div id="wall">');
+    // Nothing was read from the page after the click
+    expect(record.render.overlayCoverage).toBeUndefined();
+    expect(record.render.loginWall).toBeUndefined();
+  }, 150000);
+});
+
 // Phase 0214 (backlog #50): on staging, spiegel.de's capture kept 302 images
 // as lazysizes placeholders (an empty SVG in src, the image in data-src) and
 // the screenshot showed blank boxes where article images belong.
@@ -961,6 +1094,24 @@ describe('integration: page over the subresource cap', () => {
     expect(record.render?.subresourceLimitReached).toBe(true);
     expect(record.render?.timedOut).toBe(false);
     expect(record.render?.waitUntilReached).toBe('load');
+  });
+
+  // Phase 0308: a request past the cap fails at once, and a page that asks again
+  // at once kept the connection to the browser busy (40 s for this page)
+  it('ends the loop of a page that repeats what WRL refuses', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/refetches.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('partial');
+    expect(record.render?.subresourceLimitReached).toBe(true);
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    const failed = Number(html.match(/<span id="failed">(\d+)<\/span>/)[1]);
+    expect(failed).toBeGreaterThan(0);
+    expect(failed).toBeLessThanOrEqual(500);
   });
 
   it('captures a page with 1200 requests whole', async () => {

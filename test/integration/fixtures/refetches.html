@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html><head><title>WRL Integration Test - Refetches On Error</title>
+<style>
+  body { margin: 0; }
+  #wall { position: fixed; inset: 0; padding: 40px; background: #fff; }
+</style>
+</head>
+<body>
+<!--
+  A wall that offers only "Agree". Once it is clicked 2200 images load, and one
+  that fails is asked for again at once. WRL refuses what comes after 2000
+  requests, so 200 images fail again and again.
+-->
+<h1>The page behind the wall</h1>
+<p>Failed requests: <span id="failed">0</span></p>
+<div id="wall">By using this site you agree to our cookies and our privacy policy. <button id="agree">Agree</button></div>
+<script>
+  let count = 0;
+  let failed = 0;
+  const load = () => {
+    const img = new Image();
+    img.onerror = () => { document.getElementById('failed').textContent = String(++failed); load(); };
+    img.src = `/lazy-pixel.png?n=${++count}`;
+  };
+  document.getElementById('agree').addEventListener('click', () => {
+    document.getElementById('wall').remove();
+    for (let i = 0; i < 2200; i++) load();
+  });
+</script>
+</body></html>

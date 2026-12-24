@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html><head><title>WRL Integration Test - Sections Drawn In View</title>
+<style>
+  body { margin: 0; }
+  section { height: 600px; opacity: 0; background: rgb(0, 128, 0); }
+  section.in { opacity: 1; }
+  .window section { height: 100vh; opacity: 1; }
+  #backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.8); }
+  #box { position: absolute; left: 340px; top: 60px; width: 600px; padding: 20px; background: #fff; }
+  #bar { position: fixed; bottom: 0; left: 0; right: 0; height: 60px; background: rgb(0, 0, 255); }
+</style>
+</head>
+<body>
+<!--
+  Ten green sections of 600 px, each drawn only while it is in the window, as on
+  aljazeera.net. Below them the page is 6000 px high.
+  ?          as described
+  ?window    three sections as high as the window instead (heatds.com)
+  ?backdrop  a popup with a backdrop over the window (a newsletter, a login)
+  ?shadow    the same in a shadow root and with a long text, as some cookie
+             banners are
+  ?list      three sections to begin with; three more come 300 ms after the last
+             one is in the window, up to nine (Mastodon, YouTube)
+  ?wall      a cookie wall that goes away on "Reject all"; the page notes how high
+             the window was when the button was clicked
+-->
+<main id="main"></main>
+<p id="clicked"></p>
+<script>
+  const variant = location.search.slice(1);
+  const main = document.getElementById('main');
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      entry.target.classList.toggle('in', entry.isIntersecting);
+      if (variant === 'list' && entry.isIntersecting && entry.target === main.lastElementChild) {
+        setTimeout(() => { if (main.children.length < 9) add(3); }, 300);
+      }
+    }
+  });
+  const add = (count) => {
+    for (let i = 0; i < count; i++) {
+      const section = document.createElement('section');
+      section.textContent = `Section ${main.children.length + 1}`;
+      main.append(section);
+      if (variant !== 'window') observer.observe(section);
+    }
+  };
+  if (variant === 'window') document.body.className = 'window';
+  add({ window: 3, list: 3 }[variant] ?? 10);
+
+  if (variant === 'backdrop') {
+    document.body.insertAdjacentHTML('beforeend', '<div id="backdrop"><div id="box">Get more stories like this in your inbox.</div></div>');
+  }
+  if (variant === 'shadow') {
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.attachShadow({ mode: 'open' }).innerHTML = `<div style="position:fixed;inset:0;background:rgba(0,0,0,0.8);overflow:hidden"><p>${'We say a lot here. '.repeat(200)}</p></div>`;
+  }
+  if (variant === 'wall') {
+    document.body.insertAdjacentHTML('beforeend', '<div id="backdrop"><div id="box">We and our 307 partners use cookies to measure the audience. <button id="reject">Reject all</button></div></div>');
+    document.getElementById('reject').addEventListener('click', () => {
+      document.getElementById('clicked').textContent = `clicked at ${innerHeight}`;
+      document.getElementById('backdrop').remove();
+    });
+  }
+</script>
+</body></html>

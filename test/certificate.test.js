@@ -361,6 +361,28 @@ describe('certificate generation -- fetch capture (backlog #58)', () => {
   });
 });
 
+describe('certificate generation -- another screenshot in place of the last one (phase 0308)', () => {
+  it('says that the screenshot and the HTML are from an earlier moment', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ renderQuality: 'partial', render: { screenshotFallback: 'earlier' } }), signingKeys);
+    expect(pdfContains(streams, 'The page stopped answering before the last screenshot')).toBe(true);
+    expect(pdfContains(streams, 'from the moment before the cookie banner was answered')).toBe(true);
+  });
+
+  it('says that the screenshot shows only the window', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ renderQuality: 'partial', render: { screenshotFallback: 'window' } }), signingKeys);
+    expect(pdfContains(streams, 'could not take a screenshot of the whole page')).toBe(true);
+  });
+
+  it('says nothing otherwise', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200 } }), signingKeys);
+    expect(pdfContains(streams, 'from the moment before')).toBe(false);
+    expect(pdfContains(streams, 'could not take a screenshot')).toBe(false);
+  });
+});
+
 describe('certificate generation -- viewport (backlog #66)', () => {
   it('names the viewport under Capture Identification', async () => {
     const signingKeys = await getSigningKeys(env);

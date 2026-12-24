@@ -358,6 +358,20 @@ describe('formatHuman -- capture quality', () => {
     assert.match(stdoutOutput, /  Note      Partial capture: the page loaded more data than the capture service allows, so content that loads late may be missing\n/);
   });
 
+  it('says when the browser could only take the visible window', () => {
+    const result = makePassResult();
+    result.capture.quality = { renderQuality: 'partial', timedOut: true, screenshotFallback: 'window' };
+    formatHuman(result, { noColor: true });
+    assert.match(stdoutOutput, /  Note      Partial capture: the browser could not take a screenshot of the whole page, so it shows only the part that was in the window\n/);
+  });
+
+  it('says when the screenshot and the HTML are from an earlier moment', () => {
+    const result = makePassResult();
+    result.capture.quality = { renderQuality: 'partial', timedOut: false, sizeLimitReached: true, screenshotFallback: 'earlier' };
+    formatHuman(result, { noColor: true });
+    assert.match(stdoutOutput, /  Note      Partial capture: the page stopped answering before the last screenshot, so the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed\n/);
+  });
+
   it('says how many requests were held back while the screenshots were taken', () => {
     const result = makePassResult();
     result.capture.quality = { renderQuality: 'full', requestsHeldBack: 236 };

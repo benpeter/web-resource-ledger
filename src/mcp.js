@@ -63,7 +63,7 @@ import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
-import { viewportText } from './viewport.js';
+import { viewportText, screenshotFallbackText } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, parseCaseFields, parseCaseCaptures, makeCase, addCaptures, publicCaseItem, logCase,
@@ -688,8 +688,9 @@ function createMcpServer(env, ctx, auth, origin) {
         ...(record.captureSettings?.consent?.result === 'paywall'
           ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
           : []),
+        ...(screenshotFallbackText(record.render) ? [screenshotFallbackText(record.render)] : []),
         ...(record.render?.screenshotClipped
-          ? [`Screenshot covers the top ${record.render.screenshotHeight} px of a ${record.render.pageHeight} px page; the HTML has the whole page.`]
+          ? [`Screenshot covers the top ${record.render.screenshotHeight} px of ${record.render.pageHeight ? `a ${record.render.pageHeight} px page` : 'the page'}; the HTML has the whole page.`]
           : []),
         '',
         'Artifacts:',
