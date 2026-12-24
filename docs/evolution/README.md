@@ -304,3 +304,4 @@ software development.
 | [0297-file-records-ui](0297-file-records-ui/) | "Chat exports" in the dashboard: the browser hashes the files, WRL signs, the user downloads one ZIP |
 | [0298-file-records-docs](0298-file-records-docs/) | Docs page "Record a Chat Export", comparison pages, MCP tools `create_file_record` and `get_file_record` |
 | [0301-cases-report](0301-cases-report/) | A signed and timestamped report of a case: a ZIP with a PDF, the record of the captures and the owner's notes |
+| [0305-follow-page-moves](0305-follow-page-moves/) | A page that moves to another host by script or meta refresh is followed after a check; an error page is never signed as complete |

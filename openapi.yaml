@@ -785,8 +785,8 @@ components:
           maxLength: 2048
           description: >
             Address of the page the capture shows, when it is not the requested
-            `url`. The site redirected WRL's browser, possibly to another host, or
-            the page's own script moved it on the same site. Relative links in the
+            `url`. The site redirected WRL's browser, or the page's own script or a
+            meta refresh moved it, possibly to another host. Relative links in the
             HTML start from here. Signed into the WACZ bundle's captureQuality.
             Absent when the page is at the requested URL or only the fragment
             differs, when the address is longer than 2,048 characters, and on
