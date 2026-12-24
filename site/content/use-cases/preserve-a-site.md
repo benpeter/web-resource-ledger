@@ -14,7 +14,7 @@ Each WRL capture stores a screenshot, the rendered HTML and the HTTP response he
 
 Most sites publish their pages in `sitemap.xml`. WRL reads a sitemap (or a sitemap index and up to 10 of its child sitemaps) and lists up to 200 page URLs from it.
 
-WRL captures the URLs you give it. It doesn't follow links, so pages missing from the sitemap need to be added by hand.
+These steps capture the URLs you give them. They don't follow links, so pages missing from the sitemap need to be added by hand. To have WRL follow the links, start a crawl with `POST /v1/crawls` ([API Reference](/api-reference/)).
 
 ## Step 2: Submit the pages in batches
 

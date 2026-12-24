@@ -133,6 +133,14 @@ const EXCLUDED_OPERATIONS = {
   updateCaseCapture: 'editing concern (a person edits notes in the dashboard or API)',
   removeCaseCapture: 'destructive (a person takes captures out in the dashboard or API)',
   createCaseReport: 'binary file (a ZIP with a PDF)',
+
+  // Crawls -- REST only in phase 0292
+  createCrawl: 'MCP tools follow in a later PR',
+  estimateCrawl: 'MCP tools follow in a later PR',
+  listCrawls: 'MCP tools follow in a later PR',
+  getCrawl: 'MCP tools follow in a later PR',
+  listCrawlPages: 'MCP tools follow in a later PR',
+  cancelCrawl: 'MCP tools follow in a later PR',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {

@@ -127,6 +127,8 @@ Capture records and artifact URLs are in the response from `GET /v1/captures`. S
 
 **Runs of schedules.** The same weekly job deletes the runs that ended more than 30 days earlier, with their lists of pages (tables `crawls` and `crawl_pages`). The captures of these runs are not touched.
 
+**Crawls.** A crawl that you started, with the list of its pages, is kept as long as your account. The rules that WRL read from a site's `robots.txt` for a crawl are deleted after 15 days.
+
 **Session TTL.** Sessions have an `expires_at` column set to 7 days from creation and count as expired from then on. An hourly job (`purgeExpiredSignIns` in `src/retention.js`, run by the per-minute cron at minute 0) deletes expired sessions, and sign-in links a day after they expired. For deletion purposes, all sessions for a tenant are removed explicitly regardless of expiry state.
 
 **Notification preferences.** The `notification_preferences` and `notification_sent` tables are deleted in the same batch. Apart from the sign-in identities in `github_users` and `email_users`, the email address stored in `notification_preferences` is the only directly personal field (distinct from hashed or pseudonymized data).

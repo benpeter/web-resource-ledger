@@ -3363,7 +3363,7 @@ components:
         - `robots`: robots.txt of the site forbids the page, or WRL couldn't read robots.txt for 10 minutes.
         - `file_type`: not a web page by its ending, for example a ZIP file, a video or an image.
         - `query_limit`: more than 50 variants of the same path with different query strings.
-        - `trap`: the address looks endless, for example with the same folder repeated or with more than 2,048 characters.
+        - `trap`: the address looks endless. It has the same folder more than twice, more than 20 folders, or more than 2,048 characters.
         - `action_link`: opening the address could change something, for example a logout link or one that adds to a cart.
         - `duplicate`: the same page is captured under another address that redirects to it. `captureId` names that capture.
         - `not_public`: the host has a private address.
@@ -3374,7 +3374,7 @@ components:
         - `account`: the account can't capture, for example because it is being deleted.
         - `site_refused`: the site refused five pages in a row.
         - `cancelled`: you cancelled the crawl before the page was started.
-        - `time_limit`: the crawl had run for 7 days.
+        - `time_limit`: the crawl took 7 days, or 14 days with the time it waited for captures.
         - `no_result` (failed): the capture never reported a result.
         - `not_started` (failed): the capture couldn't be started, for example because the host has no address.
 
@@ -3451,11 +3451,12 @@ components:
               properties:
                 httpStatus:
                   type: ['integer', 'null']
-                  description: HTTP status of the last refused page. Null when the page showed a bot check without an error status.
+                  description: HTTP status of the last refused page. Null when there was none, for example without an answer.
             - type: 'null'
           description: >
-            Present when the host refused five pages in a row (HTTP 401, 403, 429 or
-            503, or a bot check). WRL doesn't ask it for more pages in this crawl.
+            Present when the host refused five pages in a row: HTTP 401, 403, 429 or
+            503, a bot check, or no answer. WRL doesn't ask it for more pages in this
+            crawl. Null otherwise.
         startsPerMinute:
           type: number
           description: >
@@ -3526,8 +3527,8 @@ components:
             `page_limit` when `maxPages` pages have, `quota` after 7 days without a
             capture left, `account` when the account can't capture, `site_refused`
             when the site refused five pages in a row, `cancelled` when you
-            cancelled it, `time_limit` after 7 days of running. Null while the
-            crawl goes on.
+            cancelled it, `time_limit` after 7 days, or 14 days when it had to wait
+            for captures. Null while the crawl goes on.
         waitingUntil:
           type: ['string', 'null']
           format: date-time
