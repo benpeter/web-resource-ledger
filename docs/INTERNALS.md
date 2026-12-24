@@ -79,8 +79,8 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `VERIFICATION_BASE_URL` | _(unset)_ | Origin of the links in emails and webhook payloads (verification, email confirmation, unsubscribe, billing); unset = `https://api.webresourceledger.com` |
 | `MAX_BATCH_SIZE` | _(unset)_ | URLs allowed per `POST /v1/captures/batch`; unset = 20, never more than 100 |
 | `CAPTURE_RETENTION_DAYS` | _(unset)_ | Captures created more than this many days ago are deleted on the hour, 100 per run, with their R2 objects and threat checks (`src/retention.js`); unset = captures are kept. Staging sets `"30"` |
-| `RUN_SLOTS` | _(unset)_ | Captures that runs of schedules may have in progress at the same time, for all accounts (`src/crawls.js`); unset = 20. Must stay below the `max_concurrency` of the capture queue, so that captures started by a person find a free consumer. Staging sets `"2"` |
-| `CRAWLS_PAUSED` | _(unset)_ | `"1"` stops runs of schedules from starting pages; captures in progress finish and the runs go on when it is removed (see OPERATIONS.md) |
+| `RUN_SLOTS` | _(unset)_ | Captures that runs of schedules and crawls may have in progress at the same time, for all accounts (`src/crawls.js`); unset = 20. Must stay below the `max_concurrency` of the capture queue, so that captures started by a person find a free consumer. Staging sets `"2"` |
+| `CRAWLS_PAUSED` | _(unset)_ | `"1"` stops runs of schedules and crawls from starting pages, and crawls from reading robots.txt and sitemaps; captures in progress finish and all of them go on when it is removed (see OPERATIONS.md) |
 
 ---
 
@@ -225,44 +225,108 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 
 #### `crawls`
 
-One run over a set of pages (added in 0031, phase 0287). Each run of a schedule is one, with scope `list`. The columns for crawls that follow links exist but nothing writes them yet.
+One run over a set of pages (added in 0031, phase 0287). Each run of a schedule is one, with scope `list`. Since phase 0292 `POST /v1/crawls` makes them too, for a website whose links are followed or for a list.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | TEXT | PK, `GLOB 'crl_[a-f0-9]*'`, length 36 | Format: `crl_` + 32 lowercase hex |
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | |
 | `schedule_id` | TEXT | nullable, FK → `schedules(id)` | NULL once the schedule is deleted |
+| `name` | TEXT | nullable, 1-128 characters | |
 | `scope` | TEXT | NOT NULL, CHECK IN `('list','host','subdomains')` | |
-| `max_pages` | INTEGER | NOT NULL | For a list, its number of pages |
-| `qualified_timestamp` | INTEGER | nullable, CHECK IN `(0,1)` | The schedule's choice when the run started. NULL follows `tenants.eidas_qualified` |
-| `status` | TEXT | NOT NULL, CHECK IN `('running','waiting','complete','cancelled','stopped')` | Stays `running` until the last capture in progress is done, also when the run was cancelled |
-| `end_reason` | TEXT | nullable | `all_pages_done`, `quota`, `account`, `time_limit` or `cancelled`. Set as soon as pages are left out |
+| `start_urls` | TEXT | nullable | JSON array. NULL for a list, whose URLs are its pages |
+| `path_prefix`, `max_depth` | TEXT, INTEGER | nullable | NULL without a limit |
+| `max_pages` | INTEGER | NOT NULL | The page limit. For a list, its number of pages |
+| `use_sitemap`, `ignore_robots` | INTEGER | NOT NULL, default `0` | `0` for a list |
+| `qualified_timestamp` | INTEGER | nullable, CHECK IN `(0,1)` | The choice of the crawl, or of the schedule when the run started. NULL follows `tenants.eidas_qualified` |
+| `status` | TEXT | NOT NULL, CHECK IN `('running','waiting','complete','cancelled','stopped')` | Stays `running` until the last capture in progress is done, also when the run was cancelled. The API shows the final status before that (`SHOWN_STATUS` in `src/crawl-store.js`). `waiting`: a crawl that isn't the run of a schedule has no captures left and waits up to 7 days |
+| `end_reason` | TEXT | nullable | `all_pages_done`, `page_limit`, `quota`, `account`, `site_refused`, `time_limit` or `cancelled`. Set as soon as pages are left out |
+| `waiting_since` | TEXT | nullable | ISO 8601, start of the last wait. Kept when the crawl goes on, because a crawl that waited may take 14 days in all, and others 7 |
+| `hosts` | TEXT | nullable | JSON by host, see [Crawls that follow links](#crawls-that-follow-links). Changed only with `json_patch` (`mergeHosts`), because ticks can overlap |
+| `outside_links`, `not_listed` | INTEGER | NOT NULL, default `0` | Links outside the scope, and pages over the limit of stored pages (`max_pages` + 10,000) |
 | `skipped_starts` | INTEGER | NOT NULL, default `0` | Times the schedule was due while pages of this run waited |
-| `counts` | TEXT | nullable | JSON: pages by state, written when the run ends |
+| `counts` | TEXT | nullable | JSON: pages by state, written when the run ends. Not for runs of schedules: the pages left out by reason, in `reasons` |
+| `manifest_state` | TEXT | nullable | `due` for each crawl that isn't a run of a schedule. Retention deletes only runs where it is NULL. The signed list itself doesn't exist yet |
+| `notified_at` | TEXT | nullable | When a crawl that a user started had to wait for the first time. The email about it goes out only then |
 | `created_at`, `finished_at` | TEXT | | ISO 8601, the times of the ticks |
 
-Not written yet: `name`, `start_urls`, `path_prefix`, `max_depth`, `use_sitemap`, `ignore_robots`, `waiting_since`, `hosts`, `outside_links`, `not_listed`, `compared`, `manifest_hash`, `manifest_state`, `notified_at`.
+Not written yet: `compared`, `manifest_hash`.
 
 Active runs are found with `idx_crawls_active`, a partial index. A query for them has to name it (`INDEXED BY`) and repeat its condition `status IN ('running', 'waiting')`, else SQLite reads all runs. `test/crawl-engine.test.js` checks the query plans of a tick.
 
 #### `crawl_pages`
 
-The pages of a run, one row each, in the order of the list.
+The pages of a run, one row each, in the order of the list or in the order they were found.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `crawl_id`, `n` | TEXT, INTEGER | PK | `n` counts from 1 |
 | `url`, `host` | TEXT | NOT NULL | `host` as in `captures.host` |
-| `url_key` | TEXT | NOT NULL, UNIQUE per crawl | For a list, the URL itself |
-| `depth` | INTEGER | NOT NULL, default `0` | `0` for a list |
+| `url_key` | TEXT | NOT NULL, UNIQUE per crawl | What two addresses of the same page have in common (`urlKey` in `src/crawl-urls.js`). For a list, the URL itself |
+| `depth` | INTEGER | NOT NULL, default `0` | Links away from the start. `0` for a list, `1` for pages from the sitemap |
 | `found_by` | TEXT | NOT NULL, CHECK IN `('start','link','sitemap')` | `start` for a list |
+| `found_on` | INTEGER | nullable | `n` of the page that has the link |
 | `state` | TEXT | NOT NULL, CHECK IN `('queued','capturing','captured','failed','left_out')` | |
-| `reason` | TEXT | nullable | Left out: `quota`, `account`, `unsafe`, `cancelled`, `time_limit`. Failed: `no_result` after 90 minutes, `not_started` after an error; NULL when the capture has its own error |
+| `reason` | TEXT | nullable | Left out: a value of `CrawlPageReason` in `openapi.yaml`. Failed: `no_result` after 90 minutes, `not_started` after an error; NULL when the capture has its own error. Queued: `unchecked` until a tick has compared the page with robots.txt; the API shows NULL |
 | `capture_id` | TEXT | nullable | No foreign key: the capture can be deleted |
 | `started_at` | TEXT | nullable | ISO 8601, the time of the tick that started it |
-| `http_status` | INTEGER | nullable | From the capture |
+| `http_status`, `final_url` | INTEGER, TEXT | nullable | From the capture |
+| `links_read` | INTEGER | NOT NULL, default `0` | `1` once the links of the page are pages of the crawl. A crawl ends only when all links are read |
 
-Not written yet: `found_on`, `final_url`, `links_read`, `change`.
+Not written yet: `change`.
+
+### Case Tables
+
+Both came with migration 0036 (phase 0299). They are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
+
+#### `cases`
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK | Format: `case_` + 32 lowercase hex |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE | |
+| `name` | TEXT | NOT NULL | One line, 1 to 120 characters, checked in `src/cases.js` |
+| `description` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
+| `next_item_no` | INTEGER | NOT NULL, default `1` | Number of the next capture. Never goes down, so a number is not used twice |
+| `share_token` | TEXT | nullable, unique when set | NULL: sharing is off. Used from phase 0302 on |
+| `share_notes` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Whether the shared page shows the notes |
+| `shared_at` | TEXT | nullable | ISO 8601 |
+| `created_at` | TEXT | NOT NULL | ISO 8601 |
+| `updated_at` | TEXT | NOT NULL | ISO 8601. Changes when the owner changes the case, its captures or a note, not when a capture finishes |
+
+#### `case_items`
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `case_id` | TEXT | PK part, FK → `cases(id)` ON DELETE CASCADE | |
+| `capture_id` | TEXT | PK part, FK → `captures(id)` ON DELETE CASCADE | A capture can be in several cases of its account |
+| `item_no` | INTEGER | NOT NULL, unique per case | Starts at 1 |
+| `note` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
+| `added_at` | TEXT | NOT NULL | ISO 8601 |
+
+`createCapture` writes the capture row and its case item in one `db.batch`, and `addCaseItemStatements` takes the account of the case and of the capture from the rows, so an item of another account can't be written.
+
+### File Record Tables
+
+#### `file_records`
+
+Hashes of files the account has, signed and timestamped (`src/records.js`). WRL never gets the files. Only the account reads its rows: every query has `tenant_id` in it, and no public route knows the id.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK | Format: `rec_` + 32 lowercase hex |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | Indexed with `created_at` and `id` for the list |
+| `created_at` | TEXT | NOT NULL | ISO 8601, the same time as in `datapackage` |
+| `tool` | TEXT | NOT NULL | The app, as the account stated it |
+| `note` | TEXT | nullable | For the account only; not in the signed files |
+| `file_count` | INTEGER | NOT NULL | 1 to 20 |
+| `total_bytes` | INTEGER | NOT NULL | At most 524288000 |
+| `bundle_hash` | TEXT | NOT NULL | `sha256:` + 64 hex, what the signature and the timestamps cover |
+| `key_id` | TEXT | NOT NULL | Signing key |
+| `timestamp_status` | TEXT | NOT NULL | Always `present`: without the timestamp there is no row |
+| `qualified_timestamp_status` | TEXT | NOT NULL | `present`, `failed` or `skipped` |
+| `datapackage` | TEXT | NOT NULL | datapackage.json as text, exactly as served |
+| `digest` | TEXT | NOT NULL | datapackage-digest.json as text, exactly as served |
 
 ### Change Notification Tables
 
@@ -338,6 +402,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 | `notify_site_ownership` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0027 |
 | `notify_site_first_run` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0029 |
 | `notify_page_changes` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0035. Sends nothing without a `change_watches` row with emails |
+| `notify_crawl_finished` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0033. A crawl that is done, stopped or waiting (`src/crawl-emails.js`) |
 | `created_at` | TEXT | NOT NULL, default now | ISO 8601 |
 | `updated_at` | TEXT | nullable | ISO 8601 |
 | `pending_email` | TEXT | nullable | New address awaiting verification. NULL when no verification in flight |
@@ -374,7 +439,9 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 | Capture | `cap_` + 32 hex | `cap_a1b2c3d4...` |
 | Webhook | `whk_` + 32 hex | `whk_e5f6a7b8...` |
 | Schedule | `sch_` + 32 hex | `sch_c9d0e1f2...` |
-| Crawl (a run of a schedule) | `crl_` + 32 hex | `crl_a1b2c3d4...` |
+| Crawl (also a run of a schedule) | `crl_` + 32 hex | `crl_a1b2c3d4...` |
+| Case | `case_` + 32 hex | `case_0f1e2d3c...` |
+| File record | `rec_` + 32 hex | `rec_a3b4c5d6...` |
 | API key hash | 64 hex (SHA-256) | `a1b2c3...` (64 chars) |
 | Session hash | 64 hex (SHA-256) | `d4e5f6...` (64 chars) |
 | Signing key ID | 8 hex | `a1b2c3d4` |
@@ -385,9 +452,11 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 
 Special-case routes handled before the regex router: `POST /mcp`, `OPTIONS /mcp`, `OPTIONS /v1/captures`.
 
-`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
+`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}`, `/v1/shared-cases/{token}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
 
 `GET /v1/verify/{id}` serves the HTML page when `wantsHtml()` (`src/cache.js`) says so: the request accepts `text/html`, or it accepts anything and its user agent is a link-preview client (`LINK_PREVIEW_AGENTS`: Slack, X, Facebook, LinkedIn, Discord, WhatsApp, Telegram, Teams, Mastodon, Bluesky). The same function picks the cache key's `_fmt`, so a cached JSON answer never goes to a preview client. The page's Open Graph tags (`previewCardTags` in `src/verify-page.js`) name the captured URL and time and use the landing site's card image.
+
+`GET /v1/shared-cases/{token}` (`src/shared-case.js`) uses `wantsHtml()` too, but its page is made on the server and has no script. It is never cached. The token in the path is the only key to the case and is stored as it is, because the owner copies the link again later. Nothing may log the token or the path. The link points to the verify host: there is no session cookie there, so a recipient who is signed in to WRL still gets the bundles of an account that isn't theirs.
 
 For request/response schemas, see `openapi.yaml`.
 
@@ -441,6 +510,30 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/schedules/{scheduleId}` | dual | — | public-api |
 | PATCH | `/v1/schedules/{scheduleId}` | dual | — | public-api |
 | DELETE | `/v1/schedules/{scheduleId}` | dual | — | public-api |
+| POST | `/v1/crawls` | dual | capture | public-api |
+| POST | `/v1/crawls/estimate` | dual | crawl_estimate | public-api |
+| GET | `/v1/crawls` | dual | — | public-api |
+| GET | `/v1/crawls/{crawlId}` | dual | — | public-api |
+| GET | `/v1/crawls/{crawlId}/pages` | dual | — | public-api |
+| POST | `/v1/crawls/{crawlId}/cancel` | dual | — | public-api |
+| POST | `/v1/cases` | dual | — | public-api |
+| GET | `/v1/cases` | dual | — | public-api |
+| GET | `/v1/cases/{caseId}` | dual | — | public-api |
+| PATCH | `/v1/cases/{caseId}` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}` | dual | — | public-api |
+| POST | `/v1/cases/{caseId}/captures` | dual | — | public-api |
+| PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
+| POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
+| GET | `/v1/cases/{caseId}/export` | dual | — | public-api |
+| PUT | `/v1/cases/{caseId}/share` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}/share` | dual | — | public-api |
+| GET | `/v1/shared-cases/{shareToken}` | none | verify | public-api |
+| POST | `/v1/records` | dual | capture | public-api |
+| GET | `/v1/records` | dual | — | public-api |
+| GET | `/v1/records/{recordId}` | dual | — | public-api |
+| GET | `/v1/records/{recordId}/bundle` | dual | — | public-api |
+| DELETE | `/v1/records/{recordId}` | dual | — | public-api |
 | GET | `/v1/change-notifications` | dual | — | public-api |
 | PUT | `/v1/change-notifications/{scope}/{target}` | dual | — | public-api |
 | DELETE | `/v1/change-notifications/{scope}/{target}` | dual | — | public-api |
@@ -529,7 +622,7 @@ For request/response schemas, see `openapi.yaml`.
 | `wrl-emails` | `EMAIL_QUEUE` | 1 | 3 | `wrl-emails-dlq` | `handleEmailMessage` |
 | `wrl-emails-dlq` | `EMAIL_DLQ` | 1 | 0 | — | `handleEmailDlqMessage` |
 
-`max_concurrency`: captures = 30, webhooks = 20, emails = 5. Runs of schedules use at most 20 of the 30 (`RUN_SLOTS`). `max_batch_size = 1` on all queues to isolate failures per message.
+`max_concurrency`: captures = 30, webhooks = 20, emails = 5. Runs of schedules and crawls use at most 20 of the 30 (`RUN_SLOTS`). `max_batch_size = 1` on all queues to isolate failures per message.
 
 ### Capture message lifecycle
 
@@ -575,7 +668,20 @@ One tick of `advanceCrawls`:
 1. **Settle.** Pages whose capture ended become `captured` or `failed`. A page without a result after 90 minutes is `failed`. A run older than 7 days leaves out its waiting pages.
 2. **Choose** (`choosePages`). Accounts take turns, one page at a time, and so do the runs of an account. The limits: the account's pace (`config.rateLimit.capture`, 10 a minute), `quotaRoom`, 10 starts a minute per host over all accounts (not for hosts whose ownership the account has confirmed), and `RUN_SLOTS` pages in progress over all accounts.
 3. **Start.** One transaction claims the page (`WHERE state = 'queued'`), creates the capture and sets it as the schedule's last capture. For an account with a monthly limit the claim also counts completed and pending captures again, so overlapping ticks can't go over it. The queue messages are spread over 55 seconds.
-4. **End.** If an account has no room left, the waiting pages of its runs are left out. A run without waiting and running pages ends; `counts` is written.
+4. **End.** If an account has no room left, the waiting pages of its runs are left out, and its crawls get the status `waiting`. A run without waiting and running pages ends; `counts` is written.
+
+### Crawls that follow links
+
+`POST /v1/crawls` (`src/crawl-routes.js`) only writes a row and its start pages. The same ticks start the pages. What a crawl adds is in `src/crawl-discovery.js`:
+
+- **Links.** When a capture of a crawl is complete, the queue consumer calls `readLinks`. It reads the stored HTML, takes `href` and `src` of `a`, `area`, `frame` and `iframe` (`src/links.js`), and adds the pages in scope (`src/crawl-urls.js`), all in one transaction that ends with `links_read = 1`. So a message that is delivered twice adds nothing twice. If the consumer fails, a tick reads the links two minutes later, and gives up after ten.
+- **Check.** A page that was found is `queued` with the reason `unchecked`, and `choosePages` doesn't see it. A tick reads robots.txt of a new host once (`src/robots.js`), compares the page with it, checks the address with `validateUrl()`, and removes the reason or leaves the page out. `startPage` checks the address again.
+- **Sitemap.** Read after the links of the start pages, so pages that are linked get their real depth. In the background of a tick, up to three tries.
+- **Answers of the site.** `heedAnswers`: 429 and 503 slow the host down to one start a minute, for the time in `Retry-After` (at most an hour). Five refusals in a row (`src/site-refusal.js`) stop the crawl on that host.
+
+`crawls.hosts` has per host: `start` and `origin` (the crawl starts here), `robotsSince` (robots.txt can't be read since then), `robots` (its status, hash, `Crawl-delay` and the number of rules), `notPublic`, `sitemapDue`, `sitemapAt`, `sitemapTries`, `sitemapUrls`, `sitemapError`, `slowUntil` and `refused`. The rules themselves are in KV under `crawl-robots:{crawlId}:{host}` for 15 days, because a file can have 500 KB. If the key is gone, the next tick reads robots.txt again.
+
+Everything a site sends has a limit, because the site decides what it sends: 5,000 links per page, `max_pages` + 10,000 stored pages, 1,000 hosts, 500 KB of robots.txt, 5 MB per sitemap file. Rules of robots.txt are compared by a matcher with a budget of steps, not by a regular expression. A page whose comparison would exceed the budget is treated as forbidden.
 
 `quotaRoom` counts pending captures as used. `checkQuota`, which decides about a capture that a person starts, counts completed ones only.
 
@@ -610,6 +716,7 @@ The rows are marked in one `UPDATE ... RETURNING` before the email is made, so o
 | `capture` | 10 req/60s | Yes (ceiling: `BINDING_CEILING = 100`) |
 | `sitemap` | 10 req/60s | No |
 | `estimate` | 60 req/60s | No |
+| `crawl_estimate` | 10 req/60s | No |
 
 `RATE_LIMITS.verify` (60), `.admin` (30) and `.auth` (10) have no KV counter. They only set `X-RateLimit-Limit` on responses that don't carry their own rate-limit headers, and must equal the binding limits above; `test/rate-limits-sync.test.js` checks them against `wrangler.toml`. Account and billing routes report the `auth` group, because they share `AUTH_RATE_LIMITER` with sign-in.
 

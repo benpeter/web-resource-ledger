@@ -79,7 +79,8 @@
       "HTTP header recording",
       "Self-hostable (PolyForm Shield 1.0.0)",
       "Scheduled captures",
-      "Change notifications"
+      "Change notifications",
+      "Website crawls"
     ],
     "license": "https://github.com/benpeter/web-resource-ledger/blob/main/LICENSE",
     "isAccessibleForFree": true,
@@ -226,7 +227,7 @@
         "name": "How do OSINT investigators preserve web evidence?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "OSINT investigators need to capture web content before it disappears (social media posts, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The batch API handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically."
+          "text": "OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The batch API handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. Captures about one subject go into a case with notes, one signed report and one link."
         }
       },
       {
@@ -282,7 +283,15 @@
         "name": "Can WRL keep a record of my whole website?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes, if the site has a sitemap or you have a list of its pages. WRL captures each page once. After that, your deploy pipeline or CMS calls the site's publish hook with the pages you changed, and a daily check of the sitemap captures pages that are new or have a later last-modified date. WRL doesn't follow links and captures public pages only. The docs show how to keep a record of your own website."
+          "text": "Yes. A crawl starts at your home page, follows the links on your site, reads your sitemap and captures each page once. After that, your deploy pipeline or CMS calls the site's publish hook with the pages you changed, and a daily check of the sitemap captures pages that are new or have a later last-modified date. WRL captures public pages only. The docs show how to keep a record of your own website."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I save a website before it goes offline?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show how to preserve a website before it goes offline."
         }
       },
       {
@@ -369,8 +378,8 @@
 
           <article class="card use-case-card" aria-labelledby="use-case-journalism">
             <h3 id="use-case-journalism">Journalism and Research</h3>
-            <p>Sources go offline. Pages get edited. WRL preserves the original with cryptographic proof of when it was captured. Share the verification link with editors, fact-checkers, or readers; the evidence speaks for itself.</p>
-            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/verification/">How verification works &rarr;</a></p>
+            <p>Sources go offline. Pages get edited. WRL preserves the original with cryptographic proof of when it was captured. Share the verification link with editors, fact-checkers, or readers; the evidence speaks for itself. Put the captures about one subject in a case, add notes, and share them with one link.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/cases/">How cases work &rarr;</a></p>
           </article>
 
           <article class="card use-case-card" aria-labelledby="use-case-own-site">
@@ -425,8 +434,14 @@
 
           <div class="feature-item">
             <h3>REST API</h3>
-            <p>One POST, one signed evidence bundle. Batch captures, scheduled captures.</p>
+            <p>One POST, one signed evidence bundle. Batches, crawls and schedules.</p>
             <p class="use-case-cta"><a href="https://docs.webresourceledger.com/api-reference/">API reference &rarr;</a></p>
+          </div>
+
+          <div class="feature-item">
+            <h3>Crawls</h3>
+            <p>Enter an address. WRL follows the links and captures up to 10,000 pages, each one signed and timestamped.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/crawls/">Crawl docs &rarr;</a></p>
           </div>
 
           <div class="feature-item">
@@ -576,12 +591,12 @@
       <div class="container">
         <div class="section-header">
           <h2 id="not-for-heading">When to Use Something Else</h2>
-          <p>WRL does one thing well: it captures the pages you name, or the pages in your sitemap, with cryptographic proof for each capture. These tools are better choices for other needs:</p>
+          <p>WRL does one thing well: it captures the pages you name, or the pages of a website, with cryptographic proof for each capture. These tools are better choices for other needs:</p>
         </div>
         <div class="use-cases-grid">
           <article class="card use-case-card">
             <h3>Open-source web archiving at scale</h3>
-            <p>Need to crawl a site that has no sitemap, or archive it for replay? <a href="https://webrecorder.net">Webrecorder</a> created the WACZ format WRL uses and offers Browsertrix for large-scale archiving. Self-hostable, open source, backed by national libraries worldwide.</p>
+            <p>Need a copy of a site that you can click through offline, with images and styles, or more than 10,000 pages? <a href="https://webrecorder.net">Webrecorder</a> created the WACZ format WRL uses and offers Browsertrix for large-scale archiving. Self-hostable, open source, backed by national libraries worldwide.</p>
           </article>
           <article class="card use-case-card">
             <h3>Compliance archiving</h3>
@@ -589,7 +604,7 @@
           </article>
           <article class="card use-case-card">
             <h3>Social media archiving</h3>
-            <p>Need to capture Twitter, LinkedIn, TikTok, or Slack? <a href="https://hanzo.co">Hanzo</a> and <a href="https://pagefreezer.com">PageFreezer</a> integrate with platform APIs to capture posts, comments, reactions, and deletions.</p>
+            <p>Need posts from X, Instagram, Facebook, LinkedIn or TikTok, or messages from Slack? X refuses WRL's browser, and the others ask visitors to log in. <a href="https://hanzo.co">Hanzo</a> and <a href="https://pagefreezer.com">PageFreezer</a> integrate with platform APIs to capture posts, comments, reactions, and deletions.</p>
           </article>
           <article class="card use-case-card">
             <h3>Court-ready evidence with expert testimony</h3>
@@ -642,6 +657,7 @@
                 </tbody>
               </table>
             </div>
+            <p class="pricing-card__description"><a href="https://docs.webresourceledger.com/cases/">Cases</a> with their reports, shared pages and downloads are free.</p>
 
             <p class="pricing-section-label">Qualified Timestamps (eIDAS)</p>
             <div class="pricing-table-wrapper">
@@ -717,7 +733,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do OSINT investigators preserve web evidence?</summary>
-            <p class="faq__answer">OSINT investigators need to capture web content before it disappears (social media posts, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The <a href="https://docs.webresourceledger.com/batch/">batch API</a> handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically.</p>
+            <p class="faq__answer">OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The <a href="https://docs.webresourceledger.com/batch/">batch API</a> handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. <a href="https://docs.webresourceledger.com/limits/#sites-that-refuse-wrl-or-ask-for-a-login">What a capture shows, site by site</a>. Captures about one subject go into a <a href="https://docs.webresourceledger.com/cases/">case</a> with notes, one signed report and one link.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I archive web pages for regulatory compliance?</summary>
@@ -746,7 +762,11 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">Can WRL keep a record of my whole website?</summary>
-            <p class="faq__answer">Yes, if the site has a sitemap or you have a list of its pages. WRL captures each page once. After that, your deploy pipeline or CMS calls the site's publish hook with the pages you changed, and a daily check of the sitemap captures pages that are new or have a later last-modified date. WRL doesn't follow links and captures public pages only. The docs show <a href="https://docs.webresourceledger.com/use-cases/website-record/">how to keep a record of your own website</a>.</p>
+            <p class="faq__answer">Yes. A crawl starts at your home page, follows the links on your site, reads your sitemap and captures each page once. After that, your deploy pipeline or CMS calls the site's publish hook with the pages you changed, and a daily check of the sitemap captures pages that are new or have a later last-modified date. WRL captures public pages only. The docs show <a href="https://docs.webresourceledger.com/use-cases/website-record/">how to keep a record of your own website</a>.</p>
+          </details>
+          <details class="faq__item">
+            <summary class="faq__question">How do I save a website before it goes offline?</summary>
+            <p class="faq__answer">Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show <a href="https://docs.webresourceledger.com/use-cases/preserve-a-site/">how to preserve a website before it goes offline</a>.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">Can WRL tell me when a page changes?</summary>

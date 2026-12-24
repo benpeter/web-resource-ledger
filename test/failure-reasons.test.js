@@ -13,7 +13,7 @@ import { env, createExecutionContext, createMessageBatch, getQueueResult } from 
 import { fetchMock } from './fetch-mock.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import worker from '../src/index.js';
-import { performCapture, categorizeError, classifyBotCheck, CAPTURE_MAX_ATTEMPTS } from '../src/capture.js';
+import { performCapture, categorizeError, classifyBotCheck, browserErrorReason, browserUserAgent, CAPTURE_MAX_ATTEMPTS } from '../src/capture.js';
 import { createCapture, getCapture, recordAttemptError, completeCapture } from '../src/db.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { TEST_URL, TEST_IP } from './fixtures.js';
@@ -63,6 +63,38 @@ describe('categorizeError -- messages users can act on', () => {
     const r = categorizeError(new Error('Captured page is not target content (chromium-error-page)'));
     expect(r.message).toBe('The browser showed an error page instead of the site');
     expect(r.retryable).toBe(false);
+  });
+
+  // Phase 0306: x.com answers WRL's browser HTTP 403 with nothing in it, and
+  // Chromium then shows its own error page.
+  it('says that the site refused when it answered 401, 403 or 451 with nothing in it', () => {
+    for (const status of [401, 403, 451]) {
+      expect(categorizeError(new Error(`Captured page is not target content (chromium-error-page, http ${status})`))).toEqual({
+        message: `The site refused WRL's browser (HTTP ${status})`,
+        retryable: false,
+      });
+    }
+  });
+
+  it('names any other status of an answer with nothing in it, and retries 429 and 5xx', () => {
+    const outcome = (status) => categorizeError(new Error(`Captured page is not target content (chromium-error-page, http ${status})`));
+    expect(outcome(404)).toEqual({ message: 'The site answered HTTP 404 with an empty page', retryable: false });
+    expect(outcome(429)).toEqual({ message: 'The site answered HTTP 429 with an empty page', retryable: true });
+    expect(outcome(503)).toEqual({ message: 'The site answered HTTP 503 with an empty page', retryable: true });
+  });
+
+  it('says that a site has no working https, and does not try again', () => {
+    expect(categorizeError(new Error('Site without https, refused by the browser'))).toEqual({
+      message: 'This site has no working https, and the browser WRL uses refuses such sites',
+      retryable: false,
+    });
+  });
+
+  it("a Cloudflare block page is named as such, not as a bot check", () => {
+    expect(categorizeError(new Error('Bot check: Cloudflare block page (title, error-details)'))).toEqual({
+      message: 'The site showed a Cloudflare block page instead of the page, so WRL did not capture it. Failed captures are not counted or billed.',
+      retryable: false,
+    });
   });
 
   it('a bot check fails for good with a message that says what happened and what it costs', () => {
@@ -174,6 +206,24 @@ describe('classifyBotCheck -- two signals before a page counts as a challenge', 
     expect(r.signals).toEqual([]);
   });
 
+  // "Sorry, you have been blocked" (ituporanga.sc.gov.br, 2026-12-24): the
+  // title of the old captcha page and none of the challenge parts.
+  it('the Cloudflare block page is one, by its title and its error details', () => {
+    const r = classifyBotCheck({ title: 'Attention Required! | Cloudflare', hasChallengeOptions: false, hasChallengeScript: false, hasChallengeMarkup: false, hasErrorDetails: true });
+    expect(r).toEqual({ detected: true, blocked: true, vendor: 'cloudflare', signals: ['title', 'error-details'] });
+  });
+
+  it("Cloudflare's other error pages are not: their error details come without that title, even next to its script", () => {
+    const r = classifyBotCheck({ title: 'example.com | 522: Connection timed out', hasChallengeOptions: false, hasChallengeScript: true, hasChallengeMarkup: false, hasErrorDetails: true });
+    expect(r.detected).toBe(false);
+  });
+
+  it('a challenge that also has error details counts as a challenge', () => {
+    const r = classifyBotCheck({ title: 'Attention Required! | Cloudflare', hasChallengeOptions: true, hasChallengeScript: true, hasChallengeMarkup: false, hasErrorDetails: true });
+    expect(r.detected).toBe(true);
+    expect(r.blocked).toBe(false);
+  });
+
   // nytimes.com and etsy.com answer WRL's browser with a 403 DataDome page:
   // `var dd={...}` and a script from ct.captcha-delivery.com that puts the
   // captcha in an iframe (backlog #100, checked 2026-11-25).
@@ -187,6 +237,47 @@ describe('classifyBotCheck -- two signals before a page counts as a challenge', 
   it("DataDome's captcha script alone is not enough", () => {
     const r = classifyBotCheck({ title: 'etsy.com', hasChallengeOptions: false, hasChallengeScript: false, hasChallengeMarkup: false, hasDataDomeConfig: false, hasDataDomeCaptcha: true });
     expect(r.detected).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Chromium's own error page
+// ---------------------------------------------------------------------------
+
+describe('browserErrorReason -- why Chromium shows its own error page', () => {
+  const blocked = 'page.goto: net::ERR_BLOCKED_BY_CLIENT at http://textfiles.com/';
+
+  it('names the status of an answer of 400 or higher', () => {
+    expect(browserErrorReason({ url: 'https://x.com/NASA', errorText: 'net::ERR_HTTP_RESPONSE_CODE_FAILURE', httpStatus: 403, blockedByWrl: false }))
+      .toBe('Captured page is not target content (chromium-error-page, http 403)');
+  });
+
+  it('names no status when nothing answered, or when the last answer was fine', () => {
+    expect(browserErrorReason({ url: 'https://example.com/', errorText: 'net::ERR_CONNECTION_REFUSED', httpStatus: null, blockedByWrl: false })).toBeNull();
+    expect(browserErrorReason({ url: 'https://example.com/', errorText: undefined, httpStatus: 200, blockedByWrl: false })).toBeNull();
+    // An error answer whose script then goes to a host that does not answer
+    expect(browserErrorReason({ url: 'https://example.com/', errorText: 'net::ERR_CONNECTION_REFUSED', httpStatus: 404, blockedByWrl: false })).toBeNull();
+  });
+
+  it('recognises the block of a site without https', () => {
+    expect(browserErrorReason({ url: 'http://textfiles.com/', errorText: blocked, httpStatus: null, blockedByWrl: false }))
+      .toBe('Site without https, refused by the browser');
+  });
+
+  it('does not say so when WRL blocked requests itself, or for an https address', () => {
+    expect(browserErrorReason({ url: 'http://textfiles.com/', errorText: blocked, httpStatus: null, blockedByWrl: true })).toBeNull();
+    expect(browserErrorReason({ url: 'https://textfiles.com/', errorText: blocked, httpStatus: null, blockedByWrl: false })).toBeNull();
+  });
+});
+
+describe('browserUserAgent -- the version of the browser that runs', () => {
+  it('names the major version, as Chrome does', () => {
+    expect(browserUserAgent('159.0.8154.112')).toBe('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36');
+    expect(browserUserAgent('HeadlessChrome/126.0.6478.182')).toContain(' Chrome/126.0.0.0 ');
+  });
+
+  it('leaves the choice to the browser library when the version is not a version', () => {
+    expect(browserUserAgent('')).toBeUndefined();
   });
 });
 
@@ -299,6 +390,15 @@ describe('dashboard capture list -- shows why a capture failed', () => {
 
   it('says so when a failed capture has no reason', () => {
     expect(submit_failReason({ status: 'failed', error: null })).toBe('No reason was recorded.');
+  });
+
+  // Phase 0306: a block page is a complete capture, and the list said only that
+  it('names the status of an error answer, for complete captures only', () => {
+    const answerText = new Function(SUBMIT_VIEW_JS + '\nreturn submit_errorAnswer;')();
+    expect(answerText({ status: 'complete', httpStatus: 403 })).toBe('HTTP 403');
+    expect(answerText({ status: 'complete', httpStatus: 200 })).toBeNull();
+    expect(answerText({ status: 'complete' })).toBeNull();
+    expect(answerText({ status: 'failed', httpStatus: 403 })).toBeNull();
   });
 
   it('shows nothing for captures that did not fail', () => {

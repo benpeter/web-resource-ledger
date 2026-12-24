@@ -677,6 +677,38 @@ describe('verify page script -- overlays and paywall signals (#51)', () => {
   });
 });
 
+describe('verify page script -- pages that ask for a login (phase 0307)', () => {
+  const page = (render, consent) => renderVerifyPage({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-26T10:00:00.000Z', renderQuality: 'full' },
+    signing: {},
+    checks: PASSING_CHECKS,
+    ...(consent ? { captureSettings: { version: 1, consent } } : {}),
+  }, {
+    artifacts: { screenshot: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot' },
+    render,
+  });
+
+  it('names a login dialog or a login form as what the visitor sees', async () => {
+    const dialog = await page({ loginWall: 'dialog' });
+    expect(dialog).toContain('data-check-label="loginWall">Login</div>');
+    expect(dialog).toContain('A login dialog was open over the page. WRL does not sign in and did not close it, so the capture shows what a visitor without an account sees first.');
+    expect(await page({ loginWall: 'form' })).toContain('The page is a login form. WRL does not sign in, so the capture shows what a visitor without an account sees.');
+  });
+
+  it('says nothing otherwise', async () => {
+    expect(await page({ loginWall: 'none' })).not.toContain('data-check-label="loginWall"');
+    expect(await page({})).not.toContain('data-check-label="loginWall"');
+  });
+
+  it('says that a pay wall followed the refusal of cookies', async () => {
+    const out = await page({ overlayCoverage: 1 }, { library: 'wrl-consent-wall', action: 'optOut', route: 'settings', result: 'paywall', button: 'SAVE' });
+    expect(out).toContain('<span class="sr-only">skip:</span><div class="check-body"><div class="check-label" data-check-label="consentHandling">');
+    expect(out).toContain('The capture declined cookies, and the site then covered the page with an offer to subscribe.');
+    expect(out).not.toContain('The capture dismissed a cookie consent banner');
+  });
+});
+
 describe('verify page script -- requests held back during the screenshot', () => {
   it('captions a screenshot taken while WRL held requests back', async () => {
     const out = await renderVerifyPage({

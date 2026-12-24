@@ -10,6 +10,9 @@ import { CHANGES_JS } from './ui-changes.js';
 import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
+import { CASES_JS } from './ui-cases.js';
+import { RECORDS_JS } from './ui-records.js';
+import { CRAWLS_JS } from './ui-crawls.js';
 import { BILLING_JS } from './ui-billing.js';
 import { NOTIFICATIONS_JS } from './ui-notifications.js';
 import { SUBMIT_VIEW_JS } from './ui-submit.js';
@@ -76,6 +79,15 @@ ${SCHEDULES_JS}
 // === SITES ===
 ${SITES_JS}
 
+// === CASES ===
+${CASES_JS}
+
+// === RECORDS ===
+${RECORDS_JS}
+
+// === CRAWLS ===
+${CRAWLS_JS}
+
 // === POLL ===
 ${POLL_JS}
 
@@ -121,7 +133,7 @@ function route() {
     return;
   }
 
-  // /captures, optionally ?schedule=sch_... (phase 0132)
+  // /captures, optionally ?schedule=sch_... (phase 0132) or ?case=case_... (phase 0300)
   if (path === '/captures' || path.indexOf('/captures?') === 0) {
     updateNavCurrent('/captures');
     renderCaptures();
@@ -182,6 +194,28 @@ function route() {
     mountSites();
     return;
   }
+  // /crawls, optionally ?url=... to fill in the form, and /crawls/:id (phase 0293); read scope, so API-key sign-ins too
+  if (path === '/crawls' || path.indexOf('/crawls?') === 0) {
+    var crawlUrl = schedulePrefillUrl(path);
+    updateNavCurrent('/crawls');
+    renderCrawls(crawlUrl ? { urls: [crawlUrl] } : null);
+    mountCrawls();
+    return;
+  }
+  var crawlMatch = path.match(/^\\/crawls\\/([^/?#]+)$/);
+  if (crawlMatch && CRAWLS_ID_RE.test(crawlMatch[1])) {
+    updateNavCurrent('/crawls');
+    renderCrawl();
+    mountCrawl(crawlMatch[1]);
+    return;
+  }
+  // /records (phase 0297); read scope, so API-key sign-ins too
+  if (path === '/records') {
+    updateNavCurrent('/records');
+    renderRecords();
+    mountRecords();
+    return;
+  }
   // "Set up this site" on a site page opens Add a site with the host filled in
   var addMatch = path.match(/^\\/sites\\?add=([^&#]{1,260})$/);
   if (addMatch) {
@@ -228,6 +262,27 @@ function route() {
     }
   }
 
+  // /cases, /cases/new and /cases/:id (phase 0300)
+  if (path === '/cases') {
+    updateNavCurrent('/cases');
+    renderCases();
+    mountCases();
+    return;
+  }
+  if (path === '/cases/new') {
+    updateNavCurrent('/cases');
+    renderNewCase();
+    mountNewCase();
+    return;
+  }
+  var caseMatch = path.match(/^\\/cases\\/([^/?#]+)$/);
+  if (caseMatch) {
+    updateNavCurrent('/cases');
+    renderCase();
+    mountCase(caseMatch[1]);
+    return;
+  }
+
   // /diff/:id1/:id2
   var diffMatch = path.match(/^\\/diff\\/(cap_[a-f0-9]{32})\\/(cap_[a-f0-9]{32})$/);
   if (diffMatch) {
@@ -254,6 +309,9 @@ function route() {
 }
 
 window.addEventListener('hashchange', function () {
+  // The sign-in check, the sign-in, the terms and the welcome page have no view.
+  // renderAppShell() opens the address of that moment.
+  if (!document.getElementById('view')) return;
   // Stop all active capture polls before rendering the next view
   stopAllPolling();
   // Clear global error on navigation

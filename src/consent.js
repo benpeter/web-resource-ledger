@@ -152,11 +152,15 @@ function autoconsentInitMessage({ compactRules, filterCompactRules }, url, mainF
  * banner: many tools only ask visitors from some countries, and there was
  * nothing to decline.
  *
- * @param {{ status: string, popupFound?: boolean }} consent
- * @returns {'success'|'notDetected'|'failed'}
+ * Some sites answer the refusal with an offer to subscribe over the whole
+ * window (corriere.it). The visitor said no to cookies and still doesn't see
+ * the page, so that is 'paywall' and not a success (phase 0307).
+ *
+ * @param {{ status: string, popupFound?: boolean, paywall?: boolean }} consent
+ * @returns {'success'|'paywall'|'notDetected'|'failed'}
  */
 export function consentResult(consent) {
-  if (consent.status === 'dismissed') return 'success';
+  if (consent.status === 'dismissed') return consent.paywall ? 'paywall' : 'success';
   if (consent.status === 'none') return 'notDetected';
   if (consent.status === 'timeout' && !consent.popupFound) return 'notDetected';
   return 'failed';

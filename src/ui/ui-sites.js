@@ -589,6 +589,17 @@ function sites_formatDateTime(isoStr) {
   }
 }
 
+// Saves a CSV as {name}.csv. Characters that a file name can't have become '-'.
+function sites_saveCsv(name, csv) {
+  var link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  link.download = name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 90) + '.csv';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+}
+
 function sites_plural(n, word) {
   return n + ' ' + word + (n === 1 ? '' : 's');
 }
@@ -864,14 +875,7 @@ function renderSite(host) {
   pagesCsvBtn.className = 'btn btn--ghost btn--sm';
   pagesCsvBtn.textContent = 'Download pages (CSV)';
   pagesCsvBtn.addEventListener('click', function() {
-    var blob = new Blob([sites_pagesCsv(_sitesPages)], { type: 'text/csv' });
-    var link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'wrl-pages-' + host.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') + '.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+    sites_saveCsv('wrl-pages-' + host, sites_pagesCsv(_sitesPages));
   });
   actions.appendChild(pagesCsvBtn);
   view.appendChild(actions);
@@ -1454,7 +1458,12 @@ function sites_addSiteForm(addHost) {
   form.noValidate = true;
   var intro = document.createElement('p');
   intro.className = 'sites-add__intro';
-  intro.textContent = 'Enter your website\\u2019s address. WRL reads its sitemap, tells you how many pages it lists and what capturing them costs, and then captures them in the background. WRL doesn\\u2019t follow links, so the site needs a sitemap.';
+  intro.textContent = 'Enter your website\\u2019s address. WRL reads its sitemap, tells you how many pages it lists and what capturing them costs, and then captures them in the background. No sitemap? ';
+  var crawlLink = document.createElement('a');
+  crawlLink.href = '#/crawls';
+  crawlLink.textContent = 'Start a crawl instead';
+  intro.appendChild(crawlLink);
+  intro.appendChild(document.createTextNode(': it follows links.'));
   form.appendChild(intro);
 
   function field(id, labelText, type, placeholder) {
@@ -1523,10 +1532,23 @@ function sites_addSiteForm(addHost) {
     readBtn.click();
   });
 
+  // A site without a sitemap can be captured by following its links
+  var crawlHost = null;
+  var crawlInstead = document.createElement('button');
+  crawlInstead.type = 'button';
+  crawlInstead.className = 'btn btn--ghost btn--sm';
+  crawlInstead.textContent = 'Crawl this website instead';
+  crawlInstead.hidden = true;
+  form.appendChild(crawlInstead);
+  crawlInstead.addEventListener('click', function() {
+    location.hash = '#/crawls?url=' + encodeURIComponent('https://' + crawlHost + '/');
+  });
+
   var plan = null;
   form.addEventListener('submit', function(e) {
     e.preventDefault();
     go.hidden = true;
+    crawlInstead.hidden = true;
     openSite.hidden = true;
     useOther.hidden = true;
     otherHost = null;
@@ -1548,6 +1570,8 @@ function sites_addSiteForm(addHost) {
         status.textContent = 'WRL could not read a sitemap at ' + sitemapUrl + ': ' + sites_sentence(sites_problem(r.res, r.data, 'no sitemap')) + ' Enter the sitemap\\u2019s address and try again.';
         sitemapField.row.hidden = false;
         sitemapField.input.value = sitemapUrl;
+        crawlHost = host;
+        crawlInstead.hidden = false;
         var twin = sites_wwwTwin(host);
         if (twin && sitemapUrl === 'https://' + host + '/sitemap.xml') {
           status.textContent += ' Some sites serve their sitemap only under ' + twin + '.';
@@ -2313,7 +2337,7 @@ function sites_renderHook(host, box, hook, newUrl) {
 // #/sites/{host}/history?url= -- the versions of one page (sites PR 8)
 // ---------------------------------------------------------------------------
 
-var SITES_SOURCE_LABEL = { publish: 'on publish', check: 'site check', schedule: 'schedule', request: 'by request' };
+var SITES_SOURCE_LABEL = { publish: 'on publish', check: 'site check', schedule: 'schedule', crawl: 'by a crawl', request: 'by request' };
 
 function renderPageHistory(host, url) {
   var view = sites_view('History of ' + sites_displayUrl(url));
@@ -2457,14 +2481,7 @@ function sites_buildHistory(host, url, h, body) {
   csv.className = 'btn btn--ghost btn--sm';
   csv.textContent = 'Download history (CSV)';
   csv.addEventListener('click', function() {
-    var blob = new Blob([sites_historyCsv(h)], { type: 'text/csv' });
-    var link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = 'wrl-history-' + url.replace(/^https?:\\/\\//, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 80) + '.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+    sites_saveCsv('wrl-history-' + url.replace(/^https?:\\/\\//, ''), sites_historyCsv(h));
   });
   if (h.versions.length) actions.appendChild(csv);
   var historyStatus = document.createElement('span');

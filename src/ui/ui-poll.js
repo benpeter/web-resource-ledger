@@ -19,7 +19,7 @@ var POLL_TIMEOUT_MS  = 120000;
 // startPolling(captureId, onUpdate)
 // ---------------------------------------------------------------------------
 // onUpdate is called with a status object on every terminal transition:
-//   { status: 'complete', id, captureUrl }
+//   { status: 'complete', id, captureUrl, httpStatus }
 //   { status: 'failed',   id, error, retryable }
 //   { status: 'timeout',  id }
 //   { status: 'poll_error', id, message }
@@ -90,7 +90,7 @@ function startPolling(captureId, onUpdate) {
 
         if (data.status === 'complete') {
           stop();
-          onUpdate({ status: 'complete', id: captureId, captureUrl: data.captureUrl || null });
+          onUpdate({ status: 'complete', id: captureId, captureUrl: data.captureUrl || null, httpStatus: data.httpStatus || null });
         } else if (data.status === 'failed') {
           stop();
           onUpdate({ status: 'failed', id: captureId, error: data.error || null, retryable: data.retryable || false });

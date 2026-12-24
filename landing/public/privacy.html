@@ -82,7 +82,7 @@
           <li><strong>From GitHub OAuth</strong> &mdash; when you sign in, we receive your primary verified email address from GitHub (via the <code>user:email</code> scope) and store it in your notification preferences as the default delivery address for transactional notifications.</li>
           <li><strong>Manual entry</strong> &mdash; you may update your notification email address directly in the web interface. Only the verified address is stored; any pending (unverified) address is held temporarily until the verification link is clicked.</li>
         </ul>
-        <p>Email addresses are used solely to deliver transactional messages: capture failures, quota alerts, invoices and payment problems, results of site checks, changes on pages you asked WRL to watch, summaries of your captures, sign-in links, and address verification. They are not used for marketing. You can turn off each kind except sign-in links and address verification.</p>
+        <p>Email addresses are used solely to deliver transactional messages: capture failures, quota alerts, invoices and payment problems, results of site checks, the result of a crawl you started, changes on pages you asked WRL to watch, summaries of your captures, sign-in links, and address verification. They are not used for marketing. You can turn off each kind except sign-in links and address verification.</p>
 
         <h3>Session Data</h3>
         <p>When you log in, we create a server-side session:</p>
@@ -113,6 +113,19 @@
           <li>The <strong>resolved IP address of the target website</strong> (not your IP &mdash; this is the IP address of the server hosting the page you captured)</li>
         </ul>
         <p>Capture data is attributed to your tenant ID, not to your personal identity directly.</p>
+
+        <h3>Cases</h3>
+        <p>You can group captures in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures are in it, and when it was changed. Only your account can read them, unless you turn on a link to share the case. Whoever has that link can then see the name of the case and its captures, and your description and notes if you choose to show them, until you turn the link off. We don't show who you are on that page. You can delete a case at any time; its captures stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
+
+        <h3>File Records</h3>
+        <p>You can have WRL sign and timestamp the SHA-256 hashes of files you have, such as a chat export. The files and their names stay on your device. For each file record we store:</p>
+        <ul>
+          <li>The <strong>app</strong> you select</li>
+          <li>The <strong>number, size, type and SHA-256 hash</strong> of your files</li>
+          <li>Your <strong>note</strong>, if you write one</li>
+          <li>The time, and WRL&rsquo;s signature and timestamps</li>
+        </ul>
+        <p>Only your account can read a file record. You can delete it at any time. Backups of our database can still hold a deleted record for up to 30 days.</p>
 
         <h3>Link Rot Checker</h3>
         <p>The free Link Rot Checker at <a href="/tools/link-rot-checker">/tools/link-rot-checker</a> needs no account. It keeps the URLs you submit and the results of checking them, with the time of the check, under a random run ID, so that the link to the results keeps working. Anyone who has that link can see the URLs in it. A run is not tied to you or to an account; your IP address is used for rate limiting as described above and is not stored with the run.</p>
@@ -174,6 +187,16 @@
               <td>Art. 6(1)(b)</td>
             </tr>
             <tr>
+              <td>Cases (names, descriptions, notes)</td>
+              <td>Contract performance (the core service you requested)</td>
+              <td>Art. 6(1)(b)</td>
+            </tr>
+            <tr>
+              <td>File records</td>
+              <td>Contract performance (the core service you requested)</td>
+              <td>Art. 6(1)(b)</td>
+            </tr>
+            <tr>
               <td>Link Rot Checker runs (URLs and results)</td>
               <td>Indefinitely, so shared links keep working; we delete a run when you send us its link</td>
             </tr>
@@ -224,6 +247,14 @@
               <td>Indefinitely, unless removed by the operator or upon your deletion request</td>
             </tr>
             <tr>
+              <td>Cases (names, descriptions, notes)</td>
+              <td>Until you delete them, or 30 days after account deletion</td>
+            </tr>
+            <tr>
+              <td>File records</td>
+              <td>Until you delete them, or 30 days after account deletion</td>
+            </tr>
+            <tr>
               <td>Usage counters</td>
               <td>The current billing period and the 12 before it; older periods are deleted every week</td>
             </tr>
@@ -261,14 +292,14 @@
             </tr>
             <tr>
               <td>DigiCert</td>
-              <td>RFC 3161 timestamping (standard captures)</td>
-              <td>SHA-256 hash of capture bundle only (no personal data)</td>
+              <td>RFC 3161 timestamping (captures and file records)</td>
+              <td>SHA-256 hash of the capture bundle or file record only (no personal data)</td>
               <td>USA</td>
             </tr>
             <tr>
               <td>Sectigo</td>
               <td>eIDAS-qualified RFC 3161 timestamping (when eIDAS timestamps are enabled)</td>
-              <td>SHA-256 hash of capture bundle only (no personal data)</td>
+              <td>SHA-256 hash of the capture bundle or file record only (no personal data)</td>
               <td>Spain (EU)</td>
             </tr>
             <tr>
@@ -316,7 +347,7 @@
         <ol>
           <li>Delete your GitHub user record and all sessions</li>
           <li>Revoke all API keys</li>
-          <li>Delete all capture records and stored artifacts</li>
+          <li>Delete all capture records and stored artifacts, all cases and all file records</li>
           <li>Remove your tenant record and usage data</li>
         </ol>
         <p>Pseudonymized IP hashes in operational logs cannot be attributed back to you after deletion and are deleted automatically after about two days, never later than 90 days.</p>

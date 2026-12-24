@@ -18,14 +18,15 @@ WRL (Web Resource Ledger) is an API. Software, a script or an AI agent sends it 
 | Signature on each capture | Ed25519, over a SHA-256 hash of every file | SHA-256 hashing |
 | Timestamp | RFC 3161 from DigiCert, an independent authority; eIDAS-qualified as an option | Page Vault's own timestamps |
 | Checking a capture | Public verification page, or `npx @w-r-l/verify` on your own machine | Page Vault's expert witness service |
+| Grouping | [Cases](/cases/): captures from any website with notes, a signed report and a shared page | Folders in the portal, exported as one merged PDF and shared by email or public link; cases in Page Vault Review |
 | Affidavit or testimony | No | Yes |
 | Court track record | New | More than ten documented federal cases |
 | Format | WACZ (WARC inside), an open web archive format | Proprietary, PDF |
-| Social media | Public pages only | Six platforms |
+| Social media | [Public pages only](/limits/#sites-that-refuse-wrl-or-ask-for-a-login), not X, Instagram, Facebook or TikTok | Six platforms |
 | Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs | Recurring captures (since 2025) |
 | API | REST API and MCP server | None |
 
-Facts about Page Vault were checked against its public pages in November 2026; see [How WRL compares](/compare/) for the full table.
+Facts about Page Vault were checked against its public pages in November 2026, those about grouping in December 2026; see [How WRL compares](/compare/) for the full table.
 
 ## Where Page Vault is the better choice
 
@@ -35,7 +36,7 @@ The case is in a US court and the other side is likely to fight the evidence. Pa
 
 You want a capture service rather than a tool. With Page Vault On Demand, Page Vault's team captures the pages for you. WRL expects you, or your software, to send the URLs.
 
-The evidence is on social media. Page Vault captures six social platforms. WRL captures public web pages and cannot capture what only a signed-in user sees.
+The evidence is on social media. Page Vault captures six social platforms. WRL captures public web pages. It can't capture what only a signed-in user sees, X refuses its browser, and Instagram, Facebook and TikTok show it a login.
 
 ## Where WRL is different
 
@@ -43,7 +44,7 @@ Anyone can check a capture without trusting the company that made it. Each WRL c
 
 It works in the EU as well. To every capture, or only to the ones you choose, you can add an eIDAS-qualified timestamp, which under Article 41(2) of the eIDAS Regulation is presumed accurate in every EU member state. [Legal Evidence](/legal-evidence/) explains both the US and the EU rules.
 
-It is built for software. WRL takes a URL through a REST API or an MCP server, captures batches of up to 20 URLs, runs schedules and sends webhooks. That suits work where many pages are captured without a person clicking through each one: monitoring sellers, documenting a compliance survey, or an AI agent that saves its sources.
+It is built for software. WRL takes a URL through a REST API or an MCP server, captures batches and whole sites, runs schedules and sends webhooks. That suits work where many pages are captured without a person clicking through each one: monitoring sellers, documenting a compliance survey, or an AI agent that saves its sources.
 
 The format is open. A WRL capture is a WACZ file, the web archive format Webrecorder created and the Library of Congress recognises, and it opens in [ReplayWeb.page](https://replayweb.page) without WRL. ReplayWeb.page shows the captured HTML without the page's stylesheets and images; the signed screenshot shows how the page looked.
 

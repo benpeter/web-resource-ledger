@@ -8,6 +8,8 @@ Submit a URL, get back a screenshot, rendered HTML, HTTP headers, and an Ed25519
 
 WRL was built almost entirely by an LLM (Claude) with a human directing the work. Every phase, from MVP to production, is documented in [`docs/evolution/`](docs/evolution/). The prompts, agent debates, decisions, and outcomes are all public.
 
+To capture a whole website, start a [crawl](https://docs.webresourceledger.com/crawls/) with one address and a page limit: WRL follows the links and captures each page once.
+
 For comprehensive guides on authentication, verification, batch captures, and MCP integration, see [docs.webresourceledger.com](https://docs.webresourceledger.com).
 
 > **Status:** Production service, single-operator deployment. All three roadmap acts are complete. The API follows semantic versioning since 1.0.0 (see [CHANGELOG.md](CHANGELOG.md)), and every response names its version in the `WRL-API-Version` header.
@@ -344,7 +346,7 @@ Steps 1-9 are one-time setup. After initial deployment, the CD pipeline handles 
 
 ## MCP Server
 
-WRL's MCP tools capture pages (one URL, a batch, or the URLs in a sitemap), retrieve, list, verify and compare captures, return certificate details and usage, manage schedules, and turn emails about page changes on and off. Any MCP-compatible agent or IDE can capture web pages and verify evidence without writing HTTP client code.
+WRL's MCP tools capture pages (one URL, a batch, or the URLs in a sitemap), retrieve, list, verify and compare captures, return certificate details and usage, manage schedules, turn emails about page changes on and off, and sign the hashes of files you have, such as a chat export. Any MCP-compatible agent or IDE can capture web pages and verify evidence without writing HTTP client code.
 
 Glama lists WRL twice: as an [MCP server](https://glama.ai/mcp/servers/benpeter/web-resource-ledger) for this repository, and as a [connector](https://glama.ai/mcp/connectors/io.github.benpeter/web-resource-ledger) for the hosted endpoint at `https://api.webresourceledger.com/mcp`.
 

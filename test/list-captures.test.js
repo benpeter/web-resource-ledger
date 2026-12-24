@@ -607,6 +607,16 @@ describe('GET /v1/captures -- renderQuality in CaptureSummary', () => {
     const item = body.data.find(d => d.id === partialId);
     expect(item).toBeDefined();
     expect(item.renderQuality).toBe('partial');
+    expect(item).not.toHaveProperty('httpStatus');
+  });
+
+  // Phase 0306: a "not found" or a block page is a complete capture too
+  it('list response names the status the site answered with', async () => {
+    const id = 'cap_9a1a11a100000000000000000000001b';
+    await createCapture(env.DB, id, 'https://example.com/gone', '1.2.3.4', TENANT_ID);
+    await completeCapture(env.DB, id, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 404, durationMs: 1 });
+    const body = await (await listCaptures({ status: 'complete' })).json();
+    expect(body.data.find(d => d.id === id).httpStatus).toBe(404);
   });
 });
 

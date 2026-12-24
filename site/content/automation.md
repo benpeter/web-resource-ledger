@@ -157,6 +157,7 @@ Keep the key in the platform's credential store, not in a header field: the Cred
 
 - [Webhooks](/webhooks/): event types, signatures and retries
 - [Batch Captures](/batch/): up to 20 URLs in one request
+- [Crawl a Website](/crawls/): a whole site, or a list of up to 10,000 URLs, in one request
 - [Scheduled Captures](/schedules/): recapture a URL on a cron schedule
 - [Change Notifications](/change-notifications/): choose which changes send an email or a `capture.changed` event
 - [Authentication](/authentication/): API keys and scopes

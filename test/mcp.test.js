@@ -105,7 +105,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 19 WRL tools', async () => {
+  it('lists all 25 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -140,7 +140,13 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('get_page_history');
     expect(names).toContain('list_site_changes');
     expect(names).toContain('set_change_notifications');
-    expect(tools).toHaveLength(19);
+    expect(names).toContain('create_file_record');
+    expect(names).toContain('get_file_record');
+    expect(names).toContain('create_case');
+    expect(names).toContain('list_cases');
+    expect(names).toContain('get_case');
+    expect(names).toContain('add_to_case');
+    expect(tools).toHaveLength(25);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
@@ -361,13 +367,16 @@ describe('keyless discovery', () => {
 
   it('allows 60 keyless requests a minute per IP', async () => {
     const ip = { 'CF-Connecting-IP': '10.0.7.1' };
+    // the limiter counts per clock minute: do not start right before one ends
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 5_000) await new Promise((resolve) => setTimeout(resolve, left));
     for (let i = 0; i < 60; i++) {
       expect((await mcpPost(TOOLS_LIST, null, ip)).status).toBe(200);
     }
     const res = await mcpPost(TOOLS_LIST, null, ip);
     expect(res.status).toBe(429);
     expect(res.headers.get('Retry-After')).toBe('60');
-  });
+  }, 15_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -706,6 +715,18 @@ describe('tool: get_capture -- overlays and paywall signals (#51)', () => {
   });
 });
 
+describe('tool: get_capture -- page that asks for a login (phase 0307)', () => {
+  afterEach(cleanupCaptures);
+
+  it('says so', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'x', html: 'y' }, null, 'full', { durationMs: 4000, loginWall: 'dialog' });
+    const text = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result.content[0].text;
+    expect(text).toContain('A login dialog was open over the page; WRL does not sign in and did not close it.');
+  });
+});
+
 describe('tool: get_capture -- site answered with an error status', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
@@ -906,6 +927,13 @@ describe('tool: list_captures -- with data', () => {
     const text = body.result.content[0].text;
     // Should mention "Found N capture(s)"
     expect(text).toMatch(/found \d+ capture/i);
+  });
+
+  it('names the status the site answered with', async () => {
+    const { completeCapture: complete } = await import('../src/db.js');
+    await complete(env.DB, LIST_ID_1, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 403, durationMs: 1 });
+    const text = (await (await mcpPost(toolCall('list_captures', {}))).json()).result.content[0].text;
+    expect(text.match(/HTTP status: .*/g)).toEqual(['HTTP status: 403']);
   });
 });
 

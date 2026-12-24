@@ -20,7 +20,7 @@
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
-import { performCapture } from '../../src/capture.js';
+import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
 
 // ---------------------------------------------------------------------------
@@ -389,6 +389,30 @@ describe('integration: consent wall autoconsent has no rule for', () => {
     expect(html).toContain('<p id="outcome">wall-outcome:accepted</p>');
     expect(html).not.toContain('<p id="outcome">wall-outcome:subscribed</p>');
   });
+
+  // corriere.it: WRL declined, and the site answered with an offer to subscribe
+  // over the whole window. That was recorded as a success.
+  it('records a pay wall that follows the refusal', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/consent-wall.html?piano`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent).toMatchObject({ library: 'wrl-consent-wall', action: 'optOut', route: 'decline', result: 'paywall', button: 'Reject all' });
+    expect(record.render.overlayCoverage).toBe(1);
+  });
+
+  it('keeps the success when something else covers the page then', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/consent-wall.html?popup`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent.result).toBe('success');
+    expect(record.render).toMatchObject({ overlayCoverage: 1, paywallSignals: ['paywall-element'] });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -629,6 +653,77 @@ describe('integration: status of the page response', () => {
     expect(record.status).toBe('failed');
     expect(record.error).toBe('The site answered HTTP 403 and the page showed nothing (blank page)');
   });
+
+  // With nothing at all in the answer Chromium shows its own error page. The
+  // record named that page and not the site's refusal (x.com, phase 0306).
+  it('says that the site refused when it answered 403 with nothing in it', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/refused.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    const result = await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    expect(result).toMatchObject({ ok: false, retryable: false });
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('failed');
+    expect(record.error).toBe("The site refused WRL's browser (HTTP 403)");
+  });
+
+  it('names any other status of an empty answer, and tries a 503 again', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/refused.html?status=503`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    const result = await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    expect(result).toMatchObject({ ok: false, retryable: true, error: 'The site answered HTTP 503 with an empty page' });
+  });
+
+  it("does not sign Cloudflare's block page", async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/cloudflare-blocked.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    const started = Date.now();
+    const result = await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    expect(result).toMatchObject({ ok: false, retryable: false });
+    expect((await getCapture(env.DB, captureId)).error).toMatch(/^The site showed a Cloudflare block page instead of the page/);
+    // Nothing to wait for, unlike a challenge that may finish by itself
+    expect(Date.now() - started).toBeLessThan(8000);
+  });
+
+  it("still captures Cloudflare's page for a server that doesn't answer", async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/cloudflare-522.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.render.httpStatus).toBe(522);
+    expect(await (await env.BUCKET.get(record.artifacts.html)).text()).toContain('<h1 id="cf-marker">Connection timed out</h1>');
+  });
+});
+
+describe('integration: what the browser says about itself', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b1';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => {
+    await cleanupCapture(captureId);
+  });
+
+  // The browser library names Chrome 119 whatever browser runs (phase 0306)
+  it('the user agent has the version and the platform of the client hints', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/request-echo.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    const shown = (id) => html.match(new RegExp(`<p id="${id}">([^<]*)</p>`))[1];
+    const hintVersion = shown('hints').match(/Chromium";v="(\d+)"/)[1];
+    expect(Number(hintVersion)).toBeGreaterThan(119);
+    expect(shown('ua')).toBe(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${hintVersion}.0.0.0 Safari/537.36`);
+    expect(shown('platform')).toBe('"Windows"');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -792,6 +887,58 @@ describe('integration: overlays and paywall signals', () => {
 // Caps: subresource count and page size (backlog #98)
 // ---------------------------------------------------------------------------
 
+describe('integration: pages that ask the visitor to log in', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b2';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function render(path) {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/${path}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    return record;
+  }
+
+  // Facebook, 2026-12-24: overlayCoverage was 0, because nothing there is
+  // position: fixed. The dialog's layer covers the window all the same.
+  it('notes a login dialog and what its layer covers', async () => {
+    const { render: r, artifacts } = await render('login-wall.html?dialog');
+    expect(r.loginWall).toBe('dialog');
+    expect(r.overlayCoverage).toBe(1);
+    // WRL closed nothing
+    expect(await (await env.BUCKET.get(artifacts.html)).text()).toContain('<h2>See more from Example</h2>');
+  });
+
+  it('notes a dialog that offers another account for the login', async () => {
+    expect((await render('login-wall.html?provider')).render.loginWall).toBe('dialog');
+  });
+
+  it('notes a page that is a login form, also inside a shadow root', async () => {
+    expect((await render('login-wall.html?form')).render.loginWall).toBe('form');
+    await cleanupCapture(captureId);
+    expect((await render('login-wall.html?shadow')).render.loginWall).toBe('form');
+  });
+
+  it('notes nothing when the page has a login form beside its content', async () => {
+    expect((await render('login-wall.html?header')).render.loginWall).toBe('none');
+    await cleanupCapture(captureId);
+    expect((await render('login-wall.html?sidebar')).render.loginWall).toBe('none');
+  });
+
+  // algemeiner.com: 15,000 characters of styles made the popup count as the page
+  it('counts a popup whose styles are long, and takes no newsletter for a login', async () => {
+    const { render: r } = await render('login-wall.html?newsletter');
+    expect(r.overlayCoverage).toBe(1);
+    expect(r.loginWall).toBe('none');
+  });
+});
+
 describe('integration: page over the subresource cap', () => {
   const captureId = 'cap_0000000000000000000000000000e5a9';
 
@@ -915,16 +1062,31 @@ describe('integration: final address of the page', () => {
   });
   afterEach(async () => { await cleanupCapture(captureId); });
 
-  async function capturePath(path) {
+  // The other host name, "localhost", has no DNS answer here. One renderer
+  // lets a page go there, the other gets a private address for it.
+  const withCheck = (checkMove) => (rendererEnv, url, id, options) =>
+    defaultRenderer(rendererEnv, url, id, { ...options, checkMove });
+  const toAnyHost = withCheck(async () => ({ ok: true }));
+  const privateHost = { resolve4: async () => ['10.0.0.7'], resolve6: async () => [] };
+  const toPublicHosts = withCheck((target, rendererEnv) => checkMoveTarget(target, rendererEnv, { resolvers: privateHost }));
+
+  async function run(path, renderer) {
     const origin = `http://127.0.0.1:${inject('testServerPort')}`;
     const url = `${origin}${path}`;
+    await cleanupCapture(captureId);
     await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
-    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default', undefined, renderer);
     const record = await getCapture(env.DB, captureId);
-    expect(record.status).toBe('complete');
     expect(record.url).toBe(url);
-    const stored = record.artifacts.html ? await env.BUCKET.get(record.artifacts.html) : null;
-    return { origin, render: record.render, html: stored ? await stored.text() : null };
+    return { origin, record };
+  }
+
+  async function capturePath(path, renderer) {
+    const { origin, record } = await run(path, renderer);
+    expect(record.status).toBe('complete');
+    const read = async (key) => (key ? new Uint8Array(await (await env.BUCKET.get(key)).arrayBuffer()) : null);
+    const html = await read(record.artifacts.html);
+    return { origin, record, render: record.render, html: html && new TextDecoder().decode(html), screenshot: await read(record.artifacts.screenshot) };
   }
 
   it('records where a redirect on the same host ended', async () => {
@@ -934,9 +1096,15 @@ describe('integration: final address of the page', () => {
   });
 
   it('records where a redirect to another host ended', async () => {
-    const { render, html } = await capturePath('/moved-to-other-host');
+    const { render, html } = await capturePath('/moved-to-other-host', toAnyHost);
     expect(html).toContain('Fast Test Page');
     expect(render.finalUrl).toBe(`http://localhost:${inject('testServerPort')}/fast.html`);
+  });
+
+  it('fails when a redirect ended at an address WRL does not capture', async () => {
+    const { record } = await run('/moved-to-other-host', toPublicHosts);
+    expect(record.status).toBe('failed');
+    expect(record.error).toBe('The URL redirects to an address WRL does not capture: Host resolves to a private IP address');
   });
 
   it('records where the page\'s own script went on the same host', async () => {
@@ -945,18 +1113,37 @@ describe('integration: final address of the page', () => {
     expect(render.finalUrl).toBe(`${origin}/fast.html?from=script`);
   });
 
-  // WRL blocks this navigation and Chromium shows its own error page. Before
-  // the check for that page the capture fails; after it, the capture completes.
-  it('names no address when WRL kept the page\'s script from going to another host', async () => {
-    for (const after of [0, 2500]) {
-      const url = `http://127.0.0.1:${inject('testServerPort')}/script-to-other-host.html?after=${after}`;
-      await cleanupCapture(captureId);
-      await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
-      await performCapture(env, url, '127.0.0.1', captureId, 'default');
-      const record = await getCapture(env.DB, captureId);
-      expect(record.status).toBe(after === 0 ? 'failed' : 'complete');
-      expect(record.render ?? {}).not.toHaveProperty('finalUrl');
-    }
+  // While the page loads, while WRL waits for it and scrolls it, and when WRL
+  // has its first screenshot. A capture of this page takes three seconds.
+  for (const after of [0, 1000, 2000]) {
+    it(`goes along when the page's own script moves to another host after ${after} ms`, async () => {
+      const direct = await capturePath('/fast.html');
+      const { render, html, screenshot, record } = await capturePath(`/script-to-other-host.html?after=${after}`, toAnyHost);
+      expect(render.finalUrl).toBe(`http://localhost:${inject('testServerPort')}/fast.html`);
+      expect(html).toContain('Fast Test Page');
+      // The screenshot is of the page the HTML is from
+      expect(screenshot).toEqual(direct.screenshot);
+      expect(record.artifacts.screenshotBefore).toBeUndefined();
+    });
+
+    it(`keeps the page when its script wants to go to an address WRL does not open after ${after} ms`, async () => {
+      const { render, html } = await capturePath(`/script-to-other-host.html?after=${after}`, toPublicHosts);
+      expect(html).toContain('stayed-marker');
+      expect(render).not.toHaveProperty('finalUrl');
+    });
+
+    it(`fails when the page moves to an address where nothing answers after ${after} ms`, async () => {
+      const { record } = await run(`/script-to-other-host.html?after=${after}&port=59999`, toAnyHost);
+      expect(record.status).toBe('failed');
+      expect(record.error).toBe('The browser showed an error page instead of the site');
+    });
+  }
+
+  it('does not follow a link to the terms that a banner calls "Accept"', async () => {
+    const { render, html, record } = await capturePath('/consent-wall.html?terms', toAnyHost);
+    expect(html).toContain('content-marker');
+    expect(render).not.toHaveProperty('finalUrl');
+    expect(record.captureSettings?.consent?.library).toBe('@duckduckgo/autoconsent');
   });
 
   it('records where a redirect to a file ended', async () => {

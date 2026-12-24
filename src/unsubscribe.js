@@ -201,6 +201,7 @@ const NOTIFICATION_LABELS = {
   site_ownership: 'Site ownership',
   site_first_run: 'First run of a site',
   page_changes: 'Page changes',
+  crawl_finished: 'Finished crawls',
 };
 
 /**

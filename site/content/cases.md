@@ -1,0 +1,158 @@
+---
+layout: layouts/doc.njk
+title: Cases
+description: Group the captures about one subject, add notes, make one signed report, share them with one link and download all their bundles.
+---
+
+# Cases
+
+A case groups captures about one subject: a company, a dispute, a website that is going offline. You add notes, make one report for all captures, and share the case with one link. Cases are free.
+
+A capture can be in several cases, with its own note in each. When you take a capture out of a case or delete the case, the capture stays in your account.
+
+## Make a case
+
+1. Open [Cases](https://api.webresourceledger.com/ui?from=docs#/cases) in the dashboard and click **New case**.
+2. Enter a name, for example "Northwind Ltd, website and job ads". You can add a description.
+3. If you made captures in the last 24 hours, you can tick the box that adds them all.
+4. Click **Create case**.
+
+There are two ways to add more captures:
+
+- **New captures**: click **Capture into this case** on the page of the case. The forms for a single page, a list of URLs and a sitemap have a field **Case** too.
+- **Captures you already made**: open the capture, choose the case in the row **Cases** and click **Add**.
+
+Each capture gets an item number. It never changes, so "item 12" in a letter means the same capture next year. When you remove item 12, the number is not used again.
+
+A page that could not be captured is in the case as well, with the reason. **Capture again** tries it once more, as a new item.
+
+## Add notes
+
+A capture can have a note, for example what the page shows and why it matters. Only your account sees the notes and the description of a case, until you put them into a report or show them on the shared page.
+
+Notes often name other people. You are responsible for what you write about them, as you are for the pages you capture.
+
+## Make a report
+
+Click **Make report** on the page of the case. You get a ZIP with these files:
+
+| File | What it is |
+|---|---|
+| `report.pdf` | For people: every capture with its item number, URL, time, bundle hash and verification link |
+| `record.json` | The same list for programs |
+| `notes.json` | Your description and notes. The file is left out, and the PDF has no notes, when you untick **Include my description and notes** |
+| `README.txt` | How to check the ZIP |
+| `datapackage.json`, `datapackage-digest.json` | The hashes of the files above, WRL's signature and the timestamp of an independent authority |
+
+Keep the ZIP, also when you only pass on the PDF: the PDF can't be checked without it. WRL doesn't store reports. The next one you make shows the case as it is then.
+
+### What a report shows
+
+- These captures were in the case when the report was made.
+- Each capture has the bundle hash that WRL signed. A bundle with the same hash has not been changed since.
+- The report existed at the time in its timestamp and has not been changed since.
+
+It doesn't show that a page told the truth, who wrote it, or when it was first or last online. A page that WRL could not capture may well have existed.
+
+It also doesn't show that the case is complete. You choose the captures and can remove them. A missing number in the list belonged to a capture that is no longer in the case.
+
+The notes are your words. The PDF marks them as text of the case owner that WRL has not checked.
+
+The timestamp of the report says when the report was made. The time of each capture is confirmed by the timestamps in its own bundle.
+
+### Check a report
+
+Anyone who has the ZIP can check it on their own computer, without an account. It takes Node.js 20 or later:
+
+```bash
+npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceledger.com
+```
+
+The check fails when a file in the ZIP was changed, or when someone added one.
+
+The bundles of the captures are not in the ZIP. To check them too, [download them](#download-the-bundles), unpack them into a folder and add the folder to the command:
+
+```bash
+npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceledger.com --captures ./bundles
+```
+
+```
+Verified  wrl-case-report.zip
+
+  File integrity        pass
+  Bundle integrity      pass
+  Digital signature     pass
+  Time verification     pass
+  Timestamp chain       pass
+
+  Case      Northwind Ltd, website and job ads
+  Captures  2 captured, 1 not captured, 0 withheld
+  Signed    2026-12-24T14:12:38.000Z
+  TSA       http://timestamp.digicert.com
+  Key       ab487612 (from api.webresourceledger.com)
+  Hash      sha256:678487e5f9459233...
+
+    1  pass     https://northwind.example/
+    2  pass     https://northwind.example/jobs
+
+Verdict: This case report has not been modified since WRL signed it. All 2 bundles match the report.
+```
+
+## Share a case
+
+Click **Share**, then **Create link**. Anyone who has the link can open the page, without an account. It shows:
+
+- the name of the case
+- each finished capture with its item number, URL and time, a link to its verification page and its bundle
+- how many pages could not be captured
+- the address of a page that WRL withholds after a security check, without its files
+
+It doesn't show who you are. Your description and notes are on it only if you tick **Show my description and notes**. Search engines are told not to list the page.
+
+The page always shows the case as it is now, so captures you add later appear too. If you want to send a fixed state, send a report.
+
+**Turn off link** closes the page at once, and a new link gets a new address. Each capture keeps its own link, so someone who saved one can still open that capture.
+
+## Download the bundles
+
+**Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`. Your notes are not in it. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
+
+You can open a bundle in [ReplayWeb.page](https://replayweb.page), and check it with the [verify tool](/verification/).
+
+## With the API
+
+Making and changing a case takes an [API key](/authentication/) with the `capture` scope. The first command makes a case, the second captures a page into it, and the third adds the captures you made of one host on one day:
+
+```bash
+API=https://api.webresourceledger.com
+CASE=$(curl -s $API/v1/cases \
+  -H "Authorization: Bearer $WRL_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "Northwind Ltd, website and job ads"}' | jq -r .id)
+
+curl -s $API/v1/captures \
+  -H "Authorization: Bearer $WRL_API_KEY" -H "Content-Type: application/json" \
+  -d "{\"url\": \"https://northwind.example/\", \"caseId\": \"$CASE\"}"
+
+curl -s $API/v1/cases/$CASE/captures \
+  -H "Authorization: Bearer $WRL_API_KEY" -H "Content-Type: application/json" \
+  -d '{"host": "northwind.example", "createdAfter": "2026-12-24T00:00:00Z", "createdBefore": "2026-12-25T00:00:00Z"}'
+```
+
+When the captures are finished, make the report and download the bundles. `export.parts` of the case has the address of each ZIP file:
+
+```bash
+curl -s -OJ -X POST $API/v1/cases/$CASE/report -H "Authorization: Bearer $WRL_API_KEY"
+
+curl -s $API/v1/cases/$CASE -H "Authorization: Bearer $WRL_API_KEY" | jq -r '.export.parts[].url' |
+while read -r url; do
+  curl -OJ -H "Authorization: Bearer $WRL_API_KEY" "$url"
+done
+```
+
+The [API reference](/api-reference/#createCase) has all routes and fields. AI agents can make a case, add captures and write notes with the [MCP tools for cases](/mcp/#cases). They can't share or delete a case. That is up to you.
+
+## Limits
+
+An account can keep 200 cases, and a case can hold 500 captures. You can make 10 reports a minute. [Case Limits](/limits/#case-limits) has the rest.
+
+Captures that a crawl, a schedule or a site check makes don't go into a case by themselves. Add them as you would any other capture.

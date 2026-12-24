@@ -145,6 +145,9 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Schedule', schedLink);
   }
 
+  // The account's cases with this capture (phase 0300)
+  if (data.id) addDataRow(grid, 'Cases', cases_captureCases(data.id));
+
   // Render quality
   if (data.renderQuality) {
     addDataRow(grid, 'Render Quality', data.renderQuality);
@@ -156,6 +159,10 @@ function buildMetadataSection(data) {
       ? data.render.httpStatus + ' (the capture shows an error page or a block page)'
       : String(data.render.httpStatus));
   }
+
+  // The page asks the visitor to log in (phase 0307)
+  var loginText = detail_loginWallText(data.render);
+  if (loginText) addDataRow(grid, 'Login', loginText);
 
   // Where the browser went out to the web (backlog #108)
   var loc = data.captureSettings && data.captureSettings.browserLocation;
@@ -191,6 +198,13 @@ function buildMetadataSection(data) {
 // ---------------------------------------------------------------------------
 // Compare captures -- inline picker for arbitrary diff comparison
 // ---------------------------------------------------------------------------
+
+// What the visitor sees when a page asks for a login. null when it doesn't.
+function detail_loginWallText(render) {
+  if (render && render.loginWall === 'dialog') return 'A login dialog was open over the page';
+  if (render && render.loginWall === 'form') return 'The page is a login form';
+  return null;
+}
 
 // The schedule nudge on a capture page: signed-in users (the schedules view
 // needs a session), for a capture made by hand rather than by a schedule.

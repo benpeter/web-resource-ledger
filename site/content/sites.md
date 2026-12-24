@@ -203,7 +203,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 ## Page history
 
-The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
+The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
 
 In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it, and whether both show the same text. When a capture recorded an error answer of the site (HTTP 400 or above, for example a 429 "Too Many Requests" page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality` and `verify_url`. "Compare with version 1" opens the two captures side by side, with the text changes first and a link back to the history.
 
@@ -298,11 +298,12 @@ A site in your account says nothing about who runs it, since anyone can capture 
 | Pages in the dashboard's tree | 5,000 per site |
 | Sites with settings per account | 10 |
 
-A site is one host. WRL doesn't group `www.example.com` with `example.com`, and it has no site for a part of a host such as `example.com/blog/`: use `prefix` or open the folder in the tree. WRL doesn't follow links, so a page is on record only if something captured it: you, a batch, a schedule, the publish hook or a check of the sitemap. [Capture on Publish](/capture-on-publish/) has the limits of the hook and of checks.
+A site is one host. WRL doesn't group `www.example.com` with `example.com`, and it has no site for a part of a host such as `example.com/blog/`: use `prefix` or open the folder in the tree. A site check doesn't follow links. A page is on record only if something captured it: you, a batch, a schedule, a crawl, the publish hook or a check of the sitemap. For a site without a sitemap, use a [crawl](/crawls/). [Capture on Publish](/capture-on-publish/) has the limits of the hook and of checks.
 
 ## Related
 
 - [Keep a record of your own website](/use-cases/website-record/) for the setup from start to end
+- [Crawls](/crawls/) to capture a website once by following its links
 - [Batch captures](/batch/) to capture all pages of a sitemap once
 - [Schedules](/schedules/) to capture pages again on a timetable
 - [Change Notifications](/change-notifications/) to get an email when a page of the site changes
