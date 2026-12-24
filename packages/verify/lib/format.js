@@ -217,17 +217,18 @@ export function recordAppText(record) {
 }
 
 /**
- * Note on files in the ZIP that the record does not list, or null.
+ * Note on files in the ZIP that the signed manifest does not list, or null.
  *
- * @param {object} record  result.record
+ * @param {object} result  verifyWacz result
  * @returns {string|null}  without a full stop
  */
-export function unlistedFilesNote(record) {
-  const n = record.unlistedFiles;
+export function unlistedFilesNote(result) {
+  const n = (result.record ?? result.capture)?.unlistedFiles;
   if (!n) return null;
+  const [zip, noun] = result.record ? ['ZIP', 'record'] : ['archive', 'capture'];
   return n === 1
-    ? '1 other file in this ZIP is not part of the record and was not checked'
-    : `${n} other files in this ZIP are not part of the record and were not checked`;
+    ? `1 other file in this ${zip} is not part of the ${noun} and was not checked`
+    : `${n} other files in this ${zip} are not part of the ${noun} and were not checked`;
 }
 
 /**
@@ -349,10 +350,11 @@ export function formatHuman(result, opts = {}) {
     for (const file of record.files) {
       process.stdout.write(`  File      ${file.path} (${file.bytes} bytes${file.supplied ? '' : ', not supplied'})\n`);
     }
-    const note = unlistedFilesNote(record);
-    if (note) {
-      process.stdout.write(`  Note      ${note}\n`);
-    }
+  }
+
+  const unlisted = unlistedFilesNote(result);
+  if (unlisted) {
+    process.stdout.write(`  Note      ${unlisted}\n`);
   }
 
   const pageUrl = result.capture?.url;

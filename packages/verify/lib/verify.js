@@ -94,26 +94,41 @@ function readFileRecord(datapackage, files) {
   const raw = datapackage?.wrlRecord;
   if (raw === null || typeof raw !== 'object' || raw.kind !== 'file-hashes') return null;
   const resources = Array.isArray(datapackage.resources) ? datapackage.resources : [];
-  const listed = new Set(['datapackage.json', 'datapackage-digest.json', ...resources.map(r => r?.path)]);
   return {
     id: /^rec_[0-9a-f]{32}$/.test(raw.id) ? raw.id : null,
     tool: /^[a-z_]{1,32}$/.test(raw.tool) ? raw.tool : null,
     toolStatedBy: raw.toolStatedBy === 'account holder' ? raw.toolStatedBy : null,
     statement: printable(raw.statement),
-    // From datapackage.json: signedData.created is not covered by the signature
-    signedAt: printable(datapackage.created),
     files: resources.map(r => ({
       path: printable(r?.path),
       hash: printable(r?.hash),
       bytes: Number.isInteger(r?.bytes) ? r.bytes : null,
       supplied: Object.hasOwn(files, r?.path),
     })),
-    unlistedFiles: Object.keys(files).filter(path => !listed.has(path) && !path.endsWith('/')).length,
   };
 }
 
 function printable(value) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 500) : null;
+}
+
+/**
+ * Entries of the ZIP that the signed manifest does not list.
+ */
+function countUnlisted(resources, files) {
+  const listed = new Set(['datapackage.json', 'datapackage-digest.json']);
+  if (Array.isArray(resources)) for (const r of resources) listed.add(r?.path);
+  return Object.keys(files).filter(path => !listed.has(path) && !path.endsWith('/')).length;
+}
+
+/**
+ * The result for a ZIP whose contents can't be checked.
+ */
+function unreadable(detail) {
+  return {
+    verified: false,
+    checks: ['artifactHashes', 'bundleHash', 'signature'].map(name => ({ name, status: 'fail', detail })),
+  };
 }
 
 /**
@@ -164,17 +179,23 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
 
   // Step 1: Parse ZIP -- fflate throws on malformed input, never returns null
   let files;
+  const names = new Set();
+  let repeated = null;
   try {
-    files = unzipSync(waczBytes);
+    files = unzipSync(waczBytes, {
+      filter: ({ name }) => {
+        if (names.has(name)) repeated = name;
+        names.add(name);
+        return true;
+      },
+    });
   } catch {
-    return {
-      verified: false,
-      checks: [
-        { name: 'artifactHashes',  status: 'fail', detail: 'WACZ bundle is not a valid ZIP archive' },
-        { name: 'bundleHash',      status: 'fail', detail: 'WACZ bundle is not a valid ZIP archive' },
-        { name: 'signature',       status: 'fail', detail: 'WACZ bundle is not a valid ZIP archive' },
-      ],
-    };
+    return unreadable('WACZ bundle is not a valid ZIP archive');
+  }
+  // unzipSync keeps the last of two entries with one name. Another program may
+  // open the first, so the hash check would say nothing about what people see.
+  if (repeated !== null) {
+    return unreadable(`The ZIP has two entries named ${printable(repeated)}`);
   }
 
   // Zip bomb pre-check: reject if total decompressed size exceeds limit. Files
@@ -183,14 +204,7 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   if (totalSize > MAX_DECOMPRESSED && totalSize > waczBytes.byteLength) {
     const mb = Math.round(totalSize / (1024 * 1024));
     const detail = `Decompressed WACZ exceeds ${MAX_DECOMPRESSED / (1024 * 1024)} MB limit (got ~${mb} MB)`;
-    return {
-      verified: false,
-      checks: [
-        { name: 'artifactHashes',  status: 'fail', detail },
-        { name: 'bundleHash',      status: 'fail', detail },
-        { name: 'signature',       status: 'fail', detail },
-      ],
-    };
+    return unreadable(detail);
   }
 
   // Step 2: Extract required manifest files
@@ -407,7 +421,9 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
       bundleHash: signedData.hash    ?? null,
       signature:  selfSig?.signature ?? null,
       publicKey:  selfSig?.publicKey ?? null,   // informational only -- NOT used for verification
-      signedAt:   signedData.created ?? null,
+      // From datapackage.json: the signature does not cover signedData.created
+      signedAt:   printable(datapackage?.created) ?? signedData.created ?? null,
+      unlistedFiles: countUnlisted(resources, files),
     };
     const subject = record ? { ...signed, ...record } : {
       ...signed,
