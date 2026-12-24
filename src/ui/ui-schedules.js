@@ -117,31 +117,29 @@ function schedules_buttonText(verb, estimate) {
   return schedules_hasCost(estimate) ? verb + ', about ' + schedules_eur(estimate.cost.amount) + ' a month' : verb;
 }
 
-// Shows what a schedule costs while a form is filled in, and keeps the form from
-// saving a cost that was not on the screen. parts: the elements lines, nextRuns
-// and button, the verb of the button, and values(), the body of the estimate
-// request, or null when there is nothing to estimate.
-function schedules_costBox(parts) {
-  var shownFor = ''; // the values that the text on the screen belongs to
-  var shown = { estimate: null, text: '', nextRuns: '' };
+// Asks for an estimate while a form is filled in, and keeps the form from saving
+// a cost that was not on the screen. For schedules and crawls. options:
+//   path, timeoutMs  the API that estimates
+//   delay            milliseconds after the last change of the form
+//   values()         the body of the request, or null when there is nothing to estimate
+//   costs(estimate)  whether the user has to see this estimate before saving
+//   outdated()       the form has changed, so the amount on the screen is not its cost
+//   show(state)      state: { estimate, values }, { invalid: text }, { failed: true } or {}
+function schedules_estimator(options) {
+  var shownFor = ''; // the values that the state on the screen belongs to
+  var shown = {};
   var timer = null;
   var latest = 0;
 
   function currentValues() {
-    var values = parts.values();
+    var values = options.values();
     return values ? JSON.stringify(values) : '';
   }
 
-  function paint() {
-    parts.lines.textContent = shown.text;
-    parts.nextRuns.textContent = shown.nextRuns;
-    parts.button.textContent = schedules_buttonText(parts.verb, shown.estimate);
-  }
-
-  function show(values, estimate, text, nextRuns) {
+  function show(values, state) {
     shownFor = values;
-    shown = { estimate: estimate, text: text, nextRuns: nextRuns };
-    paint();
+    shown = state;
+    options.show(shown);
   }
 
   // Resolves to 'free', 'cost', 'invalid' or 'unknown'
@@ -150,43 +148,43 @@ function schedules_costBox(parts) {
     var request = ++latest;
     var values = currentValues();
     if (!values) {
-      show('', null, '', '');
+      show('', {});
       return Promise.resolve('free');
     }
     function unknown() {
-      if (request === latest) show(values, null, 'The cost could not be calculated. Press the button again to save without it.', '');
+      if (request === latest) show(values, { failed: true });
       return 'unknown';
     }
-    return apiFetch('/v1/schedules/estimate', {
+    return apiFetch(options.path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: values,
+      timeoutMs: options.timeoutMs,
     }).then(function(res) {
       if (!res) return 'unknown'; // 401 handled by apiFetch
-      if (!res.ok && res.status !== 400) return unknown();
+      if (!res.ok && res.status !== 400 && res.status !== 403) return unknown();
       return res.json().then(function(data) {
         if (request !== latest) return 'unknown'; // the form has changed since
         if (!res.ok) {
-          show(values, null, '', data.detail || '');
+          show(values, { invalid: data.detail || '' });
           return 'invalid';
         }
-        var runs = data.nextRuns.map(function(run) { return schedules_shortTime(run).replace(',', ''); });
-        show(values, data, schedules_costLines(data, JSON.parse(values).cron).join('\\n'), runs.length ? 'Next runs: ' + runs.join(', ') : '');
-        return schedules_hasCost(data) ? 'cost' : 'free';
+        show(values, { estimate: data, values: JSON.parse(values) });
+        return options.costs(data) ? 'cost' : 'free';
       });
     }).catch(unknown);
   }
 
   return {
     load: load,
-    paint: paint,
+    paint: function() { options.show(shown); },
     // For the input events of the form
     changed: function() {
       clearTimeout(timer);
       latest++; // an answer still on its way belongs to the values before
-      if (currentValues() === shownFor) { paint(); return; }
-      parts.button.textContent = parts.verb; // the amount belongs to the values before
-      timer = setTimeout(load, 400);
+      if (currentValues() === shownFor) { options.show(shown); return; }
+      options.outdated();
+      timer = setTimeout(load, options.delay);
     },
     // Resolves to true when the form may be saved. If its cost was not on the
     // screen yet, this shows it, and the user presses the button again.
@@ -195,6 +193,26 @@ function schedules_costBox(parts) {
       return load().then(function(result) { return result === 'free' || result === 'invalid'; });
     },
   };
+}
+
+// The estimate of a schedule form. parts: the elements lines, nextRuns and button,
+// the verb of the button, and values().
+function schedules_costBox(parts) {
+  return schedules_estimator({
+    path: '/v1/schedules/estimate',
+    delay: 400,
+    values: parts.values,
+    costs: schedules_hasCost,
+    outdated: function() { parts.button.textContent = parts.verb; },
+    show: function(state) {
+      var estimate = state.estimate || null;
+      var runs = estimate ? estimate.nextRuns.map(function(run) { return schedules_shortTime(run).replace(',', ''); }) : [];
+      parts.lines.textContent = estimate ? schedules_costLines(estimate, state.values.cron).join('\\n')
+        : state.failed ? 'The cost could not be calculated. Press the button again to save without it.' : '';
+      parts.nextRuns.textContent = runs.length ? 'Next runs: ' + runs.join(', ') : state.invalid || '';
+      parts.button.textContent = schedules_buttonText(parts.verb, estimate);
+    },
+  });
 }
 
 function schedules_tooLongText(pages) {
