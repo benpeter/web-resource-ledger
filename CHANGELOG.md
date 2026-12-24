@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- **Chat exports** in the dashboard: choose the files of a chat export, and your browser works out their hashes, has WRL sign and timestamp them, and gives you one ZIP with your files and the signature. The files and their names are not sent to WRL.
 - File records: `POST /v1/records` signs and timestamps the SHA-256 hashes of files you already have, such as a chat export. The files stay with you, and only your account can read the record (`GET /v1/records`, `GET /v1/records/{id}`, `GET /v1/records/{id}/bundle`, `DELETE /v1/records/{id}`). A record counts as one capture. The terms, the privacy policy and the data processing agreement say what WRL stores for it.
 - `@w-r-l/verify` 0.7.0 checks file records, WRL's signature and timestamp over the hashes of files that stay with you, such as a chat export. `--without-files` checks a record that is passed on without its files, and large ZIPs without compression are no longer refused.
 - Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
@@ -32,6 +33,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The dashboard no longer says "Please wait 60 seconds and try again" when the monthly quota is used up. The message with the reset date stays.
 - The page of a site the account has no captures of no longer shows Settings, the pages CSV, the filters and the search, and offers **Set up this site**.
 - Add a site offers the www name (**Use www.example.com**) when the sitemap of a bare host such as `example.com` can't be read.
 - The page history's answer for a date gives both captures their `httpStatus`, and MCP `get_page_history` names a capture of an error answer (`error answer HTTP 429`), as the dashboard does.
