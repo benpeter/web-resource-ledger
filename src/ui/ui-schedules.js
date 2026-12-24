@@ -183,6 +183,7 @@ function schedules_costBox(parts) {
     // For the input events of the form
     changed: function() {
       clearTimeout(timer);
+      latest++; // an answer still on its way belongs to the values before
       if (currentValues() === shownFor) { paint(); return; }
       parts.button.textContent = parts.verb; // the amount belongs to the values before
       timer = setTimeout(load, 400);
