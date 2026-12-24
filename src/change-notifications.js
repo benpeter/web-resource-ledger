@@ -43,7 +43,7 @@ const OF_PAGE = `FROM captures WHERE tenant_id = ?1 AND host IS ?2 AND url = ?3 
 
 const isError = (capture) => capture.http_status >= 400;
 const isGone = (capture) => capture.http_status === 404 || capture.http_status === 410;
-const isPassing = (capture) => isError(capture) && !isGone(capture);
+const isTemporary = (capture) => isError(capture) && !isGone(capture);
 const STEADY = `(${STATUS} IS NULL OR ${STATUS} < 400 OR ${STATUS} IN (404, 410))`;
 
 /**
@@ -120,7 +120,7 @@ async function knownVersion(db, capture, watch, [previous, beforePrevious]) {
     // A capture can finish after a later one, whose report covers it. A deleted one falls through.
     if (version) return version.created_at < capture.created_at ? version : null;
   }
-  if (!isPassing(previous)) return previous;
+  if (!isTemporary(previous)) return previous;
   if (!beforePrevious) return null;
   return isError(beforePrevious) ? previous : beforePrevious;
 }

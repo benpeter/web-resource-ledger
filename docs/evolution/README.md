@@ -298,3 +298,4 @@ software development.
 | [0287-run-engine](0287-run-engine/) | Runs of schedules wait in D1 and start their pages a few at a time |
 | [0288-flexible-schedules](0288-flexible-schedules/) | Schedules up to every minute, lists of 10,000 URLs, any number, with the cost shown before saving |
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |
+| [0310-change-notifications](0310-change-notifications/) | Which changes of a page are reported, per schedule, site and page, and the webhook event `capture.changed` |

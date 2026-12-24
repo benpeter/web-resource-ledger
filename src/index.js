@@ -386,7 +386,7 @@ async function handleCaptureMessage(msg, env, ctx) {
       try {
         await reportChange(env, captureId);
       } catch (err) {
-        // The next capture is compared with the same version, so a text change is reported then
+        // With a setting for the page, the next capture is compared with the same version and reports it
         log(env, 4, 'change', { event: 'change.report_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
       try {

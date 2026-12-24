@@ -10,7 +10,7 @@ For request/response schemas, see `openapi.yaml`. For operational procedures, se
 
 ## System Overview
 
-WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a headless browser and provides a tamper-evident ledger of those captures. It exposes a REST API, a browser-based dashboard, and an MCP endpoint. Bindings: 1 D1 database (14 active tables), 1 R2 bucket, 1 KV namespace, 6 rate limiters, 1 browser binding, 6 queue producers, 6 queue consumers (3 main + 3 DLQ queues). Three cron triggers drive scheduled captures, nightly URL rescans, and weekly email digests. Staging is a fully isolated duplicate with separate resources.
+WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a headless browser and provides a tamper-evident ledger of those captures. It exposes a REST API, a browser-based dashboard, and an MCP endpoint. Bindings: 1 D1 database (20 tables), 1 R2 bucket, 1 KV namespace, 6 rate limiters, 1 browser binding, 6 queue producers, 6 queue consumers (3 main + 3 DLQ queues). Three cron triggers drive scheduled captures, nightly URL rescans, and weekly email digests. Staging is a fully isolated duplicate with separate resources.
 
 ---
 
