@@ -272,7 +272,8 @@ components:
       type: object
       description: >
         Browser viewport in CSS pixels, rendered at 2x device scale. Default
-        1280 by 720. The screenshot covers at most 8000 px of the page's height
+        1280 by 720. A screenshot over about 24 MB, or one of a second or later
+        attempt, has one pixel per CSS pixel. The screenshot covers at most 8000 px of the page's height
         up to 1280 px wide and less past it (5333 px at 1920 wide), so it never
         holds more pixels. For the screenshot the window can be higher than this
         (`render.windowHeight`). In `captureSettings` it is signed into the WACZ

@@ -66,8 +66,9 @@ function mockHeaderFetchError() {
 // performCapture -- orchestration tests
 // ---------------------------------------------------------------------------
 
-// At two pixels per CSS pixel the screenshot of a heavy page crashed the browser
-// tab in 10 of 30 attempts, at one in none of 40 (phase 0308).
+// At two pixels per CSS pixel 10 of 30 attempts at heavy pages failed, most of
+// them because the screenshot crashed the browser tab. At one pixel none of 40
+// screenshots did (phase 0308).
 describe('performCapture -- resolution of the screenshot', () => {
   it.each([[1, {}], [2, { scale: 'css' }], [4, { scale: 'css' }]])('attempt %i', async (attempt, scale) => {
     mockHeaderFetch();
