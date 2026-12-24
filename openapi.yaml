@@ -634,7 +634,8 @@ components:
         absent on earlier captures. When absent, the page reached the load
         milestone (consistent with renderQuality: full). A fetch capture
         (`captureSettings.method` is `fetch`) ran no browser and has only
-        httpStatus, contentType, bytes and durationMs.
+        httpStatus, contentType, bytes and durationMs, plus finalUrl when the
+        site redirected the browser to the file.
       required: [durationMs]
       properties:
         contentType:
@@ -752,6 +753,20 @@ components:
             instead of the page itself. It can differ from the status in the
             headers artifact, which comes from a separate request. Absent on
             captures made before 15 November 2026.
+        finalUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >
+            Address of the page the capture shows, when it is not the requested
+            `url`. The site redirected WRL's browser, possibly to another host, or
+            the page's own script moved it on the same site. Relative links in the
+            HTML start from here. Signed into the WACZ bundle's captureQuality.
+            Absent when the page is at the requested URL or only the fragment
+            differs, when the address is longer than 2,048 characters, and on
+            captures made before 25 December 2026.
+          examples:
+            - https://example.com/blog/descaling-guide/
         durationMs:
           type: integer
           minimum: 0
