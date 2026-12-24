@@ -317,3 +317,4 @@ software development.
 | [0311-change-emails](0311-change-emails/) | Emails about page changes, off until turned on for a schedule, a site or a page, with the dashboard and an MCP tool |
 | [0315-landing-december](0315-landing-december/) | One update of the landing page for everything new in December: a feature row for collecting evidence, corrected sentences, and a header that fits on a phone |
 | [0294-crawl-manifest](0294-crawl-manifest/) | Each crawl ends with a signed list of its captures, with a page that checks it, a ZIP and the webhook event `crawl.complete` |
+| [0312-crawl-schedules-mcp](0312-crawl-schedules-mcp/) | A schedule can crawl a website: each run is compared with the run before, new and gone pages are in the emails, and the MCP server has four crawl tools |

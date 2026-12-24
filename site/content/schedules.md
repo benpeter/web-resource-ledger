@@ -140,7 +140,7 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 
 A run is compared with the last one that had the same start addresses and crawl settings and captured at least one page. So the first run after you change a setting has nothing to compare with, and `compared` is `null`.
 
-A page counts as gone because no link leads to it only if both runs captured the whole website and WRL could read the page that had the link. After a run that reached its page limit or ran out of captures, WRL can't tell. A page that answers with an error the first time WRL captures it is not counted as new.
+When a link is missing, WRL calls the page behind it gone only if both runs captured the whole website and it could read the page that had the link. After a run that reached its page limit or ran out of captures, WRL can't tell. A page that answers with an error the first time WRL captures it is not counted as new.
 
 You can get these numbers and the pages [by email](/change-notifications/#new-and-gone-pages-of-a-website).
 
@@ -386,6 +386,6 @@ WRL starts at most 10 captures a minute for an account, and at most 10 a minute 
 
 ## Quota impact
 
-Each run makes one capture per URL. Scheduled captures count against your monthly quota like the captures you start yourself. If the quota left doesn't cover every URL, WRL captures the first ones in the order of your list and leaves out the rest; captures that are still in progress count as used. If nothing is left, the run is skipped and `lastCaptureStatus` becomes `skipped`. On the free tier, WRL emails you once that month that the limit was reached. The schedule stays active and runs again in the new month. A crawl on a schedule doesn't wait for new captures, as one you start yourself does. It ends with the pages it has. Pause a schedule if you don't want it to use quota for a while.
+Each run makes one capture per URL. Scheduled captures count against your monthly quota like the captures you start yourself. If the quota left doesn't cover every URL, WRL captures the first ones in the order of your list and leaves out the rest; captures that are still in progress count as used. If nothing is left, the run is skipped and `lastCaptureStatus` becomes `skipped`. On the free tier, WRL emails you once that month that the limit was reached. The schedule stays active and runs again in the new month. A crawl you start yourself waits for new captures. One on a schedule ends with the pages it has. Pause a schedule if you don't want it to use quota for a while.
 
 For current quota status, see [GET /v1/account/usage](/api-reference/) or the [Limits & Quotas](/limits/) guide.

@@ -695,7 +695,7 @@ A schedule with `crawl` starts crawls like those of `POST /v1/crawls`. They diff
 
 `compareRuns` runs in the minute cron, one tick after the end of a run, because whether the text of the last capture changed is stored a few seconds after the capture. The run before is the last one of the schedule with the same settings that captured something. All statements are one transaction that ends with `compared`, so ticks that overlap don't write twice. The signed list, `crawl.complete` and the emails about changes wait for it. After an hour of errors it gives up and stores a comparison without a run before.
 
-It is the one place that knows what changed on the site as a whole. Whoever needs that reads `crawls.compared` and `crawl_pages.change`: the API, the emails (`foundPages` in `src/change-emails.js`) and the webhook event.
+Only `compareRuns` writes `crawls.compared` and `crawl_pages.change`. The API, the emails (`foundPages` in `src/change-emails.js`) and the webhook event read them. Code that needs to know what changed on the whole site can do the same, or run right after it in `advanceCrawls`.
 
 `new` and `gone` need proof. When a page can't be read, WRL doesn't see its links, and the pages below it would look gone. So "no link leads to it any more" needs two runs that ended with `all_pages_done`, a page that had the link and is readable now, and a sitemap and robots.txt that could be read. When the run before didn't see the whole site, a page counts as new only if no earlier capture of the schedule has it.
 
