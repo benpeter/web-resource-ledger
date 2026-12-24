@@ -7,6 +7,7 @@
  * validateUrl() check as captures, so a sitemap can't point WRL at a private
  * address.
  */
+import { decodeEntities } from './html-entities.js';
 import { validateUrl } from './url-validation.js';
 
 export const MAX_SITEMAP_URLS = 200;
@@ -15,18 +16,6 @@ export const MAX_SITEMAP_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 3;
 const FETCH_TIMEOUT_MS = 10_000;
 const USER_AGENT = 'WebResourceLedger/1.0 (+https://webresourceledger.com)';
-
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-
-function decodeXml(text) {
-  return text.replace(/&(#x[0-9a-f]+|#[0-9]+|amp|lt|gt|quot|apos);/gi, (m, e) => {
-    if (e[0] === '#') {
-      const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-    }
-    return ENTITIES[e.toLowerCase()] ?? m;
-  });
-}
 
 /**
  * Extract <loc> values. Namespaced locations such as <image:loc> don't match.
@@ -38,7 +27,7 @@ export function parseSitemap(xml) {
   const re = /<loc>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?))\s*<\/loc>/gi;
   let m;
   while ((m = re.exec(xml)) !== null) {
-    const value = m[1] !== undefined ? m[1] : decodeXml(m[2]);
+    const value = m[1] !== undefined ? m[1] : decodeEntities(m[2]);
     if (value.trim()) locs.push(value.trim());
   }
   const entries = [];
@@ -47,7 +36,7 @@ export function parseSitemap(xml) {
     const block = m[1];
     const loc = /<loc>\s*(?:<!\[CDATA\[([\s\S]*?)\]\]>|([\s\S]*?))\s*<\/loc>/i.exec(block);
     if (!loc) continue;
-    const value = (loc[1] !== undefined ? loc[1] : decodeXml(loc[2])).trim();
+    const value = (loc[1] !== undefined ? loc[1] : decodeEntities(loc[2])).trim();
     if (!value) continue;
     const lm = /<lastmod>\s*([^<]*?)\s*<\/lastmod>/i.exec(block);
     entries.push({ loc: value, lastmod: lm ? parseLastmod(lm[1]) : null });
