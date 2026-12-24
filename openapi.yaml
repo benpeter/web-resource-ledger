@@ -764,7 +764,7 @@ components:
             HTML start from here. Signed into the WACZ bundle's captureQuality.
             Absent when the page is at the requested URL or only the fragment
             differs, when the address is longer than 2,048 characters, and on
-            captures made before 25 December 2026.
+            captures made before 24 December 2026.
           examples:
             - https://example.com/blog/descaling-guide/
         durationMs:
