@@ -48,7 +48,7 @@ const EXPOSED = [
  * 'METHOD /path' (without the query) to [status, body, headers], a function of
  * the request, or a list of them for one request after the other.
  */
-function open(answers, hash = '#/cases') {
+function open(answers, hash = '#/cases', authMethod = 'session') {
   const document = miniDocument();
   const sent = [];
   const timers = [];
@@ -75,7 +75,7 @@ function open(answers, hash = '#/cases') {
   // eslint-disable-next-line no-new-func
   const ui = new Function('document', 'location', 'window', 'request', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'URL', 'navigator', `${SOURCE}
     apiFetch = request;
-    _authMethod = 'session';
+    _authMethod = '${authMethod}';
     return { ${EXPOSED.join(', ')} };`)(
     document, location, { addEventListener() {} }, request,
     (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {}, FileURL, { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } },
@@ -401,7 +401,7 @@ describe('#/cases/{caseId}', () => {
     it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
       const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
       expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
-        .toEqual(['Make report', 'Share', 'Edit', 'Delete']);
+        .toEqual(['Make report', 'Download bundles', 'Share', 'Edit', 'Delete']);
       page.button('Make report').click();
       const panel = page.document.getElementById('case-panel');
       expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');
@@ -461,6 +461,60 @@ describe('#/cases/{caseId}', () => {
       expect(panel.textContent).toContain('1 capture is still running. The report will list it as not captured.');
       await next();
       expect(panel.textContent).not.toContain('still running');
+    });
+  });
+
+  describe('Download bundles', () => {
+    const part = (from, to, captures, bytes) => ({ from, to, captures, bytes, url: `https://worker.test/v1/cases/${CASE}/export?from=${from}&to=${to}` });
+    const answer = (parts, over = {}) => ({ ...caseOf({ counts: counts({ captures: 2, complete: 2, ...over }) }), captures: [item(1), item(2)], export: { bytes: parts.reduce((sum, p) => sum + p.bytes - 500, 0), parts } });
+    function start(answers, authMethod) {
+      const page = open({ [`GET /v1/cases/${CASE}`]: answers }, `#/cases/${CASE}`, authMethod);
+      page.ui.renderCase(CASE);
+      page.ui.mountCase(CASE);
+      return page.settle().then(() => {
+        page.button('Download bundles').click();
+        page.panel = page.document.getElementById('case-panel');
+        page.links = () => page.panel.querySelectorAll('a');
+        return page;
+      });
+    }
+
+    it('is one plain link when the case fits into one file', async () => {
+      const page = await start([200, answer([part(1, 34, 31, 53_120_500)])]);
+      expect(page.panel.textContent).toContain('The signed bundles (WACZ) of this case, 53.1 MB.');
+      expect(page.links().map((a) => [a.textContent, a.getAttribute('href'), a.hasAttribute('download')]))
+        .toEqual([['Items 1 to 34 (53.1 MB)', `https://worker.test/v1/cases/${CASE}/export?from=1&to=34`, true]]);
+      expect(page.panel.textContent).toContain('If a download stops, start that file again.');
+      expect(page.panel.textContent).not.toContain('curl');
+      expect(page.document.activeElement).toBe(page.links()[0]);
+    });
+
+    it('has a link per file when the case is larger, and keeps them while nothing changes', async () => {
+      const large = answer([part(1, 94, 94, 497_000_000), part(95, 95, 1, 63_000_000)], { complete: 1, pending: 1 });
+      const larger = answer([part(1, 94, 94, 497_000_000), part(95, 96, 2, 73_000_000)]);
+      const page = await start([[200, large], [200, large], [200, larger]]);
+      expect(page.panel.textContent).toContain('The signed bundles (WACZ) of this case, 560.0 MB in 2 files.');
+      const before = page.links();
+      expect(before.map((a) => a.textContent)).toEqual(['Items 1 to 94 (497 MB)', 'Item 95 (63 MB)']);
+      page.tick(5000);
+      await page.settle();
+      expect(page.links()[0]).toBe(before[0]);
+      page.tick(5000);
+      await page.settle();
+      expect(page.links()[1].textContent).toBe('Items 95 to 96 (73 MB)');
+    });
+
+    it('gives the command to people who are signed in with an API key', async () => {
+      const page = await start([200, answer([part(1, 2, 2, 5e8), part(3, 4, 2, 4e6)])], 'apikey');
+      expect(page.links()).toEqual([]);
+      expect(page.panel.textContent).toContain('A browser download needs a sign-in with GitHub or email. With your API key, use:');
+      expect(page.panel.querySelectorAll('code').map((c) => c.textContent)).toEqual([1, 3].map((from) =>
+        `curl -OJ -H "Authorization: Bearer YOUR_API_KEY" "https://worker.test/v1/cases/${CASE}/export?from=${from}&to=${from + 1}"`));
+    });
+
+    it('says why there is nothing to download', async () => {
+      const page = await start([200, answer([], { complete: 0, failed: 2 })]);
+      expect(page.panel.textContent).toBe('Download bundlesThis case has no finished captures, so there is nothing to download yet.');
     });
   });
 
