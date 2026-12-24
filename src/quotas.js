@@ -68,13 +68,14 @@ export function getEffectiveQuota(hasPaymentMethod, tenantConfig) {
 export async function checkQuota(db, tenantId, count = 1) {
   const period = computePeriod();
 
-  const [tenantResult, usageResult] = await db.batch([
+  const [tenantResult, usageResult, pendingResult] = await db.batch([
     db.prepare(
       'SELECT tier, config, payment_method_added_at, billing_status, grace_period_end, eidas_qualified, deletion_requested_at FROM tenants WHERE id = ?',
     ).bind(tenantId),
     db.prepare(
       'SELECT capture_count, storage_bytes, eidas_capture_count FROM usage_counters WHERE tenant_id = ? AND period = ?',
     ).bind(tenantId, period),
+    db.prepare("SELECT COUNT(*) AS n FROM captures WHERE tenant_id = ? AND status = 'pending'").bind(tenantId),
   ]);
 
   const tenant = tenantResult.results?.[0];
@@ -157,12 +158,44 @@ export async function checkQuota(db, tenantId, count = 1) {
     allowed:         true,
     quota,
     captureCount,
+    pendingCount:    pendingResult.results?.[0]?.n ?? 0,
     storageBytes,
     eidasCaptureCount: usage?.eidas_capture_count ?? 0,
     billingStatus,
     hasPaymentMethod,
     eidasQualified,
     period,
+  };
+}
+
+/**
+ * How many captures WRL may still start for an account this month without anyone
+ * asking for each one: the monthly limit, minus completed captures, minus pending
+ * ones. checkQuota() counts only completed captures, so a long list would start
+ * more than the quota has.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<{ room: number, quota: object }>} room: Infinity without a limit.
+ *   quota: the result of checkQuota(), refused when there is no room
+ */
+export async function quotaRoom(db, tenantId) {
+  const quota = await checkQuota(db, tenantId);
+  if (!quota.allowed) return { room: 0, quota };
+  const limit = quota.quota?.capturesPerMonth ?? Infinity; // the grace period has no quota
+  const used  = quota.captureCount + (quota.pendingCount ?? 0);
+  if (used < limit) return { room: limit - used, quota };
+  return {
+    room: 0,
+    quota: {
+      allowed:   false,
+      reason:    quota.hasPaymentMethod ? 'capture_limit' : 'payment_required',
+      limit,
+      used,
+      requested: 1,
+      resetsAt:  computeQuotaReset(),
+      period:    quota.period,
+    },
   };
 }
 

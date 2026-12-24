@@ -106,7 +106,9 @@ max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 dead_letter_queue = "wrl-captures-dlq"
-max_concurrency = 10
+# Runs of schedules use at most 20 of these (RUN_SLOTS in src/crawls.js), so 10
+# stay free for captures that a person starts.
+max_concurrency = 30
 
 [[queues.producers]]
 binding = "CAPTURE_DLQ"
@@ -304,8 +306,9 @@ max_batch_timeout = 5
 max_retries = 3
 dead_letter_queue = "wrl-captures-staging-dlq"
 # Match browser session pool limit -- queue holds excess messages instead of
-# delivering work that fails with "session pool at capacity"
-max_concurrency = 2
+# delivering work that fails with "session pool at capacity". Runs of schedules
+# use at most RUN_SLOTS of these.
+max_concurrency = 4
 
 [[env.staging.queues.producers]]
 binding = "CAPTURE_DLQ"
@@ -383,6 +386,9 @@ RESCAN_CRON = "0 4 * * *"
 # Captures created more than this many days ago are deleted hourly, with their
 # R2 objects (src/retention.js). Production leaves it unset and keeps captures.
 CAPTURE_RETENTION_DAYS = "30"
+# Captures that runs of schedules may have in progress at the same time, for all
+# accounts (src/crawls.js). Production leaves it unset: 20.
+RUN_SLOTS = "2"
 # Comma-separated origins allowed for CORS preflight (browser clients).
 # Omit or leave empty to disable CORS. No wildcards.
 # CORS_ORIGINS = "https://my-extension.example.com"

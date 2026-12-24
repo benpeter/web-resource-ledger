@@ -269,7 +269,8 @@ for line in sys.stdin:
 | `email` | `email.dispatch_suppressed`, `email.dispatch_error`, `email.send_success`, `email.send_fail`, `email.verify_send`, `email.verify_success` |
 | `security` | `security.rate_limit`, `security.auth_fail` |
 | `verify` | `verify.request` |
-| `schedule` | `schedule.tick_empty`, `schedule.tick` |
+| `schedule` | `schedule.tick_empty`, `schedule.tick_complete`, `schedule.execute`, `schedule.execute_skip` |
+| `crawl` | `crawl.started`, `crawl.finished`, `crawl.backlog` (runs of schedules) |
 | `admin` | `admin.tenant_config_updated` |
 | `billing` | `billing.meter_report` |
 
