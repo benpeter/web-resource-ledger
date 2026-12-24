@@ -14,6 +14,10 @@ import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText }
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
+import {
+  checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
+  handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
+} from './cases.js';
 import { rateLimitCounter } from './kv.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
@@ -154,6 +158,15 @@ const routes = [
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/ownership\/check$/, handleCheckSiteOwnership],
   ['POST',   /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHook],
   ['GET',    /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHookMethodNotAllowed],
+  // Cases (phase 0299): named groups of captures with notes
+  ['POST',   /^\/v1\/cases$/, handleCreateCase],
+  ['GET',    /^\/v1\/cases$/, handleListCases],
+  ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})$/, handleGetCase],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})$/, handleUpdateCase],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})$/, handleDeleteCase],
+  ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures$/, handleAddCaseCaptures],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
   // Schedule routes
   ['POST',   /^\/v1\/schedules$/, handleCreateSchedule],
   ['GET',    /^\/v1\/schedules$/, handleListSchedules],
@@ -1136,6 +1149,9 @@ async function handleCreateCapture(request, env, ctx) {
   if (!qualifiedCheck.ok) {
     return problemResponse(qualifiedCheck.status, qualifiedCheck.detail);
   }
+  // Optional caseId (phase 0299)
+  const caseCheck = await checkCaptureCase(env, tenantId, body.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1174,7 +1190,7 @@ async function handleCreateCapture(request, env, ctx) {
 
   // Step 8: Write pending record to KV (synchronously before returning 202)
   try {
-    await createCapture(env.DB, captureId, result.url, result.ip, tenantId);
+    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
   } catch (err) {
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.kv_create_fail',
@@ -1249,6 +1265,7 @@ async function handleCreateCapture(request, env, ctx) {
     id: captureId,
     statusUrl,
     note: 'Use GET /v1/captures to list and search your captures.',
+    ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
   }, 202, { 'Retry-After': '10', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
 
@@ -1408,6 +1425,9 @@ async function handleBatchCapture(request, env, ctx) {
   if (!qualifiedCheck.ok) {
     return problemResponse(qualifiedCheck.status, qualifiedCheck.detail);
   }
+  // Optional caseId for the whole batch (phase 0299)
+  const caseCheck = await checkCaptureCase(env, tenantId, body.caseId, body.urls.length);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
 
   // Step 5: Per-tenant rate limit (KV auth: upfront check for entire batch; legacy: single pre-check)
   const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture', body.urls.length);
@@ -1603,7 +1623,7 @@ async function handleBatchCapture(request, env, ctx) {
 
     // Write DB record
     try {
-      await createCapture(env.DB, captureId, result.url, result.ip, tenantId);
+      await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
     } catch (err) {
       ctx.waitUntil(log(env, 5, 'capture', {
         event: 'capture.kv_create_fail',
@@ -1687,7 +1707,11 @@ async function handleBatchCapture(request, env, ctx) {
   }) ?? Promise.resolve());
 
   // Step 10: Return 207
-  return jsonResponse({ items, summary: { total: items.length, accepted, failed } }, 207, { ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
+  return jsonResponse({
+    items,
+    summary: { total: items.length, accepted, failed },
+    ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
+  }, 207, { ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
 
 async function handleListCaptures(request, env, ctx) {

@@ -297,7 +297,7 @@ describe('what a request may not do', () => {
     ];
     for (const [i, [method, path, body]] of calls(id).entries()) {
       const foreign = await api(method, path, body, TEST_TENANT_KEY_B);
-      const unknown = await api(...calls(UNKNOWN)[i], TEST_TENANT_KEY_B);
+      const unknown = await api(method, calls(UNKNOWN)[i][1], body, TEST_TENANT_KEY_B);
       expect([method, path, foreign.status]).toEqual([method, path, 404]);
       const text = await foreign.text();
       expect(text).toBe(await unknown.text());
