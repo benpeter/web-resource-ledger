@@ -2696,7 +2696,6 @@ a.compare-picker-item:focus-visible {
 }
 
 .sites-add__toggle {
-  display: inline-block;
   list-style: none;
   cursor: pointer;
 }
@@ -3076,6 +3075,11 @@ span.sites-page-link:hover {
   margin-bottom: var(--space-1);
 }
 
+.crawls-form .sites-field--check {
+  display: flex;
+  align-items: baseline;
+}
+
 .crawls-more {
   margin-bottom: var(--space-4);
 }
@@ -3152,6 +3156,13 @@ span.sites-page-link:hover {
 
 .crawls-page__state--bad {
   color: var(--color-error-text);
+}
+
+@media (min-width: 641px) {
+  .crawls-page {
+    display: grid;
+    grid-template-columns: 1fr 1fr 6.5rem;
+  }
 }
 
 .crawls-page a,
