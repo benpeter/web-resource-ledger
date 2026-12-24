@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Login Wall Test</title>
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    #page { padding: 90px 2em 2em; }
+    header { position: absolute; top: 0; left: 0; right: 0; padding: 10px; background: #ddd; }
+    /* Facebook and Threads: the page is taken out of the flow, and the layer
+       with the dialog is an ordinary block over it, not position: fixed */
+    .behind { position: fixed; inset: 0; overflow: hidden; }
+    #layer { position: relative; z-index: 3; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.8); }
+    [role="dialog"] { background: #fff; border: 1px solid #000; padding: 2em; width: 420px; height: 300px; }
+    /* algemeiner.com: a popup whose styles are inside it */
+    #popup { position: fixed; inset: 0; background: rgba(0,0,0,0.6); }
+  </style>
+</head>
+<body>
+<!--
+  Pages that ask the visitor to log in, and pages that only look like it.
+  ?dialog      a dialog with a password field over the page, built as on Facebook
+  ?provider    a dialog that only offers "Continue with Instagram", as on Threads
+  ?form        nothing but a login form, as on Instagram
+  ?shadow      the same inside a shadow root, as on Reddit
+  ?header      a page with its content and a login form in its header
+  ?sidebar     a page with its content and a login form next to it
+  ?newsletter  a popup with much style text inside, as on algemeiner.com
+-->
+<div id="page"></div>
+<script>
+  const variant = location.search.slice(1);
+  const page = document.getElementById('page');
+  const article = '<h1>Example Page</h1>' + '<p>Some sentences of the page that a visitor came for, with enough text to be the content.</p>'.repeat(40);
+  const form = '<form><input name="user" placeholder="Email"> <input type="password" name="pass" placeholder="Password"> <button type="button">Log in</button></form>';
+  const layer = (html) => {
+    page.innerHTML = article;
+    page.className = 'behind';
+    const div = document.createElement('div');
+    div.id = 'layer';
+    div.innerHTML = '<div role="dialog" aria-modal="true">' + html + '</div>';
+    document.body.append(div);
+  };
+  if (variant === 'dialog') layer('<button type="button">Close</button><h2>See more from Example</h2>' + form);
+  if (variant === 'provider') layer('<h2>Say more with Example</h2><p>Join to follow your people.</p><button type="button">Continue with Instagram</button>');
+  if (variant === 'form') page.innerHTML = form + '<p id="help">Forgot password?</p>';
+  if (variant === 'shadow') page.attachShadow({ mode: 'open' }).innerHTML = form;
+  if (variant === 'header') { page.innerHTML = '<p>Short page, the welcome text of a club.</p>'; const h = document.createElement('header'); h.innerHTML = form; document.body.append(h); }
+  if (variant === 'sidebar') page.innerHTML = form + article;
+  if (variant === 'newsletter') {
+    page.innerHTML = article;
+    const popup = document.createElement('div');
+    popup.id = 'popup';
+    popup.innerHTML = '<style>' + '.newsletter-row { margin: 0; padding: 0; } '.repeat(100) + '</style><p>Get our newsletter</p><button type="button">Subscribe</button>';
+    document.body.append(popup);
+  }
+</script>
+</body>
+</html>

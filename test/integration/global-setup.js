@@ -176,6 +176,7 @@ export async function setup({ provide }) {
       '/lazy-images.html': 'lazy-images.html',
       '/lazy-placeholders.html': 'lazy-placeholders.html',
       '/overlay-paywall.html': 'overlay-paywall.html',
+      '/login-wall.html': 'login-wall.html',
       '/script-to-other-host.html': 'script-to-other-host.html',
       '/script-to-same-host.html': 'script-to-same-host.html',
     };

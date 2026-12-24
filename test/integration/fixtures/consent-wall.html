@@ -24,6 +24,8 @@
   ?paywall     "Accept and continue" and "Settings"; the settings hold "Deny all"
                and "Save choices", and saving a refusal shows a pay wall with
                "Buy for 2,99 €" and "Accept and continue"
+  ?piano       "Accept all" and "Reject all"; refusing brings a pay wall over the
+               window whose buttons WRL can't read, as on corriere.it
   ?terms       no buttons; the text links to the terms on another host name, and
                the link is called "Accept our terms"
   ?page        "Accept all" and "Privacy settings", which opens consent-wall-settings.html,
@@ -103,6 +105,16 @@
       document.querySelector('#wall p').textContent = 'You refused cookies. Read with a subscription, or accept cookies and partners.';
       add('Buy for 2,99 €', subscribe);
       add('Accept and continue', () => close('wall-outcome:accepted-after-refusal'));
+    });
+  } else if (variant === 'piano') {
+    add('Accept all', () => close('wall-outcome:accepted'));
+    add('Reject all', () => {
+      close('wall-outcome:declined');
+      const offer = document.createElement('div');
+      offer.className = 'tp-modal';
+      offer.style.cssText = 'position: fixed; inset: 0; background: #fff; z-index: 2000';
+      offer.textContent = 'Read with a subscription.';
+      document.body.append(offer);
     });
   } else if (variant === 'terms') {
     const link = document.createElement('a');
