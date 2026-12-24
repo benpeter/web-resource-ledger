@@ -66,7 +66,7 @@ describe('takePageScreenshot', () => {
 
   it('calls ready between the change of the window and the screenshot', async () => {
     const page = fakePage();
-    await takePageScreenshot(page, () => page.calls.push('ready'));
+    await takePageScreenshot(page, { ready: () => page.calls.push('ready') });
 
     expect(page.calls).toEqual(['window 5000', 'ready', 'screenshot of the page, 90000 ms']);
   });
