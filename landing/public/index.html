@@ -80,7 +80,10 @@
       "Self-hostable (PolyForm Shield 1.0.0)",
       "Scheduled captures",
       "Change notifications",
-      "Website crawls"
+      "Website crawls",
+      "Cases with signed reports",
+      "Signed records for chat exports",
+      "Chrome extension"
     ],
     "license": "https://github.com/benpeter/web-resource-ledger/blob/main/LICENSE",
     "isAccessibleForFree": true,
@@ -171,7 +174,7 @@
         "name": "Why is a screenshot not enough for digital evidence?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Screenshots carry no proof of integrity: pixels are editable and file timestamps are adjustable. A WRL capture is an Ed25519-signed WACZ bundle with SHA-256 hashes and an independent RFC 3161 timestamp. It includes all page resources, not just a rendered image. Anyone can verify the signatures and timestamps independently, without an account."
+          "text": "Screenshots carry no proof of integrity: pixels are editable and file timestamps are adjustable. A WRL capture is an Ed25519-signed WACZ bundle with SHA-256 hashes and an independent RFC 3161 timestamp. Besides the screenshot, it has the HTML of the page and the response headers of the server. Anyone can verify the signatures and timestamps independently, without an account."
         }
       },
       {
@@ -211,7 +214,7 @@
         "name": "What is defensible web collection?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Defensible collection means the method used to gather electronically stored information can withstand legal scrutiny. It requires a documented, repeatable process with a verifiable chain of custody. WRL's automated pipeline produces a signed, timestamped evidence bundle for every URL. The process is deterministic, the output is independently verifiable, and the full methodology is documented."
+          "text": "Defensible collection means the method used to gather electronically stored information can withstand legal scrutiny. It requires a documented, repeatable process with a verifiable chain of custody. WRL's automated pipeline produces a signed, timestamped evidence bundle for every URL. Each capture goes through the same steps, anyone can check the result, and the method is documented."
         }
       },
       {
@@ -219,7 +222,7 @@
         "name": "How do I preserve website evidence for litigation?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Submit the URL to WRL's capture API. The automated pipeline renders the page in an isolated browser, captures a screenshot, rendered HTML, and HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For ongoing preservation, scheduled captures monitor URLs at regular intervals. For bulk collection, the batch API accepts up to 20 URLs per request."
+          "text": "Submit the URL to WRL's capture API. The automated pipeline renders the page in an isolated browser, captures a screenshot, rendered HTML, and HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For a whole website, a crawl follows the links and captures up to 10,000 pages. For ongoing preservation, scheduled captures repeat at the interval you set."
         }
       },
       {
@@ -300,6 +303,14 @@
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Yes, if you turn it on. WRL captures the page on a schedule and compares the text. When it differs, you get an email with the words before and after, or your server gets a webhook event. You can set how large a change has to be and which parts of the page to ignore. The docs explain change notifications."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can I show that a chat export has not been changed?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, from the moment you record it. Export the chat to a file and choose the file in the dashboard. Your browser works out its SHA-256 hash, WRL signs the hash, and an independent authority confirms the time. The file never leaves your computer. Anyone can check later that your file is the one you recorded. The record doesn't show who wrote the messages or whether the export is complete. The docs describe how to export a chat from Slack, Teams, WhatsApp and other apps."
         }
       }
     ]
@@ -404,7 +415,7 @@
 
           <div class="feature-item">
             <h3>Ed25519 Digital Signatures</h3>
-            <p>Every capture is cryptographically signed. Proves who captured it and that nothing was altered.</p>
+            <p>WRL signs every capture. The signature shows that WRL made it and that nothing was changed since.</p>
           </div>
 
           <div class="feature-item">
@@ -430,18 +441,44 @@
             <p class="use-case-cta"><a href="https://docs.webresourceledger.com/verification/">Verification docs &rarr;</a></p>
           </div>
 
+          <p class="feature-group-label">Collecting Evidence</p>
+
+          <div class="feature-item">
+            <h3>Crawls</h3>
+            <p>Enter an address. WRL follows the links and captures up to 10,000 pages, each one signed and timestamped.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/crawls/">Crawl docs &rarr;</a></p>
+          </div>
+
+          <div class="feature-item">
+            <h3>Schedules and Change Emails</h3>
+            <p>Capture a page every day, every hour or every minute. If you want, WRL emails you when the text has changed.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/change-notifications/">Change notifications &rarr;</a></p>
+          </div>
+
+          <div class="feature-item">
+            <h3>Chrome Extension</h3>
+            <p>Capture the page you are on, a link, or all tabs of a window, and copy the verification links.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/chrome-extension/">Get the extension &rarr;</a></p>
+          </div>
+
+          <div class="feature-item">
+            <h3>Cases</h3>
+            <p>Group the captures about one subject and add notes. Make one signed report, and share the case with one link.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/cases/">How cases work &rarr;</a></p>
+          </div>
+
+          <div class="feature-item">
+            <h3>Chat Exports</h3>
+            <p>Export a chat from WhatsApp, Slack or Teams. WRL signs and timestamps its hash, and the file stays on your computer.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/chat-exports/">Record a chat export &rarr;</a></p>
+          </div>
+
           <p class="feature-group-label">Developer Experience</p>
 
           <div class="feature-item">
             <h3>REST API</h3>
             <p>One POST, one signed evidence bundle. Batches, crawls and schedules.</p>
             <p class="use-case-cta"><a href="https://docs.webresourceledger.com/api-reference/">API reference &rarr;</a></p>
-          </div>
-
-          <div class="feature-item">
-            <h3>Crawls</h3>
-            <p>Enter an address. WRL follows the links and captures up to 10,000 pages, each one signed and timestamped.</p>
-            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/crawls/">Crawl docs &rarr;</a></p>
           </div>
 
           <div class="feature-item">
@@ -604,7 +641,7 @@
           </article>
           <article class="card use-case-card">
             <h3>Social media archiving</h3>
-            <p>Need posts from X, Instagram, Facebook, LinkedIn or TikTok, or messages from Slack? X refuses WRL's browser, and the others ask visitors to log in. <a href="https://hanzo.co">Hanzo</a> and <a href="https://pagefreezer.com">PageFreezer</a> integrate with platform APIs to capture posts, comments, reactions, and deletions.</p>
+            <p>Need posts from X, Instagram, Facebook, LinkedIn or TikTok, or messages from Slack? X refuses WRL's browser, and the others ask visitors to log in. <a href="https://hanzo.co">Hanzo</a> and <a href="https://pagefreezer.com">PageFreezer</a> integrate with platform APIs to capture posts, comments, reactions, and deletions. If you have an export of a chat, WRL can <a href="https://docs.webresourceledger.com/chat-exports/">sign and timestamp its hash</a>.</p>
           </article>
           <article class="card use-case-card">
             <h3>Court-ready evidence with expert testimony</h3>
@@ -705,7 +742,7 @@
         <div class="faq__list">
           <details class="faq__item">
             <summary class="faq__question">Why is a screenshot not enough for digital evidence?</summary>
-            <p class="faq__answer">Screenshots carry no proof of integrity: pixels are editable and file timestamps are adjustable. A WRL capture is an Ed25519-signed WACZ bundle with SHA-256 hashes and an independent RFC 3161 timestamp. It includes all page resources, not just a rendered image. Anyone can <a href="https://docs.webresourceledger.com/verification/">verify the signatures and timestamps independently</a>, without an account.</p>
+            <p class="faq__answer">Screenshots carry no proof of integrity: pixels are editable and file timestamps are adjustable. A WRL capture is an Ed25519-signed WACZ bundle with SHA-256 hashes and an independent RFC 3161 timestamp. Besides the screenshot, it has the HTML of the page and the response headers of the server. Anyone can <a href="https://docs.webresourceledger.com/verification/">verify the signatures and timestamps independently</a>, without an account.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">Is web capture evidence admissible in court?</summary>
@@ -725,11 +762,11 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">What is defensible web collection?</summary>
-            <p class="faq__answer">Defensible collection means the method used to gather electronically stored information can withstand legal scrutiny. It requires a documented, repeatable process with a verifiable chain of custody. WRL's automated pipeline produces a signed, timestamped evidence bundle for every URL. The process is deterministic, the output is independently verifiable, and the full methodology is documented. <a href="https://docs.webresourceledger.com/legal-evidence/">See how WRL supports defensible collection</a>.</p>
+            <p class="faq__answer">Defensible collection means the method used to gather electronically stored information can withstand legal scrutiny. It requires a documented, repeatable process with a verifiable chain of custody. WRL's automated pipeline produces a signed, timestamped evidence bundle for every URL. Each capture goes through the same steps, anyone can check the result, and the method is documented. <a href="https://docs.webresourceledger.com/legal-evidence/">See how WRL supports defensible collection</a>.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I preserve website evidence for litigation?</summary>
-            <p class="faq__answer">Submit the URL to WRL's capture API. The automated pipeline renders the page in an isolated browser, captures a screenshot, rendered HTML, and HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For ongoing preservation, <a href="https://docs.webresourceledger.com/schedules/">scheduled captures</a> monitor URLs at regular intervals. For bulk collection, the batch API accepts up to 20 URLs per request.</p>
+            <p class="faq__answer">Submit the URL to WRL's capture API. The automated pipeline renders the page in an isolated browser, captures a screenshot, rendered HTML, and HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For a whole website, <a href="https://docs.webresourceledger.com/crawls/">a crawl</a> follows the links and captures up to 10,000 pages. For ongoing preservation, <a href="https://docs.webresourceledger.com/schedules/">scheduled captures</a> repeat at the interval you set.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do OSINT investigators preserve web evidence?</summary>
@@ -771,6 +808,10 @@
           <details class="faq__item">
             <summary class="faq__question">Can WRL tell me when a page changes?</summary>
             <p class="faq__answer">Yes, if you turn it on. WRL captures the page on a schedule and compares the text. When it differs, you get an email with the words before and after, or your server gets a webhook event. You can set how large a change has to be and which parts of the page to ignore. The docs explain <a href="https://docs.webresourceledger.com/change-notifications/">change notifications</a>.</p>
+          </details>
+          <details class="faq__item">
+            <summary class="faq__question">Can I show that a chat export has not been changed?</summary>
+            <p class="faq__answer">Yes, from the moment you record it. Export the chat to a file and choose the file in the dashboard. Your browser works out its SHA-256 hash, WRL signs the hash, and an independent authority confirms the time. The file never leaves your computer. Anyone can check later that your file is the one you recorded. The record doesn't show who wrote the messages or whether the export is complete. The docs describe <a href="https://docs.webresourceledger.com/chat-exports/">how to export a chat</a> from Slack, Teams, WhatsApp and other apps.</p>
           </details>
         </div>
       </div>
