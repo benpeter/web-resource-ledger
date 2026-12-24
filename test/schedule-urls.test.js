@@ -224,16 +224,16 @@ describe('scheduled handler -- watch list', () => {
     expect(last.url).toBe(URL_C);
   });
 
-  it('skips the whole run when the quota cannot cover every URL', async () => {
+  it('captures the first URLs when the quota cannot cover every URL', async () => {
     await seedSchedule(env.DB, TEST_SCHEDULE_ID, { urls: [URL_A, URL_B, URL_C], nextRunAt: pastTime() });
     await seedUsage('default', FREE_CAPTURE_LIMIT - 2);
     const tickTime = Date.now();
     await runScheduled(tickTime);
 
-    const captures = await env.DB.prepare('SELECT * FROM captures').all();
-    expect(captures.results.length).toBe(0);
+    const captures = await env.DB.prepare('SELECT * FROM captures ORDER BY url').all();
+    expect(captures.results.map((c) => c.url)).toEqual([URL_A, URL_B]);
     const row = await scheduleRow(TEST_SCHEDULE_ID);
-    expect(row.last_capture_status).toBe('skipped');
+    expect(row.last_capture_status).toBe('pending');
     expect(new Date(row.next_run_at).getTime()).toBeGreaterThan(tickTime);
   });
 });
