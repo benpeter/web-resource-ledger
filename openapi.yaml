@@ -2396,7 +2396,7 @@ components:
         Current-period usage and quota summary for the authenticated tenant.
         Values reflect the tenant's effective quotas (tier defaults unless an
         admin override is in effect).
-      required: [tenantId, period, billingStatus, hasPaymentMethod, gracePeriodEnd, captures, storageBytes, resetsAt, billing]
+      required: [tenantId, period, billingStatus, hasPaymentMethod, gracePeriodEnd, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
       properties:
         tenantId:
           type: string
@@ -2426,6 +2426,31 @@ components:
         storageBytes:
           $ref: '#/components/schemas/UsageMetric'
           description: Storage byte usage and quota for the current period.
+        qualifiedTimestamps:
+          type: object
+          description: >
+            eIDAS qualified timestamps of the current period. Counts every capture
+            that got one, whether the account setting, a schedule, a site or the
+            capture asked for it.
+          required: [used, free, amount, currency]
+          properties:
+            used:
+              type: integer
+              description: Qualified timestamps so far this period.
+              example: 12
+            free:
+              type: integer
+              description: How many a month are free.
+              example: 50
+            amount:
+              type: number
+              description: >
+                Charge for the ones past the free ones, 0 without a payment method.
+                It is part of `billing.currentCharges`.
+              example: 0
+            currency:
+              type: string
+              example: EUR
         resetsAt:
           type: string
           format: date-time
@@ -7490,6 +7515,7 @@ paths:
                       used: 157286400
                       limit: 10737418240
                       remaining: 10580131840
+                    qualifiedTimestamps: { used: 12, free: 50, amount: 0, currency: EUR }
                     resetsAt: "2026-04-01T00:00:00.000Z"
                     billing:
                       currentCharges: { amount: 0, currency: EUR, source: local }
@@ -7516,6 +7542,7 @@ paths:
                       used: 204800
                       limit: 10737418240
                       remaining: 10737213440
+                    qualifiedTimestamps: { used: 0, free: 50, amount: 0, currency: EUR }
                     resetsAt: "2026-04-01T00:00:00.000Z"
                     billing:
                       currentCharges: { amount: 0, currency: EUR, source: local }
@@ -7542,6 +7569,7 @@ paths:
                       used: 0
                       limit: 10737418240
                       remaining: 10737418240
+                    qualifiedTimestamps: { used: 0, free: 50, amount: 0, currency: EUR }
                     resetsAt: "2026-04-01T00:00:00.000Z"
                     billing:
                       currentCharges: { amount: 0, currency: EUR, source: local }
