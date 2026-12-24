@@ -131,7 +131,7 @@ To stop a crawl, choose **Cancel crawl** or call `POST /v1/crawls/{crawlId}/canc
 
 If the page limit was too low, the page of the crawl has a button that captures the pages WRL found and didn't get to.
 
-## Crawl a website again and again
+## Repeat a crawl on a schedule
 
 To capture the whole website every week, for example, choose **Put on a schedule** on the page of a finished crawl, or send `crawl` when you [create a schedule](/schedules/#crawl-a-website). Each run captures all pages again. After the run, WRL says which pages are new, changed or gone since the run before.
 

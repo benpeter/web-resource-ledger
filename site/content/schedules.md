@@ -140,7 +140,7 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 
 A run is compared with the last one that had the same start addresses and crawl settings and captured at least one page. So the first run after you change a setting has nothing to compare with, and `compared` is `null`.
 
-A page counts as gone because no link leads to it only if both runs captured the whole website and WRL could read the page that had the link. After a run that reached its page limit or ran out of captures, WRL doesn't know that. A page that answers with an error the first time WRL captures it is not counted as new.
+A page counts as gone because no link leads to it only if both runs captured the whole website and WRL could read the page that had the link. After a run that reached its page limit or ran out of captures, WRL can't tell. A page that answers with an error the first time WRL captures it is not counted as new.
 
 You can get these numbers and the pages [by email](/change-notifications/#new-and-gone-pages-of-a-website).
 
