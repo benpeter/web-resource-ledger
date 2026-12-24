@@ -104,6 +104,14 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'URL', urlText);
   }
 
+  // Where a redirect ended, when that is not the URL above (phase 0291)
+  if (data.render && data.render.finalUrl) {
+    var finalUrlText = document.createElement('span');
+    finalUrlText.className = 'text-break';
+    finalUrlText.textContent = data.render.finalUrl;
+    addDataRow(grid, 'Final Address', finalUrlText);
+  }
+
   // Capture ID
   var idSpan = document.createElement('span');
   idSpan.className = 'text-mono';

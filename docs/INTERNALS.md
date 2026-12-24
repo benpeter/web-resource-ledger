@@ -79,6 +79,8 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `VERIFICATION_BASE_URL` | _(unset)_ | Origin of the links in emails and webhook payloads (verification, email confirmation, unsubscribe, billing); unset = `https://api.webresourceledger.com` |
 | `MAX_BATCH_SIZE` | _(unset)_ | URLs allowed per `POST /v1/captures/batch`; unset = 20, never more than 100 |
 | `CAPTURE_RETENTION_DAYS` | _(unset)_ | Captures created more than this many days ago are deleted on the hour, 100 per run, with their R2 objects and threat checks (`src/retention.js`); unset = captures are kept. Staging sets `"30"` |
+| `RUN_SLOTS` | _(unset)_ | Captures that runs of schedules may have in progress at the same time, for all accounts (`src/crawls.js`); unset = 20. Must stay below the `max_concurrency` of the capture queue, so that captures started by a person find a free consumer. Staging sets `"2"` |
+| `CRAWLS_PAUSED` | _(unset)_ | `"1"` stops runs of schedules from starting pages; captures in progress finish and the runs go on when it is removed (see OPERATIONS.md) |
 
 ---
 
@@ -126,6 +128,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`) |
 | `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country } }`. `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
 | `schedule_id` | TEXT | nullable, FK → `schedules(id)` | Added in 0007. NULL for on-demand captures |
+| `crawl_id` | TEXT | nullable, FK → `crawls(id)` | Added in 0031. The run that made the capture. NULL for on-demand captures, and 30 days after a run of a schedule ended |
 | `quarantined` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Artifact access gate; `1` blocks artifact retrieval |
 | `quarantine_reason` | TEXT | nullable | Threat type string, e.g. `'MALWARE'` |
 | `quarantined_at` | TEXT | nullable | ISO 8601 |
@@ -219,6 +222,47 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `last_capture_status` | TEXT | nullable | Status of most recent capture |
 | `created_at` | TEXT | NOT NULL, default now | ISO 8601 |
 | `updated_at` | TEXT | nullable | ISO 8601 |
+
+#### `crawls`
+
+One run over a set of pages (added in 0031, phase 0287). Each run of a schedule is one, with scope `list`. The columns for crawls that follow links exist but nothing writes them yet.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK, `GLOB 'crl_[a-f0-9]*'`, length 36 | Format: `crl_` + 32 lowercase hex |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | |
+| `schedule_id` | TEXT | nullable, FK → `schedules(id)` | NULL once the schedule is deleted |
+| `scope` | TEXT | NOT NULL, CHECK IN `('list','host','subdomains')` | |
+| `max_pages` | INTEGER | NOT NULL | For a list, its number of pages |
+| `qualified_timestamp` | INTEGER | nullable, CHECK IN `(0,1)` | The schedule's choice when the run started. NULL follows `tenants.eidas_qualified` |
+| `status` | TEXT | NOT NULL, CHECK IN `('running','waiting','complete','cancelled','stopped')` | Stays `running` until the last capture in progress is done, also when the run was cancelled |
+| `end_reason` | TEXT | nullable | `all_pages_done`, `quota`, `account`, `time_limit` or `cancelled`. Set as soon as pages are left out |
+| `skipped_starts` | INTEGER | NOT NULL, default `0` | Times the schedule was due while pages of this run waited |
+| `counts` | TEXT | nullable | JSON: pages by state, written when the run ends |
+| `created_at`, `finished_at` | TEXT | | ISO 8601, the times of the ticks |
+
+Not written yet: `name`, `start_urls`, `path_prefix`, `max_depth`, `use_sitemap`, `ignore_robots`, `waiting_since`, `hosts`, `outside_links`, `not_listed`, `compared`, `manifest_hash`, `manifest_state`, `notified_at`.
+
+Active runs are found with `idx_crawls_active`, a partial index. A query for them has to name it (`INDEXED BY`) and repeat its condition `status IN ('running', 'waiting')`, else SQLite reads all runs. `test/crawl-engine.test.js` checks the query plans of a tick.
+
+#### `crawl_pages`
+
+The pages of a run, one row each, in the order of the list.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `crawl_id`, `n` | TEXT, INTEGER | PK | `n` counts from 1 |
+| `url`, `host` | TEXT | NOT NULL | `host` as in `captures.host` |
+| `url_key` | TEXT | NOT NULL, UNIQUE per crawl | For a list, the URL itself |
+| `depth` | INTEGER | NOT NULL, default `0` | `0` for a list |
+| `found_by` | TEXT | NOT NULL, CHECK IN `('start','link','sitemap')` | `start` for a list |
+| `state` | TEXT | NOT NULL, CHECK IN `('queued','capturing','captured','failed','left_out')` | |
+| `reason` | TEXT | nullable | Left out: `quota`, `account`, `unsafe`, `cancelled`, `time_limit`. Failed: `no_result` after 90 minutes, `not_started` after an error; NULL when the capture has its own error |
+| `capture_id` | TEXT | nullable | No foreign key: the capture can be deleted |
+| `started_at` | TEXT | nullable | ISO 8601, the time of the tick that started it |
+| `http_status` | INTEGER | nullable | From the capture |
+
+Not written yet: `found_on`, `final_url`, `links_read`, `change`.
 
 ### Case Tables
 
@@ -322,6 +366,7 @@ Both came with migration 0036 (phase 0299). They are the only tables with `ON DE
 | Capture | `cap_` + 32 hex | `cap_a1b2c3d4...` |
 | Webhook | `whk_` + 32 hex | `whk_e5f6a7b8...` |
 | Schedule | `sch_` + 32 hex | `sch_c9d0e1f2...` |
+| Crawl (a run of a schedule) | `crl_` + 32 hex | `crl_a1b2c3d4...` |
 | Case | `case_` + 32 hex | `case_0f1e2d3c...` |
 | API key hash | 64 hex (SHA-256) | `a1b2c3...` (64 chars) |
 | Session hash | 64 hex (SHA-256) | `d4e5f6...` (64 chars) |
@@ -481,7 +526,7 @@ For request/response schemas, see `openapi.yaml`.
 | `wrl-emails` | `EMAIL_QUEUE` | 1 | 3 | `wrl-emails-dlq` | `handleEmailMessage` |
 | `wrl-emails-dlq` | `EMAIL_DLQ` | 1 | 0 | — | `handleEmailDlqMessage` |
 
-`max_concurrency`: captures = 10, webhooks = 20, emails = 5. `max_batch_size = 1` on all queues to isolate failures per message.
+`max_concurrency`: captures = 30, webhooks = 20, emails = 5. Runs of schedules use at most 20 of the 30 (`RUN_SLOTS`). `max_batch_size = 1` on all queues to isolate failures per message.
 
 ### Capture message lifecycle
 
@@ -503,9 +548,31 @@ Webhook and email deliveries work differently: they retry on a fixed schedule of
 
 | Expression | Handler | Purpose |
 |---|---|---|
-| `*/1 * * * *` | `handleScheduledTick` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns` | Evaluate due tenant schedules; enqueue capture jobs. On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), and delete expired sessions and sign-in links a day past their expiry |
+| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), and delete expired sessions and sign-in links a day past their expiry |
 | `0 3 * * *` | `handleRescanTick` | Nightly re-scan of complete non-quarantined captures for threat changes: each URL not checked in the last 12 hours, up to 500 a run (a 24-hour cutoff skipped most URLs every second night until phase 0170). Captures an operator released from quarantine (a `threat_checks` row with `source = 'operator'`) are neither checked nor quarantined again (phase 0206) |
 | `0 9 * * MON` | `handleWeeklyDigest`, `runRetentionJobs`, `sendOperatorReport` | Weekly email digest, retention jobs and the operator report (Monday 09:00 UTC). Cloudflare numbers weekdays from 1 = Sunday, so the day is named; until 2026-10-23 this was `0 9 * * 1` and ran on Sundays |
+
+---
+
+## Run engine
+
+`src/scheduler.js` turns a due schedule into a run (a row in `crawls`, its pages in `crawl_pages`), and `advanceCrawls` in `src/crawls.js` starts the pages. Both run in the same tick of the minute cron, so a schedule due at 09:00 starts its captures at 09:00. Work waits in D1, not in the capture queue.
+
+Starting a run (`startRun`):
+
+1. `claimDueSchedule` moves `next_run_at` to the next match, only if it still has the value that was read. So one tick wins, and an error after this can't start the run every minute.
+2. `skipStartIfWaiting`: if pages of the run before are still `queued`, this start is skipped and counted in `skipped_starts`. Pages in progress don't block.
+3. If `quotaRoom` has no room, the schedule gets `last_capture_status = 'skipped'` and the `limit_reached` email goes out, once a month.
+4. `createCrawl` writes the run and its pages in one transaction.
+
+One tick of `advanceCrawls`:
+
+1. **Settle.** Pages whose capture ended become `captured` or `failed`. A page without a result after 90 minutes is `failed`. A run older than 7 days leaves out its waiting pages.
+2. **Choose** (`choosePages`). Accounts take turns, one page at a time, and so do the runs of an account. The limits: the account's pace (`config.rateLimit.capture`, 10 a minute), `quotaRoom`, 10 starts a minute per host over all accounts (not for hosts whose ownership the account has confirmed), and `RUN_SLOTS` pages in progress over all accounts.
+3. **Start.** One transaction claims the page (`WHERE state = 'queued'`), creates the capture and sets it as the schedule's last capture. For an account with a monthly limit the claim also counts completed and pending captures again, so overlapping ticks can't go over it. The queue messages are spread over 55 seconds.
+4. **End.** If an account has no room left, the waiting pages of its runs are left out. A run without waiting and running pages ends; `counts` is written.
+
+`quotaRoom` counts pending captures as used. `checkQuota`, which decides about a capture that a person starts, counts completed ones only.
 
 ---
 
@@ -549,6 +616,7 @@ Webhook and email deliveries work differently: they retry on a fixed schedule of
 | `RESCAN_CRON` | `"0 3 * * *"` | `"0 4 * * *"` |
 | `VERIFICATION_BASE_URL` | _(unset: `https://api.webresourceledger.com`)_ | `https://staging.webresourceledger.com` |
 | `CAPTURE_RETENTION_DAYS` | _(unset: captures are kept)_ | `"30"` |
+| `RUN_SLOTS` | _(unset: 20)_ | `"2"` |
 | `PIRSCH_ACCESS_KEY` secret | set | not set, so staging sends no analytics events |
-| Captures queue `max_concurrency` | 10 | 2 (constrained by browser session pool) |
+| Captures queue `max_concurrency` | 30 | 4 (constrained by browser session pool) |
 | Emails queue `max_concurrency` | 5 | 2 |

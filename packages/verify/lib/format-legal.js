@@ -413,6 +413,9 @@ export function formatLegal(result, opts = {}) {
   if (capture.url) {
     out.push(`Captured page: ${capture.url}`);
   }
+  if (capture.finalUrl) {
+    out.push(`Final address: ${capture.finalUrl}`);
+  }
   const from = browserLocationText(capture.browserLocation);
   if (from) {
     out.push(`Captured from: ${from}`);
@@ -436,16 +439,17 @@ export function formatLegal(result, opts = {}) {
       out.push(`  ${file.hash}`);
     }
     out.push('');
-    const note = unlistedFilesNote(record);
-    if (note) {
-      out.push(wrap(`${note}.`));
-      out.push('');
-    }
     if (record.statement) {
       out.push('Statement by WRL, covered by the signature:');
       out.push(wrap(`"${record.statement}"`));
       out.push('');
     }
+  }
+
+  const unlisted = unlistedFilesNote(result);
+  if (unlisted) {
+    out.push(wrap(`${unlisted}.`));
+    out.push('');
   }
 
   const qualityNotes = captureQualityNotes(capture.quality);
@@ -849,6 +853,7 @@ export function formatLegalJson(result, opts = {}) {
       signature: capture.signature ?? null,
       embeddedPublicKey: capture.publicKey ?? null,
       signedAt: capture.signedAt ?? null,
+      unlistedFiles: capture.unlistedFiles ?? null,
       ...(record
         ? {
             id: record.id,
@@ -856,10 +861,10 @@ export function formatLegalJson(result, opts = {}) {
             toolStatedBy: record.toolStatedBy,
             statement: record.statement,
             files: record.files,
-            unlistedFiles: record.unlistedFiles,
           }
         : {
             url: capture.url ?? null,
+            finalUrl: capture.finalUrl ?? null,
             capturedAt: capture.capturedAt ?? null,
             quality: capture.quality ?? null,
             browserLocation: capture.browserLocation ?? null,

@@ -643,8 +643,11 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       var vpText = vp && Number.isInteger(vp.width) && Number.isInteger(vp.height)
         ? vp.width + ' x ' + vp.height + ' CSS pixels'
         : null;
+      // Where a redirect ended; the address is set below as text (phase 0291)
+      var hasFinalAddress = Boolean(render && safeUrl(render.finalUrl));
       html += '<details id="capture-details-disclosure"><summary>Capture details</summary>' +
         '<div class="crypto-grid" id="capture-details-grid">' +
+          (hasFinalAddress ? '<div class="crypto-row"><div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div></div>' : '') +
           (locText ? '<div class="crypto-row"><div class="crypto-label">Captured from</div><div class="crypto-value">' + locText + '</div></div>' : '') +
           (vpText ? '<div class="crypto-row"><div class="crypto-label">Viewport</div><div class="crypto-value">' + vpText + '</div></div>' : '') +
         '</div>' +
@@ -741,6 +744,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         }
       }
     }
+
+    var finalAddressEl = document.getElementById('final-address-value');
+    if (finalAddressEl) finalAddressEl.textContent = safeUrl(retrievalData.render.finalUrl);
 
     var metaTime = document.getElementById('meta-time');
     if (metaTime && capture.completedAt) {
