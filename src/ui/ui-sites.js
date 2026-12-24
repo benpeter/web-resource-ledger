@@ -2304,7 +2304,7 @@ function sites_renderHook(host, box, hook, newUrl) {
 // #/sites/{host}/history?url= -- the versions of one page (sites PR 8)
 // ---------------------------------------------------------------------------
 
-var SITES_SOURCE_LABEL = { publish: 'on publish', check: 'site check', schedule: 'schedule', request: 'by request' };
+var SITES_SOURCE_LABEL = { publish: 'on publish', check: 'site check', schedule: 'schedule', crawl: 'by a crawl', request: 'by request' };
 
 function renderPageHistory(host, url) {
   var view = sites_view('History of ' + sites_displayUrl(url));
