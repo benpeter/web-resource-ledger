@@ -2642,7 +2642,8 @@ a.compare-picker-item:focus-visible {
 .sites-add [hidden],
 #site-changes [hidden],
 #site-settings [hidden],
-.sites-controls[hidden] {
+.sites-controls[hidden],
+#case [hidden] {
   display: none !important;
 }
 
@@ -3020,5 +3021,116 @@ span.sites-page-link:hover {
 .sites-empty {
   color: var(--color-text-muted);
   padding: var(--space-4) 0;
+}
+
+/* Cases (phase 0300); lists, fields and hints use the Sites styles above */
+
+.cases-wrap {
+  overflow-wrap: anywhere;
+}
+
+.cases-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 48rem;
+}
+
+#case > .cases-text {
+  margin-bottom: var(--space-3);
+}
+
+.cases-list {
+  margin-top: var(--space-4);
+}
+
+.cases-form,
+.cases-panel {
+  max-width: 40rem;
+}
+
+.cases-panel {
+  margin-top: var(--space-4);
+}
+
+.cases-form textarea.input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.cases-error {
+  color: var(--color-error-text);
+  margin-bottom: var(--space-2);
+}
+
+.cases-error:empty {
+  display: none;
+}
+
+.cases-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.cases-capture {
+  margin-bottom: var(--space-3);
+}
+
+.cases-item {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.cases-item__line {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.cases-no {
+  min-width: 1.75rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cases-item__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.cases-item__reason {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.cases-note {
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  max-width: 48rem;
+}
+
+.cases-note__label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.cases-select {
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .cases-capture {
+    display: flex;
+  }
+
+  #case > .cases-actions .btn {
+    flex: 1 1 40%;
+    min-height: 44px;
+  }
 }
 `;

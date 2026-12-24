@@ -38,6 +38,11 @@ const item = (itemNo, over = {}) => ({
 
 const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, sites.SITES_JS, poll.POLL_JS, CASES_JS, submit.SUBMIT_VIEW_JS, detail.DETAIL_VIEW_JS].join('\n');
 
+const EXPOSED = [
+  'renderCases', 'mountCases', 'renderNewCase', 'mountNewCase', 'renderCase', 'mountCase', 'renderCaptures', 'mountCaptures',
+  'cases_countLine', 'cases_rowLine', 'cases_noteLeft', 'cases_captureCases', 'submit_captureBody', 'bulk_batchBody', 'submit_maybeShowScheduleNudge',
+];
+
 /**
  * The views with a document and an API that answers from `answers`: a map of
  * 'METHOD /path' (without the query) to [status, body], a function of the
@@ -63,7 +68,7 @@ function open(answers, hash = '#/cases') {
   const ui = new Function('document', 'location', 'window', 'request', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', `${SOURCE}
     apiFetch = request;
     _authMethod = 'session';
-    return new Proxy({}, { get: function(_, name) { return eval(name); } });`)(
+    return { ${EXPOSED.join(', ')} };`)(
     document, location, { addEventListener() {} }, request,
     (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {},
   );
