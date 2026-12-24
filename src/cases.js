@@ -9,9 +9,11 @@
  * - Another account's case gets the same answer as an unknown one, and no
  *   public route says which case a capture is in.
  * - Names, descriptions and notes are the owner's words. They are never logged.
- * - The files of a report are made in case-report.js.
+ * - The files of a report are made in case-report.js, the download in
+ *   case-export.js, the public page of a shared case in shared-case.js.
  *
- * Tests: test/cases.test.js, test/capture-case.test.js, test/case-report.test.js
+ * Tests: test/cases.test.js, test/capture-case.test.js, test/case-report.test.js,
+ * test/case-export.test.js
  */
 
 import { jsonResponse, problemResponse } from './responses.js';
@@ -21,11 +23,14 @@ import { log } from './log.js';
 import { parseHost } from './host.js';
 import { rateLimitCounter } from './kv.js';
 import { htmlToPdf } from './pdf.js';
-import { makeCaseReport } from './case-report.js';
+import { caseFilePart, makeCaseReport } from './case-report.js';
+import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-export.js';
+import { resolveVerifyOrigin } from './admin.js';
+import { newShareToken, shareUrl } from './shared-case.js';
 import { readBodyCapped } from './sites.js';
 import {
   CASE_ID_RE, createCase, countCases, listCases, getCase, listCaseItems, updateCase, deleteCase,
-  findCapturesForCase, findCapturesBySpan, addCaseItems, setCaseItemNote, removeCaseItem,
+  findCapturesForCase, findCapturesBySpan, addCaseItems, setCaseItemNote, removeCaseItem, shareCase, unshareCase,
 } from './db.js';
 
 export const MAX_CASES = 200;
@@ -41,6 +46,7 @@ const CAPTURE_ID_RE = /^cap_[a-f0-9]{32}$/;
 const NOT_ONE_LINE_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const NOT_FOUND = 'Case not found';
 const NOT_IN_CASE = 'Capture not in this case';
+const NONE_FINISHED = 'This case has no finished captures.';
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const lengthOf = (text) => [...text].length;
@@ -54,7 +60,8 @@ async function verifyAuth(request, env, requiredScope = 'read') {
   return verifyApiKey(request, env, { requiredScope });
 }
 
-function logCase(env, ctx, auth, event, fields, severity = 3) {
+/** Logs what happened to a case: IDs and counts, never a name, a note or a URL. */
+export function logCase(env, ctx, auth, event, fields, severity = 3) {
   ctx.waitUntil(log(env, severity, 'case', {
     event, tenantId: auth.tenantId, keyHashPrefix: auth.keyHashPrefix, authMethod: auth.authMethod, ...fields,
   }) ?? Promise.resolve());
@@ -188,6 +195,15 @@ export function caseRefusalResponse({ status, detail, limitType }) {
   return limitType ? problemResponse(status, detail, {}, { limitType }) : problemResponse(status, detail);
 }
 
+/** A case (getCase) as the API shows it to its owner. */
+function publicCase(record, request) {
+  return { ...record, share: publicShare(record.share, request) };
+}
+
+function publicShare(share, request) {
+  return share && { url: shareUrl(resolveVerifyOrigin(request), share.token), notes: share.notes, sharedAt: share.sharedAt };
+}
+
 /** A capture of a case (listCaseItems) as the API shows it. */
 export function publicCaseItem(item, origin) {
   const shown = {
@@ -211,8 +227,8 @@ export function publicCaseItem(item, origin) {
         standard: item.wacz.timestampStatus === 'present',
         qualified: item.wacz.qualifiedTimestampStatus === 'present',
       };
+      shown.verifyUrl = `${origin}/v1/verify/${item.captureId}`;
     }
-    shown.verifyUrl = `${origin}/v1/verify/${item.captureId}`;
   } else if (item.status === 'failed') {
     shown.failedAt = item.failedAt;
     shown.error = item.error;
@@ -300,7 +316,7 @@ export async function handleCreateCase(request, env, ctx) {
   const made = await makeCase(env, auth.tenantId, fields);
   if (!made.record) return caseRefusalResponse(made);
   logCase(env, ctx, auth, 'case.created', { caseId: made.record.id, responseStatus: 201 });
-  return jsonResponse(made.record, 201, PRIVATE);
+  return jsonResponse(publicCase(made.record, request), 201, PRIVATE);
 }
 
 export async function handleListCases(request, env, _ctx) {
@@ -310,7 +326,8 @@ export async function handleListCases(request, env, _ctx) {
   if (captureId !== undefined && !CAPTURE_ID_RE.test(captureId)) {
     return problemResponse(400, "Query parameter 'capture_id' must be a capture ID (cap_ and 32 hex characters).");
   }
-  return jsonResponse({ data: await listCases(env.DB, auth.tenantId, { captureId }) }, 200, PRIVATE);
+  const records = await listCases(env.DB, auth.tenantId, { captureId });
+  return jsonResponse({ data: records.map((record) => publicCase(record, request)) }, 200, PRIVATE);
 }
 
 export async function handleGetCase(request, env, _ctx, match) {
@@ -322,7 +339,14 @@ export async function handleGetCase(request, env, _ctx, match) {
   ]);
   if (!record) return problemResponse(404, NOT_FOUND);
   const { origin } = new URL(request.url);
-  return jsonResponse({ ...record, captures: items.map((item) => publicCaseItem(item, origin)) }, 200, PRIVATE);
+  return jsonResponse({
+    ...publicCase(record, request),
+    export: {
+      bytes: bundleBytes(items),
+      parts: exportParts(items, origin).map((part) => ({ ...part, url: `${origin}/v1/cases/${record.id}/export?from=${part.from}&to=${part.to}` })),
+    },
+    captures: items.map((item) => publicCaseItem(item, origin)),
+  }, 200, PRIVATE);
 }
 
 export async function handleUpdateCase(request, env, ctx, match) {
@@ -339,7 +363,7 @@ export async function handleUpdateCase(request, env, ctx, match) {
   const record = changed ? await getCase(env.DB, auth.tenantId, match[1]) : null;
   if (!record) return problemResponse(404, NOT_FOUND);
   logCase(env, ctx, auth, 'case.updated', { caseId: match[1], fields: Object.keys(fields), responseStatus: 200 });
-  return jsonResponse(record, 200, PRIVATE);
+  return jsonResponse(publicCase(record, request), 200, PRIVATE);
 }
 
 export async function handleDeleteCase(request, env, ctx, match) {
@@ -388,6 +412,28 @@ export async function handleRemoveCaseCapture(request, env, ctx, match) {
   return new Response(null, { status: 204, headers: PRIVATE });
 }
 
+export async function handleShareCase(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const { body, response } = await readFields(request, ['notes']);
+  if (response) return response;
+  const { notes = false } = body;
+  if (typeof notes !== 'boolean') return problemResponse(400, "Field 'notes' must be true or false");
+  const shared = await shareCase(env.DB, auth.tenantId, match[1], { token: newShareToken(), notes });
+  const record = shared ? await getCase(env.DB, auth.tenantId, match[1]) : null;
+  if (!record?.share) return problemResponse(404, NOT_FOUND);
+  logCase(env, ctx, auth, 'case.shared', { caseId: match[1], notes, captures: record.counts.captures, responseStatus: 200 });
+  return jsonResponse(publicShare(record.share, request), 200, PRIVATE);
+}
+
+export async function handleUnshareCase(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  if (!await unshareCase(env.DB, auth.tenantId, match[1])) return problemResponse(404, NOT_FOUND);
+  logCase(env, ctx, auth, 'case.share_ended', { caseId: match[1], responseStatus: 204 });
+  return new Response(null, { status: 204, headers: PRIVATE });
+}
+
 /**
  * A report of the case as a ZIP. renderPdf is for tests, the router passes none.
  */
@@ -403,7 +449,7 @@ export async function handleCaseReport(request, env, ctx, match, renderPdf = htm
   if (typeof notes !== 'boolean') return problemResponse(400, "Field 'notes' must be true or false");
   const [caseRecord, items] = await Promise.all([getCase(env.DB, tenantId, caseId), listCaseItems(env.DB, tenantId, caseId)]);
   if (!caseRecord) return problemResponse(404, NOT_FOUND);
-  if (!items.some((item) => item.status === 'complete')) return problemResponse(409, 'This case has no finished captures.');
+  if (!items.some((item) => item.status === 'complete')) return problemResponse(409, NONE_FINISHED);
 
   const counter = await rateLimitCounter(env.KV, tenantId, 'case_report', REPORTS_PER_MINUTE, 60);
   if (counter.exceeded) {
@@ -427,6 +473,59 @@ export async function handleCaseReport(request, env, ctx, match, renderPdf = htm
   });
   return new Response(report.zip, {
     headers: { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${report.fileName}"`, ...PRIVATE },
+  });
+}
+
+/**
+ * The bundles of some captures of the case as a ZIP. Any range of item numbers
+ * that fits into one file will do, so a link stays good while the case grows.
+ */
+export async function handleCaseExport(request, env, ctx, match) {
+  const started = Date.now();
+  const auth = await verifyAuth(request, env);
+  if (!auth.ok) return auth.response;
+  const caseId = match[1];
+  const [record, items] = await Promise.all([getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId)]);
+  if (!record) return problemResponse(404, NOT_FOUND);
+  const { origin, searchParams } = new URL(request.url);
+  if (exportParts(items, origin).length === 0) return problemResponse(409, NONE_FINISHED);
+
+  const [from, to] = ['from', 'to'].map((name) => (/^\d+$/.test(searchParams.get(name)) ? Number(searchParams.get(name)) : NaN));
+  const chosen = items.filter((item) => item.itemNo >= from && item.itemNo <= to);
+  const parts = exportParts(chosen, origin);
+  if (parts.length !== 1) {
+    return problemResponse(400, "Query parameters 'from' and 'to' must be item numbers of one part. GET /v1/cases/{caseId} lists the parts.");
+  }
+
+  const { captures, bytes } = parts[0];
+  const { readable, writable } = new FixedLengthStream(bytes);
+  const send = async () => {
+    const writer = writable.getWriter();
+    const fields = () => ({ caseId, from, to, captures, bytes, durationMs: Date.now() - started });
+    try {
+      await writeExport(writer, env.BUCKET, chosen, origin);
+      await writer.close();
+      logCase(env, ctx, auth, 'case.exported', { ...fields(), responseStatus: 200 });
+    } catch (error) {
+      if (error instanceof ClientGoneError) {
+        logCase(env, ctx, auth, 'case.export_stopped', fields());
+        return;
+      }
+      // The client sees fewer bytes than announced, so the file counts as broken
+      logCase(env, ctx, auth, 'case.export_fail', {
+        ...fields(), captureId: error.captureId, errorMessage: String(error.message ?? '').slice(0, 256),
+      }, 5);
+      await writer.abort(error);
+    }
+  };
+  ctx.waitUntil(send());
+  return new Response(readable, {
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="wrl-case-${caseFilePart(record.name)}-items-${from}-to-${to}.zip"`,
+      'Content-Length': String(bytes),
+      ...PRIVATE,
+    },
   });
 }
 

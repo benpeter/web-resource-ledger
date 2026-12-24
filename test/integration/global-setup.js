@@ -19,9 +19,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = join(__dirname, 'fixtures');
 
 export async function setup({ provide }) {
+  let price = '$49';
   const hits = []; // requests to /hit/..., in order
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+
+    // A page with a price that ?set= changes, and a clock that differs on each request
+    if (url.pathname === '/price.html') {
+      price = url.searchParams.get('set') ?? price;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!DOCTYPE html><html><head><title>Prices</title></head><body><p>Team plan ${price} per month</p><p class="clock">${process.hrtime.bigint()}</p></body></html>`);
+      return;
+    }
 
     if (url.pathname === '/ping') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -157,6 +166,30 @@ export async function setup({ provide }) {
       const [type, content] = crawlSite[url.pathname];
       res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
       res.end(type === 'text/html' ? `<!DOCTYPE html><html><head><title>Site</title></head><body><h1>${url.pathname}</h1>${content}</body></html>` : content);
+      return;
+    }
+    // An error answer with nothing in it, as x.com gives WRL's browser (phase 0306)
+    if (url.pathname === '/refused.html') {
+      res.writeHead(Number(url.searchParams.get('status') ?? 403), { 'Content-Length': 0 });
+      res.end();
+      return;
+    }
+    // Cloudflare's block page, and its page for an origin that doesn't answer:
+    // the same markup, only the titles differ
+    if (url.pathname === '/cloudflare-blocked.html' || url.pathname === '/cloudflare-522.html') {
+      const blocked = url.pathname === '/cloudflare-blocked.html';
+      res.writeHead(blocked ? 403 : 522, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!DOCTYPE html><html><head><title>${blocked ? 'Attention Required! | Cloudflare' : 'example.com | 522: Connection timed out'}</title></head>
+<body><div id="cf-wrapper"><div id="cf-error-details" class="cf-error-details-wrapper">
+<h1 id="cf-marker">${blocked ? 'Sorry, you have been blocked' : 'Connection timed out'}</h1><p>Cloudflare Ray ID: 0123456789abcdef</p></div></div></body></html>`);
+      return;
+    }
+    // What the browser says about itself
+    if (url.pathname === '/request-echo.html') {
+      const shown = (name) => String(req.headers[name] ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!DOCTYPE html><html><head><title>Echo</title></head><body>
+<p id="ua">${shown('user-agent')}</p><p id="hints">${shown('sec-ch-ua')}</p><p id="platform">${shown('sec-ch-ua-platform')}</p></body></html>`);
       return;
     }
 

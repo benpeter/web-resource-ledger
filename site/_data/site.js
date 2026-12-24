@@ -19,6 +19,7 @@ export default {
         { title: "Chrome Extension", url: "/chrome-extension/" },
         { title: "Batch Captures", url: "/batch/" },
         { title: "Crawl a Website", url: "/crawls/" },
+        { title: "Cases", url: "/cases/" },
         { title: "Schedules", url: "/schedules/" },
         { title: "Sites and Page History", url: "/sites/" },
         { title: "Capture on Publish", url: "/capture-on-publish/" },

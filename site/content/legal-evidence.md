@@ -113,6 +113,18 @@ npx @w-r-l/verify <capture-url> --legal --json > verification-report.json
 
 The legal report supplements the WACZ bundle and the certification PDF; it does not replace either. The WACZ bundle remains the primary cryptographic artifact. The certification PDF (available via `GET /v1/captures/{captureId}/certificate`) provides the operator's written description of the capture process in a form designed to support a Rule 902(13) foundation.
 
+### Several captures in one report
+
+When a matter has many captures, put them into a [case](/cases/) and make one report. The PDF lists each capture with its item number, URL, capture time and bundle hash. It comes in a ZIP that WRL signs and has timestamped, so anyone can check later that the list was not changed.
+
+The report has limits you should know before you hand it over:
+
+- Its timestamp says when the report was made. The time of each page is confirmed by the timestamps in the bundle of that capture, so keep the bundles with the report.
+- It does not show that the case is complete. The owner of the case chooses the captures and can remove them.
+- Notes are the owner's words, and WRL has not checked them. You can leave them out of the report.
+
+For a certification under Rule 902(13), use the certification PDF of each capture. The case report does not replace it.
+
 ### Evidence foundation checklist
 
 The table below maps common opposing-counsel challenges to the technical properties WRL provides. This is practical trial-preparation guidance, not a formal analysis of which rule applies in any given case. That analysis follows from the rule mapping above.

@@ -58,6 +58,18 @@ For machine-readable output, add `--json`. For a legal report, add `--legal` (se
 
 The CLI also checks file records: ZIPs with files of your own, such as a chat export, whose hashes WRL signed and timestamped. See [Record a Chat Export](/chat-exports/#check-a-record).
 
+### Case reports
+
+A [case](/cases/) is a named group of captures. Its report is a ZIP with a PDF, a list of the captures, and WRL's signature and timestamp over both. The CLI checks it like a capture:
+
+```bash
+npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceledger.com
+```
+
+The bundles of the captures are separate files. Add `--captures` and a folder that has them, and the CLI finds each bundle by the hash in the report and checks it too. The exit code is `1` when a bundle fails or is missing.
+
+[Check a report](/cases/#check-a-report) shows the output, and [What a report shows](/cases/#what-a-report-shows) says what a report does not prove. This needs `@w-r-l/verify` 0.8.0 or later.
+
 ### Legal report
 
 Add `--legal` to produce a structured plain-text report formatted for use in legal proceedings or formal documentation:
@@ -117,7 +129,7 @@ Pasted into Slack, Teams, LinkedIn, X, WhatsApp, Discord, Telegram, Mastodon or 
 
 | Check | What it confirms |
 |-------|-----------------|
-| **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. |
+| **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. From version 0.8.0 on, the CLI also fails when the archive has a file that WRL did not sign, and names it. |
 | **Bundle integrity** (`bundleHash`) | The archive manifest (`datapackage.json`) has not been altered. The hash covers the canonical form of the manifest. |
 | **Digital signature** (`signature`) | The bundle was signed by the operator's Ed25519 private key. The signature is over the bundle hash. |
 | **Time verification** (`timeVerification`) | An independent timestamp authority recorded the time of capture. Shows the strongest available tier: qualified electronic timestamp (eIDAS Art. 41) when present, otherwise standard RFC 3161 timestamp. |
@@ -194,7 +206,9 @@ WRL captures what the site answers, also when that is an error. A page that answ
 
 The headers artifact can show a different status. WRL fetches the headers in a request of its own, without a browser and without following redirects, so a site may answer that request with a redirect and the browser with a block page.
 
-An error answer with an empty page fails instead, with a reason such as "The site answered HTTP 403 and the page showed nothing (blank page)".
+The captures list of the dashboard shows an error status as a badge. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
+
+An error answer with an empty page fails instead, with a reason such as "The site refused WRL's browser (HTTP 403)". So does Cloudflare's block page ("Sorry, you have been blocked"), like its bot check. [Why captures fail](/limits/#why-captures-fail) lists the reasons.
 
 Partial captures made before November 2026 have no WACZ bundle, because partial captures were not signed then. They cannot be verified, and `GET /v1/verify/{id}` returns `404` for them.
 

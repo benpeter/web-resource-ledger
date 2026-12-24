@@ -16,7 +16,7 @@ WRL (Web Resource Ledger) captures single pages or whole websites when you ask, 
 |---|---|---|
 | What it archives | Web pages you send it, and websites it [crawls](/crawls/), up to 10,000 pages per crawl | Whole websites, social media accounts, collaboration tools |
 | Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs | Daily or more frequent crawls |
-| Social media | Public pages only | More than eight platforms, through their APIs |
+| Social media | [Public pages only](/limits/#sites-that-refuse-wrl-or-ask-for-a-login), not X, Instagram, Facebook or TikTok | More than eight platforms, through their APIs |
 | Signature on each capture | Ed25519, over a SHA-256 hash of every file | SHA-256 digital signature |
 | Timestamp | RFC 3161 from DigiCert; eIDAS-qualified as an option | From a time stamp authority synchronized with a Stratum-1 time server |
 | Checking a capture | Public verification page, or `npx @w-r-l/verify` on your own machine | Inside the PageFreezer platform |
@@ -30,7 +30,7 @@ Facts about PageFreezer were checked against its public pages in November 2026, 
 
 You have to keep a record of everything you publish. Financial firms, public bodies and regulated companies often must archive their own websites and social media in full. PageFreezer crawls whole sites on a schedule and archives social accounts and collaboration tools through their APIs, with compliance dashboards and reports for the people who answer to regulators. WRL captures the pages you name, on a schedule if you want, and crawls a site when you start it.
 
-You need social media and chat archived as data. PageFreezer pulls posts, comments, edits and deletions from more than eight social platforms, and messages from Teams and Slack. WRL captures public web pages and does not connect to chat tools. If you have an export file, WRL can [sign and timestamp its hash](/chat-exports/).
+You need social media and chat archived as data. PageFreezer pulls posts, comments, edits and deletions from more than eight social platforms, and messages from Teams and Slack. WRL captures public web pages and does not connect to chat tools. It can't capture what a signed-in user sees, X refuses its browser, and Instagram, Facebook and TikTok show it a login. If you have a chat export file, WRL can [sign and timestamp its hash](/chat-exports/).
 
 Your procurement asks for certifications. PageFreezer is FedRAMP authorized for website archiving and SOC 2 certified. WRL has neither; its [security pages](/security/) describe what it does instead.
 

@@ -66,6 +66,7 @@ export function miniDocument() {
     dispatch(type, event = {}) { for (const fn of this.listeners[type] ?? []) fn({ preventDefault() {}, stopPropagation() {}, target: this, ...event }); }
     click() { if (!this.disabled) this.dispatch('click'); }
     focus() { doc.activeElement = this; }
+    select() {}
     all() { return this.children.flatMap((child) => [child, ...child.all()]); }
     querySelectorAll(selector) { return this.all().filter((el) => matches(el, selector)); }
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }

@@ -104,7 +104,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 20 WRL tools', async () => {
+  it('lists all 24 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -140,7 +140,11 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('list_site_changes');
     expect(names).toContain('create_file_record');
     expect(names).toContain('get_file_record');
-    expect(tools).toHaveLength(20);
+    expect(names).toContain('create_case');
+    expect(names).toContain('list_cases');
+    expect(names).toContain('get_case');
+    expect(names).toContain('add_to_case');
+    expect(tools).toHaveLength(24);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
@@ -909,6 +913,13 @@ describe('tool: list_captures -- with data', () => {
     const text = body.result.content[0].text;
     // Should mention "Found N capture(s)"
     expect(text).toMatch(/found \d+ capture/i);
+  });
+
+  it('names the status the site answered with', async () => {
+    const { completeCapture: complete } = await import('../src/db.js');
+    await complete(env.DB, LIST_ID_1, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 403, durationMs: 1 });
+    const text = (await (await mcpPost(toolCall('list_captures', {}))).json()).result.content[0].text;
+    expect(text.match(/HTTP status: .*/g)).toEqual(['HTTP status: 403']);
   });
 });
 

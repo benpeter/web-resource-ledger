@@ -18,10 +18,13 @@ describe('isRefusal', () => {
     for (const message of [
       'Bot check: Cloudflare challenge (title)',
       'Bot check: DataDome challenge (iframe)',
+      'Bot check: Cloudflare block page (title, error-details)',
       'Target site did not respond (possible bot protection or geo-restriction)',
       'page.goto: net::ERR_CONNECTION_REFUSED at https://example.com/',
       'page.goto: net::ERR_NAME_NOT_RESOLVED at https://example.com/',
       'Captured page is not target content (blank-page, http 403)',
+      'Captured page is not target content (chromium-error-page, http 403)',
+      'Captured page is not target content (chromium-error-page, http 429)',
       'File fetch answered HTTP 429',
     ]) expect([message, isRefusal(failed(message))]).toEqual([message, true]);
   });
@@ -43,6 +46,7 @@ describe('answeredStatus', () => {
   it('reads the status of a failed capture from its message', () => {
     expect(answeredStatus(failed('Captured page is not target content (blank-page, http 503)'))).toBe(503);
     expect(answeredStatus(failed('File fetch answered HTTP 429'))).toBe(429);
+    expect(answeredStatus(failed('Captured page is not target content (chromium-error-page, http 403)'))).toBe(403);
     expect(answeredStatus(failed('Target crashed'))).toBeNull();
     expect(answeredStatus({ httpStatus: 200, error: null })).toBe(200);
   });

@@ -164,7 +164,7 @@ Deferred items with explicit activation triggers. Revisit when condition is met.
 | Item | Condition | Source |
 |------|-----------|--------|
 | ~~[consider] Schedule pause/resume (PATCH endpoint)~~ | ~~Schema supports it (`paused` column); expose when tenants need to pause without deleting~~ -- DONE (Phase 0132): PATCH /v1/schedules/{id}, dashboard Pause/Resume/Edit, MCP update_schedule | Phase 0059, lucy/margo scope review |
-| [consider] Schedule-specific webhook events | Beyond capture.complete/failed; when schedule monitoring is requested | Phase 0059, out-of-scope |
+| [consider] Webhook events about the runs of a schedule | `capture.changed` names the schedule and the run since phase 0310; an event per finished run when schedule monitoring is requested | Phase 0059, out-of-scope |
 | ~~[consider] Change detection between scheduled captures~~ | ~~Diff/comparison of captures from same schedule; when a user requests it~~ -- DONE (Phase 0106): UI capture picker for comparing any two captures of same URL, changeSummary/scheduleId surfaced in API (Issue #236) | Phase 0059, out-of-scope |
 | [consider] Raise `RUN_SLOTS` (20) and the `max_concurrency` of the capture queue (30) | When `crawl.backlog` shows up in the logs often: runs wait for slots, not for the pace of an account | Phase 0287, run engine |
 

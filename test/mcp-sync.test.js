@@ -45,6 +45,10 @@ const TOOL_TO_OPERATION = {
   list_site_changes: 'listSiteChanges',
   create_file_record: 'createFileRecord',
   get_file_record: 'getFileRecord',
+  create_case: 'createCase',
+  list_cases: 'listCases',
+  get_case: 'getCase',
+  add_to_case: 'addCaseCaptures',
 };
 
 // OperationIds intentionally not exposed as MCP tools, with the reason why.
@@ -73,6 +77,11 @@ const EXCLUDED_OPERATIONS = {
   // Infrastructure / health -- not meaningful as an MCP tool action
   getHealth: 'infrastructure/health',
   preflightCaptures: 'infrastructure/health (CORS preflight)',
+
+  // Phase 0311 adds the MCP tool set_change_notifications
+  listChangeNotifications: 'comes with the emails about changes',
+  putChangeNotification: 'comes with the emails about changes',
+  deleteChangeNotification: 'comes with the emails about changes',
 
   // Subset / redundant -- getCapture already returns status; a separate
   // status-only endpoint adds no additional MCP surface.
@@ -123,16 +132,16 @@ const EXCLUDED_OPERATIONS = {
   deleteSiteOwnership: 'settings concern (set up once in the dashboard or API)',
   callSiteHook: 'called by deploy platforms and CMSes with its secret URL; agents use check_site',
   previewSiteSitemap: 'dashboard helper for Add a site; agents use read_sitemap',
-  // Cases (phase 0299). The capture tools take a case_id already.
-  createCase: 'MCP tools follow in a later PR',
-  listCases: 'MCP tools follow in a later PR',
-  getCase: 'MCP tools follow in a later PR',
-  addCaseCaptures: 'MCP tools follow in a later PR',
+  // Cases: agents make, read and fill them. The rest is for a person or no text.
   updateCase: 'editing concern (a person renames a case in the dashboard or API)',
   deleteCase: 'destructive (a person deletes a case in the dashboard or API)',
   updateCaseCapture: 'editing concern (a person edits notes in the dashboard or API)',
   removeCaseCapture: 'destructive (a person takes captures out in the dashboard or API)',
   createCaseReport: 'binary file (a ZIP with a PDF)',
+  exportCase: 'binary file (a ZIP with bundles)',
+  shareCase: 'sharing concern (a person decides to make a case public)',
+  unshareCase: 'sharing concern (a person turns the link off)',
+  getSharedCase: 'public page behind a link; agents of the owner read the case itself',
 
   // Crawls -- REST only in phase 0292
   createCrawl: 'MCP tools follow in a later PR',

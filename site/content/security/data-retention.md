@@ -28,6 +28,8 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Cases (name, description, a note per capture) | D1 database | Until deleted by tenant or account deletion. Deleting a case keeps its captures, and a capture that is deleted leaves its cases with its note |
 | Capture schedules | D1 database | Until deleted by tenant or account deletion |
 | Runs of schedules (which page of the list was captured, failed or left out) | D1 database | 30 days after the run ended; the captures stay |
+| Change notification settings | D1 database | Until deleted by tenant or account deletion |
+| Page changes that were reported (address, status, up to 160 characters of the text before and after) | D1 database | 90 days; the newest one of each page stays until its setting is deleted, because the next capture is compared with it |
 | Webhooks | D1 database | Until deleted by tenant or account deletion |
 | Notification preferences and email address | D1 database | Until account deletion |
 | Quarantined captures | R2 + D1 database | 90 days from quarantine date, then purged automatically |
@@ -42,6 +44,8 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 **You can delete a case yourself.** Its name, description and notes are gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted case can still be in those backups.
 
 **File records are yours to delete.** WRL stores the hashes of your files, never the files or their names. When you delete a record, it is gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted record can still be in those backups. If you downloaded the record before, you can still check it.
+
+**The link of a shared case is stored until you turn it off.** The page closes at once then, and the address never works again. Deleting the case turns the link off too.
 
 **A case report is not stored.** WRL makes it on request and sends it to you. A second request makes a new one.
 
@@ -72,7 +76,7 @@ After the 30-day grace period ends:
 1. All capture artifacts are deleted from R2 object storage.
 2. All capture metadata records and file records are removed from the database.
 3. All sessions and API keys are invalidated.
-4. Your tenant record, GitHub or email sign-in identity, usage counters, cases, schedules and their runs, webhooks, and notification preferences are permanently removed.
+4. Your tenant record, GitHub or email sign-in identity, usage counters, cases, schedules and their runs, change notifications, webhooks, and notification preferences are permanently removed.
 5. Your Stripe subscription is cancelled. Any unused prepaid captures are non-refundable after the grace period ends; see the [Refund Policy](https://webresourceledger.com/refund-policy).
 6. Coralogix operational logs are deleted automatically after about two days, and never kept longer than 90 days. Because they are pseudonymized, they cannot be attributed to your account after deletion.
 
@@ -115,7 +119,7 @@ Capture records and artifact URLs are in the response from `GET /v1/captures`. S
 <details>
 <summary>Implementation details for infosec reviewers</summary>
 
-**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, cases with their notes, captures, the runs of schedules with their pages, schedules, webhooks, API keys, usage counters, site settings, file records, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
+**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, cases with their notes, captures, the runs of schedules with their pages, schedules, change notifications with the changes that were reported, webhooks, API keys, usage counters, site settings, file records, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
 
 **R2 artifact resolution.** Artifact objects in R2 are keyed by capture ID (e.g., `captures/{captureId}/screenshot.png`); the WACZ bundle is stored under its content hash (`captures/{hash}.wacz`). The capture row lists both, so deletion reads the row first, deletes the R2 objects, then deletes the row. A WACZ object that another capture still references is kept.
 
@@ -128,6 +132,8 @@ Capture records and artifact URLs are in the response from `GET /v1/captures`. S
 **Runs of schedules.** The same weekly job deletes the runs that ended more than 30 days earlier, with their lists of pages (tables `crawls` and `crawl_pages`). The captures of these runs are not touched.
 
 **Crawls.** A crawl that you started, with the list of its pages, is kept as long as your account. The rules that WRL read from a site's `robots.txt` for a crawl are deleted after 15 days.
+
+**Reported page changes.** The same weekly job deletes rows of the table `change_events` that are older than 90 days, except the newest one of each page and setting. Deleting a setting deletes its rows at once.
 
 **Session TTL.** Sessions have an `expires_at` column set to 7 days from creation and count as expired from then on. An hourly job (`purgeExpiredSignIns` in `src/retention.js`, run by the per-minute cron at minute 0) deletes expired sessions, and sign-in links a day after they expired. For deletion purposes, all sessions for a tenant are removed explicitly regardless of expiry state.
 

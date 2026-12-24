@@ -394,3 +394,61 @@ export async function buildTestRecord(privateKey, publicKeyBytes, options = {}) 
 
   return { zipBytes: zipSync(entries), bundleHash, datapackage, paths: resources.map(r => r.path) };
 }
+
+/**
+ * Builds a case report in memory: the ZIP that POST /v1/cases/{caseId}/report
+ * sends, with stand-ins for the PDF and the README.
+ *
+ * @param {CryptoKey} privateKey
+ * @param {Uint8Array} publicKeyBytes
+ * @param {{
+ *   captures?: Array<{ itemNo: number, captureId: string, url: string, bundleHash: string|null }>,
+ *   name?: string,
+ *   record?: string,        the text of record.json, in place of the default
+ *   token?: (bundleHash: string) => string,  makes the rfc3161 token (default: none)
+ *   extra?: Record<string, Uint8Array>,  entries the signed list does not have
+ * }} [options={}]
+ * @returns {Promise<{ zipBytes: Uint8Array, bundleHash: string }>}
+ */
+export async function buildTestCaseReport(privateKey, publicKeyBytes, options = {}) {
+  const { captures = [], name = 'Northwind Ltd', token = null, extra = {} } = options;
+  const record = options.record ?? JSON.stringify({
+    recordType: 'wrl-case-report',
+    recordVersion: 1,
+    case: { id: `case_${'0'.repeat(31)}1`, name, nameWrittenBy: 'case owner' },
+    counts: { captured: captures.length, notCaptured: 2, withheld: 1 },
+    captures,
+  });
+  const contents = { 'report.pdf': '%PDF-1.7 stand-in', 'record.json': record, 'README.txt': 'Case report' };
+  const resources = Object.entries(contents).map(([path, text]) => ({
+    name: path, path, hash: sha256(enc.encode(text)), bytes: enc.encode(text).byteLength,
+  }));
+  const datapackage = {
+    profile: 'data-package',
+    title: `WRL case report: ${name}`,
+    software: 'WRL/test',
+    created: '2026-12-24T14:12:38.000Z',
+    wrlRecord: { kind: 'case-report' },
+    resources,
+  };
+  const bundleHash = sha256(enc.encode(canonicalize(datapackage)));
+  const signatures = [{
+    type: 'self',
+    signature: await signBytes(privateKey, enc.encode(bundleHash)),
+    publicKey: Buffer.from(publicKeyBytes).toString('base64'),
+    keyId: 'aaaabbbb',
+  }];
+  if (token) signatures.push({ type: 'rfc3161', token: token(bundleHash), tsa: 'http://timestamp.example.com' });
+  const manifest = JSON.stringify(datapackage, null, 2);
+  const files = {
+    ...contents,
+    'datapackage.json': manifest,
+    'datapackage-digest.json': JSON.stringify({
+      path: 'datapackage.json',
+      hash: sha256(enc.encode(manifest)),
+      signedData: { hash: bundleHash, created: datapackage.created, software: 'WRL/test', version: '0.2.0', signatures },
+    }),
+  };
+  const entries = Object.fromEntries(Object.entries(files).map(([path, text]) => [path, enc.encode(text)]));
+  return { zipBytes: zipSync({ ...entries, ...extra }, { level: 0 }), bundleHash };
+}

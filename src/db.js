@@ -416,6 +416,8 @@ function rowToCase(row) {
     counts: {
       captures: row.captures, complete: row.complete, pending: row.pending, failed: row.failed, quarantined: row.quarantined,
     },
+    // The token opens the case to anyone. It goes to the owner only, and never into a log.
+    share: row.share_token ? { token: row.share_token, notes: row.share_notes === 1, sharedAt: row.shared_at } : null,
   };
 }
 
@@ -540,6 +542,48 @@ export async function updateCase(db, tenantId, caseId, { name, description }) {
     'UPDATE cases SET name = COALESCE(?, name), description = COALESCE(?, description), updated_at = ? WHERE id = ? AND tenant_id = ?',
   ).bind(name ?? null, description ?? null, new Date().toISOString(), caseId, tenantId).run();
   return meta.changes > 0;
+}
+
+/**
+ * Turn on the link of a case. A case that has one keeps it, and only the choice
+ * about the notes changes.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} caseId
+ * @param {{ token: string, notes: boolean }} share  The token for a case without a link
+ * @returns {Promise<boolean>} false when the tenant has no such case
+ */
+export async function shareCase(db, tenantId, caseId, { token, notes }) {
+  const { meta } = await db.prepare(
+    `UPDATE cases SET share_token = COALESCE(share_token, ?), shared_at = COALESCE(shared_at, ?), share_notes = ?
+     WHERE id = ? AND tenant_id = ?`,
+  ).bind(token, new Date().toISOString(), notes ? 1 : 0, caseId, tenantId).run();
+  return meta.changes > 0;
+}
+
+/**
+ * Turn off the link of a case. Its token is gone and works never again.
+ *
+ * @returns {Promise<boolean>} false when the tenant has no such case
+ */
+export async function unshareCase(db, tenantId, caseId) {
+  const { meta } = await db.prepare(
+    'UPDATE cases SET share_token = NULL, shared_at = NULL, share_notes = 0 WHERE id = ? AND tenant_id = ?',
+  ).bind(caseId, tenantId).run();
+  return meta.changes > 0;
+}
+
+/**
+ * The case a link opens.
+ *
+ * @param {D1Database} db
+ * @param {string} token
+ * @returns {Promise<{ caseId: string, tenantId: string } | null>}
+ */
+export async function findSharedCase(db, token) {
+  const row = await db.prepare('SELECT id, tenant_id FROM cases WHERE share_token = ?').bind(token).first();
+  return row ? { caseId: row.id, tenantId: row.tenant_id } : null;
 }
 
 /**
@@ -2274,8 +2318,8 @@ export async function listSchedules(db, tenantId) {
 
 /**
  * Delete a schedule by ID, scoped to tenantId for authorization.
- * Cancels its run and nulls out schedule_id on the captures and runs that reference
- * this schedule before deleting, all in a single db.batch() round-trip.
+ * Cancels its run, deletes its change notifications and nulls out schedule_id on the
+ * captures and runs that reference it before deleting, all in one db.batch().
  * Returns { deleted: true } on success, null if not found or wrong tenant.
  *
  * @param {D1Database} db
@@ -2296,12 +2340,32 @@ export async function deleteSchedule(db, id, tenantId) {
     db.prepare(
       'UPDATE captures SET schedule_id = NULL WHERE schedule_id = ?',
     ).bind(id),
+    ...deleteWatchStatements(db, tenantId, 'schedule', id),
     db.prepare(
       'DELETE FROM schedules WHERE id = ? AND tenant_id = ?',
     ).bind(id, tenantId),
   ]);
 
   return { deleted: true };
+}
+
+/**
+ * The statements that delete the change notifications of a schedule, a site or a page
+ * (src/change-watches.js), with the changes that were reported for them.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {'schedule'|'site'|'page'} scope
+ * @param {string} target
+ * @returns {D1PreparedStatement[]}
+ */
+export function deleteWatchStatements(db, tenantId, scope, target) {
+  return [
+    db.prepare(
+      'DELETE FROM change_events WHERE watch_id = (SELECT id FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?)',
+    ).bind(tenantId, scope, target),
+    db.prepare('DELETE FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?').bind(tenantId, scope, target),
+  ];
 }
 
 /**
@@ -3001,6 +3065,8 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM crawl_pages WHERE crawl_id IN (SELECT id FROM crawls WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM crawls WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM schedules WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM change_events WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM change_watches WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM webhooks WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM api_keys WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM usage_counters WHERE tenant_id = ?').bind(tenantId),

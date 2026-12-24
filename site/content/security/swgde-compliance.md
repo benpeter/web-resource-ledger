@@ -106,7 +106,7 @@ WRL's pipeline provides a standardized, fixed configuration for every capture:
 - Headless Chromium with no extensions, no plugins, and no user data directory
 - A 1280 × 720 viewport at device scale factor 2, unless the request names another size; the capture records the size it used, signed, as `captureSettings.viewport`
 - No cookies or cached data from prior sessions
-- Standard Chromium user agent string
+- Standard Chromium user agent string, with the version of the browser that ran. Until December 2026 it named Chrome 119 whatever version ran
 - Google Web Risk threat screening before each capture
 - Capture originates from Cloudflare's network
 

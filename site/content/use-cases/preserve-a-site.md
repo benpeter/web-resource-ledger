@@ -34,11 +34,17 @@ A crawl finds the pages that something links to. If you know of others, for exam
 
 Open a few captures and compare the screenshots with the site.
 
-## Step 3: Keep the links
+## Step 3: Keep the links and the files
 
 Choose **Download pages (CSV)** on the page of the crawl. The file has each address with its result, the time, the bundle hash and the link to its verification page.
 
 A verification page needs no account, so you can put the links in a report or in a message to whoever needs the copy. The WACZ bundle opens in [ReplayWeb.page](https://replayweb.page), which shows the captured HTML without stylesheets and images, and the [`@w-r-l/verify`](/verification/) CLI checks a bundle offline.
+
+To pass on the whole site with one link, put the captures into a [case](/cases/). Make the case within 24 hours of the crawl and tick the box that adds your captures from the last 24 hours. A case holds up to 500 captures. On its page you can:
+
+- [share the case](/cases/#share-a-case): one link opens a page that lists all captures
+- [make a report](/cases/#make-a-report): a signed list of the pages with their hashes
+- [download the bundles](/cases/#download-the-bundles), so you have the copy even without WRL
 
 ## How much it costs
 

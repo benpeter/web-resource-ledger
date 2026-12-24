@@ -10,7 +10,7 @@ For request/response schemas, see `openapi.yaml`. For operational procedures, se
 
 ## System Overview
 
-WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a headless browser and provides a tamper-evident ledger of those captures. It exposes a REST API, a browser-based dashboard, and an MCP endpoint. Bindings: 1 D1 database (12 active tables), 1 R2 bucket, 1 KV namespace, 6 rate limiters, 1 browser binding, 6 queue producers, 6 queue consumers (3 main + 3 DLQ queues). Three cron triggers drive scheduled captures, nightly URL rescans, and weekly email digests. Staging is a fully isolated duplicate with separate resources.
+WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a headless browser and provides a tamper-evident ledger of those captures. It exposes a REST API, a browser-based dashboard, and an MCP endpoint. Bindings: 1 D1 database (20 tables), 1 R2 bucket, 1 KV namespace, 6 rate limiters, 1 browser binding, 6 queue producers, 6 queue consumers (3 main + 3 DLQ queues). Three cron triggers drive scheduled captures, nightly URL rescans, and weekly email digests. Staging is a fully isolated duplicate with separate resources.
 
 ---
 
@@ -328,6 +328,44 @@ Hashes of files the account has, signed and timestamped (`src/records.js`). WRL 
 | `datapackage` | TEXT | NOT NULL | datapackage.json as text, exactly as served |
 | `digest` | TEXT | NOT NULL | datapackage-digest.json as text, exactly as served |
 
+### Change Notification Tables
+
+#### `change_watches`
+
+What an account set for the changes of a schedule, a site or a page (added in 0035, phase 0310, `src/change-watches.js`). The API calls it a change notification. At most 5,000 rows per account.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK | Format: `wat_` + 32 hex |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | |
+| `scope`, `target` | TEXT | NOT NULL, UNIQUE with `tenant_id`, `scope` IN `('schedule','site','page')` | `target` is the schedule ID, the host as in `captures.host`, or the URL. No foreign key: `deleteSchedule` deletes the row |
+| `email` | TEXT | NOT NULL, default `'off'`, CHECK IN `('off','daily','immediate')` | |
+| `min_words` | INTEGER | NOT NULL, default `1`, 1 to 10000 | |
+| `ignore_numbers`, `muted` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | `muted` only for a page |
+| `ignore_selectors` | TEXT | nullable | JSON array of CSS selectors, checked with `HTMLRewriter` when saved |
+| `last_change_at` | TEXT | nullable | ISO 8601, the newest row in `change_events` |
+| `last_email_at` | TEXT | nullable | ISO 8601. Not written yet |
+| `created_at`, `updated_at` | TEXT | NOT NULL | ISO 8601. The first comparison uses the last capture from before `created_at` |
+
+#### `change_events`
+
+A change that was reported for a watch (`src/change-notifications.js`). The newest row of a watch and page is the version the next capture is compared with, so the retention job keeps it.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK | Format: `chg_` + 32 hex |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | |
+| `watch_id`, `capture_id` | TEXT | NOT NULL, UNIQUE together | A capture is reported once. No foreign keys: the capture can be deleted |
+| `previous_capture_id` | TEXT | NOT NULL | The capture it was compared with |
+| `crawl_id` | TEXT | nullable | The run that made the capture |
+| `url` | TEXT | NOT NULL | |
+| `kind` | TEXT | NOT NULL, CHECK IN `('text','error','back')` | |
+| `added_words`, `removed_words` | INTEGER | nullable | NULL for an error, a file and a text over 500 KB |
+| `before_text`, `after_text` | TEXT | nullable, at most 200 characters | The first place that differs, without web addresses |
+| `http_status`, `previous_status` | INTEGER | nullable | |
+| `created_at` | TEXT | NOT NULL | ISO 8601 |
+| `emailed_at` | TEXT | nullable | NULL: waits for an email. For a watch with `email = 'off'` the time of the change |
+
 ### Webhook Tables
 
 #### `webhooks`
@@ -363,6 +401,7 @@ Hashes of files the account has, signed and timestamped (`src/records.js`). WRL 
 | `notify_site_check_problems` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0024 |
 | `notify_site_ownership` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0027 |
 | `notify_site_first_run` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0029 |
+| `notify_page_changes` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0035. Not used yet |
 | `notify_crawl_finished` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0033. A crawl that is done, stopped or waiting (`src/crawl-emails.js`) |
 | `created_at` | TEXT | NOT NULL, default now | ISO 8601 |
 | `updated_at` | TEXT | nullable | ISO 8601 |
@@ -413,9 +452,11 @@ Hashes of files the account has, signed and timestamped (`src/records.js`). WRL 
 
 Special-case routes handled before the regex router: `POST /mcp`, `OPTIONS /mcp`, `OPTIONS /v1/captures`.
 
-`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
+`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}`, `/v1/shared-cases/{token}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
 
 `GET /v1/verify/{id}` serves the HTML page when `wantsHtml()` (`src/cache.js`) says so: the request accepts `text/html`, or it accepts anything and its user agent is a link-preview client (`LINK_PREVIEW_AGENTS`: Slack, X, Facebook, LinkedIn, Discord, WhatsApp, Telegram, Teams, Mastodon, Bluesky). The same function picks the cache key's `_fmt`, so a cached JSON answer never goes to a preview client. The page's Open Graph tags (`previewCardTags` in `src/verify-page.js`) name the captured URL and time and use the landing site's card image.
+
+`GET /v1/shared-cases/{token}` (`src/shared-case.js`) uses `wantsHtml()` too, but its page is made on the server and has no script. It is never cached. The token in the path is the only key to the case and is stored as it is, because the owner copies the link again later. Nothing may log the token or the path. The link points to the verify host: there is no session cookie there, so a recipient who is signed in to WRL still gets the bundles of an account that isn't theirs.
 
 For request/response schemas, see `openapi.yaml`.
 
@@ -484,11 +525,18 @@ For request/response schemas, see `openapi.yaml`.
 | PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
+| GET | `/v1/cases/{caseId}/export` | dual | — | public-api |
+| PUT | `/v1/cases/{caseId}/share` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}/share` | dual | — | public-api |
+| GET | `/v1/shared-cases/{shareToken}` | none | verify | public-api |
 | POST | `/v1/records` | dual | capture | public-api |
 | GET | `/v1/records` | dual | — | public-api |
 | GET | `/v1/records/{recordId}` | dual | — | public-api |
 | GET | `/v1/records/{recordId}/bundle` | dual | — | public-api |
 | DELETE | `/v1/records/{recordId}` | dual | — | public-api |
+| GET | `/v1/change-notifications` | dual | — | public-api |
+| PUT | `/v1/change-notifications/{scope}/{target}` | dual | — | public-api |
+| DELETE | `/v1/change-notifications/{scope}/{target}` | dual | — | public-api |
 | GET | `/v1/sites` | dual | — | public-api |
 | GET | `/v1/sites/{host}` | dual | — | public-api |
 | GET | `/v1/sites/{host}/pages` | dual | — | public-api |
@@ -581,7 +629,7 @@ For request/response schemas, see `openapi.yaml`.
 A capture job goes through `wrl-captures` like this (`handleCaptureMessage` in `src/index.js`, `performCapture` in `src/capture.js`):
 
 1. **Idempotency guard.** If the capture is already `complete`, `failed` or `quarantined` in D1, the message is acked and nothing else happens. Redeliveries are harmless.
-2. **Render and bundle.** `performCapture` first gives the header fetch 3 s (`FETCH_PROBE_MS`): a 2xx answer whose content type isn't HTML is a file, which `performFetchCapture` GETs (up to `MAX_FETCH_BYTES`, 10 MB, no redirects), stores as `captures/<id>/resource` and signs as the WARC's main resource record, without a browser (phase 0209). Otherwise `performCapture` renders the page, checks for a bot check (`classifyBotCheck`: Cloudflare since phase 0121, DataDome since 0199), builds the WACZ and requests the timestamps. On success it writes `complete`, increments usage and emits `capture.complete` analytics, webhooks and email. Usage is counted here only, never at enqueue (phase 0120).
+2. **Render and bundle.** `performCapture` first gives the header fetch 3 s (`FETCH_PROBE_MS`): a 2xx answer whose content type isn't HTML is a file, which `performFetchCapture` GETs (up to `MAX_FETCH_BYTES`, 10 MB, no redirects), stores as `captures/<id>/resource` and signs as the WARC's main resource record, without a browser (phase 0209). Otherwise `performCapture` renders the page, checks for a bot check (`classifyBotCheck`: Cloudflare since phase 0121, DataDome since 0199), builds the WACZ and requests the timestamps. On success it writes `complete`, increments usage and emits `capture.complete` analytics, webhooks and email. Before the webhooks, `detectChange` compares the capture with the one before it and `reportChange` with the version that was reported last (phase 0310), which can send `capture.changed`. Usage is counted here only, never at enqueue (phase 0120).
 3. **Non-retryable failure** (`retryable: false`, e.g. bot check, invalid TLS, blank page, private address). `performCapture` has already written `failed` with the reason. The message is acked. No DLQ, no usage increment.
 4. **Retryable failure.** The reason of this attempt is stored in `captures.error` while the status stays `pending` (`recordAttemptError`; the API shows `error` only once a capture failed). The message is retried with exponential backoff: `min(10 * 2^(attempt-1), 300)` seconds, i.e. 10 s, 20 s, 40 s. `capture.retry` is logged with `retryReason`.
 5. **Retries exhausted.** After the fourth attempt (`max_retries = 3`, `CAPTURE_MAX_ATTEMPTS = 4`) the queue moves the message to `wrl-captures-dlq`. `handleDlqMessage` calls `failCaptureAfterRetries`, which keeps the last stored reason and adds "WRL tried 4 times.", then dispatches `capture.failed` webhooks and email and logs `capture.dlq`. The "[WRL] Captures Dead-Lettered" alert counts these (phase 0123).

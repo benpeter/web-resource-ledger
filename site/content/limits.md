@@ -173,6 +173,7 @@ A case is a named group of your captures with a note per capture. Cases are free
 | Case description, and the note of a capture | 2,000 characters each |
 | Body of a request to `/v1/cases` | 64 KB |
 | Reports | 10 a minute per account |
+| ZIP file with bundles | 500 MB. A larger case is split, and `GET /v1/cases/{caseId}` lists the files under `export` |
 
 One case or capture too many answers `409`. For a case, `limitType` is `"cases"`:
 
@@ -185,6 +186,16 @@ For captures it is `"case_captures"`, and none of the captures in the call is ad
 `POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
 
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
+
+---
+
+## Change Notifications
+
+| What | Limit |
+|---|---|
+| Schedules, sites and pages with [settings for changes](/webhooks/#choose-which-changes-count) per account | 5,000 |
+| CSS selectors in one setting | 10, each up to 200 characters |
+| Text of a page that is compared word by word | 500 KB. A longer page is reported without the words. |
 
 ---
 
@@ -218,7 +229,7 @@ Unauthenticated or low-trust requests are subject to per-IP rate limiting. The l
 
 | What | Limit per IP address |
 |---|---|
-| Verification and signing keys (`/v1/verify/{id}`, `/.well-known/signing-key`, `/.well-known/signing-keys`), capture records, status, artifact and certificate downloads without an API key (`/v1/captures/{id}`, `/status`, `/artifacts/...`, `/certificate`), and MCP tool listing without a key | 60 a minute, shared |
+| Verification and signing keys (`/v1/verify/{id}`, `/.well-known/signing-key`, `/.well-known/signing-keys`), shared cases (`/v1/shared-cases/{token}`), capture records, status, artifact and certificate downloads without an API key (`/v1/captures/{id}`, `/status`, `/artifacts/...`, `/certificate`), and MCP tool listing without a key | 60 a minute, shared |
 | `GET /v1/account/usage`, sign-in and the dashboard's account routes | 10 a minute, shared |
 
 ### Per-Tenant Limits
@@ -292,6 +303,10 @@ A failed capture has an `error` that says why, in the API status response, the c
 |---|---|---|
 | The site showed a Cloudflare bot check instead of the page | The site answered with a bot check ("Just a moment...") that didn't clear within a few seconds. WRL doesn't get around these checks. | No |
 | The site showed a DataDome bot check instead of the page | The site answered with DataDome's captcha page, usually with HTTP 403. nytimes.com and etsy.com do this for WRL's browser. Until November 2026 these captures failed as a blank page. | No |
+| The site showed a Cloudflare block page instead of the page | The site answered with Cloudflare's "Sorry, you have been blocked". Until December 2026 WRL signed that page as a complete capture. | No |
+| The site refused WRL's browser (HTTP 403) | The site answered with HTTP 401, 403 or 451 and nothing else. X does this, see [Sites that refuse WRL or ask for a login](#sites-that-refuse-wrl-or-ask-for-a-login). | No |
+| The site answered HTTP 404 with an empty page | The site answered with another error status (the number varies) and nothing else. | Only for 429 and 5xx |
+| This site has no working https, and the browser WRL uses refuses such sites | The address starts with `http://` and the site doesn't work over https. Since version 154, Chrome opens such a public site only after a click on a warning, and WRL doesn't click it. | No |
 | The site did not respond, possibly because it blocks automated visits or this region | The site sent nothing back at all. | No |
 | Page did not finish loading within 20 seconds | The page didn't load in time. | Yes |
 | The site's address could not be found (DNS) | The domain doesn't resolve. | Yes |
@@ -317,6 +332,27 @@ A failed capture has an `error` that says why, in the API status response, the c
 After repeated attempts the message ends with "WRL tried 4 times." Failed captures don't count against your monthly quota.
 
 A page that times out after its HTML has loaded doesn't fail, and neither does a page that makes more than 2000 requests. WRL captures it as it stands and marks it `"renderQuality": "partial"`; it is signed, timestamped and counted like any other capture. A page that answers with an error status and has content (a 404 page, a block page) doesn't fail either: the capture shows that answer and `render.httpStatus` has the status (see [Captures of an error answer](/verification/#captures-of-an-error-answer)). See [Partial captures](/verification/#partial-captures).
+
+## Sites that refuse WRL or ask for a login
+
+WRL opens a page as a visitor who isn't signed in, with a browser in a Cloudflare data center. Some sites refuse that browser, and many social networks show such a visitor a login instead of the page. This is what captures showed in December 2026:
+
+| Site | What a capture shows |
+|---|---|
+| Telegram, public channels | The posts, at `https://t.me/s/channel` for a channel and `https://t.me/s/channel/123` for one post. The address the app copies, `https://t.me/channel/123`, shows only a card of the channel. |
+| Reddit | Subreddits on `www.reddit.com`, with their posts. `old.reddit.com` shows a login page. |
+| Bluesky | Profiles, with their posts. |
+| YouTube, LinkedIn, Threads | Part of the page, with a sign-in notice or dialog over the rest. |
+| Instagram | The login page. |
+| Facebook | A login dialog and no posts. |
+| TikTok | A login dialog over a video. A profile has no list of videos. |
+| X (`x.com`, `twitter.com`) | Nothing. X answers HTTP 403 and the capture fails. |
+
+X refuses every request with the `Signature-Agent` header, which Cloudflare's browser sends to say that it is automated. WRL can't take that header out and doesn't hide what it is, so another attempt ends the same way.
+
+The dashboard says so when you type an address of X or of a single Telegram post. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
+
+WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. Open the screenshot before you rely on a capture.
 
 ## Custom Quotas (Operators)
 
