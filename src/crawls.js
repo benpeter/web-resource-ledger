@@ -16,6 +16,7 @@
  */
 
 import { computePeriod, failCapture, getTenantConfig } from './db.js';
+import { reportFailedCapture } from './capture-failure.js';
 import { quotaRoom, limitReachedEmailData } from './quotas.js';
 import { getEffectiveLimit } from './rate-limits.js';
 import { dispatchNotification } from './email-dispatch.js';
@@ -428,7 +429,10 @@ async function sendMessages(env, ctx, messages) {
         event: 'crawl.enqueue_fail', messageCount: chunk.length, errorMessage: String(err?.message ?? '').slice(0, 128),
       }) ?? Promise.resolve());
       // Without a message nothing would end these captures for a day
-      for (const { body } of chunk) await failCapture(env.DB, body.captureId, 'Queue dispatch failed', true);
+      for (const { body } of chunk) {
+        await failCapture(env.DB, body.captureId, 'Queue dispatch failed', true);
+        ctx.waitUntil(reportFailedCapture(env, body.captureId));
+      }
     }
   }
 }

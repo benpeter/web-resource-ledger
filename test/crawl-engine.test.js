@@ -14,7 +14,7 @@ import { createCrawl, advanceCrawls, choosePages } from '../src/crawls.js';
 import { quotaRoom, checkQuota, FREE_CAPTURE_LIMIT } from '../src/quotas.js';
 import { computePeriod, deleteSchedule, updateSchedule } from '../src/db.js';
 import {
-  seedApiKey, seedCapture, seedSchedule, seedUsageCounter, cleanDb, TEST_TENANT_KEY, TEST_SCHEDULE_ID,
+  seedApiKey, seedCapture, seedSchedule, seedUsageCounter, seedWebhook, cleanDb, TEST_TENANT_KEY, TEST_SCHEDULE_ID,
 } from './fixtures.js';
 
 const OTHER_KEY = 'wrl_live_' + 'b'.repeat(43);
@@ -459,9 +459,15 @@ describe('when things go wrong', () => {
   });
 
   it('fails the captures the queue did not take', async () => {
-    testEnv = makeEnv({ CAPTURE_QUEUE: { async sendBatch() { throw new Error('queue is down'); } } });
+    const hooks = [];
+    testEnv = makeEnv({
+      CAPTURE_QUEUE: { async sendBatch() { throw new Error('queue is down'); } },
+      WEBHOOK_QUEUE: { async send(body) { hooks.push(body); }, async sendBatch(messages) { hooks.push(...messages); } },
+    });
+    await seedWebhook(env.DB, 'whk_' + 'a'.repeat(32), { tenantId: 'default' });
     await seedDue(TEST_SCHEDULE_ID, { urls: urlsOn('example.com', 2), cron: '0 * * * *' });
     await tick(0);
+    expect(hooks.length).toBe(2);
     expect((await captures()).map((c) => [c.status, c.error])).toEqual([['failed', 'Queue dispatch failed'], ['failed', 'Queue dispatch failed']]);
     await tick(1);
     expect(await crawls()).toMatchObject([{ status: 'complete' }]);
