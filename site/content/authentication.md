@@ -85,6 +85,9 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `PATCH /v1/cases/{caseId}/captures/{captureId}` | `capture` |
 | `DELETE /v1/cases/{caseId}/captures/{captureId}` | `capture` |
 | `POST /v1/cases/{caseId}/report` | `capture` |
+| `PUT /v1/cases/{caseId}/share` | `capture` |
+| `DELETE /v1/cases/{caseId}/share` | `capture` |
+| `GET /v1/shared-cases/{token}` | None (the address is the key) |
 | `POST /v1/records` | `capture` |
 | `GET /v1/records` | `read` |
 | `GET /v1/records/{id}` | `read` |

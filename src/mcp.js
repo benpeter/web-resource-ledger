@@ -25,6 +25,7 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { z } from 'zod';
 import { verifyApiKey, hasScope } from './auth.js';
 import { validateUrl } from './url-validation.js';
+import { siteNote } from './site-note.js';
 import { parseHost, parsePagesQuery, publicPage, siteRequest, pageHistory, siteChanges } from './sites.js';
 import { hostOf } from './host.js';
 import {
@@ -437,6 +438,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
       // URL sanitization: strip fragment, truncate to 200 chars
       const displayUrl = result.url.replace(/#.*$/, '').slice(0, 200);
+      const knownOutcome = siteNote(result.url);
 
       return {
         content: [{
@@ -444,6 +446,7 @@ function createMcpServer(env, ctx, auth, origin) {
           text: [
             `Capture submitted for: ${displayUrl}`,
             `Capture ID: ${captureId}`,
+            ...(knownOutcome ? [`Note: ${knownOutcome}`] : []),
             ...(caseId ? [`Case: ${caseId}`] : []),
             '',
             'Use get_capture to check status. Captures typically complete in 20-60 seconds.',
@@ -647,6 +650,7 @@ function createMcpServer(env, ctx, auth, origin) {
         if (r.status === 'complete') {
           lines.push(`  Completed: ${r.completedAt}`);
           lines.push(`  Render quality: ${r.renderQuality ?? 'full'}`);
+          if (r.render?.httpStatus) lines.push(`  HTTP status: ${r.render.httpStatus}`);
         } else if (r.status === 'failed') {
           lines.push(`  Failed: ${r.failedAt}`);
           lines.push(`  Error: ${r.error}`);

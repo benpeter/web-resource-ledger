@@ -84,7 +84,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.size_limit` | First response past 50 MB; later requests are blocked and the capture ends as partial (subresourceCount, totalBytes). Before phase 0202 the capture failed and logged `render.default.limit_exceeded` |
 | 3 | `render.default.html_limit` | The rendered HTML is longer than 15 million characters; the capture fails before the HTML is read (htmlChars) |
 | 3 | `render.default.settle_complete` | Network settlement finished (settleMs, settleReason, pendingAtCap) |
-| 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus) |
+| 3 | `render.default.nav_refused` | The navigation ended at Chromium's error page and WRL can say why: an empty answer of 400 or higher, or a site without https (navigationMs, httpStatus, networkError) |
+| 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |
 | 3 | `render.default.screenshot_capped` | Page taller than 8000 px; the screenshot covers the top 8000 px (originalHeight, cappedHeight). Logged after the screenshot succeeds. Called `viewport_capped` before phase 0117 |
 | 3 | `render.default.screenshot_before` | Pre-consent screenshot taken (screenshotMs, screenshotBytes) |
@@ -291,6 +292,8 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 | 3 | `case.captures_added` | Captures the account has were added (`count`; `byTime` when they were chosen by time span) |
 | 3 | `case.note_saved` | Note of a capture written (`captureId`) |
 | 3 | `case.capture_removed` | Capture taken out of a case (`captureId`) |
+| 3 | `case.shared` | Link turned on, or the choice about the notes changed (`notes`, `captures`) |
+| 3 | `case.share_ended` | Link turned off |
 | 3 | `case.report_made` | Report made (`captured`, `notCaptured`, `withheld`, `notes` true when the owner's words are in it, `bytes`, `durationMs`) |
 | 4 | `case.report_fail` | No report, the user can try again: `step` is `browser` (none free) or `timestamp` (the authority did not answer) |
 | 5 | `case.report_fail` | No report, someone has to look: `step` is `pdf` (the browser failed to print) or `signing` (no signing key) |

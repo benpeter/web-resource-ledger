@@ -11,8 +11,9 @@
  */
 
 const REFUSED_STATUS = new Set([401, 403, 429, 503]);
+const ANSWERED = /^The site (?:answered HTTP |refused WRL's browser \(HTTP )(\d{3})/;
 const NO_ANSWER = /^The site (did not respond|refused the connection)|^The site's address could not be found|^Could not resolve hostname/;
-const BOT_CHECK = / bot check instead of the page/;
+const BOT_CHECK = / (bot check|block page) instead of the page/;
 const SLOW_DOWN_SECONDS = 10 * 60;
 const MAX_SLOW_DOWN_SECONDS = 60 * 60;
 
@@ -23,7 +24,7 @@ const MAX_SLOW_DOWN_SECONDS = 60 * 60;
  * @returns {number|null}
  */
 export function answeredStatus({ httpStatus, error }) {
-  return httpStatus ?? (Number(/^The site answered HTTP (\d{3})/.exec(error ?? '')?.[1]) || null);
+  return httpStatus ?? (Number(ANSWERED.exec(error ?? '')?.[1]) || null);
 }
 
 /**

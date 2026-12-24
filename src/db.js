@@ -416,6 +416,8 @@ function rowToCase(row) {
     counts: {
       captures: row.captures, complete: row.complete, pending: row.pending, failed: row.failed, quarantined: row.quarantined,
     },
+    // The token opens the case to anyone. It goes to the owner only, and never into a log.
+    share: row.share_token ? { token: row.share_token, notes: row.share_notes === 1, sharedAt: row.shared_at } : null,
   };
 }
 
@@ -540,6 +542,48 @@ export async function updateCase(db, tenantId, caseId, { name, description }) {
     'UPDATE cases SET name = COALESCE(?, name), description = COALESCE(?, description), updated_at = ? WHERE id = ? AND tenant_id = ?',
   ).bind(name ?? null, description ?? null, new Date().toISOString(), caseId, tenantId).run();
   return meta.changes > 0;
+}
+
+/**
+ * Turn on the link of a case. A case that has one keeps it, and only the choice
+ * about the notes changes.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} caseId
+ * @param {{ token: string, notes: boolean }} share  The token for a case without a link
+ * @returns {Promise<boolean>} false when the tenant has no such case
+ */
+export async function shareCase(db, tenantId, caseId, { token, notes }) {
+  const { meta } = await db.prepare(
+    `UPDATE cases SET share_token = COALESCE(share_token, ?), shared_at = COALESCE(shared_at, ?), share_notes = ?
+     WHERE id = ? AND tenant_id = ?`,
+  ).bind(token, new Date().toISOString(), notes ? 1 : 0, caseId, tenantId).run();
+  return meta.changes > 0;
+}
+
+/**
+ * Turn off the link of a case. Its token is gone and works never again.
+ *
+ * @returns {Promise<boolean>} false when the tenant has no such case
+ */
+export async function unshareCase(db, tenantId, caseId) {
+  const { meta } = await db.prepare(
+    'UPDATE cases SET share_token = NULL, shared_at = NULL, share_notes = 0 WHERE id = ? AND tenant_id = ?',
+  ).bind(caseId, tenantId).run();
+  return meta.changes > 0;
+}
+
+/**
+ * The case a link opens.
+ *
+ * @param {D1Database} db
+ * @param {string} token
+ * @returns {Promise<{ caseId: string, tenantId: string } | null>}
+ */
+export async function findSharedCase(db, token) {
+  const row = await db.prepare('SELECT id, tenant_id FROM cases WHERE share_token = ?').bind(token).first();
+  return row ? { caseId: row.id, tenantId: row.tenant_id } : null;
 }
 
 /**

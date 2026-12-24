@@ -947,10 +947,12 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     ...(located.error ? { locationError: located.error } : {}),
   });
 
+  const userAgent = browserUserAgent(browser.version());
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: DEVICE_SCALE_FACTOR,
     serviceWorkers: 'block',
+    ...(userAgent ? { userAgent } : {}),
   });
 
   let timedOut = false;
@@ -975,6 +977,9 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // The main frame's last navigation response: page.goto returns none for a
     // PDF Chromium opens in its viewer, but this listener still sees it
     let mainResponse = null;
+    // Why the main frame's last navigation failed, if it did: Chromium's error
+    // page says less than this
+    let navigationError = null;
     let page = null;
     // Addresses on other hosts the page went to or wants to go to, each
     // checked once
@@ -1065,7 +1070,15 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const openRequests = new Set();
     page.on('request', (req) => openRequests.add(req));
     page.on('requestfinished', (req) => openRequests.delete(req));
-    page.on('requestfailed', (req) => openRequests.delete(req));
+    page.on('requestfailed', (req) => {
+      openRequests.delete(req);
+      if (!req.isNavigationRequest()) return;
+      try {
+        if (req.frame() === page.mainFrame()) navigationError = req.failure()?.errorText ?? null;
+      } catch (err) {
+        // frame() throws for detached frames during lifecycle transitions
+      }
+    });
 
     // Response monitoring for total page size
     page.on('response', (resp) => {
@@ -1082,6 +1095,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
           if (resp.frame() === page.mainFrame()) {
             httpStatus = resp.status();
             mainResponse = resp;
+            navigationError = null;
           }
         } catch (err) {
           // frame() throws for detached frames during lifecycle transitions
@@ -1093,10 +1107,20 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // A page whose HTML is there when the timeout hits goes on through the same
     // steps as a loaded page and ends as a partial capture.
     let navResponse = null;
+    const errorPageReason = (errorText) => browserErrorReason({
+      url, errorText, httpStatus, blockedByWrl: sizeLimitReached || subresourceLimitReached,
+    });
     try {
       navResponse = await page.goto(url, { timeout: NAV_TIMEOUT_MS, waitUntil: 'load' });
       logLine(3, { event: 'render.default.nav_success', url, captureId, navigationMs: Date.now() - tContext, httpStatus, subresourceCount, totalBytes });
     } catch (navError) {
+      // An older Chromium says only that its error page interrupted the navigation
+      const networkError = navError.message.match(/net::ERR_\w+/)?.[0];
+      const refusal = networkError || navError.message.includes('chrome-error://') ? errorPageReason(networkError ?? navigationError) : null;
+      if (refusal) {
+        logLine(3, { event: 'render.default.nav_refused', url, captureId, navigationMs: Date.now() - tContext, httpStatus, networkError: networkError ?? null });
+        throw new Error(refusal);
+      }
       if (navError.name !== 'TimeoutError') throw navError;
       // Check if DOM has at least loaded before attempting partial capture
       readyState = await readReadyState(page);
@@ -1179,25 +1203,27 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // Validate rendered page is actual content (not Chromium error / blank)
     const renderCheck = await detectRenderFailure(page);
     if (renderCheck.failed) {
-      logLine(3, { event: 'render.default.render_check_fail', url, captureId, reason: renderCheck.reason, httpStatus });
+      logLine(3, { event: 'render.default.render_check_fail', url, captureId, reason: renderCheck.reason, httpStatus, navigationError });
       // A bot check whose captcha is an iframe looks blank to the check above
       // (DataDome on nytimes.com and etsy.com): name it instead.
       if (renderCheck.reason === 'blank-page') {
         const blankBotCheck = classifyBotCheck(await readBotCheckSignals(page));
         if (blankBotCheck.detected) {
           logLine(4, { event: 'render.default.bot_check', url, captureId, vendor: blankBotCheck.vendor, signals: blankBotCheck.signals, httpStatus });
-          throw new Error(`Bot check: ${BOT_CHECK_VENDOR_NAMES[blankBotCheck.vendor]} challenge (${blankBotCheck.signals.join(', ')})`);
+          throw new Error(botCheckReason(blankBotCheck));
         }
       }
-      const answeredError = renderCheck.reason === 'blank-page' && httpStatus >= 400;
-      throw new Error(`Captured page is not target content (${renderCheck.reason}${answeredError ? `, http ${httpStatus}` : ''})`);
+      if (renderCheck.reason !== 'blank-page') throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
+      const answeredError = httpStatus >= 400;
+      throw new Error(`Captured page is not target content (blank-page${answeredError ? `, http ${httpStatus}` : ''})`);
     }
 
     // A bot check (Cloudflare challenge) instead of the page: give a JavaScript
     // challenge one chance to finish by itself, as it would for any visitor, and
-    // fail the capture if it is still there. Never interact with the check.
+    // fail the capture if it is still there. Never interact with the check. A
+    // block page is Cloudflare's last word, so there is nothing to wait for.
     let botCheck = classifyBotCheck(await readBotCheckSignals(page));
-    if (botCheck.detected) {
+    if (botCheck.detected && !botCheck.blocked) {
       logLine(3, { event: 'render.default.bot_check_wait', url, captureId, vendor: botCheck.vendor, signals: botCheck.signals });
       await page.waitForFunction(
         () => !/^just a moment/i.test(document.title) && !/attention required/i.test(document.title),
@@ -1208,8 +1234,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       botCheck = classifyBotCheck(await readBotCheckSignals(page));
     }
     if (botCheck.detected) {
-      logLine(4, { event: 'render.default.bot_check', url, captureId, vendor: botCheck.vendor, signals: botCheck.signals });
-      throw new Error(`Bot check: ${BOT_CHECK_VENDOR_NAMES[botCheck.vendor]} challenge (${botCheck.signals.join(', ')})`);
+      logLine(4, { event: 'render.default.bot_check', url, captureId, vendor: botCheck.vendor, signals: botCheck.signals, httpStatus });
+      throw new Error(botCheckReason(botCheck));
     }
 
     // Trigger lazy-loaded images by scrolling the viewport
@@ -1361,7 +1387,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const finalUrl = finalAddress(url, pageUrl);
     // The page went on to an address that didn't answer, after the check for
     // Chromium's error page above
-    if (pageUrl.startsWith('chrome-error:')) throw new Error('Captured page is not target content (chromium-error-page)');
+    if (pageUrl.startsWith('chrome-error:')) throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
     // What still covered the window and what says the page is paywalled, as
     // the screenshot shows it (backlog #51). Noted only, nothing is closed.
     let pageCover = null;
@@ -1627,6 +1653,43 @@ export async function detectRenderFailure(page) {
   }), PAGE_CHECK_MAX_MS, 'The page stopped answering while it was checked');
 }
 
+const ERROR_PAGE = 'Captured page is not target content (chromium-error-page)';
+
+/**
+ * Why a page ended at Chromium's own error page, when WRL can tell, as the
+ * internal error that categorizeError() has words for. Chromium shows that page
+ * for an answer of 400 or higher with nothing in it (x.com: 403), and since
+ * version 154 it refuses a public site that has no https.
+ *
+ * @param {{ url: string, errorText?: string|null, httpStatus: number|null, blockedByWrl: boolean }} state
+ *   errorText is the network error of the main frame's last navigation;
+ *   blockedByWrl says that WRL itself refused requests, with the same error
+ * @returns {string|null}
+ */
+export function browserErrorReason({ url, errorText, httpStatus, blockedByWrl }) {
+  if (/ERR_BLOCKED_BY_CLIENT/.test(errorText ?? '') && !blockedByWrl && /^http:/i.test(url)) {
+    return 'Site without https, refused by the browser';
+  }
+  // With any other network error the status is that of an earlier page
+  const answered = httpStatus >= 400 && (!errorText || errorText.includes('ERR_HTTP_RESPONSE_CODE_FAILURE'));
+  return answered ? `Captured page is not target content (chromium-error-page, http ${httpStatus})` : null;
+}
+
+/**
+ * The User-Agent for a capture, with the version of the browser that runs.
+ * The browser library has a fixed one from 2023 (Chrome/119), next to client
+ * hints that name the browser's own version. The platform is the library's:
+ * the client hints take theirs from this text, so the two agree.
+ *
+ * @param {string} version  browser.version(), e.g. 159.0.8154.112
+ * @returns {string|undefined}  undefined leaves the library's own
+ */
+export function browserUserAgent(version) {
+  const major = String(version ?? '').match(/(\d+)(?:\.\d+){3}$/)?.[1];
+  if (!major) return undefined;
+  return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
 /**
  * Whether the page itself may navigate from the target URL to another URL
  * (live test on staging, 2026-11-29). The same origin may, and so may an
@@ -1706,7 +1769,7 @@ export function frozenAfterRequest({ frozen, isMainFrameNavigation }) {
  * Reads the page features classifyBotCheck looks at.
  *
  * @param {import('@cloudflare/playwright').Page} page
- * @returns {Promise<{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasDataDomeConfig: boolean, hasDataDomeCaptcha: boolean }>}
+ * @returns {Promise<{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasErrorDetails: boolean, hasDataDomeConfig: boolean, hasDataDomeCaptcha: boolean }>}
  * @throws {Error} When the page does not answer within PAGE_CHECK_MAX_MS
  */
 export async function readBotCheckSignals(page) {
@@ -1719,6 +1782,8 @@ export async function readBotCheckSignals(page) {
     hasChallengeMarkup: Boolean(document.querySelector(
       '#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running',
     )),
+    // "Sorry, you have been blocked", and every other error page of Cloudflare
+    hasErrorDetails: Boolean(document.querySelector('#cf-error-details')),
     // DataDome's block page: `var dd={'rt':'c','cid':...}` and a script from
     // ct.captcha-delivery.com that puts the captcha in an iframe.
     hasDataDomeConfig: typeof window.dd === 'object' && window.dd !== null && 'cid' in window.dd,
@@ -1735,19 +1800,31 @@ export async function readBotCheckSignals(page) {
  * 0121). DataDome was added in phase 0199 (backlog #100): nytimes.com and
  * etsy.com answer WRL's browser with its captcha page.
  *
- * @param {{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasDataDomeConfig?: boolean, hasDataDomeCaptcha?: boolean }} s
- * @returns {{ detected: boolean, vendor: 'cloudflare' | 'datadome', signals: string[] }}
+ * Cloudflare's block page ("Sorry, you have been blocked", phase 0306) counts
+ * too, by its title and its error details. Its other error pages have the
+ * details but not the title, and are captured like any other error answer.
+ *
+ * @param {{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasErrorDetails?: boolean, hasDataDomeConfig?: boolean, hasDataDomeCaptcha?: boolean }} s
+ * @returns {{ detected: boolean, blocked: boolean, vendor: 'cloudflare' | 'datadome', signals: string[] }}
+ *   blocked is true for the block page, which no waiting clears
  */
 export function classifyBotCheck(s) {
   if (s.hasDataDomeConfig && s.hasDataDomeCaptcha) {
-    return { detected: true, vendor: 'datadome', signals: ['datadome-config', 'captcha-delivery'] };
+    return { detected: true, blocked: false, vendor: 'datadome', signals: ['datadome-config', 'captcha-delivery'] };
   }
   const signals = [];
   if (/^just a moment\.{3}$/i.test(s.title) || /^attention required! \| cloudflare$/i.test(s.title)) signals.push('title');
   if (s.hasChallengeOptions) signals.push('cf_chl_opt');
   if (s.hasChallengeScript) signals.push('challenge-platform');
   if (s.hasChallengeMarkup) signals.push('challenge-markup');
-  return { detected: signals.length >= 2, vendor: 'cloudflare', signals };
+  if (signals.length < 2 && signals[0] === 'title' && s.hasErrorDetails) {
+    return { detected: true, blocked: true, vendor: 'cloudflare', signals: ['title', 'error-details'] };
+  }
+  return { detected: signals.length >= 2, blocked: false, vendor: 'cloudflare', signals };
+}
+
+function botCheckReason({ vendor, blocked, signals }) {
+  return `Bot check: ${BOT_CHECK_VENDOR_NAMES[vendor]} ${blocked ? 'block page' : 'challenge'} (${signals.join(', ')})`;
 }
 
 // The scroll that loads lazy content: one viewport height per step, a short
@@ -1973,8 +2050,9 @@ export function categorizeError(error) {
 
   if (msg.startsWith('Bot check')) {
     const vendor = msg.startsWith('Bot check: DataDome') ? 'DataDome' : 'Cloudflare';
+    const kind = msg.includes('block page') ? 'block page' : 'bot check';
     return {
-      message: `The site showed a ${vendor} bot check instead of the page, so WRL did not capture it. Failed captures are not counted or billed.`,
+      message: `The site showed a ${vendor} ${kind} instead of the page, so WRL did not capture it. Failed captures are not counted or billed.`,
       retryable: false,
     };
   }
@@ -2008,6 +2086,9 @@ export function categorizeError(error) {
   ) {
     return { message: 'The browser could not take a screenshot of this page', retryable: true };
   }
+  if (msg.startsWith('Site without https')) {
+    return { message: 'This site has no working https, and the browser WRL uses refuses such sites', retryable: false };
+  }
   if (msg.includes('net::ERR_NAME_NOT_RESOLVED')) {
     return { message: "The site's address could not be found (DNS)", retryable: true };
   }
@@ -2025,6 +2106,15 @@ export function categorizeError(error) {
     const answeredError = msg.match(/\(blank-page, http (\d{3})\)/);
     if (answeredError) {
       return { message: `The site answered HTTP ${answeredError[1]} and the page showed nothing (blank page)`, retryable: false };
+    }
+    // The same answer with nothing at all in it: Chromium shows its own page
+    const emptyAnswer = msg.match(/\(chromium-error-page, http (\d{3})\)/);
+    if (emptyAnswer) {
+      const status = Number(emptyAnswer[1]);
+      if ([401, 403, 451].includes(status)) {
+        return { message: `The site refused WRL's browser (HTTP ${status})`, retryable: false };
+      }
+      return { message: `The site answered HTTP ${status} with an empty page`, retryable: status === 429 || status >= 500 };
     }
     return { message: 'The browser showed an error page instead of the site', retryable: false };
   }

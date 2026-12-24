@@ -411,9 +411,11 @@ Hashes of files the account has, signed and timestamped (`src/records.js`). WRL 
 
 Special-case routes handled before the regex router: `POST /mcp`, `OPTIONS /mcp`, `OPTIONS /v1/captures`.
 
-`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
+`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}`, `/v1/shared-cases/{token}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
 
 `GET /v1/verify/{id}` serves the HTML page when `wantsHtml()` (`src/cache.js`) says so: the request accepts `text/html`, or it accepts anything and its user agent is a link-preview client (`LINK_PREVIEW_AGENTS`: Slack, X, Facebook, LinkedIn, Discord, WhatsApp, Telegram, Teams, Mastodon, Bluesky). The same function picks the cache key's `_fmt`, so a cached JSON answer never goes to a preview client. The page's Open Graph tags (`previewCardTags` in `src/verify-page.js`) name the captured URL and time and use the landing site's card image.
+
+`GET /v1/shared-cases/{token}` (`src/shared-case.js`) uses `wantsHtml()` too, but its page is made on the server and has no script. It is never cached. The token in the path is the only key to the case and is stored as it is, because the owner copies the link again later. Nothing may log the token or the path. The link points to the verify host: there is no session cookie there, so a recipient who is signed in to WRL still gets the bundles of an account that isn't theirs.
 
 For request/response schemas, see `openapi.yaml`.
 
@@ -482,6 +484,9 @@ For request/response schemas, see `openapi.yaml`.
 | PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
+| PUT | `/v1/cases/{caseId}/share` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}/share` | dual | — | public-api |
+| GET | `/v1/shared-cases/{shareToken}` | none | verify | public-api |
 | POST | `/v1/records` | dual | capture | public-api |
 | GET | `/v1/records` | dual | — | public-api |
 | GET | `/v1/records/{recordId}` | dual | — | public-api |
