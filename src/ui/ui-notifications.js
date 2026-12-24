@@ -38,7 +38,8 @@ function notificationLabel(key) {
     weekly_digest: 'Weekly digest',
     site_check_problems: 'Site check problems',
     site_ownership: 'Site ownership',
-    site_first_run: 'First run of a site'
+    site_first_run: 'First run of a site',
+    page_changes: 'Page changes'
   };
   return labels[key] || key;
 }
@@ -57,7 +58,8 @@ function notificationDescription(key) {
     weekly_digest: 'Weekly summary of your captures, in weeks with captures',
     site_check_problems: 'When a site check left pages out or could not read the sitemap three times in a row; at most once a month per site',
     site_ownership: 'When a 30-day ownership check does not find your token, and when a verification ends',
-    site_first_run: 'When the first run of a site you added is done: how many pages were captured and how many failed'
+    site_first_run: 'When the first run of a site you added is done: how many pages were captured and how many failed',
+    page_changes: 'When a page you watch changed. Only for the schedules, sites and pages where you turned it on.'
   };
   return descriptions[key] || '';
 }
@@ -76,7 +78,8 @@ function defaultPreferences() {
     weekly_digest: true,
     site_check_problems: true,
     site_ownership: true,
-    site_first_run: true
+    site_first_run: true,
+    page_changes: true
   };
 }
 
@@ -205,13 +208,15 @@ function buildNotificationsContent(data) {
     'limit_reached',
     'payment_failure',
     'site_check_problems',
-    'site_ownership'
+    'site_ownership',
+    'page_changes'
   ], prefs));
   view.appendChild(buildToggleSection('Summaries', [
     'invoice_generated',
     'weekly_digest',
     'site_first_run'
   ], prefs));
+  view.appendChild(changes_listSection());
 }
 
 // ---------------------------------------------------------------------------

@@ -445,6 +445,142 @@ input, select, textarea {
   font-size: var(--text-sm);
 }
 
+/* Change notifications: the choice in forms, the panel of a page, the list (phase 0311) */
+.changes-fields {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.changes-fields > legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-muted);
+}
+
+.schedule-edit-form .changes-fields {
+  grid-column: 1 / -1;
+}
+
+.changes-choice,
+.changes-rule {
+  display: block;
+  padding: var(--space-1) 0;
+}
+
+.changes-choice input {
+  margin-right: var(--space-2);
+}
+
+.changes-rule .input {
+  display: inline-block;
+  width: 6rem;
+  margin: 0 var(--space-1);
+}
+
+.changes-rules {
+  margin-top: var(--space-2);
+}
+
+.changes-rules summary {
+  cursor: pointer;
+}
+
+.changes-rules textarea.input {
+  width: 100%;
+  max-width: 40rem;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.changes-hint,
+.changes-blocked {
+  margin: var(--space-1) 0;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.changes-hint:empty,
+.changes-blocked:empty {
+  margin: 0;
+}
+
+.changes-blocked {
+  color: var(--color-warning-text);
+}
+
+.changes-panel {
+  margin: var(--space-3) 0;
+}
+
+.changes-panel .changes-state {
+  margin-bottom: var(--space-2);
+}
+
+.changes-form {
+  margin: var(--space-3) 0;
+}
+
+.changes-form .btn[type="submit"] {
+  margin: var(--space-3) var(--space-2) 0 0;
+}
+
+.schedule-change-emails {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.changes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+
+.changes-list li {
+  display: grid;
+  grid-template-columns: 6rem 1fr 8rem auto;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.changes-list__scope,
+.changes-list__email {
+  color: var(--color-text-muted);
+}
+
+.changes-list__name {
+  overflow-wrap: anywhere;
+}
+
+.changes-list a,
+.changes-blocked a {
+  color: var(--color-accent-hover);
+}
+
+@media (max-width: 640px) {
+  .changes-list li {
+    grid-template-columns: 1fr auto;
+  }
+  .changes-list__name {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .changes-list__scope {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .changes-list__email,
+  .changes-list a {
+    justify-self: end;
+  }
+}
+
 /* Bulk capture: pasted list or sitemap (phase 0130) */
 .bulk-capture {
   margin-top: var(--space-4);

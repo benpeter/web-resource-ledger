@@ -80,7 +80,8 @@ describe('GET /v1/sites/{host}/history', () => {
     await createSchedule(env.DB, sch, 'default', URL_, 'Pricing', '0 6 * * *', '2026-12-01T06:00:00.000Z');
     await env.DB.prepare('UPDATE captures SET schedule_id = ? WHERE id = ?').bind(sch, id(4)).run();
     const body = await (await history({ url: URL_ })).json();
-    expect(body.versions[1].captures[0].source).toBe('schedule');
+    expect(body.versions[1].captures[0]).toMatchObject({ source: 'schedule', scheduleId: sch });
+    expect(body.versions[0].captures[0]).toMatchObject({ source: 'request', scheduleId: null });
   });
 
   it('lists captures that are not complete as attempts, in no version', async () => {

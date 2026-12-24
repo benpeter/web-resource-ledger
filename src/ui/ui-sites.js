@@ -852,6 +852,12 @@ function renderSite(host) {
   settingsLink.href = '#/sites/' + encodeURIComponent(host) + '/settings';
   settingsLink.textContent = 'Settings';
   actions.appendChild(settingsLink);
+  var changesLink = document.createElement('a');
+  changesLink.id = 'site-changes-link';
+  changesLink.className = 'btn btn--ghost btn--sm';
+  changesLink.href = '#/sites/' + encodeURIComponent(host) + '/settings?section=changes';
+  changesLink.textContent = 'Email me when a page changes';
+  actions.appendChild(changesLink);
   var pagesCsvBtn = document.createElement('button');
   pagesCsvBtn.id = 'site-pages-csv';
   pagesCsvBtn.type = 'button';
@@ -1828,6 +1834,9 @@ function sites_buildSettings(host, settings, ownership) {
   ownSection.appendChild(ownBox);
   sites_renderOwnership(host, ownBox, ownership);
 
+  // --- Change notifications (phase 0311) ---
+  changes_mountSite(sites_section(body, 'Change notifications'), host);
+
   // --- Stop ---
   if (settings) {
     var stop = sites_section(body, 'Stop keeping this site current');
@@ -2373,6 +2382,8 @@ function mountPageHistory(host, url) {
     body.removeAttribute('aria-busy');
     if (!r.res.ok || !r.data) {
       sites_message(body, sites_problem(r.res, r.data, 'Could not load the history'));
+      // A page can have a change notification without captures: they expired, or none was made yet
+      if (r.res.status === 404) body.appendChild(changes_panel({ url: url, host: host, scheduleId: null, restless: false }));
       return;
     }
     sites_buildHistory(host, url, r.data, body);
@@ -2418,6 +2429,16 @@ function sites_captureRow(c) {
   return li;
 }
 
+// The schedule of the newest scheduled capture, null without one
+function sites_lastScheduleId(h) {
+  for (var i = 0; i < h.versions.length; i++) {
+    for (var j = 0; j < h.versions[i].captures.length; j++) {
+      if (h.versions[i].captures[j].scheduleId) return h.versions[i].captures[j].scheduleId;
+    }
+  }
+  return null;
+}
+
 function sites_buildHistory(host, url, h, body) {
   var summary = document.createElement('p');
   summary.className = 'sites-summary';
@@ -2451,6 +2472,7 @@ function sites_buildHistory(host, url, h, body) {
   actions.appendChild(sites_captureButton(url, sites_historyButtonLabel(h), historyStatus));
   actions.appendChild(historyStatus);
   body.appendChild(actions);
+  body.appendChild(changes_panel({ url: url, host: host, scheduleId: sites_lastScheduleId(h), restless: changes_restless(h.versions) }));
 
   // The date question
   var form = document.createElement('form');

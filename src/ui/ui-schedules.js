@@ -240,11 +240,12 @@ function schedules_lastRunText(schedule) {
     (run.changed > 0 ? ' ' + schedules_number(run.changed) + ' changed.' : '');
 }
 
-// Link that opens this view with the create form's URL filled in: the schedule
-// nudge on capture pages and in the captures list. Null for non-http(s) URLs.
+// Link that opens this view with the create form's URL filled in and the daily
+// email about changes selected: the schedule nudge on capture pages and in the
+// captures list. Null for non-http(s) URLs.
 function scheduleNudgeHref(url) {
   if (!/^https?:/i.test(url || '')) return null;
-  return '#/schedules?url=' + encodeURIComponent(url);
+  return '#/schedules?url=' + encodeURIComponent(url) + '&notify=daily';
 }
 
 // The URL to fill in from a schedules query ('?url=...'), or '' when there is
@@ -259,6 +260,12 @@ function schedulePrefillUrl(query) {
     return ''; // broken percent-encoding: leave the field empty
   }
   return /^https?:/i.test(url) ? url : '';
+}
+
+// The choice of emails about changes in a schedules query ('?notify=daily').
+function schedulePrefillEmail(query) {
+  var m = /[?&]notify=(daily|immediate)(&|$)/.exec(query || '');
+  return m ? m[1] : 'off';
 }
 
 // Next run column, in UTC like the cron expression. A paused schedule has no next run: resuming picks a new
@@ -317,7 +324,8 @@ function scheduleUrlFields(lines) {
 // The PATCH body for an edit: only fields whose trimmed value differs from the
 // schedule. An empty name is left out, since the API needs 1-128 characters.
 // values.url holds the URL field's text, one URL per line (backlog #59);
-// values.qualifiedTimestamp is true, false or null for the account setting.
+// values.qualifiedTimestamp is true, false or null for the account setting;
+// values.changeNotifications is the body of changes_body().
 function scheduleUpdateBody(schedule, values) {
   var body = {};
   var name = (values.name || '').trim();
@@ -333,6 +341,9 @@ function scheduleUpdateBody(schedule, values) {
   var currentQualified = typeof schedule.qualifiedTimestamp === 'boolean' ? schedule.qualifiedTimestamp : null;
   if (values.qualifiedTimestamp !== undefined && values.qualifiedTimestamp !== currentQualified) {
     body.qualifiedTimestamp = values.qualifiedTimestamp;
+  }
+  if (values.changeNotifications && changes_differs(schedule.changeNotifications, values.changeNotifications)) {
+    body.changeNotifications = values.changeNotifications;
   }
   return body;
 }
@@ -478,6 +489,10 @@ function renderSchedules() {
   previewEl.setAttribute('aria-live', 'polite');
   form.appendChild(previewEl);
 
+  // Emails about changes
+  var changeFields = changes_fields('schedule-changes', { email: schedulePrefillEmail(hashQuery ? '?' + hashQuery : '') });
+  form.appendChild(changeFields.el);
+
   // Name input
   var nameLabel = document.createElement('label');
   nameLabel.htmlFor = 'schedule-name';
@@ -618,6 +633,7 @@ function renderSchedules() {
   });
   form._nameInput = nameInput;
   form._qualifiedSelect = qualifiedSelect;
+  form._changeFields = changeFields;
   form._statusEl = statusEl;
   form._formErrorEl = formErrorEl;
   form._createBtn = createBtn;
@@ -675,6 +691,12 @@ function buildScheduleRow(schedule, listEl) {
   var freqCell = document.createElement('span');
   freqCell.className = 'schedule-col-freq';
   freqCell.textContent = cronToLabel(schedule.cron);
+  if (schedule.changeNotifications && schedule.changeNotifications.email !== 'off') {
+    var changeEmails = document.createElement('span');
+    changeEmails.className = 'schedule-change-emails';
+    changeEmails.textContent = 'Change emails: ' + changes_howOften(schedule.changeNotifications.email);
+    freqCell.appendChild(changeEmails);
+  }
   row.appendChild(freqCell);
 
   // Next run cell
@@ -787,6 +809,8 @@ function buildScheduleRow(schedule, listEl) {
   var cronInput = editField('Cron (UTC, at most once a minute)', schedule.cron, '0 0 * * *');
   var editQualified = qualified_select('edit-qualified-' + (schedule.id || ''), schedule.qualifiedTimestamp);
   editForm.appendChild(qualified_row(editQualified));
+  var editChanges = changes_fields('edit-changes-' + (schedule.id || ''), schedule.changeNotifications);
+  editForm.appendChild(editChanges.el);
 
   var editNextRuns = document.createElement('p');
   editNextRuns.className = 'schedule-cost';
@@ -817,7 +841,10 @@ function buildScheduleRow(schedule, listEl) {
   editForm.appendChild(editActions);
 
   function editValues() {
-    return { name: nameInput.value, url: urlInput.value, cron: cronInput.value, qualifiedTimestamp: qualified_fromValue(editQualified.value) };
+    return {
+      name: nameInput.value, url: urlInput.value, cron: cronInput.value, qualifiedTimestamp: qualified_fromValue(editQualified.value),
+      changeNotifications: editChanges.read().body,
+    };
   }
   var cost = schedules_costBox({
     lines: editCost,
@@ -828,6 +855,7 @@ function buildScheduleRow(schedule, listEl) {
     values: function() {
       var changes = scheduleUpdateBody(schedule, editValues());
       delete changes.name;
+      delete changes.changeNotifications;
       var pages = scheduleUrlLines(urlInput.value).length;
       if (Object.keys(changes).length === 0 || pages > SCHEDULE_MAX_PAGES) return null;
       var values = { scheduleId: schedule.id, cron: changes.cron || schedule.cron };
@@ -868,12 +896,18 @@ function buildScheduleRow(schedule, listEl) {
     if (opening && schedule.urls && pageCount > schedule.urls.length) loadAllUrls();
   });
   cancelEditBtn.addEventListener('click', closeEdit);
+  // For a link to the setting of this schedule, from an email or the Notifications page
+  row._openChanges = function() {
+    editBtn.click();
+    row.scrollIntoView();
+    editChanges.focus();
+  };
   editForm.addEventListener('submit', function(e) {
     e.preventDefault();
     var body = scheduleUpdateBody(schedule, editValues());
-    if (Object.keys(body).length === 0) { closeEdit(); return; }
-    editError.textContent = body.urls ? schedules_tooLongText(body.urls.length) : '';
+    editError.textContent = editChanges.read().error || (body.urls ? schedules_tooLongText(body.urls.length) : '');
     if (editError.textContent) return;
+    if (Object.keys(body).length === 0) { closeEdit(); return; }
     cost.ready().then(function(ready) {
       if (!ready) return;
       saveBtn.disabled = true;
@@ -1035,6 +1069,13 @@ function populateScheduleList(listEl, schedules) {
   }
 }
 
+// Opens the form of the schedule that the address names (?edit=sch_...)
+function schedules_openLinked(listEl) {
+  var m = /[?&]edit=(sch_[a-f0-9]{32})(&|$)/.exec(location.hash);
+  var row = m && listEl.querySelector('[data-schedule-id="' + m[1] + '"]');
+  if (row) row._openChanges();
+}
+
 // ---------------------------------------------------------------------------
 // mountSchedules() -- wire events and fetch data
 // ---------------------------------------------------------------------------
@@ -1045,6 +1086,7 @@ function mountSchedules() {
 
   var listEl = form._listEl;
   qualified_loadAccount();
+  changes_load();
 
   // Fetch existing schedules
   apiFetch('/v1/schedules').then(function(res) {
@@ -1061,6 +1103,7 @@ function mountSchedules() {
 
       populateScheduleList(listEl, _schedules);
       updateScheduleCount();
+      schedules_openLinked(listEl);
     });
   }).catch(function() {
     schedulesAnnounce('Connection failed loading schedules. Check your network.');
@@ -1149,6 +1192,14 @@ function handleCreateSchedule(form) {
     return;
   }
 
+  var changes = form._changeFields.read();
+  if (changes.error) {
+    formErrorEl.textContent = changes.error;
+    formErrorEl.style.display = '';
+    form._changeFields.focus();
+    return;
+  }
+
   // Only when the operator has set a limit
   if (_scheduleLimit !== null && _schedules.length >= _scheduleLimit) {
     formErrorEl.textContent = 'Schedule limit reached (' + _scheduleLimit + '). Delete an existing schedule first.';
@@ -1159,6 +1210,7 @@ function handleCreateSchedule(form) {
   var createBody = Object.assign(scheduleUrlFields(urlLines), { cron: cron, name: name });
   var qualified = qualified_fromValue(form._qualifiedSelect.value);
   if (qualified !== null) createBody.qualifiedTimestamp = qualified;
+  if (changes.body.email !== 'off') createBody.changeNotifications = changes.body;
 
   form._cost.ready().then(function(ready) {
     if (ready) schedules_create(form, createBody);
@@ -1206,6 +1258,7 @@ function schedules_create(form, createBody) {
         form._nameInput.value = '';
         form._freqSelect.value = SCHEDULE_DEFAULT_CRON;
         form._qualifiedSelect.value = 'account';
+        form._changeFields.set(null);
         form._customCronWrap.style.display = 'none';
         form._customCronInput.value = '';
         form._cost.load();
