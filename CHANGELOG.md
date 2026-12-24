@@ -80,6 +80,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.
+- The HTML of a capture no longer has WRL's own `data-wrl-wall` attributes on buttons that stayed on screen after a cookie wall was answered.
 - A PDF that only the browser gets, because the site turns WRL's own request away, reaches WRL in slices. It came as one long text that took many times the size of the file in memory.
 - Sections that a page draws only while they are in the window are in the screenshot. WRL makes the window as high as the page, up to 8,000 px, before it takes the screenshot. On aljazeera.net everything below the first screen was blank. `render.windowHeight` says how high the window was.
 - A page that is too heavy for a screenshot of the whole page is captured as partial with a screenshot of the part in the window. A page that stops answering after its cookie banner was answered keeps the screenshot and the HTML from before that. Both failed after four attempts until now. `render.screenshotFallback` says which one it is, on the verification page, in the dashboard, in the certification PDF, in MCP `get_capture` and in the signed bundle.

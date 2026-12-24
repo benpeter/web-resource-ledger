@@ -19,3 +19,6 @@
 - **Two German labels on top, "Nicht erlauben" and "Verwalten".** They are what
   de.tradingview.com calls its refusal and its settings. WRL knew neither and accepted all
   cookies there.
+- **WRL's marks go right before the HTML is read.** The scan marks the buttons it finds
+  with `data-wrl-wall`, and buttons that stay visible kept the mark in the signed HTML.
+  One place in `src/capture.js` removes them for every way through the wall step.

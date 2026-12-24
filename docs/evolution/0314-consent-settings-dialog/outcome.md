@@ -36,7 +36,5 @@ Facebook page the new scan also reads links in sticky bars, none with a label WR
 
 ## Backlog changes
 
-`docs/backlog.md` is frozen; no change there. For the private tracker:
-
-- New: the scan marks buttons with `data-wrl-wall`, and the marks stay in the HTML that is
-  signed. They should go before the HTML is read.
+`docs/backlog.md` is frozen; no change there. Nothing for the private tracker: the marks
+`data-wrl-wall` in the signed HTML, found here, are fixed in this phase too.
