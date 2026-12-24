@@ -410,7 +410,7 @@ describe('GET /v1/verify/{crawlId}', () => {
   it('says how many captures are no longer available, and stays verified', async () => {
     const id = await seedCrawl();
     await tick();
-    await env.DB.prepare("UPDATE captures SET status = 'quarantined', quarantined_at = ?, quarantine_reason = 'MALWARE' WHERE id = ?").bind(iso(0), cap(1)).run();
+    await env.DB.prepare("UPDATE captures SET quarantined = 1, quarantined_at = ?, quarantine_reason = 'MALWARE' WHERE id = ?").bind(iso(0), cap(1)).run();
     await env.DB.prepare('DELETE FROM captures WHERE id = ?').bind(cap(2)).run();
     const body = await verify(id);
     expect(body.verified).toBe(true);

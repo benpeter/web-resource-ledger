@@ -433,7 +433,7 @@ describe('the statements of a crawl', () => {
     for (const [sql, args] of seen) {
       if (!/\bcrawls\b|\bcrawl_pages\b/.test(sql)) continue;
       const plan = (await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).bind(...args).all()).results.map((r) => r.detail);
-      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|cap|[cprsh])\b/.test(step) && !/idx_crawls_active|VIRTUAL TABLE/.test(step)));
+      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|cap|[cprsh])\b/.test(step) && !/idx_crawls_active|idx_crawls_list|VIRTUAL TABLE/.test(step)));
     }
     expect(seen.size).toBeGreaterThan(30);
     expect(scans).toEqual([]);

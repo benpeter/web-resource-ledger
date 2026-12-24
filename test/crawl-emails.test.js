@@ -7,7 +7,7 @@ import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:
 import { describe, it, expect, beforeEach } from 'vitest';
 import { advanceCrawls, createCrawl } from '../src/crawls.js';
 import { crawlFinishedEmail } from '../src/email/templates/crawl-finished.js';
-import { PAGE_REASONS } from '../src/crawl-store.js';
+import { PAGE_REASONS } from '../src/crawl-reasons.js';
 import { escapeHtml } from '../src/verify-page.js';
 import { computePeriod, upsertNotificationPreferences } from '../src/db.js';
 import { seedUsageCounter, cleanDb } from './fixtures.js';
@@ -90,6 +90,7 @@ describe('the email about a crawl that is done', () => {
       'WRL captured 104 pages. 2 failed. 45 were left out: 31 are images or other files, 12 are not allowed by robots.txt, 2 are redirects to a page in the list.',
       '',
       `All pages, with the reason for each page that is missing: https://api.webresourceledger.com/ui#/crawls/${id}`,
+      `Signed list of the captures, for anyone to check: https://api.webresourceledger.com/v1/verify/${id}`,
       '',
       '---',
       `Unsubscribe from crawl emails: ${mail.unsubscribeUrl}`,
@@ -135,7 +136,9 @@ describe('the email about a crawl that is done', () => {
   it('a crawl whose email fails still ends, and so do the others', async () => {
     await seedCrawl({ pages: [['captured', null, 1], ['left_out', 'a_reason_without_a_text', 1]] });
     const second = await seedCrawl();
+    // One signed list a tick, and the email goes out with it
     await tick();
+    await tick(1);
     const { results } = await env.DB.prepare('SELECT id, status FROM crawls').all();
     expect(new Set(results.map((r) => r.status))).toEqual(new Set(['complete']));
     expect(crawlMails().map((m) => m.text.includes(second))).toEqual([true]);
