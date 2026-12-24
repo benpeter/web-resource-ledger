@@ -3075,6 +3075,16 @@ span.sites-page-link:hover {
   display: none;
 }
 
+.cases-link {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.cases-link .input {
+  flex: 1;
+  min-width: 0;
+}
+
 .cases-actions {
   display: flex;
   flex-wrap: wrap;
