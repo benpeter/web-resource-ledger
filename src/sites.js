@@ -37,7 +37,8 @@ export { hostOf, parseHost };
 export const MAX_SITE_PAGES_PER_REQUEST = 5000;
 const PAGE_FILTERS = [...SITE_PAGE_STATES, 'attention', 'changed'];
 
-async function verifyAuth(request, env, requiredScope = 'read') {
+/** Session cookie first, then API key. */
+export async function verifyAuth(request, env, requiredScope = 'read') {
   const cookieHeader = request.headers.get('Cookie');
   if (cookieHeader && cookieHeader.includes('__Host-wrl_session')) {
     const session = await verifySession(request, env);

@@ -2013,8 +2013,8 @@ export async function listSchedules(db, tenantId) {
 
 /**
  * Delete a schedule by ID, scoped to tenantId for authorization.
- * Cancels its run and nulls out schedule_id on the captures and runs that reference
- * this schedule before deleting, all in a single db.batch() round-trip.
+ * Cancels its run, deletes its change notifications and nulls out schedule_id on the
+ * captures and runs that reference it before deleting, all in one db.batch().
  * Returns { deleted: true } on success, null if not found or wrong tenant.
  *
  * @param {D1Database} db
@@ -2035,12 +2035,32 @@ export async function deleteSchedule(db, id, tenantId) {
     db.prepare(
       'UPDATE captures SET schedule_id = NULL WHERE schedule_id = ?',
     ).bind(id),
+    ...deleteWatchStatements(db, tenantId, 'schedule', id),
     db.prepare(
       'DELETE FROM schedules WHERE id = ? AND tenant_id = ?',
     ).bind(id, tenantId),
   ]);
 
   return { deleted: true };
+}
+
+/**
+ * The statements that delete the change notifications of a schedule, a site or a page
+ * (src/change-watches.js), with the changes that were reported for them.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {'schedule'|'site'|'page'} scope
+ * @param {string} target
+ * @returns {D1PreparedStatement[]}
+ */
+export function deleteWatchStatements(db, tenantId, scope, target) {
+  return [
+    db.prepare(
+      'DELETE FROM change_events WHERE watch_id = (SELECT id FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?)',
+    ).bind(tenantId, scope, target),
+    db.prepare('DELETE FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?').bind(tenantId, scope, target),
+  ];
 }
 
 /**
@@ -2738,6 +2758,8 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM crawl_pages WHERE crawl_id IN (SELECT id FROM crawls WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM crawls WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM schedules WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM change_events WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM change_watches WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM webhooks WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM api_keys WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM usage_counters WHERE tenant_id = ?').bind(tenantId),

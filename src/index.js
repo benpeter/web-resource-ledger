@@ -9,6 +9,8 @@ import {
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
 import { detectChange, pageText, backfillTextHashes } from './change-detection.js';
+import { reportChange } from './change-notifications.js';
+import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
@@ -163,6 +165,10 @@ const routes = [
   ['GET',    /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleGetSchedule],
   ['PATCH',  /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleUpdateSchedule],
   ['DELETE', /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleDeleteSchedule],
+  // Change notifications (phase 0310): the target is a schedule ID, a host or a URL-encoded page address
+  ['GET',    /^\/v1\/change-notifications$/, handleListWatches],
+  ['PUT',    /^\/v1\/change-notifications\/(schedule|site|page)\/(.+)$/, handlePutWatch],
+  ['DELETE', /^\/v1\/change-notifications\/(schedule|site|page)\/(.+)$/, handleDeleteWatch],
   // OAuth / session routes
   ['GET',    /^\/auth\/login$/, handleAuthLogin],
   ['GET',    /^\/auth\/callback$/, handleAuthCallback],
@@ -376,6 +382,12 @@ async function handleCaptureMessage(msg, env, ctx) {
       } catch (err) {
         // Graceful degradation: change_summary stays NULL, badge just does not show
         log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
+      }
+      try {
+        await reportChange(env, captureId);
+      } catch (err) {
+        // The next capture is compared with the same version, so a text change is reported then
+        log(env, 4, 'change', { event: 'change.report_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
       try {
         const captureRecord = await getCapture(env.DB, captureId);

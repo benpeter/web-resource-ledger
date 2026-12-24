@@ -179,6 +179,16 @@ describe('what counts as a change', () => {
     expect(await events()).toMatchObject([{ added_words: null, before_text: null, after_text: null }]);
   });
 
+  it('reports a page that has another long text now', async () => {
+    await watchPage();
+    await version(1, words(20_000, 'old'));
+    await version(2, words(20_000, 'new'));
+    const [event] = await events();
+    expect(event).toMatchObject({ added_words: 20_000, removed_words: 20_000 });
+    expect(event.before_text).toMatch(/^old0 old1 .* …$/);
+    expect(event.after_text).toMatch(/^new0 new1 .* …$/);
+  });
+
   it('reports the same capture once', async () => {
     await watchPage();
     await hook();
@@ -225,6 +235,13 @@ describe('the excerpt', () => {
     const [, after] = await change('start end', `start ${words(300, 'word')} end`);
     expect(after.length).toBeLessThanOrEqual(160);
     expect(after.endsWith(' …')).toBe(true);
+  });
+
+  it('shows the change in a text without spaces', async () => {
+    const [before, after] = await change(`料金 ${'東京都'.repeat(200)}四千円${'です'.repeat(100)}`, `料金 ${'東京都'.repeat(200)}五千円${'です'.repeat(100)}`);
+    expect(before).toMatch(/^…[東京都]{40}四千円(です){50,}で? …$/);
+    expect(after).toMatch(/^…[東京都]{40}五千円(です){50,}で? …$/);
+    expect(after.length).toBeLessThanOrEqual(160);
   });
 
   it('replaces web addresses, because mail programs turn them into links', async () => {
