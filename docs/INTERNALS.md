@@ -247,9 +247,10 @@ One run over a set of pages (added in 0031, phase 0287). Each run of a schedule 
 | `skipped_starts` | INTEGER | NOT NULL, default `0` | Times the schedule was due while pages of this run waited |
 | `counts` | TEXT | nullable | JSON: pages by state, written when the run ends. Not for runs of schedules: the pages left out by reason, in `reasons` |
 | `manifest_state` | TEXT | nullable | `due` for each crawl that isn't a run of a schedule. Retention deletes only runs where it is NULL. The signed list itself doesn't exist yet |
+| `notified_at` | TEXT | nullable | When a crawl that a user started had to wait for the first time. The email about it goes out only then |
 | `created_at`, `finished_at` | TEXT | | ISO 8601, the times of the ticks |
 
-Not written yet: `compared`, `manifest_hash`, `notified_at`.
+Not written yet: `compared`, `manifest_hash`.
 
 Active runs are found with `idx_crawls_active`, a partial index. A query for them has to name it (`INDEXED BY`) and repeat its condition `status IN ('running', 'waiting')`, else SQLite reads all runs. `test/crawl-engine.test.js` checks the query plans of a tick.
 
@@ -401,6 +402,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 | `notify_site_ownership` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0027 |
 | `notify_site_first_run` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0029 |
 | `notify_page_changes` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0035. Not used yet |
+| `notify_crawl_finished` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0033. A crawl that is done, stopped or waiting (`src/crawl-emails.js`) |
 | `created_at` | TEXT | NOT NULL, default now | ISO 8601 |
 | `updated_at` | TEXT | nullable | ISO 8601 |
 | `pending_email` | TEXT | nullable | New address awaiting verification. NULL when no verification in flight |

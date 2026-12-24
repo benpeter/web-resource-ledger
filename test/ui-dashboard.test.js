@@ -8,6 +8,7 @@ import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { POLL_JS } from '../src/ui/ui-poll.js';
 import { DESIGN_SYSTEM_CSS } from '../src/design-system.js';
 import { UI_CSS } from '../src/ui/ui-css.js';
+import { miniDocument } from './mini-dom.js';
 
 // ---------------------------------------------------------------------------
 // htmlDashboard() -- response headers
@@ -337,5 +338,60 @@ describe('AUTH_JS -- docs link in nav', () => {
 
   it('UI_CSS contains .sr-only utility class', () => {
     expect(UI_CSS).toContain('.sr-only');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Regression: the address changes while the page still checks the sign-in
+// ---------------------------------------------------------------------------
+
+describe('htmlDashboard -- a new address before the signed-in view is there', () => {
+  /** The whole script of the page on a small DOM. session: what /auth/session answers, once released. */
+  async function boot(session, hash) {
+    const document = miniDocument();
+    document.body.textContent = '';
+    const app = document.createElement('div');
+    app.id = 'app';
+    document.body.appendChild(app);
+    const listeners = {};
+    const location = { hash, search: '', pathname: '/ui', replace(to) { this.hash = to; } };
+    let release;
+    const answer = new Promise((resolve) => { release = () => resolve({ ok: true, status: 200, json: async () => session }); });
+    const requests = [];
+    const fetchStub = (path) => {
+      requests.push(path);
+      return path === '/auth/session' ? answer : new Promise(() => {});
+    };
+    const script = (await htmlDashboard().text()).split('<script>')[1].split('</script>')[0];
+    // eslint-disable-next-line no-new-func
+    new Function('document', 'window', 'location', 'history', 'sessionStorage', 'fetch', 'setTimeout', 'setInterval', script)(
+      document, { addEventListener: (type, fn) => { listeners[type] = fn; } }, location, { replaceState() {} },
+      { getItem: () => null }, fetchStub, () => 0, () => 0,
+    );
+    return {
+      app, requests, location,
+      go(to) { location.hash = to; listeners.hashchange(); },
+      async signIn() { release(); for (let i = 0; i < 10; i++) await Promise.resolve(); },
+    };
+  }
+
+  const user = { login: 'ada', tenantId: 't1', tosAcceptedAt: '2026-12-01T00:00:00.000Z' };
+
+  it('waits for the sign-in and then opens the new address', async () => {
+    const page = await boot({ authenticated: true, user }, '#/captures');
+    expect(() => page.go('#/cases')).not.toThrow();
+    expect(page.requests).toEqual(['/auth/session']);
+    await page.signIn();
+    expect(page.app.querySelector('h1').textContent).toBe('Cases');
+    page.go('#/cases/new');
+    expect(page.app.querySelector('h1').textContent).toBe('New case');
+  });
+
+  it('leaves the terms page alone', async () => {
+    const page = await boot({ authenticated: true, user: { ...user, tosAcceptedAt: null } }, '#/captures');
+    await page.signIn();
+    const terms = page.app.textContent;
+    expect(() => page.go('#/cases')).not.toThrow();
+    expect(page.app.textContent).toBe(terms);
   });
 });

@@ -75,6 +75,9 @@ export function jsonChunks(rows) {
   return chunks;
 }
 
+/** Where the API and the dashboard are, without a slash at the end. */
+export const apiOrigin = (env) => (env.VERIFICATION_BASE_URL ?? 'https://api.webresourceledger.com').replace(/\/$/, '');
+
 /** The path of a host in the JSON of crawls.hosts. A host has no quotes: it comes from a parsed URL. */
 export const hostPath = (host, field) => `$."${host}".${field}`;
 
@@ -232,14 +235,15 @@ export async function listCrawlRows(db, tenantId, { scheduleId = null, status = 
  * Crawls as the API shows them. The counts of a crawl that has ended are stored,
  * those of an active one, and the reasons of a run of a schedule, are counted here.
  *
- * @param {D1Database} db
+ * @param {object} env
  * @param {string} tenantId
  * @param {object[]} rows  Of getCrawlRow() or listCrawlRows()
  * @param {Date} now
  * @returns {Promise<object[]>}
  */
-export async function describeCrawls(db, tenantId, rows, now) {
+export async function describeCrawls(env, tenantId, rows, now) {
   if (rows.length === 0) return [];
+  const db = env.DB;
   const stored = new Map(rows.map((row) => [row.id, JSON.parse(row.counts ?? '{}')]));
   const active = JSON.stringify(rows.filter((row) => !stored.get(row.id).reasons).map((row) => row.id));
   const lists = JSON.stringify(rows.filter((row) => row.scope === 'list').map((row) => row.id));
@@ -298,6 +302,7 @@ export async function describeCrawls(db, tenantId, rows, now) {
       createdAt: row.created_at,
       finishedAt: row.finished_at ?? null,
       estimatedEndAt: row.shown_status === 'running' ? estimateEnd(row, counts, of(waiting, row), hosts, pace, account.perMinute, now) : null,
+      dashboardUrl: `${apiOrigin(env)}/ui#/crawls/${row.id}`,
     };
   });
 }
@@ -334,10 +339,10 @@ function estimateEnd(row, counts, waiting, hosts, pace, perMinute, now) {
  * @returns {Promise<object[]>}
  */
 export async function listCrawlPages(env, crawlId, { state = null, reason = null, after, limit }) {
-  const base = (env.VERIFICATION_BASE_URL ?? 'https://api.webresourceledger.com').replace(/\/$/, '');
   const { results } = await env.DB.prepare(
     `SELECT p.n, p.url, p.state, NULLIF(p.reason, '${UNCHECKED}') AS reason, p.depth, p.found_by, f.url AS found_on, p.capture_id,
-            p.http_status, p.final_url, c.status AS capture_status, c.error
+            p.http_status, p.final_url, c.status AS capture_status, c.error, c.url AS capture_url, c.completed_at,
+            json_extract(c.wacz, '$.bundleHash') AS bundle_hash
      FROM crawl_pages p
      LEFT JOIN crawl_pages f ON f.crawl_id = p.crawl_id AND f.n = p.found_on
      LEFT JOIN captures c ON c.id = p.capture_id
@@ -356,6 +361,9 @@ export async function listCrawlPages(env, crawlId, { state = null, reason = null
     captureId: row.capture_id,
     httpStatus: row.http_status,
     finalUrl: row.final_url,
-    verifyUrl: row.capture_status === 'complete' ? `${base}/v1/verify/${row.capture_id}` : null,
+    duplicateOf: row.reason === 'duplicate' ? row.capture_url : null,
+    capturedAt: row.capture_status === 'complete' ? row.completed_at : null,
+    bundleHash: row.bundle_hash,
+    verifyUrl: row.capture_status === 'complete' ? `${apiOrigin(env)}/v1/verify/${row.capture_id}` : null,
   }));
 }

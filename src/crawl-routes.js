@@ -67,7 +67,7 @@ export async function handleCreateCrawl(request, env, ctx, _match, deps = {}) {
     event: 'crawl.started', crawlId: id, tenantId, scope: settings.scope, startPages: startUrls.length, maxPages: settings.maxPages,
   }) ?? Promise.resolve());
 
-  const [crawl] = await describeCrawls(env.DB, tenantId, [await getCrawlRow(env.DB, tenantId, id)], now);
+  const [crawl] = await describeCrawls(env, tenantId, [await getCrawlRow(env.DB, tenantId, id)], now);
   return jsonResponse({ ...crawl, estimate: await estimate(env, tenantId, settings, new Map(), now) }, 202, { 'Cache-Control': 'no-store' });
 }
 
@@ -122,7 +122,7 @@ export async function handleListCrawls(request, env, _ctx, _match) {
   }
 
   const rows = await listCrawlRows(env.DB, auth.tenantId, { scheduleId, status, before, limit: limit + 1 });
-  const data = await describeCrawls(env.DB, auth.tenantId, rows.slice(0, limit), new Date());
+  const data = await describeCrawls(env, auth.tenantId, rows.slice(0, limit), new Date());
   const last = data.at(-1);
   return jsonResponse({ data, next: rows.length > limit ? `${last.createdAt},${last.id}` : null }, 200, { 'Cache-Control': 'no-store' });
 }
@@ -131,7 +131,7 @@ export async function handleListCrawls(request, env, _ctx, _match) {
 export async function handleGetCrawl(request, env, _ctx, match) {
   const { row, tenantId, response } = await findCrawl(request, env, match, 'read');
   if (response) return response;
-  const [crawl] = await describeCrawls(env.DB, tenantId, [row], new Date());
+  const [crawl] = await describeCrawls(env, tenantId, [row], new Date());
   return jsonResponse(crawl, 200, { 'Cache-Control': 'no-store' });
 }
 
@@ -164,7 +164,7 @@ export async function handleCancelCrawl(request, env, ctx, match) {
     return problemResponse(409, `This crawl has already ended (${status}).`);
   }
   ctx.waitUntil(log(env, 3, 'crawl', { event: 'crawl.cancelled', crawlId: row.id, tenantId }) ?? Promise.resolve());
-  const [crawl] = await describeCrawls(env.DB, tenantId, [await getCrawlRow(env.DB, tenantId, row.id)], new Date());
+  const [crawl] = await describeCrawls(env, tenantId, [await getCrawlRow(env.DB, tenantId, row.id)], new Date());
   return jsonResponse(crawl, 200, { 'Cache-Control': 'no-store' });
 }
 

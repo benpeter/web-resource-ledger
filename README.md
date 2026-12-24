@@ -8,6 +8,8 @@ Submit a URL, get back a screenshot, rendered HTML, HTTP headers, and an Ed25519
 
 WRL was built almost entirely by an LLM (Claude) with a human directing the work. Every phase, from MVP to production, is documented in [`docs/evolution/`](docs/evolution/). The prompts, agent debates, decisions, and outcomes are all public.
 
+To capture a whole website, start a [crawl](https://docs.webresourceledger.com/crawls/) with one address and a page limit: WRL follows the links and captures each page once.
+
 For comprehensive guides on authentication, verification, batch captures, and MCP integration, see [docs.webresourceledger.com](https://docs.webresourceledger.com).
 
 > **Status:** Production service, single-operator deployment. All three roadmap acts are complete. The API follows semantic versioning since 1.0.0 (see [CHANGELOG.md](CHANGELOG.md)), and every response names its version in the `WRL-API-Version` header.

@@ -1758,6 +1758,7 @@ export const NOTIFICATION_TYPES = [
   'site_check_problems',
   'site_ownership',
   'site_first_run',
+  'crawl_finished',
 ];
 
 /**
@@ -1799,6 +1800,7 @@ function rowToNotificationPreferences(row) {
       site_check_problems: Boolean(row.notify_site_check_problems ?? 1),
       site_ownership: Boolean(row.notify_site_ownership ?? 1),
       site_first_run: Boolean(row.notify_site_first_run ?? 1),
+      crawl_finished: Boolean(row.notify_crawl_finished ?? 1),
     },
     pendingEmail: row.pending_email ?? null,
     verificationSentAt: row.verification_sent_at ?? null,
@@ -1886,6 +1888,7 @@ export async function upsertNotificationPreferences(db, tenantId, fields) {
       site_check_problems: 'notify_site_check_problems',
       site_ownership: 'notify_site_ownership',
       site_first_run: 'notify_site_first_run',
+      crawl_finished: 'notify_crawl_finished',
     };
     for (const [key, col] of Object.entries(colMap)) {
       if (Object.prototype.hasOwnProperty.call(fields.notifications, key)) {

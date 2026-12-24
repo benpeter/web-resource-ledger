@@ -181,6 +181,7 @@ describe('a crawl', () => {
       sitemap: true, robots: 'respect', qualifiedTimestamp: null, status: 'complete', endReason: 'all_pages_done', waitingUntil: null,
       counts: { found: 6, queued: 0, capturing: 0, captured: 6, failed: 0, leftOut: 0 },
       leftOutReasons: {}, linksOutsideScope: 1, notListed: 0, estimatedEndAt: null,
+      dashboardUrl: `https://api.webresourceledger.com/ui#/crawls/${id}`,
     });
     expect(crawl.finishedAt).toBe(new Date(T0 + 4 * MINUTE).toISOString());
     const { data } = await pages(id);
@@ -309,7 +310,7 @@ describe('links', () => {
     expect(captured).toContain(`${HOST}/from-new`);
     const { data } = await pages(id);
     const old = data.find((p) => p.url === `${HOST}/old`);
-    expect(data.find((p) => p.url === `${HOST}/new`)).toMatchObject({ state: 'left_out', reason: 'duplicate', captureId: old.captureId });
+    expect(data.find((p) => p.url === `${HOST}/new`)).toMatchObject({ state: 'left_out', reason: 'duplicate', captureId: old.captureId, duplicateOf: old.url });
   });
 
   it('does not capture a page that a later link names, when a redirect already ended there', async () => {
@@ -804,7 +805,7 @@ describe('the quota', () => {
     const days = (Date.parse(waiting.waitingUntil) - T0) / DAY;
     expect(days).toBeGreaterThanOrEqual(7);
     expect(days).toBeLessThan(7.01);
-    expect(emails.map((m) => m.notificationType)).toEqual(['limit_reached']);
+    expect(emails.map((m) => m.notificationType)).toEqual(['crawl_finished']);
 
     await run(4, 6);
     expect(emails).toHaveLength(1);
@@ -1062,10 +1063,13 @@ describe('GET /v1/crawls/{id}/pages', () => {
     website('example.com', { '/': '' });
     const id = await start({ url: `${HOST}/` });
     await run(0, 1);
+    const wacz = JSON.stringify({ key: 'captures/x.wacz', bundleHash: `sha256:${'a'.repeat(64)}`, size: 1 });
+    await env.DB.prepare('UPDATE captures SET wacz = ? WHERE crawl_id = ?').bind(wacz, id).run();
     const [page] = (await pages(id)).data;
     expect(page).toEqual({
       n: 1, url: `${HOST}/`, state: 'captured', reason: null, error: null, depth: 0, foundOn: null, foundBy: 'start',
-      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, finalUrl: null,
+      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, finalUrl: null, duplicateOf: null,
+      capturedAt: '2026-01-01T00:00:00.000Z', bundleHash: `sha256:${'a'.repeat(64)}`,
       verifyUrl: `https://api.webresourceledger.com/v1/verify/${page.captureId}`,
     });
   });

@@ -151,14 +151,15 @@ export async function estimateCrawl(db, tenantId, { captures, atMost, minutes, q
   const used = (usage?.captureCount ?? 0) + (usage?.pendingCount ?? 0);
   const qualifiedUsed = usage?.eidasCaptureCount ?? 0;
   const qualified = qualifiedTimestamp ?? usage?.eidasQualified ?? false;
+  const qualifiedTimestamps = qualified ? cents(calculateEidasCharge(qualifiedUsed + captures) - calculateEidasCharge(qualifiedUsed)) : 0;
   return {
     captures,
     atMost,
     minutes,
     cost: {
       currency: 'EUR',
-      amount: cents(calculateCharges(used + captures).amount - calculateCharges(used).amount),
-      qualifiedTimestamps: qualified ? cents(calculateEidasCharge(qualifiedUsed + captures) - calculateEidasCharge(qualifiedUsed)) : 0,
+      amount: cents(calculateCharges(used + captures).amount - calculateCharges(used).amount + qualifiedTimestamps),
+      qualifiedTimestamps,
     },
     free: freeCaptures(usage),
     hasPaymentMethod: usage?.hasPaymentMethod ?? false,

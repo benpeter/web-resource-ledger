@@ -44,7 +44,7 @@ Anyone can check a capture without trusting the company that made it. Each WRL c
 
 It works in the EU as well. To every capture, or only to the ones you choose, you can add an eIDAS-qualified timestamp, which under Article 41(2) of the eIDAS Regulation is presumed accurate in every EU member state. [Legal Evidence](/legal-evidence/) explains both the US and the EU rules.
 
-It is built for software. WRL takes a URL through a REST API or an MCP server, captures batches of up to 20 URLs, runs schedules and sends webhooks. That suits work where many pages are captured without a person clicking through each one: monitoring sellers, documenting a compliance survey, or an AI agent that saves its sources.
+It is built for software. WRL takes a URL through a REST API or an MCP server, captures batches and whole sites, runs schedules and sends webhooks. That suits work where many pages are captured without a person clicking through each one: monitoring sellers, documenting a compliance survey, or an AI agent that saves its sources.
 
 The format is open. A WRL capture is a WACZ file, the web archive format Webrecorder created and the Library of Congress recognises, and it opens in [ReplayWeb.page](https://replayweb.page) without WRL. ReplayWeb.page shows the captured HTML without the page's stylesheets and images; the signed screenshot shows how the page looked.
 

@@ -44,6 +44,7 @@ const DEFAULT_PREFS = {
     site_check_problems: true,
     site_ownership: true,
     site_first_run: true,
+    crawl_finished: true,
   },
   updatedAt: null,
 };

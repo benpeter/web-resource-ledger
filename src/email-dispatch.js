@@ -44,6 +44,7 @@ import { weeklyDigestEmail } from './email/templates/weekly-digest.js';
 import { siteCheckProblemsEmail } from './email/templates/site-check-problems.js';
 import { siteOwnershipEmail } from './email/templates/site-ownership.js';
 import { siteFirstRunEmail } from './email/templates/site-first-run.js';
+import { crawlFinishedEmail } from './email/templates/crawl-finished.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -127,6 +128,7 @@ function renderTemplate(notificationType, templateData, unsubscribeUrl) {
     case 'site_check_problems': return siteCheckProblemsEmail(data);
     case 'site_ownership': return siteOwnershipEmail(data);
     case 'site_first_run': return siteFirstRunEmail(data);
+    case 'crawl_finished': return crawlFinishedEmail(data);
     default:
       throw new Error(`Unknown notification type: ${notificationType}`);
   }
@@ -155,6 +157,7 @@ function renderTemplate(notificationType, templateData, unsubscribeUrl) {
  * @param {{ dedupKey?: string }} [options]  dedupKey: deduplicate under this
  *   key instead of the type, for a second email of the same type that has its
  *   own once-a-month limit (the storage warning, a refused batch)
+ * @returns {Promise<boolean>}  Whether the email went to the queue
  */
 export async function dispatchNotification(env, tenantId, notificationType, templateData, { dedupKey } = {}) {
   try {
@@ -170,7 +173,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
         phase: 'load_prefs',
         errorCategory: classifyEmailError(err, null),
       });
-      return;
+      return false;
     }
 
     // 2. Check email configured and verified
@@ -181,7 +184,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
         notificationType,
         suppressionReason: !prefs || !prefs.email ? 'no_email_configured' : 'email_not_verified',
       });
-      return;
+      return false;
     }
 
     // 3. Check opt-in for this notification type
@@ -193,7 +196,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
         notificationType,
         suppressionReason: 'opted_out',
       });
-      return;
+      return false;
     }
 
     // 4. Period-based deduplication for threshold notifications
@@ -213,7 +216,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
           phase: 'check_dedup',
           errorCategory: classifyEmailError(err, null),
         });
-        return;
+        return false;
       }
 
       if (alreadySent) {
@@ -224,7 +227,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
           suppressionReason: 'already_sent_this_period',
           period,
         });
-        return;
+        return false;
       }
 
       // Record BEFORE enqueuing to prevent races
@@ -238,7 +241,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
           phase: 'mark_sent',
           errorCategory: classifyEmailError(err, null),
         });
-        return;
+        return false;
       }
     }
 
@@ -254,7 +257,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
         phase: 'build_unsubscribe_url',
         errorCategory: classifyEmailError(err, null),
       });
-      return;
+      return false;
     }
 
     let rendered;
@@ -268,7 +271,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
         phase: 'render_template',
         errorCategory: 'template_error',
       });
-      return;
+      return false;
     }
 
     // 6. Enqueue the email message
@@ -290,7 +293,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
         phase: 'enqueue',
         errorCategory: classifyEmailError(err, null),
       });
-      return;
+      return false;
     }
 
     log(env, 3, 'email', {
@@ -298,6 +301,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
       tenantId,
       notificationType,
     });
+    return true;
 
   } catch (err) {
     // Outer safety net -- should not be reached, but ensures the function never throws
@@ -308,6 +312,7 @@ export async function dispatchNotification(env, tenantId, notificationType, temp
       phase: 'unexpected',
       errorCategory: classifyEmailError(err, null),
     });
+    return false;
   }
 }
 

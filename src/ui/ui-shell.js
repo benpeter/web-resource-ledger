@@ -11,6 +11,7 @@ import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
 import { CASES_JS } from './ui-cases.js';
 import { RECORDS_JS } from './ui-records.js';
+import { CRAWLS_JS } from './ui-crawls.js';
 import { BILLING_JS } from './ui-billing.js';
 import { NOTIFICATIONS_JS } from './ui-notifications.js';
 import { SUBMIT_VIEW_JS } from './ui-submit.js';
@@ -79,6 +80,9 @@ ${CASES_JS}
 
 // === RECORDS ===
 ${RECORDS_JS}
+
+// === CRAWLS ===
+${CRAWLS_JS}
 
 // === POLL ===
 ${POLL_JS}
@@ -185,6 +189,21 @@ function route() {
     mountSites();
     return;
   }
+  // /crawls, optionally ?url=... to fill in the form, and /crawls/:id (phase 0293); read scope, so API-key sign-ins too
+  if (path === '/crawls' || path.indexOf('/crawls?') === 0) {
+    var crawlUrl = schedulePrefillUrl(path);
+    updateNavCurrent('/crawls');
+    renderCrawls(crawlUrl ? { urls: [crawlUrl] } : null);
+    mountCrawls();
+    return;
+  }
+  var crawlMatch = path.match(/^\\/crawls\\/([^/?#]+)$/);
+  if (crawlMatch && CRAWLS_ID_RE.test(crawlMatch[1])) {
+    updateNavCurrent('/crawls');
+    renderCrawl();
+    mountCrawl(crawlMatch[1]);
+    return;
+  }
   // /records (phase 0297); read scope, so API-key sign-ins too
   if (path === '/records') {
     updateNavCurrent('/records');
@@ -284,6 +303,9 @@ function route() {
 }
 
 window.addEventListener('hashchange', function () {
+  // The sign-in check, the sign-in, the terms and the welcome page have no view.
+  // renderAppShell() opens the address of that moment.
+  if (!document.getElementById('view')) return;
   // Stop all active capture polls before rendering the next view
   stopAllPolling();
   // Clear global error on navigation

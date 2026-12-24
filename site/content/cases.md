@@ -155,4 +155,4 @@ The [API reference](/api-reference/#createCase) has all routes and fields. AI ag
 
 An account can keep 200 cases, and a case can hold 500 captures. You can make 10 reports a minute. [Case Limits](/limits/#case-limits) has the rest.
 
-Captures that a schedule or a site check makes don't go into a case by themselves. Add them as you would any other capture.
+Captures that a crawl, a schedule or a site check makes don't go into a case by themselves. Add them as you would any other capture.

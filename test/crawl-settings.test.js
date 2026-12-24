@@ -161,7 +161,7 @@ describe('estimateCrawl', () => {
   });
 
   it('adds qualified timestamps after the 50 free ones', async () => {
-    expect(await cost(300, { qualifiedTimestamp: true })).toEqual({ currency: 'EUR', amount: 5, qualifiedTimestamps: 25 });
+    expect(await cost(300, { qualifiedTimestamp: true })).toEqual({ currency: 'EUR', amount: 30, qualifiedTimestamps: 25 });
     expect((await cost(20, { qualifiedTimestamp: true, eidasCaptureCount: 40 })).qualifiedTimestamps).toBe(1);
   });
 

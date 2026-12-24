@@ -29,6 +29,7 @@ import { urlKey } from './crawl-urls.js';
 import { resolveOnce } from './url-validation.js';
 import { answeredStatus, isRefusal, slowDownSeconds } from './site-refusal.js';
 import { prepareCrawls, readLateLinks, refusedAddress } from './crawl-discovery.js';
+import { sendFinishedEmail, sendWaitingEmail } from './crawl-emails.js';
 import {
   ACTIVE_CRAWLS, PAGES_BY_STATE, UNCHECKED, HOST_STARTS_PER_MINUTE, MAX_CRAWL_MS, MAX_WAIT_MS, hostPace, hostPath, jsonChunks, mergeHosts,
 } from './crawl-store.js';
@@ -676,17 +677,20 @@ async function pauseWithoutRoom(env, ctx, account, now) {
   const [ended, , waiting] = await env.DB.batch([
     ...leaveOut(env.DB, 'tenant_id = ?2 AND schedule_id IS NOT NULL', 'quota', tenantId),
     env.DB.prepare(
-      `UPDATE crawls SET status = 'waiting', waiting_since = ?2
+      `UPDATE crawls SET status = 'waiting', waiting_since = ?2, notified_at = COALESCE(notified_at, ?2)
        WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND status = 'running' AND tenant_id = ?1 AND end_reason IS NULL AND schedule_id IS NULL
                       AND max_pages > ${STARTED}
                       AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued'))
-       RETURNING id`,
+       RETURNING id, notified_at = ?2 AS first`,
     ).bind(tenantId, now.toISOString()),
   ]);
-  for (const { id } of waiting.results) {
+  let told = false;
+  for (const { id, first } of waiting.results) {
     ctx.waitUntil(log(env, 3, 'crawl', { event: 'crawl.waiting', crawlId: id, tenantId, reason: quota.reason }) ?? Promise.resolve());
+    if (first) told = (await sendWaitingEmail(env, ctx, { id, tenantId }, quota, now)) || told;
   }
-  if (ended.meta.changes === 0 && waiting.results.length === 0) return;
+  // An email about the crawl says that the limit is reached, so one is enough
+  if (told || (ended.meta.changes === 0 && waiting.results.length === 0)) return;
   const limitEmail = limitReachedEmailData(env, quota);
   if (limitEmail) await dispatchNotification(env, tenantId, 'limit_reached', limitEmail);
 }
@@ -756,6 +760,7 @@ async function finishCrawls(env, ctx, now) {
       leftOut: counts.leftOut,
       durationMs: now.getTime() - Date.parse(crawl.created_at),
     }) ?? Promise.resolve());
+    await sendFinishedEmail(env, ctx, crawl, now);
   }
 }
 
