@@ -36,6 +36,10 @@ tags:
     description: Scheduled recurring captures (cron-style)
   - name: sites
     description: Your captures grouped by website (host) and page
+  - name: cases
+    description: Named groups of your captures about one subject, with a note per capture
+  - name: records
+    description: Signed and timestamped hashes of files you have, such as a chat export
 
 components:
   securitySchemes:
@@ -389,6 +393,20 @@ components:
               format: date-time
               description: When the capture was quarantined.
 
+    ProblemCaseLimit:
+      description: A 409 problem response. A case or the account holds as many as it can.
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetail'
+        - type: object
+          properties:
+            limitType:
+              type: string
+              enum: [case_captures, cases]
+              description: >
+                Which limit refused the request: `case_captures` (500 captures
+                per case) or `cases` (200 cases per account). Nothing was added
+                or captured.
+
     CaptureAccepted:
       type: object
       description: Acknowledged capture request. The capture is queued; poll the status URL.
@@ -403,6 +421,9 @@ components:
         note:
           type: string
           description: Advisory message about related API capabilities.
+        caseId:
+          $ref: '#/components/schemas/CaseId'
+          description: The case the capture is in. Only when the request named one.
 
     BatchCaptureRequest:
       type: object
@@ -431,6 +452,8 @@ components:
             Whether the captures of this batch get an eIDAS qualified timestamp:
             true or false for every URL of the batch. Left out or null, the
             account setting decides.
+        caseId:
+          $ref: '#/components/schemas/CaseIdChoice'
 
     BatchCaptureItemSuccess:
       type: object
@@ -501,6 +524,9 @@ components:
               - $ref: '#/components/schemas/BatchCaptureItemError'
         summary:
           $ref: '#/components/schemas/BatchCaptureSummary'
+        caseId:
+          $ref: '#/components/schemas/CaseId'
+          description: The case the accepted captures are in. Only when the request named one.
 
     CaptureStatus:
       type: object
@@ -1053,6 +1079,254 @@ components:
             Summary of what changed compared to the previous complete capture of
             the same URL in your account, whether it was made by hand, by a
             schedule or through MCP. Absent for the first capture of a URL.
+
+    CaseId:
+      type: string
+      pattern: '^case_[a-f0-9]{32}$'
+      description: Unique case identifier.
+      examples:
+        - case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+
+    CaseIdChoice:
+      type: ['string', 'null']
+      pattern: '^case_[a-f0-9]{32}$'
+      description: >
+        Put every accepted capture into this case of your account, at the moment
+        it is accepted. An unknown case answers 404, and a case without enough
+        room answers 409. In both nothing is captured. Left out or null, the
+        captures go into no case.
+      examples:
+        - case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+
+    CaseName:
+      type: string
+      minLength: 1
+      maxLength: 120
+      description: What the case is called, on one line. Spaces at the start and end are dropped.
+      examples:
+        - Shop X, copied photos
+
+    CaseDescription:
+      type: string
+      maxLength: 2000
+      description: What the case is about, as plain text.
+      examples:
+        - Photos of ours that shop-x.example uses without a license.
+
+    CaseNote:
+      type: string
+      maxLength: 2000
+      description: >
+        Your note on a capture in this case, as plain text. A capture has one
+        note per case. Empty when there is none.
+      examples:
+        - 'Our photo from 12 March 2025, second row.'
+
+    CaseCounts:
+      type: object
+      description: The captures of a case by their state. A quarantined capture counts only as quarantined.
+      required: [captures, complete, pending, failed, quarantined]
+      properties:
+        captures:
+          type: integer
+          minimum: 0
+          maximum: 500
+          description: All captures of the case.
+        complete:
+          type: integer
+          minimum: 0
+        pending:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        quarantined:
+          type: integer
+          minimum: 0
+      example: {captures: 12, complete: 11, pending: 0, failed: 1, quarantined: 0}
+
+    Case:
+      type: object
+      required: [id, name, description, createdAt, updatedAt, counts]
+      properties:
+        id:
+          $ref: '#/components/schemas/CaseId'
+        name:
+          $ref: '#/components/schemas/CaseName'
+        description:
+          $ref: '#/components/schemas/CaseDescription'
+        createdAt:
+          type: string
+          format: date-time
+          description: When the case was made.
+        updatedAt:
+          type: string
+          format: date-time
+          description: >
+            When you last changed the case, its captures or a note. A capture
+            that finishes doesn't change it.
+        counts:
+          $ref: '#/components/schemas/CaseCounts'
+
+    CaseWithCaptures:
+      allOf:
+        - $ref: '#/components/schemas/Case'
+        - type: object
+          required: [captures]
+          properties:
+            captures:
+              type: array
+              description: The captures of the case by item number.
+              items:
+                $ref: '#/components/schemas/CaseCapture'
+
+    CaseCapture:
+      type: object
+      description: >
+        A capture in a case. The fields after `createdAt` depend on its status.
+        A complete capture has `completedAt`, `renderQuality`, `httpStatus` and
+        `verifyUrl`, and with a WACZ bundle also `bundleHash`, `waczBytes` and
+        `timestamps`. A failed one has `failedAt`, `error` and `retryable`, a
+        quarantined one `quarantinedAt`.
+      required: [itemNo, note, addedAt, id, status, url, createdAt]
+      properties:
+        itemNo:
+          type: integer
+          minimum: 1
+          description: >
+            The number of the capture in this case. Numbers start at 1, go up
+            and are not used again, so a number you quoted keeps its meaning
+            after another capture was taken out.
+        note:
+          $ref: '#/components/schemas/CaseNote'
+        addedAt:
+          type: string
+          format: date-time
+          description: When the capture was put into the case.
+        id:
+          $ref: '#/components/schemas/CaptureId'
+        status:
+          type: string
+          enum: [pending, complete, failed, quarantined]
+        url:
+          type: string
+          format: uri
+          description: The URL that was captured.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the capture was submitted.
+        completedAt:
+          type: string
+          format: date-time
+          description: When the capture completed.
+        renderQuality:
+          type: string
+          enum: [full, partial]
+          description: As in `CaptureRecord`.
+        httpStatus:
+          type: ['integer', 'null']
+          description: The HTTP status the page answered with. Null when it was not recorded.
+        finalUrl:
+          type: string
+          format: uri
+          description: >
+            Address of the page the capture shows. Only when it was recorded
+            and is not `url`, for example after a redirect.
+        bundleHash:
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: The hash of the signed bundle, as in `WaczInfo`.
+        waczBytes:
+          type: integer
+          minimum: 0
+          description: Size of the WACZ bundle in bytes.
+        timestamps:
+          $ref: '#/components/schemas/CaptureTimestamps'
+        verifyUrl:
+          type: string
+          format: uri
+          description: The public page that checks this capture.
+        failedAt:
+          type: string
+          format: date-time
+          description: When the capture failed.
+        error:
+          type: string
+          description: Why the capture failed.
+        retryable:
+          type: boolean
+          description: Whether a new capture of the URL may work.
+        quarantinedAt:
+          type: string
+          format: date-time
+          description: When the capture was blocked because its URL is on a threat list.
+
+    CaseCapturesAdd:
+      description: >
+        Either `captureIds`, or `createdAfter` with an optional `createdBefore`
+        and `host`. Not both.
+      type: object
+      additionalProperties: false
+      properties:
+        captureIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/CaptureId'
+          description: Captures to add. They get their item numbers in this order.
+        note:
+          $ref: '#/components/schemas/CaseNote'
+          description: >
+            Note for the capture. Only with exactly one capture ID. Replaces the
+            note of a capture the case holds already.
+        createdAfter:
+          type: string
+          format: date-time
+          description: Add your captures submitted at or after this time, oldest first.
+        createdBefore:
+          type: string
+          format: date-time
+          description: Only captures submitted before this time.
+        host:
+          type: string
+          maxLength: 260
+          description: Only captures of this host, with a port only when it isn't the default.
+          examples:
+            - example.com
+
+    CaseReportCreate:
+      type: object
+      properties:
+        notes:
+          type: boolean
+          default: true
+          description: >
+            Whether the description and the notes of the case go into the report.
+            With false they are in none of its files. The name of the case is in
+            the report either way.
+
+    CaseCapturesAdded:
+      type: object
+      required: [added, alreadyInCase, notFound, counts]
+      properties:
+        added:
+          type: integer
+          minimum: 0
+          description: Captures that are in the case now and were not before.
+        alreadyInCase:
+          type: integer
+          minimum: 0
+          description: Captures the case held already. They keep their item number.
+        notFound:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureId'
+          description: Capture IDs your account has no capture of.
+        counts:
+          $ref: '#/components/schemas/CaseCounts'
 
     SiteListItem:
       type: object
@@ -1758,6 +2032,152 @@ components:
           description: ID of the schedule that triggered this capture, if any. Null for manually submitted captures.
         timestamps:
           $ref: '#/components/schemas/CaptureTimestamps'
+
+    FileRecordRequest:
+      type: object
+      additionalProperties: false
+      required: [tool, files]
+      description: >
+        Hashes of files you have. Never send a file name or content. Any other
+        field answers 400.
+      properties:
+        tool:
+          $ref: '#/components/schemas/FileRecordTool'
+        files:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: The files, at most 20 and 524288000 bytes (500 MB) together.
+          items:
+            type: object
+            additionalProperties: false
+            required: [sha256, bytes]
+            properties:
+              sha256:
+                type: string
+                pattern: '^[a-f0-9]{64}$'
+                description: SHA-256 hash of the file, as lower-case hex.
+              bytes:
+                type: integer
+                minimum: 1
+                maximum: 524288000
+                description: Size of the file.
+              extension:
+                type: string
+                pattern: '^[a-z0-9]{1,8}$'
+                description: >
+                  File name extension without the dot. It names the file in the
+                  record, for example `original/file-1.zip`.
+        note:
+          type: ['string', 'null']
+          maxLength: 200
+          description: >
+            A note for yourself. Only your account sees it, and it is not part of
+            the signed record.
+        qualifiedTimestamp:
+          $ref: '#/components/schemas/QualifiedTimestampChoice'
+          description: >
+            Whether the record gets an eIDAS qualified timestamp besides the
+            standard one. Left out or null, the account setting decides. The
+            free ones and the price are those of captures.
+
+    FileRecordTool:
+      type: string
+      enum: [slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
+      description: >
+        The app the files come from, as the account holder states it. WRL does
+        not check it.
+
+    FileRecordSummary:
+      type: object
+      required: [id, createdAt, tool, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl]
+      description: >
+        WRL's signature and timestamp on the hashes of files you have. Only your
+        account can read it.
+      properties:
+        id:
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+          description: File record identifier.
+        createdAt:
+          type: string
+          format: date-time
+          description: When WRL signed the hashes.
+        tool:
+          $ref: '#/components/schemas/FileRecordTool'
+        note:
+          type: ['string', 'null']
+          description: Your note, or null without one.
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, sha256, bytes]
+            properties:
+              path:
+                type: string
+                description: Where the file belongs in the record's ZIP.
+                examples:
+                  - original/file-1.zip
+              sha256:
+                type: string
+                pattern: '^[a-f0-9]{64}$'
+                description: SHA-256 hash of the file, as sent.
+              bytes:
+                type: integer
+                description: Size of the file, as sent.
+        bundleHash:
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: >
+            Hash of the canonical JSON of datapackage.json. The signature and the
+            timestamps cover it.
+        keyId:
+          type: string
+          description: Fingerprint of the signing key, as in `/.well-known/signing-keys`.
+        timestamps:
+          type: object
+          required: [standard, qualified]
+          description: Which independent timestamps the record holds, as for captures.
+          properties:
+            standard:
+              type: boolean
+              description: An RFC 3161 timestamp. Always true, because there is no record without it.
+            qualified:
+              type: boolean
+              description: An eIDAS qualified timestamp as well.
+        qualifiedTimestampStatus:
+          type: string
+          enum: [present, failed, skipped]
+          description: >
+            `failed` when a qualified timestamp was asked for and the authority
+            did not answer. The record is valid without it, and it is not
+            billed. `skipped` when none was asked for.
+        bundleUrl:
+          type: string
+          description: Path of the ZIP with the two signature files.
+
+    FileRecord:
+      description: A file record with its two signature files.
+      allOf:
+        - $ref: '#/components/schemas/FileRecordSummary'
+        - type: object
+          required: [signatureFiles]
+          properties:
+            signatureFiles:
+              type: object
+              required: [datapackage.json, datapackage-digest.json]
+              description: >
+                The two files as text. Put them, byte for byte, into a ZIP next
+                to your files at the paths in `files`, and `@w-r-l/verify` can
+                check it.
+              properties:
+                datapackage.json:
+                  type: string
+                  description: The signed list of hashes.
+                datapackage-digest.json:
+                  type: string
+                  description: The signature and the timestamps.
 
     Pagination:
       type: object
@@ -3142,6 +3562,204 @@ components:
                 title: Not Found
                 detail: Capture not found.
 
+    CaseNotFound:
+      description: Your account has no such case. Another account's case gets the same answer.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            unknownCase:
+              summary: No such case
+              value: {type: about:blank, status: 404, title: Not Found, detail: Case not found}
+
+    CaseCaptureNotFound:
+      description: Your account has no such case, or the capture is not in it.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            unknownCase:
+              summary: No such case
+              value: {type: about:blank, status: 404, title: Not Found, detail: Case not found}
+            notInCase:
+              summary: The capture is not in the case
+              value: {type: about:blank, status: 404, title: Not Found, detail: Capture not in this case}
+
+    CaseFull:
+      description: The case has no room for all of the captures. None was added or captured.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemCaseLimit'
+          examples:
+            caseFull:
+              summary: The case holds 490 captures
+              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added.", limitType: case_captures}
+
+    CaseNoFinishedCaptures:
+      description: No capture of the case is complete.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            noFinished:
+              summary: Every capture failed or still runs
+              value: {type: about:blank, status: 409, title: Conflict, detail: "This case has no finished captures."}
+
+    CaseReportRateLimited:
+      description: More than 10 reports in a minute. Captures have their own limit and are not affected.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            tooMany:
+              summary: The eleventh report in a minute
+              value: {type: about:blank, status: 429, title: Too Many Requests, detail: "You can make 10 reports a minute. Try again in 21 seconds."}
+
+    CaseReportUnavailable:
+      description: No report was made. `Retry-After` is there when another try can help.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            noTimestamp:
+              summary: The timestamp authority did not answer
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The timestamp service did not answer, so no report was made. Try again in a minute."}
+            browsersBusy:
+              summary: No browser is free
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The PDF could not be made because all browsers are busy. Try again in a minute."}
+            noPdf:
+              summary: The PDF failed
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The PDF could not be made. Try again in a minute."}
+            noSigningKey:
+              summary: This deployment has no signing key
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Reports are not available: signing key not configured"}
+
+    CaseBodyTooLarge:
+      description: The body is larger than 64 KB.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            tooLarge:
+              summary: A body over 64 KB
+              value: {type: about:blank, status: 413, title: Content Too Large, detail: Request body is too large}
+
     Problem401:
       description: Unauthorized — missing, malformed, or invalid Authorization header.
       headers:
@@ -3704,6 +4322,8 @@ paths:
                   description: >
                     Whether this capture gets an eIDAS qualified timestamp. Left
                     out or null, the account setting decides.
+                caseId:
+                  $ref: '#/components/schemas/CaseIdChoice'
             examples:
               basic:
                 summary: Capture a public page
@@ -3714,6 +4334,9 @@ paths:
               qualified:
                 summary: Capture with an eIDAS qualified timestamp
                 value: {url: 'https://example.com', qualifiedTimestamp: true}
+              intoCase:
+                summary: Capture into a case
+                value: {url: 'https://example.com', caseId: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0}
       responses:
         '202':
           description: Capture accepted and queued.
@@ -3865,6 +4488,10 @@ paths:
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
         '415':
           description: Unsupported Media Type — Content-Type is not application/json.
           headers:
@@ -4089,6 +4716,13 @@ paths:
                     - url: https://example.com
                     - url: https://example.org/page
                   qualifiedTimestamp: true
+              intoCase:
+                summary: Capture two URLs into a case
+                value:
+                  urls:
+                    - url: https://example.com
+                    - url: https://example.org/page
+                  caseId: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
       responses:
         '207':
           description: >
@@ -4241,6 +4875,10 @@ paths:
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
         '415':
           description: Unsupported Media Type — Content-Type is not application/json.
           headers:
@@ -8301,6 +8939,1289 @@ paths:
           $ref: '#/components/responses/Problem404'
         '429':
           $ref: '#/components/responses/Problem429'
+  /v1/cases:
+    post:
+      operationId: createCase
+      summary: Make a case
+      description: >
+        Makes an empty case: a named group of your captures about one subject.
+        Cases are free and private to your account. An account can keep 200.
+        Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  $ref: '#/components/schemas/CaseName'
+                description:
+                  $ref: '#/components/schemas/CaseDescription'
+            example:
+              name: Shop X, copied photos
+              description: Photos of ours that shop-x.example uses without a license.
+      responses:
+        '201':
+          description: The new case.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+              example:
+                id: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+                name: Shop X, copied photos
+                description: Photos of ours that shop-x.example uses without a license.
+                createdAt: '2026-12-24T09:00:00.000Z'
+                updatedAt: '2026-12-24T09:00:00.000Z'
+                counts: {captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0}
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '409':
+          description: The account has 200 cases already.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemCaseLimit'
+              example: {type: about:blank, status: 409, title: Conflict, detail: "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again.", limitType: cases}
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+    get:
+      operationId: listCases
+      summary: List cases
+      description: >
+        All cases of your account with their counts, the one changed last first.
+        With `capture_id`, only the cases that hold this capture.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: capture_id
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CaptureId'
+          description: Only the cases that hold this capture.
+      responses:
+        '200':
+          description: The account's cases.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Case'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+  /v1/cases/{caseId}:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+    get:
+      operationId: getCase
+      summary: Get a case
+      description: >
+        The case with all its captures and notes, by item number. There is no
+        paging, because a case holds up to 500 captures.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The case.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseWithCaptures'
+              example:
+                id: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+                name: Shop X, copied photos
+                description: Photos of ours that shop-x.example uses without a license.
+                createdAt: '2026-12-24T09:00:00.000Z'
+                updatedAt: '2026-12-24T10:12:45.000Z'
+                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0}
+                captures:
+                  - itemNo: 1
+                    note: 'Our photo from 12 March 2025, second row.'
+                    addedAt: '2026-12-24T09:02:00.000Z'
+                    id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    status: complete
+                    url: https://shop-x.example/shoes
+                    createdAt: '2026-12-24T09:02:00.000Z'
+                    completedAt: '2026-12-24T09:02:41.000Z'
+                    renderQuality: full
+                    httpStatus: 200
+                    bundleHash: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+                    waczBytes: 4204800
+                    timestamps: {standard: true, qualified: false}
+                    verifyUrl: https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                  - itemNo: 3
+                    note: ''
+                    addedAt: '2026-12-24T10:12:45.000Z'
+                    id: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
+                    status: failed
+                    url: https://shop-x.example/bags
+                    createdAt: '2026-12-24T10:11:00.000Z'
+                    failedAt: '2026-12-24T10:12:00.000Z'
+                    error: The page did not load in time.
+                    retryable: true
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+    patch:
+      operationId: updateCase
+      summary: Rename or describe a case
+      description: >
+        Changes the name, the description or both. Only the fields you send
+        change. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name:
+                  $ref: '#/components/schemas/CaseName'
+                description:
+                  $ref: '#/components/schemas/CaseDescription'
+            example:
+              name: Shop X, copied photos
+      responses:
+        '200':
+          description: The case after the change.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+              example:
+                id: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+                name: Shop X, copied photos
+                description: Photos of ours that shop-x.example uses without a license.
+                createdAt: '2026-12-24T09:00:00.000Z'
+                updatedAt: '2026-12-24T10:12:45.000Z'
+                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0}
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+    delete:
+      operationId: deleteCase
+      summary: Delete a case
+      description: >
+        Deletes the case with its notes. The captures stay in your account.
+        Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+  /v1/cases/{caseId}/captures:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+    post:
+      operationId: addCaseCaptures
+      summary: Add captures to a case
+      description: >
+        Adds captures your account already has, by their IDs or by the time they
+        were submitted. A capture can be in several cases. Captures the case
+        holds already are left as they are. A case can hold 500 captures. A call
+        that would go past that adds none. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseCapturesAdd'
+            examples:
+              byId:
+                summary: One capture with a note
+                value:
+                  captureIds: [cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6]
+                  note: 'Our photo from 12 March 2025, second row.'
+              byTime:
+                summary: Every capture of one host on one day
+                value:
+                  createdAfter: '2026-12-24T00:00:00Z'
+                  createdBefore: '2026-12-25T00:00:00Z'
+                  host: shop-x.example
+      responses:
+        '200':
+          description: What was added, and the counts of the case.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseCapturesAdded'
+              example:
+                added: 34
+                alreadyInCase: 2
+                notFound: []
+                counts: {captures: 48, complete: 46, pending: 1, failed: 1, quarantined: 0}
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+  /v1/cases/{caseId}/captures/{captureId}:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+      - name: captureId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaptureId'
+        description: The capture's ID.
+    patch:
+      operationId: updateCaseCapture
+      summary: Write the note of a capture
+      description: >
+        Replaces the note this case has on the capture. An empty note removes it.
+        Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              additionalProperties: false
+              properties:
+                note:
+                  $ref: '#/components/schemas/CaseNote'
+            example:
+              note: 'Our photo from 12 March 2025, second row.'
+      responses:
+        '200':
+          description: The capture as the case shows it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseCapture'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseCaptureNotFound'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+    delete:
+      operationId: removeCaseCapture
+      summary: Take a capture out of a case
+      description: >
+        Removes the capture and its note from the case. The capture stays in your
+        account and in its other cases. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Removed.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseCaptureNotFound'
+  /v1/records:
+    post:
+      operationId: createFileRecord
+      summary: Record the hashes of your files
+      description: >
+        Signs and timestamps the SHA-256 hashes of files you already have, such
+        as a chat export. The files stay with you. WRL gets their hashes, sizes
+        and types, and the app you pick.
+
+
+        Put the two `signatureFiles` into a ZIP together with your files, at the
+        paths in `files`. Anyone can then check the ZIP with `@w-r-l/verify`
+        0.7.0 or later.
+
+
+        A record counts as one capture against the rate limit and the monthly
+        quota, whatever the number of files. It uses no storage. Without the
+        timestamp there is no record, and nothing is counted.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FileRecordRequest'
+            examples:
+              export:
+                summary: A Slack export with a note
+                value:
+                  tool: slack
+                  files:
+                    - sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                      bytes: 481223
+                      extension: zip
+                  note: Rent dispute, export of 24 December
+      responses:
+        '201':
+          description: >
+            The hashes are signed and timestamped.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-Quota-Limit:
+              $ref: '#/components/headers/XQuotaLimit'
+            X-Quota-Used:
+              $ref: '#/components/headers/XQuotaUsed'
+            X-Quota-Remaining:
+              $ref: '#/components/headers/XQuotaRemaining'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileRecord'
+              examples:
+                record:
+                  summary: A new record (signature files shortened)
+                  value:
+                    id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    createdAt: '2026-12-24T13:51:54.353Z'
+                    tool: slack
+                    note: Rent dispute, export of 24 December
+                    files:
+                      - path: original/file-1.zip
+                        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                        bytes: 481223
+                    bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
+                    keyId: a1b2c3d4
+                    timestamps:
+                      standard: true
+                      qualified: false
+                    qualifiedTimestampStatus: skipped
+                    bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    signatureFiles:
+                      datapackage.json: '{ "profile": "data-package", "title": "WRL file record" }'
+                      datapackage-digest.json: '{ "path": "datapackage.json" }'
+        '400':
+          description: >
+            Bad Request. The body is no JSON object, has an unknown field, or a
+            field is out of range. The message never repeats what was sent.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                unknownField:
+                  summary: A field WRL does not take, such as a file name
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Unknown field. Allowed are 'tool', 'files', 'note' and 'qualifiedTimestamp'."}
+                badHash:
+                  summary: A hash in upper case
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Field 'files[0].sha256' must be a SHA-256 hash as 64 lower-case hex characters"}
+                tooLarge:
+                  summary: Over 500 MB together
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "The files are larger than 524288000 bytes (500 MB) together"}
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          description: >
+            Forbidden. The API key lacks the capture scope, or the account can't
+            capture, because it is blocked for non-payment or scheduled for
+            deletion.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                missingScope:
+                  summary: Key without the capture scope
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
+                blocked:
+                  summary: Account blocked for non-payment
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "Account is blocked. Contact support to restore access."}
+        '413':
+          description: >
+            Content Too Large. The body is larger than 16 KB, as when a client
+            sends the file itself.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                tooLarge:
+                  summary: A file instead of its hash
+                  value: {type: about:blank, status: 413, title: Content Too Large, detail: "The body is larger than 16 KB. Send hashes, not files."}
+        '415':
+          description: >
+            Unsupported Media Type. The Content-Type is not application/json.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                wrongContentType:
+                  summary: A ZIP instead of JSON
+                  value: {type: about:blank, status: 415, title: Unsupported Media Type, detail: "Content-Type must be application/json"}
+        '429':
+          description: >
+            Too Many Requests. The rate limit or the monthly quota is used up,
+            as for POST /v1/captures. `limitType` says which.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemLimit'
+              examples:
+                rateLimited:
+                  summary: More than 10 captures and records in a minute
+                  value: {type: about:blank, status: 429, title: Too Many Requests, detail: "Per-tenant rate limit exceeded."}
+        '500':
+          description: >
+            Internal Server Error. The record could not be stored. Nothing was
+            counted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notStored:
+                  summary: The database did not take the record
+                  value: {type: about:blank, status: 500, title: Internal Server Error, detail: "Could not store the record. Nothing was recorded or counted."}
+        '503':
+          description: >
+            Service Unavailable. The timestamp service did not answer twice in a
+            row, or this instance has no timestamp authority or signing key.
+            Nothing was recorded or counted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                timestampFailed:
+                  summary: The timestamp service is down
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The timestamp service did not answer. Nothing was recorded or counted. Try again in a few minutes."}
+                timestampsNotConfigured:
+                  summary: Instance without a timestamp authority
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Timestamps are not configured"}
+                signingNotConfigured:
+                  summary: Instance without a signing key
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Signing is not configured"}
+                qualifiedNotConfigured:
+                  summary: A qualified timestamp asked for without a qualified authority
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Qualified timestamps are not configured"}
+    get:
+      operationId: listFileRecords
+      summary: List file records
+      description: Your account's file records, newest first, without their signature files.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Records per page. Values over 100 count as 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: The `next` value of the page before.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: >
+            One page of records.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FileRecordSummary'
+                  next:
+                    type: ['string', 'null']
+                    description: The `cursor` of the next page, or null on the last one.
+              examples:
+                one:
+                  summary: An account with one record
+                  value:
+                    data:
+                      - id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                        createdAt: '2026-12-24T13:51:54.353Z'
+                        tool: slack
+                        note: Rent dispute, export of 24 December
+                        files:
+                          - path: original/file-1.zip
+                            sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                            bytes: 481223
+                        bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
+                        keyId: a1b2c3d4
+                        timestamps:
+                          standard: true
+                          qualified: false
+                        qualifiedTimestampStatus: skipped
+                        bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    next: null
+        '400':
+          description: >
+            Bad Request. `limit` or `cursor` is invalid.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                badCursor:
+                  summary: A cursor that is no `next` value
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Query parameter 'cursor' must be the 'next' value of the page before."}
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+
+  /v1/records/{recordId}:
+    parameters:
+      - name: recordId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+        description: File record identifier returned when the record was created.
+    get:
+      operationId: getFileRecord
+      summary: Get a file record
+      description: Returns a file record of your account with its signature files.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: >
+            The record.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileRecord'
+              examples:
+                record:
+                  summary: A record (signature files shortened)
+                  value:
+                    id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    createdAt: '2026-12-24T13:51:54.353Z'
+                    tool: slack
+                    note: Rent dispute, export of 24 December
+                    files:
+                      - path: original/file-1.zip
+                        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                        bytes: 481223
+                    bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
+                    keyId: a1b2c3d4
+                    timestamps:
+                      standard: true
+                      qualified: false
+                    qualifiedTimestampStatus: skipped
+                    bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    signatureFiles:
+                      datapackage.json: '{ "profile": "data-package", "title": "WRL file record" }'
+                      datapackage-digest.json: '{ "path": "datapackage.json" }'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          description: >
+            Not Found. Your account has no record with this id. The answer is
+            the same when another account has it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  summary: No such record in this account
+                  value: {type: about:blank, status: 404, title: Not Found, detail: "File record not found."}
+    delete:
+      operationId: deleteFileRecord
+      summary: Delete a file record
+      description: >
+        Deletes WRL's copy at once. A ZIP you have already put together can
+        still be checked, because it holds everything the check needs. The
+        monthly count stays as it is.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: >
+            Deleted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          description: >
+            Not Found. Your account has no record with this id. The answer is
+            the same when another account has it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  summary: No such record in this account
+                  value: {type: about:blank, status: 404, title: Not Found, detail: "File record not found."}
+
+  /v1/records/{recordId}/bundle:
+    parameters:
+      - name: recordId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+        description: File record identifier returned when the record was created.
+    get:
+      operationId: getFileRecordBundle
+      summary: Download the signature files
+      description: >
+        A ZIP with datapackage.json and datapackage-digest.json, without your
+        files. Add them at the paths in `files` to get the full record again, or
+        check it as it is with `@w-r-l/verify --without-files`.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: >
+            The ZIP, not compressed.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            Content-Disposition:
+              description: Suggests `wrl-record-<id>.zip` as the file name.
+              schema:
+                type: string
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+                description: ZIP with the two signature files.
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          description: >
+            Not Found. Your account has no record with this id. The answer is
+            the same when another account has it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  summary: No such record in this account
+                  value: {type: about:blank, status: 404, title: Not Found, detail: "File record not found."}
+
+  /v1/cases/{caseId}/report:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+    post:
+      operationId: createCaseReport
+      summary: Make a report
+      description: >
+        Makes a report of the case and answers with it as a ZIP. WRL keeps no
+        copy. In the ZIP are `report.pdf` for people, `record.json` with WRL's
+        record of each capture (URL, times, bundle hash, SHA-256 of the WACZ
+        file, timestamps, verification link), `notes.json` with the description
+        and notes of the case, `README.txt`, and `datapackage.json` with
+        `datapackage-digest.json`, WRL's signature and an RFC 3161 timestamp
+        over the hashes of the other files. `npx @w-r-l/verify` checks the ZIP.
+
+
+        Captures that failed or still run are listed as not captured, and
+        captures a security check flagged as withheld. The hashes come from
+        WRL's records. The bundles are not checked again for the report.
+
+
+        You can make 10 reports a minute. They don't count toward the limits for
+        captures. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseReportCreate'
+            example:
+              notes: false
+      responses:
+        '200':
+          description: The report. WRL makes a new one on each call.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            Content-Disposition:
+              description: The file name, with the name of the case and the time of the report.
+              schema:
+                type: string
+                example: 'attachment; filename="wrl-case-report-northwind-ltd-20261224T141238Z.zip"'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseNoFinishedCaptures'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+        '429':
+          $ref: '#/components/responses/CaseReportRateLimited'
+        '503':
+          $ref: '#/components/responses/CaseReportUnavailable'
   /v1/sites:
     get:
       operationId: listSites

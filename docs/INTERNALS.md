@@ -264,6 +264,59 @@ The pages of a run, one row each, in the order of the list.
 
 Not written yet: `found_on`, `final_url`, `links_read`, `change`.
 
+### Case Tables
+
+Both came with migration 0036 (phase 0299). They are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
+
+#### `cases`
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK | Format: `case_` + 32 lowercase hex |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE | |
+| `name` | TEXT | NOT NULL | One line, 1 to 120 characters, checked in `src/cases.js` |
+| `description` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
+| `next_item_no` | INTEGER | NOT NULL, default `1` | Number of the next capture. Never goes down, so a number is not used twice |
+| `share_token` | TEXT | nullable, unique when set | NULL: sharing is off. Used from phase 0302 on |
+| `share_notes` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Whether the shared page shows the notes |
+| `shared_at` | TEXT | nullable | ISO 8601 |
+| `created_at` | TEXT | NOT NULL | ISO 8601 |
+| `updated_at` | TEXT | NOT NULL | ISO 8601. Changes when the owner changes the case, its captures or a note, not when a capture finishes |
+
+#### `case_items`
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `case_id` | TEXT | PK part, FK → `cases(id)` ON DELETE CASCADE | |
+| `capture_id` | TEXT | PK part, FK → `captures(id)` ON DELETE CASCADE | A capture can be in several cases of its account |
+| `item_no` | INTEGER | NOT NULL, unique per case | Starts at 1 |
+| `note` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
+| `added_at` | TEXT | NOT NULL | ISO 8601 |
+
+`createCapture` writes the capture row and its case item in one `db.batch`, and `addCaseItemStatements` takes the account of the case and of the capture from the rows, so an item of another account can't be written.
+
+### File Record Tables
+
+#### `file_records`
+
+Hashes of files the account has, signed and timestamped (`src/records.js`). WRL never gets the files. Only the account reads its rows: every query has `tenant_id` in it, and no public route knows the id.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK | Format: `rec_` + 32 lowercase hex |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | Indexed with `created_at` and `id` for the list |
+| `created_at` | TEXT | NOT NULL | ISO 8601, the same time as in `datapackage` |
+| `tool` | TEXT | NOT NULL | The app, as the account stated it |
+| `note` | TEXT | nullable | For the account only; not in the signed files |
+| `file_count` | INTEGER | NOT NULL | 1 to 20 |
+| `total_bytes` | INTEGER | NOT NULL | At most 524288000 |
+| `bundle_hash` | TEXT | NOT NULL | `sha256:` + 64 hex, what the signature and the timestamps cover |
+| `key_id` | TEXT | NOT NULL | Signing key |
+| `timestamp_status` | TEXT | NOT NULL | Always `present`: without the timestamp there is no row |
+| `qualified_timestamp_status` | TEXT | NOT NULL | `present`, `failed` or `skipped` |
+| `datapackage` | TEXT | NOT NULL | datapackage.json as text, exactly as served |
+| `digest` | TEXT | NOT NULL | datapackage-digest.json as text, exactly as served |
+
 ### Webhook Tables
 
 #### `webhooks`
@@ -336,6 +389,8 @@ Not written yet: `found_on`, `final_url`, `links_read`, `change`.
 | Webhook | `whk_` + 32 hex | `whk_e5f6a7b8...` |
 | Schedule | `sch_` + 32 hex | `sch_c9d0e1f2...` |
 | Crawl (a run of a schedule) | `crl_` + 32 hex | `crl_a1b2c3d4...` |
+| Case | `case_` + 32 hex | `case_0f1e2d3c...` |
+| File record | `rec_` + 32 hex | `rec_a3b4c5d6...` |
 | API key hash | 64 hex (SHA-256) | `a1b2c3...` (64 chars) |
 | Session hash | 64 hex (SHA-256) | `d4e5f6...` (64 chars) |
 | Signing key ID | 8 hex | `a1b2c3d4` |
@@ -401,6 +456,20 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/schedules/{scheduleId}` | dual | — | public-api |
 | PATCH | `/v1/schedules/{scheduleId}` | dual | — | public-api |
 | DELETE | `/v1/schedules/{scheduleId}` | dual | — | public-api |
+| POST | `/v1/cases` | dual | — | public-api |
+| GET | `/v1/cases` | dual | — | public-api |
+| GET | `/v1/cases/{caseId}` | dual | — | public-api |
+| PATCH | `/v1/cases/{caseId}` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}` | dual | — | public-api |
+| POST | `/v1/cases/{caseId}/captures` | dual | — | public-api |
+| PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
+| POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
+| POST | `/v1/records` | dual | capture | public-api |
+| GET | `/v1/records` | dual | — | public-api |
+| GET | `/v1/records/{recordId}` | dual | — | public-api |
+| GET | `/v1/records/{recordId}/bundle` | dual | — | public-api |
+| DELETE | `/v1/records/{recordId}` | dual | — | public-api |
 | GET | `/v1/sites` | dual | — | public-api |
 | GET | `/v1/sites/{host}` | dual | — | public-api |
 | GET | `/v1/sites/{host}/pages` | dual | — | public-api |

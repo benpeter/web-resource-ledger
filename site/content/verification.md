@@ -56,6 +56,8 @@ Exit code `0` means all checks passed. Exit code `1` means one or more checks fa
 
 For machine-readable output, add `--json`. For a legal report, add `--legal` (see below). For full CLI options, see the [verify package README](https://github.com/benpeter/web-resource-ledger/tree/main/packages/verify).
 
+The CLI also checks file records: ZIPs with files of your own, such as a chat export, whose hashes WRL signed and timestamped. See [Record a Chat Export](/chat-exports/#check-a-record).
+
 ### Legal report
 
 Add `--legal` to produce a structured plain-text report formatted for use in legal proceedings or formal documentation:

@@ -95,9 +95,13 @@ For example, if you have 5 captures remaining and submit a batch of 8 URLs, all 
 
 See [Batch Captures](/batch/) for full batch error handling patterns.
 
+### File Records and Quotas
+
+A [file record](/chat-exports/) (`POST /v1/records`) counts as one capture, whatever the number of files in it, and it uses no storage. A record can have up to 20 files, 500 MB together. WRL gets their hashes, not the files. If the timestamp service doesn't answer, the request returns `503` and nothing is counted.
+
 ### MCP Captures and Quotas
 
-The MCP tools `capture_url` and `batch_capture` check the same quota, and `batch_capture` checks it for the whole batch. Instead of a `429` they answer with a tool error whose text is the `detail` above, for example "Free tier limit reached (200/200). Add a payment method to continue capturing. Resets 2026-04-01T00:00:00.000Z."
+The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the same quota, and `batch_capture` checks it for the whole batch. Instead of a `429` they answer with a tool error whose text is the `detail` above, for example "Free tier limit reached (200/200). Add a payment method to continue capturing. Resets 2026-04-01T00:00:00.000Z."
 
 ### Accounts That Can't Capture
 
@@ -117,6 +121,33 @@ Each account can have 10 [schedules](/schedules/); paused schedules count toward
 - "Schedule limit reached (10). Delete an existing schedule to create a new one."
 
 There is no `Retry-After` header because waiting doesn't free a slot; deleting a schedule does. `GET /v1/schedules` returns your limit as `limit`, and MCP `list_schedules` shows it as "2 of 10 schedules". Each scheduled run uses one capture per URL from the monthly quota. A run starts up to 10 captures a minute, and at most 10 a minute on one host over all accounts. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out.
+
+---
+
+## Case Limits
+
+A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
+
+| What | Limit |
+|---|---|
+| Cases per account | 200 |
+| Captures per case | 500 |
+| Case name | 120 characters, one line |
+| Case description, and the note of a capture | 2,000 characters each |
+| Body of a request to `/v1/cases` | 64 KB |
+| Reports | 10 a minute per account |
+
+One case or capture too many answers `409`. For a case, `limitType` is `"cases"`:
+
+- "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again."
+
+For captures it is `"case_captures"`, and none of the captures in the call is added:
+
+- "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added."
+
+`POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
+
+Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
 ---
 
@@ -159,7 +190,7 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 
 | What | Default per tenant |
 |---|---|
-| Captures (each URL in a batch counts) | 10 a minute |
+| Captures (each URL in a batch counts) and file records | 10 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).

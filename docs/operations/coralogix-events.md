@@ -267,6 +267,22 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 | 5 | `crawl.enqueue_fail` | The capture queue refused a batch; its captures are failed with "Queue dispatch failed" |
 | 5 | `crawl.tick_fail` | A tick of the run engine failed as a whole; the next one tries again |
 
+## Case (`case`)
+
+`tenantId`, `keyHashPrefix`, `authMethod` and `caseId` on every event. Names, descriptions, notes and share tokens are never logged.
+
+| Sev | Event | Meaning |
+|-----|-------|---------|
+| 3 | `case.created` | Case made |
+| 3 | `case.updated` | Name or description changed (`fields`, a list of their names) |
+| 3 | `case.deleted` | Case deleted; its captures stay |
+| 3 | `case.captures_added` | Captures the account has were added (`count`; `byTime` when they were chosen by time span) |
+| 3 | `case.note_saved` | Note of a capture written (`captureId`) |
+| 3 | `case.capture_removed` | Capture taken out of a case (`captureId`) |
+| 3 | `case.report_made` | Report made (`captured`, `notCaptured`, `withheld`, `notes` true when the owner's words are in it, `bytes`, `durationMs`) |
+| 4 | `case.report_fail` | No report, the user can try again: `step` is `browser` (none free) or `timestamp` (the authority did not answer) |
+| 5 | `case.report_fail` | No report, someone has to look: `step` is `pdf` (the browser failed to print) or `signing` (no signing key) |
+
 ## Sitemap (`sitemap`)
 
 | Sev | Event | Meaning |

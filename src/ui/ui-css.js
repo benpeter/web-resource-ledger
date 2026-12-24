@@ -2642,7 +2642,8 @@ a.compare-picker-item:focus-visible {
 .sites-add [hidden],
 #site-changes [hidden],
 #site-settings [hidden],
-.sites-controls[hidden] {
+.sites-controls[hidden],
+#case [hidden] {
   display: none !important;
 }
 
@@ -2888,13 +2889,14 @@ a.compare-picker-item:focus-visible {
   gap: var(--space-2) var(--space-3);
 }
 
-/* Links inside the Sites views use the theme, not browser blue (UX review, P3) */
+/* Links inside the Sites and Chat exports views use the theme, not browser blue (UX review, P3) */
 #site-changes a,
 #site-current a,
 .sites-version a,
 .sites-at__answer a,
 .sites-settings-section a:not(.btn),
 .sites-empty a,
+.records-columns a,
 .sites-why {
   color: var(--color-accent-hover);
 }
@@ -2906,6 +2908,7 @@ a.compare-picker-item:focus-visible {
 .sites-at__answer a:focus-visible,
 .sites-settings-section a:not(.btn):focus-visible,
 .sites-empty a:focus-visible,
+.records-columns a:focus-visible,
 .sites-why:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
@@ -3020,5 +3023,247 @@ span.sites-page-link:hover {
 .sites-empty {
   color: var(--color-text-muted);
   padding: var(--space-4) 0;
+}
+
+/* Cases (phase 0300); lists, fields and hints use the Sites styles above */
+
+.cases-wrap {
+  overflow-wrap: anywhere;
+}
+
+.cases-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 48rem;
+}
+
+#case > .cases-text {
+  margin-bottom: var(--space-3);
+}
+
+.cases-list {
+  margin-top: var(--space-4);
+}
+
+.cases-form,
+.cases-panel {
+  max-width: 40rem;
+}
+
+.cases-panel {
+  margin-top: var(--space-4);
+}
+
+.cases-form textarea.input {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.cases-error {
+  color: var(--color-error-text);
+  margin-bottom: var(--space-2);
+}
+
+.cases-result {
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.cases-error:empty,
+.cases-result:empty {
+  display: none;
+}
+
+.cases-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.cases-capture {
+  margin-bottom: var(--space-3);
+}
+
+.cases-item {
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.cases-item__line {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.cases-no {
+  min-width: 1.75rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cases-item__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin: var(--space-1) 0 var(--space-3);
+}
+
+.cases-item__reason {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.cases-note {
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+  max-width: 48rem;
+}
+
+.cases-note__label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.cases-select {
+  max-width: 100%;
+}
+
+@media (max-width: 480px) {
+  .cases-capture {
+    display: flex;
+  }
+
+  #case > .cases-actions .btn {
+    flex: 1 1 40%;
+    min-height: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Chat exports (phase 0297)
+--------------------------------------------------------------------------- */
+
+.records-intro {
+  margin: 0 0 var(--space-5);
+}
+
+.records-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 17rem);
+  gap: var(--space-4);
+  align-items: start;
+  margin-bottom: var(--space-8);
+}
+
+.records-columns .card {
+  padding: var(--space-4) var(--space-5);
+}
+
+.records-columns p {
+  margin: 0 0 var(--space-3);
+}
+
+.records-columns .input {
+  width: 100%;
+}
+
+.records-columns .qualified-row .input {
+  width: auto;
+}
+
+/* The hint has the gap to the next field, also while it is empty */
+.records-columns .sites-hint {
+  margin: var(--space-1) 0 var(--space-4);
+  min-height: 1.25rem;
+}
+
+.records-error {
+  margin-top: var(--space-4);
+}
+
+.records-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.records-progress {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.records-done-heading {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  margin: 0 0 var(--space-3);
+}
+
+.records-table {
+  font-size: var(--text-sm);
+}
+
+.records-table td {
+  vertical-align: baseline;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.records-table td:nth-child(5),
+.records-confirm p {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.records-row-actions {
+  text-align: right;
+}
+
+.records-row-actions .btn {
+  margin: 0 0 var(--space-1) var(--space-2);
+}
+
+.records-confirm {
+  text-align: left;
+  max-width: 20rem;
+}
+
+.records-confirm p {
+  margin: 0 0 var(--space-2);
+}
+
+.records-confirm .btn {
+  margin: 0 var(--space-2) 0 0;
+}
+
+@media (max-width: 640px) {
+  .records-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .records-table thead { display: none; }
+  .records-table tr {
+    display: block;
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+  .records-table td {
+    display: block;
+    padding: var(--space-1) 0;
+    border-bottom: 0;
+  }
+  .records-table td:empty { display: none; }
+  .records-table td[data-label]::before {
+    content: attr(data-label);
+    display: inline-block;
+    min-width: 7rem;
+    color: var(--color-text-muted);
+  }
+  .records-row-actions { text-align: left; }
+  .records-row-actions .btn { margin: var(--space-1) var(--space-2) 0 0; }
+  .records-confirm { max-width: none; }
 }
 `;
