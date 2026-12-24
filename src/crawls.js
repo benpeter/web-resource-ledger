@@ -1,18 +1,21 @@
 // tva
 /*
- * crawls.js -- the run engine (phase 0287).
+ * crawls.js -- the run engine (phase 0287), and since phase 0292 the crawler.
  *
  * A crawl is one run over a set of pages. Its pages wait in D1 (crawl_pages),
  * not in the capture queue, and each tick of the minute cron starts as many as
  * the account's pace, its quota, the host of the page and the free slots allow.
  * So a long list can't hold up another account or a small schedule.
  *
- * Today only schedules create crawls: src/scheduler.js makes one for each run,
- * with scope 'list'.
+ * There are two kinds. A list (scope 'list') captures the pages it was given:
+ * src/scheduler.js makes one for each run of a schedule, and POST /v1/crawls
+ * for a list. The others start from a few pages and grow while they run
+ * (src/crawl-discovery.js).
  *
  * State of a page: queued -> capturing -> captured | failed, or left_out with a
- * reason. A page is claimed in the same transaction that creates its capture, so
- * two ticks that overlap can't start it twice.
+ * reason. A page is claimed in the same transaction that creates its capture, and
+ * the claim checks the limits again, so ticks that overlap can't start a page
+ * twice or more pages than allowed.
  */
 
 import { computePeriod, failCapture, getTenantConfig } from './db.js';
@@ -22,18 +25,23 @@ import { getEffectiveLimit } from './rate-limits.js';
 import { dispatchNotification } from './email-dispatch.js';
 import { checkUrl } from './threat-check.js';
 import { hostOf } from './host.js';
+import { urlKey } from './crawl-urls.js';
+import { resolveOnce } from './url-validation.js';
+import { answeredStatus, isRefusal, slowDownSeconds } from './site-refusal.js';
+import { prepareCrawls, readLateLinks, refusedAddress } from './crawl-discovery.js';
+import {
+  ACTIVE_CRAWLS, PAGES_BY_STATE, UNCHECKED, HOST_STARTS_PER_MINUTE, MAX_CRAWL_MS, MAX_WAIT_MS, hostPace, hostPath, jsonChunks, mergeHosts,
+} from './crawl-store.js';
 import { log } from './log.js';
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
-const DAY_MS = 24 * 60 * MINUTE_MS;
+const HOUR_MS = 60 * MINUTE_MS;
 
 // Captures that crawls and schedules run at the same time, over all accounts. The
 // capture queue has 30 consumers (wrangler.toml), so 10 stay free for captures
 // that a person starts. Staging sets the variable RUN_SLOTS to 2.
 const RUN_SLOTS = 20;
-// Page starts per host and minute, over all accounts
-const HOST_STARTS_PER_MINUTE = 10;
 // Starts of the last 50 s count toward the pace. Less than the minute between two
 // ticks, so that a tick that comes a little early still gets its starts.
 const START_WINDOW_MS = 50 * SECOND_MS;
@@ -41,48 +49,80 @@ const START_WINDOW_MS = 50 * SECOND_MS;
 const SPREAD_SECONDS = 55;
 // All attempts of a capture are over within an hour (src/stale-captures.js)
 const CAPTURE_TIMEOUT_MS = 90 * MINUTE_MS;
-const MAX_CRAWL_MS = 7 * DAY_MS;
 // Read per tick: the oldest crawls of an account, and the first pages of a crawl
 const CRAWLS_PER_ACCOUNT = 50;
 const PAGES_PER_CRAWL = 200;
-// One D1 value holds at most 2 MB
-const PAGES_PER_INSERT = 2500;
-const JSON_CHARS_PER_INSERT = 1_000_000;
 const QUEUE_BATCH_SIZE = 100;
 const BACKLOG_MS = 30 * MINUTE_MS;
+// A site that refuses this many pages in a row is left alone
+const REFUSALS_IN_A_ROW = 5;
+// A capture reports a 429 at most 90 minutes after its start, and a host slows down for at most an hour
+const SLOW_DOWN_SEEN_MS = 150 * MINUTE_MS;
 
-// These statements run every minute, and a schedule that runs every minute adds 43,200
-// ended runs a month. So the indexes are named: SQLite would read all runs or all pages.
-const ACTIVE_CRAWLS = "crawls INDEXED BY idx_crawls_active WHERE status IN ('running', 'waiting')";
-const PAGES_BY_STATE = 'crawl_pages INDEXED BY idx_crawl_pages_state';
+// The pages that are being captured, over all accounts
+const CAPTURING = `(SELECT id, tenant_id FROM ${ACTIVE_CRAWLS}) c
+  CROSS JOIN crawl_pages p INDEXED BY idx_crawl_pages_state ON p.crawl_id = c.id AND p.state = 'capturing'`;
+// What a crawl has used up of its page limit
+const STARTED = "(SELECT COUNT(*) FROM crawl_pages s INDEXED BY idx_crawl_pages_state WHERE s.crawl_id = crawls.id AND s.state IN ('capturing', 'captured', 'failed'))";
+// Nothing more to find: all links and the sitemaps are read. Lists have neither.
+const ALL_READ = `(scope = 'list' OR (
+  NOT EXISTS (SELECT 1 FROM crawl_pages r INDEXED BY idx_crawl_pages_state WHERE r.crawl_id = crawls.id AND r.state = 'captured' AND r.links_read = 0)
+  AND NOT EXISTS (SELECT 1 FROM json_each(crawls.hosts) h WHERE json_extract(h.value, '$.sitemapDue') = 1)))`;
 
 /**
  * Creates a crawl and its pages in one transaction.
  *
  * @param {D1Database} db
- * @param {{ tenantId: string, scheduleId?: string|null, scope: string, urls: string[], qualifiedTimestamp?: boolean|null, now: Date }} crawl
- *   urls: the pages to capture, in order. qualifiedTimestamp: null follows the account setting.
+ * @param {object} crawl
+ * @param {string} crawl.tenantId
+ * @param {string|null} [crawl.scheduleId]  null: started by a person
+ * @param {'list'|'host'|'subdomains'} crawl.scope
+ * @param {string[]} crawl.urls  The pages to capture, in order, or the pages to start from
+ * @param {boolean|null} [crawl.qualifiedTimestamp]  null follows the account setting
+ * @param {Date} crawl.now
+ * @param {string|null} [crawl.name]
+ * @param {string|null} [crawl.pathPrefix]
+ * @param {number|null} [crawl.maxDepth]
+ * @param {number} [crawl.maxPages]  Required, except for a list: its limit is the number of its pages
+ * @param {boolean} [crawl.sitemap]
+ * @param {boolean} [crawl.ignoreRobots]  On the start hosts, while the account owns them
  * @returns {Promise<{ id: string, pages: number }>}
  */
-export async function createCrawl(db, { tenantId, scheduleId = null, scope, urls, qualifiedTimestamp = null, now }) {
+export async function createCrawl(db, {
+  tenantId, scheduleId = null, scope, urls, qualifiedTimestamp = null, now,
+  name = null, pathPrefix = null, maxDepth = null, maxPages, sitemap = false, ignoreRobots = false,
+}) {
   const id = 'crl_' + crypto.randomUUID().replace(/-/g, '');
   const at = now.toISOString();
   const unique = [...new Set(urls)];
+  const isList = scope === 'list';
+  const hosts = {};
+  if (!isList) {
+    for (const url of unique) hosts[hostOf(url)] ??= { start: 1, origin: new URL(url).origin, ...(sitemap ? { sitemapDue: 1 } : {}) };
+  }
   const statements = [
     db.prepare(
-      `INSERT INTO crawls (id, tenant_id, schedule_id, scope, max_pages, qualified_timestamp, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, tenantId, scheduleId, scope, unique.length, qualifiedTimestamp === null ? null : Number(qualifiedTimestamp), at),
+      `INSERT INTO crawls (id, tenant_id, schedule_id, name, scope, start_urls, path_prefix, max_depth, max_pages, use_sitemap, ignore_robots,
+                           qualified_timestamp, hosts, manifest_state, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      id, tenantId, scheduleId, name, scope, isList ? null : JSON.stringify(unique), pathPrefix, maxDepth,
+      isList ? unique.length : maxPages, Number(sitemap), Number(ignoreRobots),
+      qualifiedTimestamp === null ? null : Number(qualifiedTimestamp), isList ? null : JSON.stringify(hosts),
+      // Runs of a list schedule get no manifest and are deleted after 30 days (retention.js).
+      // The others keep their pages, and say so from the start.
+      scheduleId && isList ? null : 'due', at,
+    ),
   ];
   let before = 0;
-  for (const chunk of pageChunks(unique)) {
-    // In a list the user named each address, so the address itself is its key
+  // In a list the user named each address, so the address itself is its key
+  for (const { json, size } of jsonChunks(unique.map((url) => ({ url, host: hostOf(url), ...(isList ? {} : { key: urlKey(url) }) })))) {
     statements.push(db.prepare(
       `INSERT INTO crawl_pages (crawl_id, n, url, url_key, host, found_by)
-       SELECT ?1, ?3 + key + 1, json_extract(value, '$.url'), json_extract(value, '$.url'), json_extract(value, '$.host'), 'start'
+       SELECT ?1, ?3 + key + 1, json_extract(value, '$.url'), COALESCE(json_extract(value, '$.key'), json_extract(value, '$.url')), json_extract(value, '$.host'), 'start'
        FROM json_each(?2)`,
-    ).bind(id, JSON.stringify(chunk), before));
-    before += chunk.length;
+    ).bind(id, json, before));
+    before += size;
   }
   if (scheduleId) {
     statements.push(db.prepare('UPDATE schedules SET last_run_at = ?, updated_at = ? WHERE id = ?').bind(at, at, scheduleId));
@@ -91,60 +131,179 @@ export async function createCrawl(db, { tenantId, scheduleId = null, scope, urls
   return { id, pages: unique.length };
 }
 
-function pageChunks(urls) {
-  const chunks = [];
-  let chars = Infinity;
-  for (const url of urls) {
-    const page = { url, host: hostOf(url) };
-    const size = url.length + page.host.length;
-    if (chars + size > JSON_CHARS_PER_INSERT || chunks.at(-1).length === PAGES_PER_INSERT) {
-      chunks.push([]);
-      chars = 0;
-    }
-    chunks.at(-1).push(page);
-    chars += size;
-  }
-  return chunks;
+/**
+ * Cancels a crawl: pages that wait are left out, pages that have started finish.
+ *
+ * @param {D1Database} db
+ * @param {string} id
+ * @returns {Promise<boolean>}  false when it has already ended
+ */
+export async function cancelCrawl(db, id) {
+  const [cancelled] = await db.batch([
+    db.prepare("UPDATE crawls SET end_reason = 'cancelled' WHERE id = ? AND status IN ('running', 'waiting') AND end_reason IS NULL").bind(id),
+    db.prepare(
+      `UPDATE crawl_pages SET state = 'left_out', reason = 'cancelled'
+       WHERE crawl_id = ?1 AND state = 'queued' AND EXISTS (SELECT 1 FROM crawls WHERE id = ?1 AND end_reason = 'cancelled')`,
+    ).bind(id),
+  ]);
+  return cancelled.meta.changes === 1;
 }
 
 /**
- * One tick: takes over the results of captures, starts pages, ends crawls.
+ * One tick: takes over the results of captures, finds pages, starts pages, ends crawls.
  *
  * @param {object} env
  * @param {ExecutionContext} ctx
  * @param {Date} now  The time of the tick, not the clock: a tick that runs twice
  *   then sees its own starts, and the next one is a minute later
+ * @param {{ fetchImpl?: typeof fetch, resolvers?: { resolve4: Function, resolve6: Function } }} [deps]
  */
-export async function advanceCrawls(env, ctx, now) {
+export async function advanceCrawls(env, ctx, now, deps = {}) {
   const active = await env.DB.prepare(`SELECT 1 FROM ${ACTIVE_CRAWLS} LIMIT 1`).first();
   if (!active) return;
-  await settlePages(env.DB, now);
+  await heedAnswers(env, ctx, await settlePages(env.DB, now), now);
+  await readLateLinks(env, ctx, now);
   // The operator's switch if a crawl causes trouble: nothing starts, nothing is lost
-  if (env.CRAWLS_PAUSED !== '1') await startPages(env, ctx, now);
+  if (env.CRAWLS_PAUSED !== '1') {
+    await resumeCrawls(env, now);
+    await prepareCrawls(env, ctx, now, deps);
+    await startPages(env, ctx, now, deps);
+  }
   await finishCrawls(env, ctx, now);
 }
 
-/** Pages whose capture ended, pages that never heard back, and crawls that ran too long. */
+/**
+ * Pages whose capture ended, pages that never heard back, and crawls that ran or
+ * waited too long.
+ *
+ * @returns {Promise<{ crawl_id: string, host: string, capture_id: string, state: string, http_status: number|null }[]>}
+ *   The pages whose capture ended since the last tick
+ */
 async function settlePages(db, now) {
-  const timedOut = new Date(now.getTime() - CAPTURE_TIMEOUT_MS).toISOString();
-  const tooOld = new Date(now.getTime() - MAX_CRAWL_MS).toISOString();
-  await db.batch([
+  const before = (ms) => new Date(now.getTime() - ms).toISOString();
+  const [settled] = await db.batch([
     db.prepare(
       `UPDATE ${PAGES_BY_STATE}
        SET state = CASE c.status WHEN 'complete' THEN 'captured' ELSE 'failed' END,
-           http_status = CAST(json_extract(c.render, '$.httpStatus') AS INTEGER)
+           http_status = CAST(json_extract(c.render, '$.httpStatus') AS INTEGER),
+           final_url = json_extract(c.render, '$.finalUrl')
        FROM captures c
        WHERE c.id = crawl_pages.capture_id AND c.status <> 'pending'
          AND crawl_pages.state = 'capturing'
-         AND crawl_pages.crawl_id IN (SELECT id FROM ${ACTIVE_CRAWLS})`,
+         AND crawl_pages.crawl_id IN (SELECT id FROM ${ACTIVE_CRAWLS})
+       RETURNING crawl_id, host, capture_id, state, http_status`,
     ),
     db.prepare(
       `UPDATE ${PAGES_BY_STATE} SET state = 'failed', reason = 'no_result'
        WHERE state = 'capturing' AND started_at < ? AND crawl_id IN (SELECT id FROM ${ACTIVE_CRAWLS})`,
-    ).bind(timedOut),
-    ...leaveOut(db, 'created_at < ?2', 'time_limit', tooOld),
+    ).bind(before(CAPTURE_TIMEOUT_MS)),
+    // First, because a crawl that waits is as old as one that ran too long
+    ...leaveOut(db, "status = 'waiting' AND waiting_since < ?2", 'quota', before(MAX_WAIT_MS)),
+    // The time a crawl waited does not count: waiting_since stays when it goes on
+    ...leaveOut(db, 'created_at < ?2 AND waiting_since IS NULL', 'time_limit', before(MAX_CRAWL_MS)),
+    ...leaveOut(db, 'created_at < ?2', 'time_limit', before(MAX_CRAWL_MS + MAX_WAIT_MS)),
   ]);
+  return settled.results;
 }
+
+/** What sites say about the load: slows a host down after HTTP 429 or 503, and stops after five refusals in a row. */
+async function heedAnswers(env, ctx, settled, now) {
+  const suspects = settled.filter((page) => page.state === 'failed' || [401, 403, 429, 503].includes(page.http_status));
+  if (suspects.length === 0) return;
+  const { results } = await env.DB.prepare(
+    `SELECT id, error, json_extract(artifacts, '$.headers') AS headers FROM captures WHERE id IN (SELECT value FROM json_each(?))`,
+  ).bind(JSON.stringify(suspects.map((page) => page.capture_id))).all();
+  const captures = new Map(results.map((row) => [row.id, row]));
+
+  const refusals = new Map();
+  for (const page of suspects) {
+    const { error = null, headers = null } = captures.get(page.capture_id) ?? {};
+    const answer = { httpStatus: page.http_status, error };
+    if (!isRefusal(answer)) continue;
+    const key = `${page.crawl_id} ${page.host}`;
+    const refusal = refusals.get(key) ?? { crawlId: page.crawl_id, host: page.host, slowSeconds: 0 };
+    if ([429, 503].includes(answeredStatus(answer))) {
+      refusal.slowSeconds = Math.max(refusal.slowSeconds, slowDownSeconds(await retryAfter(env, ctx, headers), now));
+    }
+    refusals.set(key, refusal);
+  }
+
+  for (const { crawlId, host, slowSeconds } of refusals.values()) {
+    try {
+      if (slowSeconds > 0) {
+        const slowUntil = new Date(now.getTime() + slowSeconds * SECOND_MS).toISOString();
+        await mergeHosts(env.DB, crawlId, { [host]: { slowUntil } }).run();
+        ctx.waitUntil(log(env, 3, 'crawl', { event: 'crawl.host_slowed', crawlId, host, slowSeconds }) ?? Promise.resolve());
+      }
+      await stopAtHost(env, ctx, crawlId, host);
+    } catch (err) {
+      ctx.waitUntil(log(env, 5, 'crawl', {
+        event: 'crawl.refusal_error', crawlId, host, errorMessage: String(err?.message ?? '').slice(0, 128),
+      }) ?? Promise.resolve());
+    }
+  }
+}
+
+/** The Retry-After header of a stored capture, or null. */
+async function retryAfter(env, ctx, key) {
+  if (!key) return null;
+  try {
+    const stored = await (await env.BUCKET.get(key))?.json();
+    return stored?.headers?.['retry-after'] ?? null;
+  } catch (err) {
+    // The host slows down for the standard time
+    ctx.waitUntil(log(env, 4, 'crawl', { event: 'crawl.retry_after_error', errorMessage: String(err?.message ?? '').slice(0, 128) }) ?? Promise.resolve());
+    return null;
+  }
+}
+
+/**
+ * Leaves a host alone when it refused the last five pages of a crawl. Not for runs of a
+ * schedule: its user watches these pages, and an error page is a result.
+ */
+async function stopAtHost(env, ctx, crawlId, host) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.http_status AS httpStatus, cap.error FROM crawl_pages p
+     JOIN crawls c ON c.id = p.crawl_id AND c.schedule_id IS NULL AND c.end_reason IS NULL
+     LEFT JOIN captures cap ON cap.id = p.capture_id
+     WHERE p.crawl_id = ? AND p.host = ? AND p.state IN ('captured', 'failed') AND p.started_at IS NOT NULL
+     ORDER BY p.started_at DESC, p.depth DESC, p.n DESC LIMIT ${REFUSALS_IN_A_ROW}`,
+  ).bind(crawlId, host).all();
+  if (results.length < REFUSALS_IN_A_ROW || !results.every(isRefusal)) return;
+
+  const httpStatus = answeredStatus(results[0]);
+  await env.DB.batch([
+    mergeHosts(env.DB, crawlId, { [host]: { refused: { httpStatus }, sitemapDue: null } }),
+    env.DB.prepare(
+      "UPDATE crawl_pages SET state = 'left_out', reason = 'site_refused' WHERE crawl_id = ? AND state = 'queued' AND host = ?",
+    ).bind(crawlId, host),
+    // No host is left: nothing waits, and no page of another host can still bring links
+    env.DB.prepare(
+      `UPDATE crawls SET end_reason = 'site_refused'
+       WHERE id = ?1 AND end_reason IS NULL
+         AND EXISTS (SELECT 1 FROM crawl_pages WHERE crawl_id = ?1 AND state = 'left_out' AND reason = 'site_refused')
+         AND NOT EXISTS (SELECT 1 FROM crawl_pages WHERE crawl_id = ?1 AND host <> ?2
+                         AND (state IN ('queued', 'capturing') OR (crawls.scope <> 'list' AND state = 'captured' AND links_read = 0)))
+         AND NOT EXISTS (SELECT 1 FROM json_each(crawls.hosts) h WHERE json_extract(h.value, '$.sitemapDue') = 1)`,
+    ).bind(crawlId, host),
+  ]);
+  ctx.waitUntil(log(env, 3, 'crawl', { event: 'crawl.host_refused', crawlId, host, httpStatus }) ?? Promise.resolve());
+}
+
+/** Crawls that waited for new captures go on when there are some. */
+async function resumeCrawls(env, now) {
+  const { results } = await env.DB.prepare(`SELECT DISTINCT tenant_id AS tenantId FROM ${ACTIVE_CRAWLS} AND status = 'waiting' AND end_reason IS NULL`).all();
+  for (const { tenantId } of results) {
+    const { room, quota } = await quotaRoom(env.DB, tenantId);
+    if (room > 0) {
+      await env.DB.prepare("UPDATE crawls SET status = 'running' WHERE tenant_id = ? AND status = 'waiting' AND end_reason IS NULL").bind(tenantId).run();
+    } else if (!isOutOfQuota(quota)) {
+      await env.DB.batch(leaveOut(env.DB, 'tenant_id = ?2', 'account', tenantId));
+    }
+  }
+}
+
+const isOutOfQuota = (quota) => ['payment_required', 'capture_limit', 'storage_limit'].includes(quota.reason);
 
 /**
  * Statements that leave out the queued pages of the active crawls that match, with a
@@ -157,11 +316,12 @@ async function settlePages(db, now) {
  * @returns {D1PreparedStatement[]}
  */
 function leaveOut(db, where, reason, value) {
-  const waiting = "EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')";
+  // A list without waiting pages is done. A crawl that follows links could still find some.
+  const unfinished = "end_reason IS NULL AND (scope <> 'list' OR EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued'))";
   return [
     db.prepare(
       `UPDATE crawls SET end_reason = ?1
-       WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND ${where} AND ${waiting})`,
+       WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND ${where} AND ${unfinished})`,
     ).bind(reason, value),
     db.prepare(
       `UPDATE ${PAGES_BY_STATE} SET state = 'left_out', reason = ?1
@@ -170,37 +330,52 @@ function leaveOut(db, where, reason, value) {
   ];
 }
 
-async function startPages(env, ctx, now) {
+async function startPages(env, ctx, now, { resolvers }) {
   const { accounts, capturing } = await loadAccounts(env, ctx, now);
   if (accounts.length === 0) return;
 
   const slots = Number.parseInt(env.RUN_SLOTS ?? '', 10) || RUN_SLOTS;
+  const hostStarts = await applyHostPace(env.DB, accounts, now);
   const { starts, held } = choosePages({
     accounts,
     free: slots - capturing,
     // Which account goes first moves on each minute, so nothing has to be stored
     turn: Math.floor(now.getTime() / MINUTE_MS),
-    hostStarts: await countHostStarts(env.DB, accounts, now),
+    hostStarts,
   });
 
+  const tick = { now, slots, dns: resolveOnce(resolvers) };
   const messages = [];
   for (const { account, crawl, page } of starts) {
     try {
-      const body = await startPage(env, ctx, account, crawl, page, now);
+      const body = await startPage(env, ctx, account, crawl, page, tick);
       if (!body) continue;
       account.started += 1;
-      const delaySeconds = Math.floor((messages.length * SPREAD_SECONDS) / starts.length);
-      messages.push({ body, ...(delaySeconds > 0 ? { delaySeconds } : {}) });
+      messages.push({ body, page });
     } catch (err) {
       await failPage(env, ctx, crawl, page, err);
     }
   }
-  await sendMessages(env, ctx, messages);
+  await sendMessages(env, ctx, spreadStarts(messages));
 
   for (const account of accounts) {
-    if (account.room - account.started <= 0) await endRunsWithoutRoom(env, account);
+    if (account.room - account.started <= 0) await pauseWithoutRoom(env, ctx, account, now);
   }
   if (held.length > 0) await reportBacklog(env, ctx, held, now);
+}
+
+/**
+ * Spreads the starts of a tick over the minute. Pages of a host that asked for a
+ * delay keep that distance, whatever else starts in this tick.
+ */
+function spreadStarts(messages) {
+  const perHost = new Map();
+  return messages.map(({ body, page }, i) => {
+    const before = perHost.get(page.host) ?? 0;
+    perHost.set(page.host, before + 1);
+    const delaySeconds = Math.floor(page.crawlDelay ? Math.min(SPREAD_SECONDS, before * page.crawlDelay) : (i * SPREAD_SECONDS) / messages.length);
+    return { body, ...(delaySeconds > 0 ? { delaySeconds } : {}) };
+  });
 }
 
 /** One page must not stop the others, and must not come back each minute. */
@@ -227,18 +402,18 @@ async function failPage(env, ctx, crawl, page, err) {
 async function loadAccounts(env, ctx, now) {
   const [crawls, running] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT id, tenantId, scheduleId, qualifiedTimestamp, createdAt FROM (
-         SELECT id, tenant_id AS tenantId, schedule_id AS scheduleId, qualified_timestamp AS qualifiedTimestamp, created_at AS createdAt,
+      `SELECT id, tenantId, scheduleId, scope, qualifiedTimestamp, hosts, left, createdAt FROM (
+         SELECT id, tenant_id AS tenantId, schedule_id AS scheduleId, scope, qualified_timestamp AS qualifiedTimestamp, hosts,
+                max_pages - ${STARTED} AS left, created_at AS createdAt,
                 ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY created_at, id) AS rn
-         FROM ${ACTIVE_CRAWLS} AND status = 'running'
+         FROM ${ACTIVE_CRAWLS} AND status = 'running' AND max_pages > ${STARTED}
            AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')
        ) WHERE rn <= ${CRAWLS_PER_ACCOUNT}
        ORDER BY createdAt, id`,
     ),
     env.DB.prepare(
       `SELECT c.tenant_id AS tenantId, COUNT(*) AS n, SUM(p.started_at > ?) AS recent
-       FROM (SELECT id, tenant_id FROM ${ACTIVE_CRAWLS}) c
-       CROSS JOIN crawl_pages p INDEXED BY idx_crawl_pages_state ON p.crawl_id = c.id AND p.state = 'capturing'
+       FROM ${CAPTURING}
        GROUP BY c.tenant_id`,
     ).bind(new Date(now.getTime() - START_WINDOW_MS).toISOString()),
   ]);
@@ -255,9 +430,9 @@ async function loadAccounts(env, ctx, now) {
     try {
       const { room, quota } = await quotaRoom(env.DB, tenantId);
       const pace = getEffectiveLimit(await getTenantConfig(env.DB, tenantId), 'capture');
-      const perTick = Math.max(1, Math.floor((pace.limit * 60) / pace.period)) - (recentStarts.get(tenantId) ?? 0);
-      const left = Math.min(perTick, room);
-      accounts.push({ tenantId, room, quota, left, started: 0, crawls: left > 0 ? await loadPages(env.DB, tenantId, list) : [] });
+      const pacePerMinute = Math.max(1, Math.floor((pace.limit * 60) / pace.period));
+      const left = Math.min(pacePerMinute - (recentStarts.get(tenantId) ?? 0), room);
+      accounts.push({ tenantId, room, quota, left, perTick: pacePerMinute, started: 0, crawls: left > 0 ? await loadPages(env.DB, tenantId, list) : [] });
     } catch (err) {
       // The other accounts go on
       ctx.waitUntil(log(env, 5, 'crawl', {
@@ -268,12 +443,12 @@ async function loadAccounts(env, ctx, now) {
   return { accounts, capturing: running.results.reduce((n, r) => n + r.n, 0) };
 }
 
-/** The first queued pages of each crawl, with whether the account has verified the host. */
+/** The first queued pages of each crawl that were checked, with whether the account has verified the host. */
 async function loadPages(db, tenantId, crawls) {
   const [owned, ...pages] = await db.batch([
     db.prepare('SELECT host FROM site_ownership WHERE tenant_id = ? AND confirmed_at IS NOT NULL AND ended_at IS NULL').bind(tenantId),
     ...crawls.map((crawl) => db.prepare(
-      `SELECT n, url, host FROM crawl_pages WHERE crawl_id = ? AND state = 'queued' ORDER BY depth, n LIMIT ${PAGES_PER_CRAWL}`,
+      `SELECT n, url, host FROM crawl_pages WHERE crawl_id = ? AND state = 'queued' AND reason IS NOT '${UNCHECKED}' ORDER BY depth, n LIMIT ${PAGES_PER_CRAWL}`,
     ).bind(crawl.id)),
   ]);
   const ownHosts = new Set(owned.results.map((r) => r.host));
@@ -283,15 +458,46 @@ async function loadPages(db, tenantId, crawls) {
   }));
 }
 
-/** Page starts of the last minute per host, over all accounts. */
-async function countHostStarts(db, accounts, now) {
-  const hosts = new Set(accounts.flatMap((a) => a.crawls.flatMap((c) => c.pages.map((p) => p.host))));
-  const { results } = await db.prepare(
-    `SELECT host, COUNT(*) AS n FROM crawl_pages
-     WHERE host IN (SELECT value FROM json_each(?)) AND started_at > ?
-     GROUP BY host`,
-  ).bind(JSON.stringify([...hosts]), new Date(now.getTime() - START_WINDOW_MS).toISOString()).all();
-  return new Map(results.map((r) => [r.host, r.n]));
+/**
+ * Gives each page the pace of its host: 10 starts a minute over all accounts, fewer
+ * when robots.txt asks for a delay, one after HTTP 429 or 503.
+ *
+ * @returns {Promise<Map<string, number>>}  Page starts of the last minute per host, over all accounts
+ */
+async function applyHostPace(db, accounts, now) {
+  const crawls = accounts.flatMap((a) => a.crawls);
+  const hosts = JSON.stringify([...new Set(crawls.flatMap((c) => c.pages.map((p) => p.host)))]);
+  const before = (ms) => new Date(now.getTime() - ms).toISOString();
+  const [starts, slow] = await db.batch([
+    db.prepare(
+      `SELECT host, SUM(started_at > ?) AS n, MAX(started_at) AS last FROM crawl_pages
+       WHERE host IN (SELECT value FROM json_each(?)) AND started_at > ?
+       GROUP BY host`,
+    ).bind(before(START_WINDOW_MS), hosts, before(HOUR_MS)),
+    // Each crawl notes when a site asked it to slow down. It counts for all crawls, also after this one ended.
+    db.prepare(
+      `SELECT seen.host, MAX(json_extract(c.hosts, '$."' || seen.host || '".slowUntil')) AS until
+       FROM (SELECT DISTINCT host, crawl_id FROM crawl_pages
+             WHERE host IN (SELECT value FROM json_each(?)) AND started_at > ?) seen
+       JOIN crawls c ON c.id = seen.crawl_id AND c.hosts IS NOT NULL
+       GROUP BY seen.host`,
+    ).bind(hosts, before(SLOW_DOWN_SEEN_MS)),
+  ]);
+  const slowUntil = new Map(slow.results.map((r) => [r.host, r.until]));
+  const last = new Map(starts.results.map((r) => [r.host, Date.parse(r.last)]));
+  for (const crawl of crawls) {
+    const known = JSON.parse(crawl.hosts ?? '{}');
+    for (const page of crawl.pages) {
+      const crawlDelay = page.ownHost ? null : (known[page.host]?.robots?.crawlDelay ?? null);
+      const { limit, seconds } = hostPace({ ownHost: page.ownHost, slowUntil: slowUntil.get(page.host) ?? null, crawlDelay }, now);
+      page.crawlDelay = crawlDelay;
+      page.hostLimit = limit;
+      // A tick can come a little early, as with START_WINDOW_MS
+      page.hostWindowMs = seconds * SECOND_MS - (MINUTE_MS - START_WINDOW_MS);
+      if (seconds > 60 && last.get(page.host) > now.getTime() - page.hostWindowMs) page.hostLimit = 0;
+    }
+  }
+  return new Map(starts.results.map((r) => [r.host, r.n]));
 }
 
 /**
@@ -300,8 +506,9 @@ async function countHostStarts(db, accounts, now) {
  * free start.
  *
  * @param {object} input
- * @param {{ tenantId: string, left: number, crawls: { id: string, pages: { n: number, host: string, ownHost?: boolean }[] }[] }[]} input.accounts
- *   left: pages the account may start now. pages: the queued pages, first ones first.
+ * @param {{ tenantId: string, left: number, crawls: { id: string, left?: number, pages: { n: number, host: string, ownHost?: boolean, hostLimit?: number }[] }[] }[]} input.accounts
+ *   left: pages the account, or the crawl, may start now. pages: the queued pages, first ones first.
+ *   hostLimit: starts a minute the host takes.
  * @param {number} input.free  Free slots, for all accounts together
  * @param {number} input.turn  A number that grows by 1 each tick: who goes first
  * @param {Map<string, number>} [input.hostStarts]  Starts in the last minute per host
@@ -310,7 +517,7 @@ async function countHostStarts(db, accounts, now) {
  */
 export function choosePages({ accounts, free, turn, hostStarts = new Map() }) {
   const perHost = new Map(hostStarts);
-  const startable = (page) => page.ownHost || (perHost.get(page.host) ?? 0) < HOST_STARTS_PER_MINUTE;
+  const startable = (page) => (perHost.get(page.host) ?? 0) < (page.hostLimit ?? (page.ownHost ? Infinity : HOST_STARTS_PER_MINUTE));
   const queue = accounts.map((account) => ({
     account,
     left: account.left,
@@ -322,12 +529,12 @@ export function choosePages({ accounts, free, turn, hostStarts = new Map() }) {
   const take = (entry) => {
     for (let i = 0; i < entry.crawls.length; i++) {
       const at = (entry.next + i) % entry.crawls.length;
-      const pages = entry.crawls[at].pages;
-      const index = pages.findIndex(startable);
+      const { crawl, pages, started } = entry.crawls[at];
+      const index = started < (crawl.left ?? Infinity) ? pages.findIndex(startable) : -1;
       if (index === -1) continue;
       entry.next = at + 1;
       entry.crawls[at].started += 1;
-      return { account: entry.account, crawl: entry.crawls[at].crawl, page: pages.splice(index, 1)[0] };
+      return { account: entry.account, crawl, page: pages.splice(index, 1)[0] };
     }
     return null;
   };
@@ -356,16 +563,25 @@ export function choosePages({ accounts, free, turn, hostStarts = new Map() }) {
  *
  * @returns {Promise<object|null>} The body of the queue message, or null if the page doesn't start
  */
-async function startPage(env, ctx, account, crawl, page, now) {
+async function startPage(env, ctx, account, crawl, page, { now, slots, dns }) {
   const { tenantId, quota } = account;
+  const leaveOutPage = (reason) => env.DB.prepare(
+    "UPDATE crawl_pages SET state = 'left_out', reason = ? WHERE crawl_id = ? AND n = ? AND state = 'queued'",
+  ).bind(reason, crawl.id, page.n).run();
+  // SECURITY: right before the start, because DNS can change after the page was found.
+  // The addresses of a list were named by the user. The queue consumer checks all of them once more.
+  const refused = crawl.scope === 'list' ? null : await refusedAddress(page.url, dns);
+  if (refused) {
+    await leaveOutPage(refused);
+    return null;
+  }
   const threat = await checkUrl(page.url, env);
   if (!threat.safe) {
-    ctx.waitUntil(log(env, 4, 'schedule', {
-      event: 'schedule.blocked_threat', scheduleId: crawl.scheduleId, tenantId, url: page.url, threatTypes: threat.threatTypes,
-    }) ?? Promise.resolve());
-    await env.DB.prepare(
-      "UPDATE crawl_pages SET state = 'left_out', reason = 'unsafe' WHERE crawl_id = ? AND n = ? AND state = 'queued'",
-    ).bind(crawl.id, page.n).run();
+    ctx.waitUntil((crawl.scheduleId
+      ? log(env, 4, 'schedule', { event: 'schedule.blocked_threat', scheduleId: crawl.scheduleId, tenantId, url: page.url, threatTypes: threat.threatTypes })
+      : log(env, 4, 'crawl', { event: 'crawl.blocked_threat', crawlId: crawl.id, tenantId, url: page.url, threatTypes: threat.threatTypes })
+    ) ?? Promise.resolve());
+    await leaveOutPage('unsafe');
     return null;
   }
 
@@ -375,6 +591,7 @@ async function startPage(env, ctx, account, crawl, page, now) {
   // another tick or a capture by hand can use up the room after quotaRoom() read it.
   // A capture that ended seconds ago may not be in usage_counters yet, so it counts
   // here as well. If a page doesn't start for that reason, the next tick takes it.
+  // The other limits are part of it too: another tick can have started pages since.
   const limit = account.room === Infinity ? null : quota.quota.capturesPerMonth;
   const [claim] = await env.DB.batch([
     env.DB.prepare(
@@ -383,9 +600,15 @@ async function startPage(env, ctx, account, crawl, page, now) {
          AND (?5 IS NULL OR ?5 >
            COALESCE((SELECT capture_count FROM usage_counters WHERE tenant_id = ?6 AND period = ?7), 0)
            + (SELECT COUNT(*) FROM captures WHERE tenant_id = ?6 AND status = 'pending')
-           + (SELECT COUNT(*) FROM captures WHERE tenant_id = ?6 AND status = 'complete' AND created_at > ?8 AND completed_at > ?9))`,
+           + (SELECT COUNT(*) FROM captures WHERE tenant_id = ?6 AND status = 'complete' AND created_at > ?8 AND completed_at > ?9))
+         AND EXISTS (SELECT 1 FROM crawls WHERE id = ?3 AND max_pages > ${STARTED})
+         AND (?10 IS NULL OR ?10 > (SELECT COUNT(*) FROM crawl_pages h WHERE h.host = ?11 AND h.started_at > ?12))
+         AND ?13 > (SELECT COUNT(*) FROM ${CAPTURING})
+         AND ?14 > (SELECT COUNT(*) FROM ${CAPTURING} WHERE c.tenant_id = ?6 AND p.started_at > ?15)`,
     ).bind(captureId, now.toISOString(), crawl.id, page.n, limit, tenantId, computePeriod(),
-      new Date(clock - CAPTURE_TIMEOUT_MS).toISOString(), new Date(clock - 5 * SECOND_MS).toISOString()),
+      new Date(clock - CAPTURE_TIMEOUT_MS).toISOString(), new Date(clock - 5 * SECOND_MS).toISOString(),
+      page.hostLimit === Infinity ? null : page.hostLimit, page.host, new Date(now.getTime() - page.hostWindowMs).toISOString(),
+      slots, account.perTick, new Date(now.getTime() - START_WINDOW_MS).toISOString()),
     env.DB.prepare(
       `INSERT INTO captures (id, tenant_id, url, host, status, created_at, schedule_id, source, crawl_id)
        SELECT p.capture_id, c.tenant_id, p.url, p.host, 'pending', ?2, c.schedule_id, IIF(c.schedule_id IS NULL, 'crawl', NULL), c.id
@@ -437,17 +660,33 @@ async function sendMessages(env, ctx, messages) {
   }
 }
 
-/** Runs of schedules don't wait for new captures: the next run comes anyway. */
-async function endRunsWithoutRoom(env, account) {
+/**
+ * The account has no captures left. Runs of schedules end, because the next run comes
+ * anyway. The other crawls wait. An account that may not capture at all has neither.
+ */
+async function pauseWithoutRoom(env, ctx, account, now) {
   const { tenantId } = account;
   // Read again: the pages started in this tick are pending captures now
   const { room, quota } = await quotaRoom(env.DB, tenantId);
   if (room > 0) return;
-  const reason = quota.reason === 'payment_required' || quota.reason === 'capture_limit' || quota.reason === 'storage_limit' ? 'quota' : 'account';
-  const [ended] = await env.DB.batch(
-    leaveOut(env.DB, 'tenant_id = ?2 AND schedule_id IS NOT NULL', reason, tenantId),
-  );
-  if (ended.meta.changes === 0) return;
+  if (!isOutOfQuota(quota)) {
+    await env.DB.batch(leaveOut(env.DB, 'tenant_id = ?2', 'account', tenantId));
+    return;
+  }
+  const [ended, , waiting] = await env.DB.batch([
+    ...leaveOut(env.DB, 'tenant_id = ?2 AND schedule_id IS NOT NULL', 'quota', tenantId),
+    env.DB.prepare(
+      `UPDATE crawls SET status = 'waiting', waiting_since = ?2
+       WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND status = 'running' AND tenant_id = ?1 AND end_reason IS NULL AND schedule_id IS NULL
+                      AND max_pages > ${STARTED}
+                      AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued'))
+       RETURNING id`,
+    ).bind(tenantId, now.toISOString()),
+  ]);
+  for (const { id } of waiting.results) {
+    ctx.waitUntil(log(env, 3, 'crawl', { event: 'crawl.waiting', crawlId: id, tenantId, reason: quota.reason }) ?? Promise.resolve());
+  }
+  if (ended.meta.changes === 0 && waiting.results.length === 0) return;
   const limitEmail = limitReachedEmailData(env, quota);
   if (limitEmail) await dispatchNotification(env, tenantId, 'limit_reached', limitEmail);
 }
@@ -465,17 +704,36 @@ async function reportBacklog(env, ctx, held, now) {
   }) ?? Promise.resolve());
 }
 
-/** Ends the crawls without a page that waits or is being captured. */
+/** Ends the crawls without a page that waits or is being captured, and with nothing left to read. */
 async function finishCrawls(env, ctx, now) {
+  // The page limit is reached and all links are read: the pages that still wait are left out
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE crawls SET end_reason = 'page_limit'
+       WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND scope <> 'list' AND end_reason IS NULL AND max_pages <= ${STARTED} AND ${ALL_READ}
+                      AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')
+                      AND NOT EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id
+                                      AND (p.state = 'capturing' OR (p.state = 'queued' AND p.reason = '${UNCHECKED}'))))`,
+    ),
+    env.DB.prepare(
+      `UPDATE ${PAGES_BY_STATE} SET state = 'left_out', reason = 'page_limit'
+       WHERE state = 'queued' AND crawl_id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND end_reason = 'page_limit')`,
+    ),
+  ]);
   const { results } = await env.DB.prepare(
     `UPDATE crawls
-     SET status = CASE WHEN end_reason IS NULL THEN 'complete' WHEN end_reason = 'cancelled' THEN 'cancelled' ELSE 'stopped' END,
+     SET status = CASE WHEN end_reason IS NULL OR end_reason = 'page_limit' THEN 'complete' WHEN end_reason = 'cancelled' THEN 'cancelled' ELSE 'stopped' END,
          end_reason = COALESCE(end_reason, 'all_pages_done'),
          finished_at = ?,
-         counts = (SELECT json_object('found', COUNT(*), 'queued', 0, 'capturing', 0, 'captured', SUM(state = 'captured'),
-                                      'failed', SUM(state = 'failed'), 'leftOut', SUM(state = 'left_out'))
-                   FROM crawl_pages WHERE crawl_id = crawls.id)
-     WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS})
+         counts = json_patch(
+           (SELECT json_object('found', COUNT(*), 'queued', 0, 'capturing', 0, 'captured', SUM(state = 'captured'),
+                               'failed', SUM(state = 'failed'), 'leftOut', SUM(state = 'left_out'))
+            FROM crawl_pages WHERE crawl_id = crawls.id),
+           -- Runs of schedules are read through lastRun, which has no reasons
+           IIF(manifest_state IS NULL, '{}', json_object('reasons', json(
+             (SELECT json_group_object(reason, pages)
+              FROM (SELECT reason, COUNT(*) AS pages FROM crawl_pages WHERE crawl_id = crawls.id AND state = 'left_out' GROUP BY reason))))))
+     WHERE id IN (SELECT id FROM ${ACTIVE_CRAWLS} AND (end_reason IS NOT NULL OR ${ALL_READ}))
        AND NOT EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state IN ('queued', 'capturing'))
      RETURNING id, tenant_id, schedule_id, status, end_reason, counts, created_at`,
   ).bind(now.toISOString()).all();

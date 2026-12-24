@@ -44,6 +44,16 @@ function fakeFetch(routes) {
 }
 
 describe('parseSitemap', () => {
+  it('reads a file made to be slow in no time', () => {
+    // Small enough that the test ends when this is wrong: the time grew with the square of the size, or worse
+    const slow = ['<loc>'.repeat(4000), `<loc>${' '.repeat(3000)}`, '<url>'.repeat(4000), `<url><loc>x</loc><lastmod>${' '.repeat(3000)}</url>`];
+    for (const part of slow) {
+      const start = performance.now();
+      parseSitemap(`<urlset>${part}`);
+      expect(performance.now() - start).toBeLessThan(100);
+    }
+  });
+
   it('reads <loc> entries of a urlset and ignores image locations', () => {
     const r = parseSitemap(urlset(['https://example.com/a', 'https://example.com/b']));
     expect(r.type).toBe('urlset');
@@ -59,6 +69,11 @@ describe('parseSitemap', () => {
   it('decodes XML entities and CDATA', () => {
     const xml = '<urlset><url><loc>https://example.com/?a=1&amp;b=2</loc></url><url><loc><![CDATA[https://example.com/c?d=1&e=2]]></loc></url></urlset>';
     expect(parseSitemap(xml).locs).toEqual(['https://example.com/?a=1&b=2', 'https://example.com/c?d=1&e=2']);
+  });
+
+  it('leaves a character reference that no character has as it is', () => {
+    const xml = '<urlset><url><loc>https://example.com/&#x110000;&#9999999;</loc></url><url><loc>https://example.com/b</loc></url></urlset>';
+    expect(parseSitemap(xml).locs).toEqual(['https://example.com/&#x110000;&#9999999;', 'https://example.com/b']);
   });
 });
 
@@ -104,6 +119,19 @@ describe('readSitemap', () => {
     expect(calls).toHaveLength(1 + MAX_CHILD_SITEMAPS);
     expect(r.urls).toHaveLength(MAX_CHILD_SITEMAPS);
     expect(r.truncated).toBe(true);
+  });
+
+  it('stops reading child sitemaps when it has enough URLs, if asked to', async () => {
+    const children = Array.from({ length: 5 }, (_, i) => `https://example.com/${i}.xml`);
+    const read = [];
+    const fetchImpl = async (url) => {
+      read.push(String(url));
+      const i = children.indexOf(String(url));
+      return new Response(i === -1 ? sitemapIndex(children) : urlset([`https://example.com/${i}/a`, `https://example.com/${i}/b`]));
+    };
+    const res = await readSitemap('https://example.com/sitemap.xml', { fetchImpl, resolvers: PUBLIC, maxUrls: 3, stopAtMaxUrls: true });
+    expect(res).toMatchObject({ ok: true, urls: ['https://example.com/0/a', 'https://example.com/0/b', 'https://example.com/1/a'], truncated: true, sitemapsRead: 3 });
+    expect(read).toHaveLength(3);
   });
 
   it('refuses a sitemap on a private address', async () => {

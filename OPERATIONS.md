@@ -195,11 +195,11 @@ unset CLOUDFLARE_API_TOKEN && npx wrangler d1 execute wrl-metadata --remote \
 
 The token is in no log, so you need the link from the report. The answer names the case and the account.
 
-### Stopping runs of schedules
+### Stopping runs of schedules and crawls
 
-If captures of schedules cause trouble, on someone's site or in WRL, set the variable `CRAWLS_PAUSED` to `"1"` in `wrangler.toml` under `[vars]` and deploy, or add it in the Cloudflare dashboard (Workers, `wrl`, Settings, Variables). From the next minute on no page of a run starts. Captures in progress finish, captures that a person starts are not affected, and the runs keep their state. Remove the variable to go on. The next deploy resets a variable that was set in the dashboard.
+If captures of schedules or crawls cause trouble, on someone's site or in WRL, set the variable `CRAWLS_PAUSED` to `"1"` in `wrangler.toml` under `[vars]` and deploy, or add it in the Cloudflare dashboard (Workers, `wrl`, Settings, Variables). From the next minute on no page of a run or crawl starts, and no robots.txt or sitemap is read for a crawl. Captures in progress finish, captures that a person starts are not affected, and the runs keep their state. Remove the variable to go on. The next deploy resets a variable that was set in the dashboard.
 
-To stop one schedule, pause or delete it: its pages that haven't started are left out.
+To stop one schedule, pause or delete it: its pages that haven't started are left out. To stop one crawl, its owner calls `POST /v1/crawls/{id}/cancel`.
 
 ### Staging retention
 

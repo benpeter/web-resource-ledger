@@ -1376,7 +1376,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'get_page_history',
-    "The history of one page this account has captured: its versions (a version is a run of captures with the same page text), newest first, each with when it was first and last seen, its captures with their verification links and how they were started (publish, check, schedule, request), and a comparison link to the version before. Give at (a date such as '2026-03-03', meaning the end of that day in UTC, or a time) to ask what the page said then: you get the last capture at or before it and the first after it, and whether both show the same text.",
+    "The history of one page this account has captured: its versions (a version is a run of captures with the same page text), newest first, each with when it was first and last seen, its captures with their verification links and how they were started (publish, check, schedule, crawl, request), and a comparison link to the version before. Give at (a date such as '2026-03-03', meaning the end of that day in UTC, or a time) to ask what the page said then: you get the last capture at or before it and the first after it, and whether both show the same text.",
     {
       url: z.string().describe("The page's full URL, as captured, such as 'https://example.com/pricing'."),
       at: z.string().optional().describe("A date (2026-03-03) or ISO 8601 time to ask what the page said then."),

@@ -31,6 +31,7 @@ import { rateLimitCounter } from './kv.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { readBodyCapped } from './sites.js';
 import {
+  SCHEDULE_ID_RE,
   createSchedule,
   getSchedule,
   listSchedules,
@@ -44,8 +45,7 @@ import { log } from './log.js';
 import { trackServerEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
 
-const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
-const SCHEDULE_ID_RE = /^sch_[a-f0-9]{32}$/;
+export const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const ALLOWED_CREATE_FIELDS = ['url', 'urls', 'cron', 'name', 'qualifiedTimestamp'];
 const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp'];
 const ALLOWED_ESTIMATE_FIELDS = ['url', 'urls', 'urlCount', 'cron', 'name', 'qualifiedTimestamp', 'scheduleId'];

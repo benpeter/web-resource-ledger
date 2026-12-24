@@ -136,6 +136,14 @@ const EXCLUDED_OPERATIONS = {
   shareCase: 'sharing concern (a person decides to make a case public)',
   unshareCase: 'sharing concern (a person turns the link off)',
   getSharedCase: 'public page behind a link; agents of the owner read the case itself',
+
+  // Crawls -- REST only in phase 0292
+  createCrawl: 'MCP tools follow in a later PR',
+  estimateCrawl: 'MCP tools follow in a later PR',
+  listCrawls: 'MCP tools follow in a later PR',
+  getCrawl: 'MCP tools follow in a later PR',
+  listCrawlPages: 'MCP tools follow in a later PR',
+  cancelCrawl: 'MCP tools follow in a later PR',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {

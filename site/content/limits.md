@@ -136,6 +136,31 @@ Paused schedules count. There is no `Retry-After` header because waiting doesn't
 
 ---
 
+## Crawls
+
+A crawl captures a website by following its links, or a list of pages (`POST /v1/crawls` in the [API Reference](/api-reference/)).
+
+| Limit | Value |
+|---|---|
+| Pages per crawl | 100 unless you set `maxPages`, at most 10,000 |
+| Start addresses | 100 |
+| Pages in a list (`"scope": "list"`) | 10,000 |
+| Request body | 1 MB |
+| Crawls at the same time | No limit. They share the pace of the account |
+| Pages started | 10 a minute for an account, together with its schedules |
+| Pages started on one host | 10 a minute, over all accounts. Fewer when robots.txt has a `Crawl-delay`, or when the site answers 429 or 503. No limit on hosts you have [verified](/site-ownership/) |
+| Links read on one page | 5,000 |
+| Query strings on one path | 50 |
+| Hosts in one crawl | 1,000 |
+| Sitemap | 5,000 URLs from up to 50 files, each at most 5 MB |
+| Longest crawl | 7 days, or 14 days when it had to wait for captures |
+
+Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`.
+
+If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, or no answer), the crawl captures nothing more there.
+
+---
+
 ## Case Limits
 
 A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
@@ -202,9 +227,10 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 
 | What | Default per tenant |
 |---|---|
-| Captures (each URL in a batch counts) and file records | 10 a minute |
+| Captures (each URL in a batch counts), file records and started crawls (each counts once) | 10 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
 | Cost estimates of schedules (`POST /v1/schedules/estimate`) | 60 a minute |
+| Cost estimates of crawls (`POST /v1/crawls/estimate`) | 10 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 
