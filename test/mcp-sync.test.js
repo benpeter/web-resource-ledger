@@ -131,6 +131,7 @@ const EXCLUDED_OPERATIONS = {
   deleteCase: 'destructive (a person deletes a case in the dashboard or API)',
   updateCaseCapture: 'editing concern (a person edits notes in the dashboard or API)',
   removeCaseCapture: 'destructive (a person takes captures out in the dashboard or API)',
+  createCaseReport: 'binary file (a ZIP with a PDF)',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {

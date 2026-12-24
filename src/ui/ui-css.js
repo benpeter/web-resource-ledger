@@ -3065,7 +3065,13 @@ span.sites-page-link:hover {
   margin-bottom: var(--space-2);
 }
 
-.cases-error:empty {
+.cases-result {
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.cases-error:empty,
+.cases-result:empty {
   display: none;
 }
 

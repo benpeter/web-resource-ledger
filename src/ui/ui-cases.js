@@ -141,7 +141,7 @@ function cases_fields(form, record) {
   field('case-name', 'Name', name, record ? '' : 'For example: Northwind Ltd, website and job ads');
   var description = document.createElement('textarea');
   description.rows = 4;
-  field('case-description', 'Description (optional)', description, 'Only you see it.');
+  field('case-description', 'Description (optional)', description, 'Only you see it, unless you put it in a report.');
   if (record) {
     name.value = record.name;
     description.value = record.description;
@@ -176,7 +176,7 @@ function renderCases() {
   var view = cases_view('Cases');
   var h1 = cases_heading('Cases');
   view.appendChild(h1);
-  view.appendChild(cases_el('p', 'sites-intro', 'A case keeps the captures about one subject together, with your notes.'));
+  view.appendChild(cases_el('p', 'sites-intro', 'A case keeps the captures about one subject together, with your notes and one report.'));
   var list = cases_el('div');
   list.id = 'cases-list';
   view.appendChild(list);
@@ -338,6 +338,7 @@ function mountCase(caseId) {
 // The panels under the buttons of a case. Each builds its content into the
 // element it gets and returns the control that gets the focus.
 var CASES_PANELS = [
+  { label: 'Make report', build: cases_reportPanel },
   { label: 'Edit', build: cases_editPanel },
   { label: 'Delete', build: cases_deletePanel },
 ];
@@ -363,6 +364,7 @@ function cases_buildPage(box, first) {
     if (!opened) return;
     var button = opened;
     opened = null;
+    page.onUpdate = null;
     panel.textContent = '';
     panel.hidden = true;
     button.setAttribute('aria-expanded', 'false');
@@ -399,7 +401,8 @@ function cases_buildPage(box, first) {
   box.appendChild(page.list);
 
   // Shows a fresh answer. Rows that are there stay the same elements, so an
-  // open note editor and the focus survive.
+  // open note editor and the focus survive. An open panel can follow with
+  // page.onUpdate.
   page.update = function(record) {
     page.record = record;
     document.title = record.name + ' - Web Resource Ledger';
@@ -428,6 +431,7 @@ function cases_buildPage(box, first) {
       page.rows[id].el.remove();
       delete page.rows[id];
     });
+    if (page.onUpdate) page.onUpdate();
   };
 
   page.refresh = function() {
@@ -667,8 +671,71 @@ function cases_noteEditor(page, item, parent, path, close) {
 }
 
 // ---------------------------------------------------------------------------
-// Panels: Edit and Delete
+// Panels
 // ---------------------------------------------------------------------------
+
+function cases_reportPanel(page, panel) {
+  panel.appendChild(cases_el('h2', 'sites-group-heading', 'Make report'));
+  panel.appendChild(cases_el('p', 'sites-intro', 'The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\\'s signature. WRL keeps no copy.'));
+  var row = cases_el('div', 'sites-field sites-field--check');
+  var notes = document.createElement('input');
+  notes.type = 'checkbox';
+  notes.id = 'case-report-notes';
+  notes.checked = true;
+  row.appendChild(notes);
+  var label = cases_el('label', '', 'Include my description and notes');
+  label.htmlFor = notes.id;
+  row.appendChild(label);
+  panel.appendChild(row);
+  var state = cases_el('p', 'sites-hint');
+  panel.appendChild(state);
+  var result = cases_el('p', 'cases-result');
+  var make = cases_button('Make report', 'btn--primary', function() {
+    make.disabled = true;
+    make.textContent = 'Making the report...';
+    result.textContent = '';
+    cases_saveFile('/v1/cases/' + page.id + '/report', { notes: notes.checked }, 'wrl-case-report.zip').then(function(saved) {
+      make.disabled = false;
+      make.textContent = 'Make report';
+      result.textContent = saved.name ? 'Saved as ' + saved.name + '. Keep the ZIP: the PDF cannot be checked without it.'
+        : saved.detail || 'The report could not be made. Try again.';
+      cases_announce(result.textContent);
+    });
+  });
+  panel.appendChild(make);
+  panel.appendChild(result);
+
+  page.onUpdate = function() {
+    var counts = page.record.counts;
+    row.hidden = make.hidden = !counts.complete;
+    state.textContent = !counts.complete ? 'This case has no finished captures, so there is nothing to report yet.'
+      : counts.pending === 1 ? '1 capture is still running. The report will list it as not captured.'
+      : counts.pending ? counts.pending + ' captures are still running. The report will list them as not captured.' : '';
+    state.hidden = !state.textContent;
+  };
+  page.onUpdate();
+  return notes;
+}
+
+// Asks for a file and saves it under the name the API gives it. Resolves with
+// { name }, or { detail } with the text of the API or null when there is no file.
+function cases_saveFile(path, body, fallbackName) {
+  return apiFetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function(res) {
+    if (!res.ok) return res.json().then(function(data) { return { detail: data && data.detail }; });
+    var named = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+    var name = named ? named[1] : fallbackName;
+    return res.blob().then(function(blob) {
+      var link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+      return { name: name };
+    });
+  }).catch(function() { return { detail: null }; });
+}
 
 function cases_editPanel(page, panel) {
   panel.appendChild(cases_el('h2', 'sites-group-heading', 'Edit case'));
@@ -827,7 +894,7 @@ function cases_maybePrompt() {
   if (_casesPromptDone || _scheduleFilter || !_listEl || !cases_wantsPrompt(_captures, _casesChoices)) return;
   if (document.querySelector('.schedule-nudge')) return;
   _casesPromptDone = true;
-  var prompt = cases_el('p', 'schedule-nudge', 'Working on one subject? A case keeps these captures together, with your notes. ');
+  var prompt = cases_el('p', 'schedule-nudge', 'Working on one subject? A case keeps these captures together, with your notes and one report. ');
   prompt.setAttribute('role', 'status');
   prompt.appendChild(cases_link('#/cases/new', 'New case'));
   prompt.appendChild(document.createTextNode(' '));

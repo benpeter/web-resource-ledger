@@ -43,6 +43,8 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 **File records are yours to delete.** WRL stores the hashes of your files, never the files or their names. When you delete a record, it is gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted record can still be in those backups. If you downloaded the record before, you can still check it.
 
+**A case report is not stored.** WRL makes it on request and sends it to you. A second request makes a new one.
+
 **Quarantined captures are different.** When a capture is flagged by threat detection, its artifacts are quarantined rather than served normally. Quarantined content is automatically purged after 90 days regardless of account status.
 
 **Usage counters go back 12 billing periods** (approximately one year) so that billing disputes can be resolved with accurate historical data.
