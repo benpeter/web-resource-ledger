@@ -12,6 +12,10 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- **Crawls** in the dashboard: enter an address, see how long the crawl takes and what it costs at most, and start it. The page of a crawl shows its progress and lists each page with its result, names why pages were left out, captures the pages beyond the page limit and saves the list as CSV. Captures and Sites link to it, for example when a site has no sitemap.
+- An email when a crawl is done or stopped, if it took longer than 5 minutes or ended early, and one when it has to wait because the free captures are used up. **Finished crawls** on the Notifications page turns both off. Self-hosters apply migration 0033 first.
+- Crawls in the API have `dashboardUrl`. Their pages have `capturedAt`, `bundleHash` and, for a page that another one redirected to, `duplicateOf`.
+- Docs page [Crawl a Website](https://docs.webresourceledger.com/crawls/): what a crawl captures and leaves out, robots.txt and the pace, and how site owners keep WRL out.
 - Crawls, over the API: `POST /v1/crawls` captures a website by following its links from an address you give, or a list of up to 10,000 pages. You set the page limit (100 by default, at most 10,000), the hosts, a path and a depth. A crawl reads the sitemap, keeps to robots.txt, and starts at most 10 pages a minute on a host. `POST /v1/crawls/estimate` says before the start what it costs at most and how long it takes. `GET /v1/crawls/{crawlId}/pages` lists each page that was found, with its capture or the reason why there is none. When the free captures run out, the crawl waits up to 7 days for new ones. `POST /v1/crawls/{crawlId}/cancel` ends it. The dashboard doesn't show crawls yet.
 - `GET /v1/captures` can be filtered by `crawl_id`, and with `changed=true` returns only captures whose page text differs from the capture before.
 - `POST /v1/schedules/estimate` says how many captures a schedule makes in the next 30 days and what it adds to the price of a month, without saving it. `POST` and `PATCH` of a schedule return the same `estimate`. The dashboard form shows it while you fill it in, and with a payment method the button names the amount.
@@ -53,6 +57,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The dashboard no longer breaks when its address changes while the sign-in check, the terms or the welcome page is on screen.
 - A sitemap that is written to be slow to read can no longer hold up a site check or `POST /v1/sitemap`. A file of 5 MB takes less than a tenth of a second.
 - A page whose own script or meta refresh goes on to another host is followed there and captured, with that address in `render.finalUrl`. Until now WRL blocked the move, and the capture failed with "The browser showed an error page instead of the site". When the page moved some seconds after it had loaded, WRL signed the browser's error page as a complete capture; a page that ends at an error page now always fails.
 - A redirect to another host ends only where a URL to capture may point: a private address, or one on Google's list of dangerous sites, fails with "The URL redirects to an address WRL does not capture".

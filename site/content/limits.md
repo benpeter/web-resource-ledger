@@ -138,7 +138,7 @@ Paused schedules count. There is no `Retry-After` header because waiting doesn't
 
 ## Crawls
 
-A crawl captures a website by following its links, or a list of pages (`POST /v1/crawls` in the [API Reference](/api-reference/)).
+A [crawl](/crawls/) captures a website by following its links, or a list of pages.
 
 | Limit | Value |
 |---|---|

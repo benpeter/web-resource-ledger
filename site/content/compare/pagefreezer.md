@@ -8,13 +8,13 @@ description: How WRL and PageFreezer differ for archiving web pages as evidence,
 
 [PageFreezer](https://pagefreezer.com) is an enterprise archiving and compliance platform. It crawls whole websites daily or more often, archives social media accounts and collaboration tools such as Teams and Slack, and is FedRAMP authorized for website archiving and SOC 2 certified. Its WebPreserver browser extension collects social media evidence for investigators. Organisations with record-keeping duties use it to keep a complete history of what they published.
 
-WRL (Web Resource Ledger) captures single pages when you ask, through an API. Each capture is signed and timestamped by an independent authority, and anyone can check it without an account. This page sets the two side by side.
+WRL (Web Resource Ledger) captures single pages or whole websites when you ask, through an API or a dashboard. Each capture is signed and timestamped by an independent authority, and anyone can check it without an account. This page sets the two side by side.
 
 ## At a glance
 
 | | WRL | PageFreezer |
 |---|---|---|
-| What it archives | Web pages you send it, one URL at a time or in batches of up to 20 | Whole websites, social media accounts, collaboration tools |
+| What it archives | Web pages you send it, and websites it [crawls](/crawls/), up to 10,000 pages per crawl | Whole websites, social media accounts, collaboration tools |
 | Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs | Daily or more frequent crawls |
 | Social media | Public pages only | More than eight platforms, through their APIs |
 | Signature on each capture | Ed25519, over a SHA-256 hash of every file | SHA-256 digital signature |
@@ -28,7 +28,7 @@ Facts about PageFreezer were checked against its public pages in November 2026, 
 
 ## Where PageFreezer is the better choice
 
-You have to keep a record of everything you publish. Financial firms, public bodies and regulated companies often must archive their own websites and social media in full. PageFreezer crawls whole sites on a schedule and archives social accounts and collaboration tools through their APIs, with compliance dashboards and reports for the people who answer to regulators. WRL captures the pages you name, on a schedule if you want.
+You have to keep a record of everything you publish. Financial firms, public bodies and regulated companies often must archive their own websites and social media in full. PageFreezer crawls whole sites on a schedule and archives social accounts and collaboration tools through their APIs, with compliance dashboards and reports for the people who answer to regulators. WRL captures the pages you name, on a schedule if you want, and crawls a site when you start it.
 
 You need social media and chat archived as data. PageFreezer pulls posts, comments, edits and deletions from more than eight social platforms, and messages from Teams and Slack. WRL captures public web pages and does not connect to chat tools. If you have an export file, WRL can [sign and timestamp its hash](/chat-exports/).
 

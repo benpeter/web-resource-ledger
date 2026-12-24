@@ -168,3 +168,5 @@ Rate limits apply per URL, not per request. A batch of 10 URLs uses all 10 captu
 Monthly quota checks work the same way: the entire batch is rejected upfront if it would exceed the remaining quota, with a single `429` and `limitType: 'quota'`.
 
 For detailed information about rate limits and monthly quotas, see [Limits & Quotas](/limits/).
+
+For more than a few batches, start a [crawl](/crawls/) with the scope `list`: one request takes up to 10,000 URLs, and WRL captures them at your pace in the background.

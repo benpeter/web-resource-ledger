@@ -307,3 +307,4 @@ software development.
 | [0301-cases-report](0301-cases-report/) | A signed and timestamped report of a case: a ZIP with a PDF, the record of the captures and the owner's notes |
 | [0305-follow-page-moves](0305-follow-page-moves/) | A page that moves to another host by script or meta refresh is followed after a check; an error page is never signed as complete |
 | [0292-crawl-api](0292-crawl-api/) | Crawls over the API: WRL follows the links of a website, with robots.txt, a page limit and the cost before the start |
+| [0293-crawl-dashboard](0293-crawl-dashboard/) | Crawls in the dashboard, an email when a crawl is done or has to wait, and the docs page "Crawl a Website" |

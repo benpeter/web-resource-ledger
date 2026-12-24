@@ -298,11 +298,12 @@ A site in your account says nothing about who runs it, since anyone can capture 
 | Pages in the dashboard's tree | 5,000 per site |
 | Sites with settings per account | 10 |
 
-A site is one host. WRL doesn't group `www.example.com` with `example.com`, and it has no site for a part of a host such as `example.com/blog/`: use `prefix` or open the folder in the tree. A site check doesn't follow links. A page is on record only if something captured it: you, a batch, a schedule, a crawl, the publish hook or a check of the sitemap. [Capture on Publish](/capture-on-publish/) has the limits of the hook and of checks.
+A site is one host. WRL doesn't group `www.example.com` with `example.com`, and it has no site for a part of a host such as `example.com/blog/`: use `prefix` or open the folder in the tree. A site check doesn't follow links. A page is on record only if something captured it: you, a batch, a schedule, a crawl, the publish hook or a check of the sitemap. For a site without a sitemap, use a [crawl](/crawls/). [Capture on Publish](/capture-on-publish/) has the limits of the hook and of checks.
 
 ## Related
 
 - [Keep a record of your own website](/use-cases/website-record/) for the setup from start to end
+- [Crawls](/crawls/) to capture a website once by following its links
 - [Batch captures](/batch/) to capture all pages of a sitemap once
 - [Schedules](/schedules/) to capture pages again on a timetable
 - [Webhooks](/webhooks/) to hear about each capture and whether its text changed
