@@ -33,6 +33,14 @@ function page(path, extra = {}) {
   };
 }
 
+describe('SITES_SOURCE_LABEL', () => {
+  it('names each way a capture can start', () => {
+    expect(evalFromSource(SITES_JS, 'SITES_SOURCE_LABEL')).toEqual({
+      publish: 'on publish', check: 'site check', schedule: 'schedule', crawl: 'by a crawl', request: 'by request',
+    });
+  });
+});
+
 describe('sites_buildTree', () => {
   it('puts / on the root and nests the rest by path segment', () => {
     const tree = buildTree([page('/'), page('/blog/a'), page('/blog/b'), page('/about')]);

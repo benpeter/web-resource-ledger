@@ -164,8 +164,9 @@ Deferred items with explicit activation triggers. Revisit when condition is met.
 | Item | Condition | Source |
 |------|-----------|--------|
 | ~~[consider] Schedule pause/resume (PATCH endpoint)~~ | ~~Schema supports it (`paused` column); expose when tenants need to pause without deleting~~ -- DONE (Phase 0132): PATCH /v1/schedules/{id}, dashboard Pause/Resume/Edit, MCP update_schedule | Phase 0059, lucy/margo scope review |
-| [consider] Schedule-specific webhook events | Beyond capture.complete/failed; when schedule monitoring is requested | Phase 0059, out-of-scope |
+| [consider] Webhook events about the runs of a schedule | `capture.changed` names the schedule and the run since phase 0310; an event per finished run when schedule monitoring is requested | Phase 0059, out-of-scope |
 | ~~[consider] Change detection between scheduled captures~~ | ~~Diff/comparison of captures from same schedule; when a user requests it~~ -- DONE (Phase 0106): UI capture picker for comparing any two captures of same URL, changeSummary/scheduleId surfaced in API (Issue #236) | Phase 0059, out-of-scope |
+| [consider] Raise `RUN_SLOTS` (20) and the `max_concurrency` of the capture queue (30) | When `crawl.backlog` shows up in the logs often: runs wait for slots, not for the pace of an account | Phase 0287, run engine |
 
 ### Billing (R29 shipped -- extensions)
 
@@ -224,7 +225,7 @@ Deferred items with explicit activation triggers. Revisit when condition is met.
 | Item | Condition | Source |
 |------|-----------|--------|
 | ~~[consider] Scheduled captures (cron-style)~~ | ~~When a user requests recurring capture~~ -- DONE (Phase 0059): CRUD API, Cron Trigger fan-out, per-tenant limits, web UI panel, 55 tests (Issue #107) | MVP.md |
-| [consider] Watch lists / bulk monitoring | Requires scheduling (also parked) | MVP.md |
+| ~~[consider] Watch lists / bulk monitoring~~ | ~~Requires scheduling (also parked)~~ -- DONE (Phase 0288): a schedule has up to 10,000 URLs and can run every minute | MVP.md |
 | ~~[consider] Change detection / diffing~~ | ~~Requires multiple captures over time~~ -- DONE (Phase 0067): Diff API endpoint, HTML text diff (diff-match-patch-es), screenshot hash comparison + client-side pixel diff, header diff, change badges on schedules/captures, visual diff UI with 3 comparison modes, webhook enrichment (Issue #115) | MVP.md |
 | [consider] Diff unit/integration tests | Add test/diff.test.js for diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, plus integration test for handleDiffCaptures endpoint | Phase 0067, lucy |
 | ~~[consider] Pipeline diff stats optimization~~ | ~~Extract stats-only diffHtml variant~~ -- DROPPED 2026-10-23: no performance problem has shown up | Phase 0067, margo |

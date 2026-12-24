@@ -155,7 +155,11 @@ describe('dashboard shell', () => {
     const html = await htmlDashboard().text();
     expect(html).toContain('function renderSiteSettings(');
     expect(html).toContain('renderSiteSettings(');
-    expect(html).toMatch(/\\\/settings\$\//);
+    // eslint-disable-next-line no-new-func
+    const route = new Function(`return ${/path\.match\((\/.*settings.*\/)\)/.exec(html)[1]}`)();
+    expect('/sites/example.com/settings').toMatch(route);
+    expect('/sites/example.com/settings?section=changes').toMatch(route);
+    expect('/sites/example.com/settings/more').not.toMatch(route);
   });
 
   it('has Add a site, Check the sitemap now and Settings', async () => {

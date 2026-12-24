@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import {
   resolveKey,
   isWrlCaptureUrl,
@@ -128,6 +129,67 @@ describe('resolveKey -- --key (base64)', () => {
       () => resolveKey({ key: shortKey }),
       /Expected 32-byte/
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Key ID: the first 8 hex characters of SHA-256 over the key, as in src/signing.js
+// ---------------------------------------------------------------------------
+
+const idOf = (bytes) => createHash('sha256').update(bytes).digest('hex').slice(0, 8);
+
+describe('resolveKey -- the key ID', () => {
+  it('is the one WRL gives the key', async () => {
+    const { bytes, base64 } = await makeTestKey();
+    assert.strictEqual((await resolveKey({ key: base64 })).keyId, idOf(bytes));
+    await assert.rejects(
+      () => resolveKey({ signedData: { version: '0.1.0', publicKey: base64 } }),
+      new RegExp(`The embedded keyId is: ${idOf(bytes)}`)
+    );
+  });
+});
+
+describe('resolveKey -- --origin', () => {
+  const origin = 'https://wrl.example';
+
+  /** Answers the two key endpoints. The list is what WRL has archived, the other is the key in use. */
+  async function withEndpoints(answers, run) {
+    const original = globalThis.fetch;
+    const asked = [];
+    globalThis.fetch = async (url) => {
+      asked.push(new URL(url).pathname);
+      const answer = answers[new URL(url).pathname];
+      return answer ? new Response(JSON.stringify(answer)) : new Response('', { status: 404 });
+    };
+    try { return { result: await run(), asked }; } finally { globalThis.fetch = original; }
+  }
+  const signedWith = (keyId) => ({ version: '0.2.0', signatures: [{ type: 'self', keyId }] });
+
+  it('takes the key from the list', async () => {
+    const { bytes, base64 } = await makeTestKey();
+    const { result, asked } = await withEndpoints({ '/.well-known/signing-keys': { keys: [{ keyId: idOf(bytes), publicKey: base64 }] } },
+      () => resolveKey({ origin, signedData: signedWith(idOf(bytes)) }));
+    assert.deepStrictEqual(result.publicKeyBytes, bytes);
+    assert.deepStrictEqual(asked, ['/.well-known/signing-keys']);
+  });
+
+  it('takes the key in use when the list does not have it yet', async () => {
+    const { bytes, base64 } = await makeTestKey();
+    const { result } = await withEndpoints({
+      '/.well-known/signing-keys': { keys: [] },
+      '/.well-known/signing-key': { algorithm: 'Ed25519', publicKey: base64, keyId: idOf(bytes) },
+    }, () => resolveKey({ origin, signedData: signedWith(idOf(bytes)) }));
+    assert.deepStrictEqual(result.publicKeyBytes, bytes);
+    assert.strictEqual(result.keyId, idOf(bytes));
+    assert.strictEqual(result.endpoint, `${origin}/.well-known/signing-key`);
+  });
+
+  it('refuses a key in use with another ID', async () => {
+    const { bytes, base64 } = await makeTestKey();
+    await assert.rejects(() => withEndpoints({
+      '/.well-known/signing-keys': { keys: [] },
+      '/.well-known/signing-key': { publicKey: base64, keyId: '00000000' },
+    }, () => resolveKey({ origin, signedData: signedWith('00000000') })), new RegExp(`Key not found for keyId: 00000000[^]*different ID \\(${idOf(bytes)}\\)`));
   });
 });
 

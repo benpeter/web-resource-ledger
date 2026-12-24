@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0 (2026-12-24)
+
+- Check case reports: the ZIP that WRL makes for a case, a named group of captures. The output names the case and says how many captures it lists. `--legal` has its own text for a case report. `--json` and `--legal --json` have `report` in place of `capture`
+- `--captures <folder>` also checks the bundles a case report lists. The tool looks for them among the `.wacz` files in the folder and its subfolders, by their hash and not by their name, and prints one line for each capture: `pass`, `FAIL`, `missing`, or `skip` when WRL has no bundle of it. A failed or missing bundle makes the exit code 1
+- A file that WRL did not sign now fails the check in a capture and in a case report, and the output names it. 0.7.0 only counted such files. WRL has never written a bundle with one. In a file record they are still only counted, because people add files to a record
+- With `--origin`, the tool finds a key that is in use but not in the operator's list of keys yet. It compared the wrong ID before, so it stopped with "Key not found"
+- The key ID shown with `--key`, `--key-file` and `--trust-embedded` is now the ID WRL uses for the key
+
 ## Unreleased
 
 - Say when another screenshot stands in for the last one of the whole page: only the part in the window, or the one from before the cookie banner was answered, when the page stopped answering afterwards. A note in the output and in the `--legal` report, and `capture.quality.screenshotFallback` (`window` or `earlier`) in `--json` and `--legal --json`. WRL records it since 25 December 2026
@@ -10,7 +18,7 @@
 - `--without-files` accepts a file record without its files: the file check is skipped and the output says that the files were not checked. Without the option a missing file fails
 - The 100 MB limit on unpacked files, which protects against ZIP bombs, no longer refuses a large ZIP whose files are stored without compression
 - The signing time in the output comes from the signed manifest. Until now it came from a field that the signature does not cover, so someone could change the date in an archive and the checks still passed. The time from the timestamp authority (`timestamp.genTime` in `--json`) was always checked
-- Say where a redirect ended: `Final` in the output, `Final address` in the `--legal` report and `capture.finalUrl` in `--json` and `--legal --json`. WRL records it since 25 December 2026
+- Say where a redirect ended: `Final` in the output, `Final address` in the `--legal` report and `capture.finalUrl` in `--json` and `--legal --json`. WRL records it since 24 December 2026
 - A ZIP with two entries of the same name fails, because programs disagree on which one they open
 - Files in a WACZ archive that its signed manifest does not list are counted in the output, and as `capture.unlistedFiles` in `--json` and `--legal --json`
 - Needs less memory for large files: the signing key is looked up without unpacking the whole ZIP

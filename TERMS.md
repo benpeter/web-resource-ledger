@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Effective: 2026-03-16**
+**Effective: 2026-12-24**
 
 ## What WRL Is
 
@@ -14,6 +14,8 @@ By using this API, you agree to these terms. If you do not agree, do not use the
 
 WRL is provided for lawful archival purposes only. You may use WRL to create verifiable records of publicly accessible web content for documentation, research, legal evidence, journalism, or personal reference.
 
+You may also record the SHA-256 hashes of files you lawfully hold, such as a chat export. WRL does not receive those files.
+
 ## Prohibited Uses
 
 You may not use WRL to:
@@ -21,6 +23,7 @@ You may not use WRL to:
 - **Harass, stalk, or intimidate** -- capturing URLs to build dossiers on individuals, monitor someone without consent, or gather material for harassment campaigns.
 - **Archive illegal content** -- knowingly capturing child sexual abuse material (CSAM), classified government documents, or other content whose possession is unlawful.
 - **Circumvent access controls** -- capturing content behind paywalls, login walls, or authentication barriers that you are not authorized to access.
+- **Record files you may not have** -- creating records of messages or files you obtained by getting around access controls.
 - **Conduct surveillance** -- automated mass capture of URLs to monitor individuals or populations.
 - **Attack infrastructure** -- submitting URLs designed to exploit SSRF vulnerabilities, probe internal networks, or otherwise attack WRL or third-party systems.
 
@@ -50,6 +53,8 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 - HTTP response headers from the target server
 - Timestamps (creation and completion)
 - A signed WACZ bundle containing all of the above
+
+**What WRL stores for each file record:** the app you select, the number, size, type and SHA-256 hash of your files, your note, the time, and WRL's signature and timestamps. You can delete a file record at any time.
 
 **What WRL does not store:**
 - Your identity beyond the API key used for submission

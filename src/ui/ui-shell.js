@@ -6,9 +6,13 @@ import { LOGIN_JS } from './ui-login.js';
 import { WELCOME_JS } from './ui-welcome.js';
 import { TOS_JS } from './ui-tos.js';
 import { QUALIFIED_JS } from './ui-qualified.js';
+import { CHANGES_JS } from './ui-changes.js';
 import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
+import { CASES_JS } from './ui-cases.js';
+import { RECORDS_JS } from './ui-records.js';
+import { CRAWLS_JS } from './ui-crawls.js';
 import { BILLING_JS } from './ui-billing.js';
 import { NOTIFICATIONS_JS } from './ui-notifications.js';
 import { SUBMIT_VIEW_JS } from './ui-submit.js';
@@ -57,6 +61,9 @@ ${TOS_JS}
 // === QUALIFIED TIMESTAMPS ===
 ${QUALIFIED_JS}
 
+// === CHANGE NOTIFICATIONS ===
+${CHANGES_JS}
+
 // === SETTINGS ===
 ${SETTINGS_JS}
 
@@ -71,6 +78,15 @@ ${SCHEDULES_JS}
 
 // === SITES ===
 ${SITES_JS}
+
+// === CASES ===
+${CASES_JS}
+
+// === RECORDS ===
+${RECORDS_JS}
+
+// === CRAWLS ===
+${CRAWLS_JS}
 
 // === POLL ===
 ${POLL_JS}
@@ -117,7 +133,7 @@ function route() {
     return;
   }
 
-  // /captures, optionally ?schedule=sch_... (phase 0132)
+  // /captures, optionally ?schedule=sch_... (phase 0132) or ?case=case_... (phase 0300)
   if (path === '/captures' || path.indexOf('/captures?') === 0) {
     updateNavCurrent('/captures');
     renderCaptures();
@@ -158,7 +174,8 @@ function route() {
     return;
   }
 
-  // /schedules, optionally ?url=... to fill in the create form (schedule nudge)
+  // /schedules, optionally ?url=... to fill in the create form (schedule nudge) or
+  // ?edit=sch_... to open the form of a schedule
   if (path === '/schedules' || path.indexOf('/schedules?') === 0) {
     if (_authMethod === 'session') {
       updateNavCurrent('/schedules');
@@ -175,6 +192,28 @@ function route() {
     updateNavCurrent('/sites');
     renderSites();
     mountSites();
+    return;
+  }
+  // /crawls, optionally ?url=... to fill in the form, and /crawls/:id (phase 0293); read scope, so API-key sign-ins too
+  if (path === '/crawls' || path.indexOf('/crawls?') === 0) {
+    var crawlUrl = schedulePrefillUrl(path);
+    updateNavCurrent('/crawls');
+    renderCrawls(crawlUrl ? { urls: [crawlUrl] } : null);
+    mountCrawls();
+    return;
+  }
+  var crawlMatch = path.match(/^\\/crawls\\/([^/?#]+)$/);
+  if (crawlMatch && CRAWLS_ID_RE.test(crawlMatch[1])) {
+    updateNavCurrent('/crawls');
+    renderCrawl();
+    mountCrawl(crawlMatch[1]);
+    return;
+  }
+  // /records (phase 0297); read scope, so API-key sign-ins too
+  if (path === '/records') {
+    updateNavCurrent('/records');
+    renderRecords();
+    mountRecords();
     return;
   }
   // "Set up this site" on a site page opens Add a site with the host filled in
@@ -199,7 +238,8 @@ function route() {
       return;
     }
   }
-  var siteSettingsMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/settings$/);
+  // ?section=changes goes to the change notifications (phase 0311)
+  var siteSettingsMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/settings(?:\\?section=changes)?$/);
   if (siteSettingsMatch) {
     var settingsHost = '';
     try { settingsHost = decodeURIComponent(siteSettingsMatch[1]); } catch (e) { settingsHost = ''; }
@@ -220,6 +260,27 @@ function route() {
       mountSite(siteHost);
       return;
     }
+  }
+
+  // /cases, /cases/new and /cases/:id (phase 0300)
+  if (path === '/cases') {
+    updateNavCurrent('/cases');
+    renderCases();
+    mountCases();
+    return;
+  }
+  if (path === '/cases/new') {
+    updateNavCurrent('/cases');
+    renderNewCase();
+    mountNewCase();
+    return;
+  }
+  var caseMatch = path.match(/^\\/cases\\/([^/?#]+)$/);
+  if (caseMatch) {
+    updateNavCurrent('/cases');
+    renderCase();
+    mountCase(caseMatch[1]);
+    return;
   }
 
   // /diff/:id1/:id2
@@ -248,6 +309,9 @@ function route() {
 }
 
 window.addEventListener('hashchange', function () {
+  // The sign-in check, the sign-in, the terms and the welcome page have no view.
+  // renderAppShell() opens the address of that moment.
+  if (!document.getElementById('view')) return;
   // Stop all active capture polls before rendering the next view
   stopAllPolling();
   // Clear global error on navigation

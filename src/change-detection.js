@@ -15,9 +15,9 @@
  */
 
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
+import { decodeEntities } from './html-entities.js';
 
 const DROP_ELEMENTS = /<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
-const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 /**
  * The text of an HTML page: comments and script, style, noscript and template
@@ -29,19 +29,11 @@ const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp:
  * @returns {string}
  */
 export function pageText(html) {
-  return String(html ?? '')
+  const text = String(html ?? '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(DROP_ELEMENTS, ' ')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, ref) => {
-      if (ref[0] === '#') {
-        const code = ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
-        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-      }
-      return NAMED_ENTITIES[ref.toLowerCase()] ?? match;
-    })
-    .replace(/\s+/g, ' ')
-    .trim();
+    .replace(/<[^>]*>/g, ' ');
+  return decodeEntities(text).replace(/\s+/g, ' ').trim();
 }
 
 async function sha256Hex(bytes) {

@@ -36,8 +36,8 @@ Every API key is granted one or more scopes that control which endpoints it can 
 
 | Scope | What it allows |
 |-------|----------------|
-| `capture` | Submit new captures (`POST /v1/captures`, `POST /v1/captures/batch`), read sitemaps, and manage schedules, webhooks and site settings. Implies `read`. |
-| `read` | List captures (`GET /v1/captures`), compare two captures, read usage (`GET /v1/account/usage`), retrieve capture records and artifacts, and run verifications. |
+| `capture` | Submit new captures (`POST /v1/captures`, `POST /v1/captures/batch`), read sitemaps, create and delete [file records](/chat-exports/), and manage schedules, webhooks and site settings. Implies `read`. |
+| `read` | List captures (`GET /v1/captures`), compare two captures, read usage (`GET /v1/account/usage`), retrieve capture records and artifacts, read your file records, and run verifications. |
 | `admin` | Reserved for future use. Has no runtime effect today; admin endpoints use a separate credential. |
 
 Because `capture` implies `read`, a key with `capture` scope can do everything a `read`-only key can do plus submit new captures.
@@ -65,10 +65,38 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `PATCH /v1/webhooks/{id}` | `capture` |
 | `POST /v1/webhooks/{id}/redeliver` | `capture` |
 | `POST /v1/schedules` | `capture` |
+| `POST /v1/schedules/estimate` | `read` |
 | `GET /v1/schedules` | `capture` |
 | `GET /v1/schedules/{id}` | `capture` |
 | `PATCH /v1/schedules/{id}` | `capture` |
 | `DELETE /v1/schedules/{id}` | `capture` |
+| `POST /v1/crawls` | `capture` |
+| `POST /v1/crawls/estimate` | `capture` |
+| `GET /v1/crawls` | `read` |
+| `GET /v1/crawls/{crawlId}` | `read` |
+| `GET /v1/crawls/{crawlId}/pages` | `read` |
+| `POST /v1/crawls/{crawlId}/cancel` | `capture` |
+| `GET /v1/cases` | `read` |
+| `GET /v1/cases/{caseId}` | `read` |
+| `POST /v1/cases` | `capture` |
+| `PATCH /v1/cases/{caseId}` | `capture` |
+| `DELETE /v1/cases/{caseId}` | `capture` |
+| `POST /v1/cases/{caseId}/captures` | `capture` |
+| `PATCH /v1/cases/{caseId}/captures/{captureId}` | `capture` |
+| `DELETE /v1/cases/{caseId}/captures/{captureId}` | `capture` |
+| `POST /v1/cases/{caseId}/report` | `capture` |
+| `GET /v1/cases/{caseId}/export` | `read` |
+| `PUT /v1/cases/{caseId}/share` | `capture` |
+| `DELETE /v1/cases/{caseId}/share` | `capture` |
+| `GET /v1/shared-cases/{token}` | None (the address is the key) |
+| `POST /v1/records` | `capture` |
+| `GET /v1/records` | `read` |
+| `GET /v1/records/{id}` | `read` |
+| `GET /v1/records/{id}/bundle` | `read` |
+| `DELETE /v1/records/{id}` | `capture` |
+| `GET /v1/change-notifications` | `read` |
+| `PUT /v1/change-notifications/{scope}/{target}` | `capture` |
+| `DELETE /v1/change-notifications/{scope}/{target}` | `capture` |
 | `GET /v1/sites` | `read` |
 | `GET /v1/sites/{host}` | `read` |
 | `GET /v1/sites/{host}/pages` | `read` |

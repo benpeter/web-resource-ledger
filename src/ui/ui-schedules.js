@@ -9,7 +9,8 @@ export const SCHEDULES_JS = `
 
 var _schedulesLiveEl = null;
 var _schedules = [];
-var _scheduleLimit = 10;
+var _scheduleLimit = null; // set by the operator, for some accounts only
+var SCHEDULE_MAX_PAGES = 10000;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -21,32 +22,248 @@ function schedulesAnnounce(message) {
   setTimeout(function() { _schedulesLiveEl.textContent = message; }, 50);
 }
 
-var CRON_LABELS = {
-  '0 * * * *': 'Every hour',
-  '0 */6 * * *': 'Every 6 hours',
-  '0 */12 * * *': 'Every 12 hours',
-  '0 0 * * *': 'Daily at midnight UTC',
-  '0 0 * * 1': 'Weekly on Monday',
-};
+var SCHEDULE_FREQUENCIES = [
+  { cron: '* * * * *',    label: 'Every minute',      phrase: 'every minute' },
+  { cron: '*/5 * * * *',  label: 'Every 5 minutes',   phrase: 'every 5 minutes' },
+  { cron: '*/15 * * * *', label: 'Every 15 minutes',  phrase: 'every 15 minutes' },
+  { cron: '*/30 * * * *', label: 'Every 30 minutes',  phrase: 'every 30 minutes' },
+  { cron: '0 * * * *',    label: 'Every hour',        phrase: 'every hour' },
+  { cron: '0 */6 * * *',  label: 'Every 6 hours',     phrase: 'every 6 hours' },
+  { cron: '0 */12 * * *', label: 'Every 12 hours',    phrase: 'every 12 hours' },
+  { cron: '0 0 * * *',    label: 'Daily at midnight', phrase: 'once a day' },
+  { cron: '0 0 * * 1',    label: 'Weekly on Monday',  phrase: 'once a week' },
+];
+// Fits into the free captures. Every hour would be 720 captures a month.
+var SCHEDULE_DEFAULT_CRON = '0 0 * * *';
+
+function schedules_frequency(cron) {
+  for (var i = 0; i < SCHEDULE_FREQUENCIES.length; i++) {
+    if (SCHEDULE_FREQUENCIES[i].cron === cron) return SCHEDULE_FREQUENCIES[i];
+  }
+  return null;
+}
 
 function cronToLabel(cron) {
-  return CRON_LABELS[cron] || cron || '';
+  var known = schedules_frequency(cron);
+  return known ? known.label : (cron || '');
 }
 
-// Returns the next approximate run time as a human string.
-// Lightweight preview only -- not a full cron parser.
-// Preset crons return a description; custom returns the raw expression.
-function cronNextPreview(cron) {
-  if (!cron) return '';
-  if (CRON_LABELS[cron]) return 'Next: ' + CRON_LABELS[cron].toLowerCase();
-  return 'Custom expression: ' + cron;
+function schedules_number(n) {
+  return n.toLocaleString('en-US');
 }
 
-// Link that opens this view with the create form's URL filled in: the schedule
-// nudge on capture pages and in the captures list. Null for non-http(s) URLs.
+function schedules_count(n, word) {
+  return schedules_number(n) + ' ' + word + (n === 1 ? '' : 's');
+}
+
+function schedules_eur(amount) {
+  return '\\u20ac' + amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+// '26 Dec, 00:00', in UTC like the cron expressions
+function schedules_shortTime(isoStr) {
+  return new Date(isoStr).toLocaleString('en-GB', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The cost before saving, from POST /v1/schedules/estimate
+// ---------------------------------------------------------------------------
+
+// How long the free captures of a month last at this pace
+function schedules_freeLastText(estimate) {
+  var days = estimate.free.perMonth / (estimate.allSchedules.captures / estimate.days);
+  if (days >= 2) return schedules_count(Math.round(days), 'day');
+  if (days * 24 >= 2) return schedules_count(Math.round(days * 24), 'hour');
+  return schedules_count(Math.max(1, Math.round(days * 24 * 60)), 'minute');
+}
+
+function schedules_costLines(estimate, cron) {
+  var all = estimate.allSchedules;
+  var paying = estimate.hasPaymentMethod;
+  var free = schedules_number(estimate.free.perMonth);
+  var qualified = estimate.cost.qualifiedTimestamps;
+  var captureCost = estimate.cost.amount - qualified;
+  var known = schedules_frequency(cron);
+  var fits = paying ? captureCost <= 0 : all.captures <= estimate.free.perMonth;
+
+  var first = 'About ' + schedules_count(estimate.captures, 'capture') + ' a month (' + schedules_count(estimate.capturesPerRun, 'page') +
+    ', ' + (known ? known.phrase : schedules_count(estimate.runs, 'run')) + '). ';
+  if (fits) first += 'They fit into the ' + free + ' free captures a month.';
+  else if (paying) first += free + ' a month are free, the others cost about ' + schedules_eur(captureCost) + '.';
+  else {
+    first += 'Only ' + free + ' a month are free, so this schedule stops capturing after about ' + schedules_freeLastText(estimate) +
+      ' each month. With a payment method a month costs about ' + schedules_eur(captureCost) + '.';
+  }
+
+  var lines = [first];
+  if (qualified > 0) {
+    lines.push('Qualified timestamps: 50 a month are free' + (paying ? ', the others cost about ' : '. With a payment method the others cost about ') +
+      schedules_eur(qualified) + '.');
+  }
+  if (all.captures > estimate.captures) {
+    lines.push('With your other schedules: about ' + schedules_count(all.captures, 'capture') +
+      (paying ? ' and ' + schedules_eur(all.amount) : '') + ' a month.');
+  }
+  return lines.concat(estimate.notes);
+}
+
+function schedules_hasCost(estimate) {
+  return Boolean(estimate && estimate.hasPaymentMethod && estimate.cost.amount > 0);
+}
+
+function schedules_buttonText(verb, estimate) {
+  return schedules_hasCost(estimate) ? verb + ', about ' + schedules_eur(estimate.cost.amount) + ' a month' : verb;
+}
+
+// Asks for an estimate while a form is filled in, and keeps the form from saving
+// a cost that was not on the screen. For schedules and crawls. options:
+//   path, timeoutMs  the API that estimates
+//   delay            milliseconds after the last change of the form
+//   values()         the body of the request, or null when there is nothing to estimate
+//   costs(estimate)  whether the user has to see this estimate before saving
+//   outdated()       the form has changed, so the amount on the screen is not its cost
+//   show(state)      state: { estimate, values }, { invalid: text }, { failed: true } or {}
+function schedules_estimator(options) {
+  var shownFor = ''; // the values that the state on the screen belongs to
+  var shown = {};
+  var timer = null;
+  var latest = 0;
+
+  function currentValues() {
+    var values = options.values();
+    return values ? JSON.stringify(values) : '';
+  }
+
+  function show(values, state) {
+    shownFor = values;
+    shown = state;
+    options.show(shown);
+  }
+
+  // Resolves to 'free', 'cost', 'invalid' or 'unknown'
+  function load() {
+    clearTimeout(timer);
+    var request = ++latest;
+    var values = currentValues();
+    if (!values) {
+      show('', {});
+      return Promise.resolve('free');
+    }
+    function unknown() {
+      if (request === latest) show(values, { failed: true });
+      return 'unknown';
+    }
+    return apiFetch(options.path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: values,
+      timeoutMs: options.timeoutMs,
+    }).then(function(res) {
+      if (!res) return 'unknown'; // 401 handled by apiFetch
+      if (!res.ok && res.status !== 400 && res.status !== 403) return unknown();
+      return res.json().then(function(data) {
+        if (request !== latest) return 'unknown'; // the form has changed since
+        if (!res.ok) {
+          show(values, { invalid: data.detail || '' });
+          return 'invalid';
+        }
+        show(values, { estimate: data, values: JSON.parse(values) });
+        return options.costs(data) ? 'cost' : 'free';
+      });
+    }).catch(unknown);
+  }
+
+  return {
+    load: load,
+    paint: function() { options.show(shown); },
+    // For the input events of the form
+    changed: function() {
+      clearTimeout(timer);
+      latest++; // an answer still on its way belongs to the values before
+      if (currentValues() === shownFor) { options.show(shown); return; }
+      options.outdated();
+      timer = setTimeout(load, options.delay);
+    },
+    // Resolves to true when the form may be saved. If its cost was not on the
+    // screen yet, this shows it, and the user presses the button again.
+    ready: function() {
+      if (currentValues() === shownFor) return Promise.resolve(true);
+      return load().then(function(result) { return result === 'free' || result === 'invalid'; });
+    },
+  };
+}
+
+// The estimate of a schedule form. parts: the elements lines, nextRuns and button,
+// the verb of the button, and values().
+function schedules_costBox(parts) {
+  return schedules_estimator({
+    path: '/v1/schedules/estimate',
+    delay: 400,
+    values: parts.values,
+    costs: schedules_hasCost,
+    outdated: function() { parts.button.textContent = parts.verb; },
+    show: function(state) {
+      var estimate = state.estimate || null;
+      var runs = estimate ? estimate.nextRuns.map(function(run) { return schedules_shortTime(run).replace(',', ''); }) : [];
+      parts.lines.textContent = estimate ? schedules_costLines(estimate, state.values.cron).join('\\n')
+        : state.failed ? 'The cost could not be calculated. Press the button again to save without it.' : '';
+      parts.nextRuns.textContent = runs.length ? 'Next runs: ' + runs.join(', ') : state.invalid || '';
+      parts.button.textContent = schedules_buttonText(parts.verb, estimate);
+    },
+  });
+}
+
+function schedules_tooLongText(pages) {
+  if (pages <= SCHEDULE_MAX_PAGES) return '';
+  return 'A schedule can capture up to ' + schedules_number(SCHEDULE_MAX_PAGES) + ' pages. This list has ' + schedules_number(pages) + '.';
+}
+
+function schedules_limitText(count, limit) {
+  return limit === null ? '' : count + ' of ' + limit + ' schedules';
+}
+
+// ---------------------------------------------------------------------------
+// The last run, the second line of a row
+// ---------------------------------------------------------------------------
+
+function schedules_leftOutReason(endReason, count) {
+  if (endReason === 'quota') return 'no captures were left this month';
+  if (endReason === 'cancelled') return 'the schedule was paused';
+  if (endReason === 'time_limit') return 'the run took 7 days';
+  if (endReason === 'account') return 'the account could not capture';
+  return (count === 1 ? 'it was' : 'they were') + ' flagged as unsafe';
+}
+
+function schedules_lastRunText(schedule) {
+  var run = schedule.lastRun;
+  if (schedule.lastCaptureStatus === 'skipped' && schedule.lastRunAt && (!run || schedule.lastRunAt > run.startedAt)) {
+    return 'Skipped ' + schedules_shortTime(schedule.lastRunAt) + ': no captures left this month.';
+  }
+  if (!run) return '';
+  var counts = run.counts;
+  if (run.status === 'running') {
+    var pages = schedules_number(counts.found - counts.queued) + ' of ' + schedules_count(counts.found, 'page');
+    if (run.skippedStarts === 0) return 'Running: ' + pages + '.';
+    return 'The run before is still going: ' + pages + ' started. ' + schedules_count(run.skippedStarts, 'start') +
+      (run.skippedStarts === 1 ? ' was' : ' were') + ' skipped.';
+  }
+  var parts = [schedules_number(counts.captured) + ' captured'];
+  if (counts.failed > 0) parts.push(schedules_number(counts.failed) + ' failed');
+  if (counts.leftOut > 0) {
+    parts.push(schedules_number(counts.leftOut) + ' left out because ' + schedules_leftOutReason(run.endReason, counts.leftOut));
+  }
+  return 'Last run ' + schedules_shortTime(run.startedAt) + ': ' + parts.join(', ') + '.' +
+    (run.changed > 0 ? ' ' + schedules_number(run.changed) + ' changed.' : '');
+}
+
+// Link that opens this view with the create form's URL filled in and the daily
+// email about changes selected: the schedule nudge on capture pages and in the
+// captures list. Null for non-http(s) URLs.
 function scheduleNudgeHref(url) {
   if (!/^https?:/i.test(url || '')) return null;
-  return '#/schedules?url=' + encodeURIComponent(url);
+  return '#/schedules?url=' + encodeURIComponent(url) + '&notify=daily';
 }
 
 // The URL to fill in from a schedules query ('?url=...'), or '' when there is
@@ -63,7 +280,13 @@ function schedulePrefillUrl(query) {
   return /^https?:/i.test(url) ? url : '';
 }
 
-// Next run column. A paused schedule has no next run: resuming picks a new
+// The choice of emails about changes in a schedules query ('?notify=daily').
+function schedulePrefillEmail(query) {
+  var m = /[?&]notify=(daily|immediate)(&|$)/.exec(query || '');
+  return m ? m[1] : 'off';
+}
+
+// Next run column, in UTC like the cron expression. A paused schedule has no next run: resuming picks a new
 // time from now (phase 0132), so the stored value would be misleading.
 function scheduleNextRunText(schedule) {
   if (!schedule || schedule.paused) return '\u2014';
@@ -75,7 +298,7 @@ function formatScheduleDatetime(isoStr) {
   try {
     return new Date(isoStr).toLocaleString(undefined, {
       year: 'numeric', month: 'short', day: 'numeric',
-      hour: '2-digit', minute: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC', timeZoneName: 'short',
     });
   } catch (e) {
     return isoStr;
@@ -119,7 +342,8 @@ function scheduleUrlFields(lines) {
 // The PATCH body for an edit: only fields whose trimmed value differs from the
 // schedule. An empty name is left out, since the API needs 1-128 characters.
 // values.url holds the URL field's text, one URL per line (backlog #59);
-// values.qualifiedTimestamp is true, false or null for the account setting.
+// values.qualifiedTimestamp is true, false or null for the account setting;
+// values.changeNotifications is the body of changes_body().
 function scheduleUpdateBody(schedule, values) {
   var body = {};
   var name = (values.name || '').trim();
@@ -135,6 +359,9 @@ function scheduleUpdateBody(schedule, values) {
   var currentQualified = typeof schedule.qualifiedTimestamp === 'boolean' ? schedule.qualifiedTimestamp : null;
   if (values.qualifiedTimestamp !== undefined && values.qualifiedTimestamp !== currentQualified) {
     body.qualifiedTimestamp = values.qualifiedTimestamp;
+  }
+  if (values.changeNotifications && changes_differs(schedule.changeNotifications, values.changeNotifications)) {
+    body.changeNotifications = values.changeNotifications;
   }
   return body;
 }
@@ -212,13 +439,13 @@ function renderSchedules() {
   var urlLabel = document.createElement('label');
   urlLabel.htmlFor = 'schedule-url';
   urlLabel.className = 'schedule-field-label';
-  urlLabel.textContent = 'URLs to capture, one per line (up to 100)';
+  urlLabel.textContent = 'Pages, one address per line';
   form.appendChild(urlLabel);
 
   var urlInput = document.createElement('textarea');
   urlInput.id = 'schedule-url';
   urlInput.className = 'input schedule-url-input';
-  urlInput.rows = 1;
+  urlInput.rows = 3;
   urlInput.placeholder = 'https://example.com';
   urlInput.autocomplete = 'url';
   urlInput.required = true;
@@ -230,28 +457,20 @@ function renderSchedules() {
   var freqLabel = document.createElement('label');
   freqLabel.htmlFor = 'schedule-freq';
   freqLabel.className = 'schedule-field-label';
-  freqLabel.textContent = 'Capture frequency';
+  freqLabel.textContent = 'How often (UTC)';
   form.appendChild(freqLabel);
 
   var freqSelect = document.createElement('select');
   freqSelect.id = 'schedule-freq';
   freqSelect.className = 'input';
 
-  var freqOptions = [
-    { label: 'Every hour',            value: '0 * * * *' },
-    { label: 'Every 6 hours',         value: '0 */6 * * *' },
-    { label: 'Every 12 hours',        value: '0 */12 * * *' },
-    { label: 'Daily at midnight UTC', value: '0 0 * * *' },
-    { label: 'Weekly on Monday',      value: '0 0 * * 1' },
-    { label: 'Custom...',             value: '__custom__' },
-  ];
-
-  for (var i = 0; i < freqOptions.length; i++) {
+  SCHEDULE_FREQUENCIES.concat({ cron: '__custom__', label: 'Custom' }).forEach(function(frequency) {
     var opt = document.createElement('option');
-    opt.value = freqOptions[i].value;
-    opt.textContent = freqOptions[i].label;
+    opt.value = frequency.cron;
+    opt.textContent = frequency.label;
     freqSelect.appendChild(opt);
-  }
+  });
+  freqSelect.value = SCHEDULE_DEFAULT_CRON;
   form.appendChild(freqSelect);
 
   // Custom cron input (hidden until Custom is selected)
@@ -276,24 +495,27 @@ function renderSchedules() {
   var customCronHint = document.createElement('p');
   customCronHint.id = 'schedule-cron-hint';
   customCronHint.className = 'schedule-form-preview';
-  customCronHint.textContent = '5-field cron, e.g. 0 8 * * 1-5. Minimum interval: 1 hour.';
+  customCronHint.textContent = '5 fields: minute, hour, day of month, month, day of week. Example: 0 8 * * 1-5 runs at 08:00 UTC from Monday to Friday. The shortest interval is 1 minute.';
   customCronWrap.appendChild(customCronHint);
 
   form.appendChild(customCronWrap);
 
-  // "Next capture" preview
+  // The next runs, or what is wrong with a custom cron expression
   var previewEl = document.createElement('p');
   previewEl.id = 'schedule-next-preview';
   previewEl.className = 'schedule-form-preview';
   previewEl.setAttribute('aria-live', 'polite');
-  previewEl.textContent = cronNextPreview(freqSelect.value);
   form.appendChild(previewEl);
+
+  // Emails about changes
+  var changeFields = changes_fields('schedule-changes', { email: schedulePrefillEmail(hashQuery ? '?' + hashQuery : '') });
+  form.appendChild(changeFields.el);
 
   // Name input
   var nameLabel = document.createElement('label');
   nameLabel.htmlFor = 'schedule-name';
   nameLabel.className = 'schedule-field-label';
-  nameLabel.textContent = 'Schedule name';
+  nameLabel.textContent = 'Name';
   form.appendChild(nameLabel);
 
   var nameInput = document.createElement('input');
@@ -322,6 +544,13 @@ function renderSchedules() {
   qualifiedPrice.textContent = QUALIFIED_PRICE;
   form.appendChild(qualifiedPrice);
 
+  // What it costs, above the button
+  var costEl = document.createElement('p');
+  costEl.id = 'schedule-cost';
+  costEl.className = 'schedule-cost';
+  costEl.setAttribute('aria-live', 'polite');
+  form.appendChild(costEl);
+
   // Form status region (success / error announcements)
   var statusEl = document.createElement('div');
   statusEl.id = 'schedule-form-status';
@@ -343,7 +572,7 @@ function renderSchedules() {
   createBtn.type = 'submit';
   createBtn.id = 'schedule-create-btn';
   createBtn.className = 'btn btn--primary';
-  createBtn.textContent = 'Create Schedule';
+  createBtn.textContent = 'Create schedule';
   form.appendChild(createBtn);
 
   formSection.appendChild(form);
@@ -407,9 +636,22 @@ function renderSchedules() {
   form._freqSelect = freqSelect;
   form._customCronWrap = customCronWrap;
   form._customCronInput = customCronInput;
-  form._previewEl = previewEl;
+  form._cost = schedules_costBox({
+    lines: costEl,
+    nextRuns: previewEl,
+    button: createBtn,
+    verb: 'Create schedule',
+    values: function() {
+      var cron = schedules_formCron(form);
+      var pages = scheduleUrlLines(urlInput.value).length;
+      if (!cron || pages > SCHEDULE_MAX_PAGES) return null;
+      // Before the first address is typed the cost is that of one page
+      return { cron: cron, urlCount: Math.max(1, pages), qualifiedTimestamp: qualified_fromValue(qualifiedSelect.value) };
+    },
+  });
   form._nameInput = nameInput;
   form._qualifiedSelect = qualifiedSelect;
+  form._changeFields = changeFields;
   form._statusEl = statusEl;
   form._formErrorEl = formErrorEl;
   form._createBtn = createBtn;
@@ -417,6 +659,11 @@ function renderSchedules() {
   form._listEl = listEl;
 
   h1.focus();
+}
+
+// The cron expression of the create form, '' while the custom field is empty
+function schedules_formCron(form) {
+  return form._freqSelect.value === '__custom__' ? form._customCronInput.value.trim() : form._freqSelect.value;
 }
 
 // ---------------------------------------------------------------------------
@@ -432,21 +679,24 @@ function buildScheduleRow(schedule, listEl) {
   // URL cell
   var urlCell = document.createElement('span');
   urlCell.className = 'schedule-col-url schedule-url-cell';
+  // The list answer has the first 100 URLs of a schedule and the number of all
   var scheduleUrls = schedule.urls || (schedule.url ? [schedule.url] : []);
-  urlCell.title = scheduleUrls.join('\\n');
+  var pageCount = schedule.urlCount || scheduleUrls.length;
+  urlCell.title = scheduleUrls.slice(0, 100).join('\\n') + (pageCount > 100 ? '\\nand ' + schedules_number(pageCount - 100) + ' more' : '');
 
   var urlText = document.createElement('span');
   urlText.className = 'schedule-url-text';
-  urlText.textContent = (schedule.url || '(no URL)') +
-    (scheduleUrls.length > 1 ? ' and ' + (scheduleUrls.length - 1) + ' more' : '');
+  urlText.textContent = schedule.url || '(no URL)';
   urlCell.appendChild(urlText);
 
-  if (schedule.name) {
-    var nameText = document.createElement('span');
-    nameText.className = 'schedule-name-text';
-    nameText.textContent = schedule.name;
-    urlCell.appendChild(nameText);
-  }
+  // The number of pages on a line of its own, where a long address can't push it out
+  [pageCount > 1 ? 'and ' + schedules_number(pageCount - 1) + ' more' : '', schedule.name].forEach(function(text) {
+    if (!text) return;
+    var line = document.createElement('span');
+    line.className = 'schedule-name-text';
+    line.textContent = text;
+    urlCell.appendChild(line);
+  });
 
   // Status and change badges sit under the URL so the action buttons fit on one line
   var badges = document.createElement('span');
@@ -459,6 +709,12 @@ function buildScheduleRow(schedule, listEl) {
   var freqCell = document.createElement('span');
   freqCell.className = 'schedule-col-freq';
   freqCell.textContent = cronToLabel(schedule.cron);
+  if (schedule.changeNotifications && schedule.changeNotifications.email !== 'off') {
+    var changeEmails = document.createElement('span');
+    changeEmails.className = 'schedule-change-emails';
+    changeEmails.textContent = 'Change emails: ' + changes_howOften(schedule.changeNotifications.email);
+    freqCell.appendChild(changeEmails);
+  }
   row.appendChild(freqCell);
 
   // Next run cell
@@ -466,6 +722,15 @@ function buildScheduleRow(schedule, listEl) {
   nextCell.className = 'schedule-col-next';
   nextCell.textContent = scheduleNextRunText(schedule);
   row.appendChild(nextCell);
+
+  // Second line of the row
+  var lastRun = schedules_lastRunText(schedule);
+  if (lastRun) {
+    var lastRunEl = document.createElement('span');
+    lastRunEl.className = 'schedule-last-run';
+    lastRunEl.textContent = lastRun;
+    row.appendChild(lastRunEl);
+  }
 
   // Actions cell
   var actionsCell = document.createElement('div');
@@ -558,10 +823,21 @@ function buildScheduleRow(schedule, listEl) {
   }
   var nameInput = editField('Name', schedule.name, 'Optional');
   var editUrls = schedule.urls || (schedule.url ? [schedule.url] : []);
-  var urlInput = editField('URLs, one per line', editUrls.join('\\n'), 'https://', Math.min(Math.max(editUrls.length, 1), 8));
-  var cronInput = editField('Cron (UTC, at most hourly)', schedule.cron, '0 * * * *');
+  var urlInput = editField('Pages, one address per line', editUrls.join('\\n'), 'https://', Math.min(Math.max(editUrls.length, 1), 8));
+  var cronInput = editField('Cron (UTC, at most once a minute)', schedule.cron, '0 0 * * *');
   var editQualified = qualified_select('edit-qualified-' + (schedule.id || ''), schedule.qualifiedTimestamp);
   editForm.appendChild(qualified_row(editQualified));
+  var editChanges = changes_fields('edit-changes-' + (schedule.id || ''), schedule.changeNotifications);
+  editForm.appendChild(editChanges.el);
+
+  var editNextRuns = document.createElement('p');
+  editNextRuns.className = 'schedule-cost';
+  editNextRuns.setAttribute('aria-live', 'polite');
+  editForm.appendChild(editNextRuns);
+  var editCost = document.createElement('p');
+  editCost.className = 'schedule-cost';
+  editCost.setAttribute('aria-live', 'polite');
+  editForm.appendChild(editCost);
 
   var editError = document.createElement('p');
   editError.className = 'schedule-edit-error';
@@ -582,6 +858,48 @@ function buildScheduleRow(schedule, listEl) {
   editActions.appendChild(cancelEditBtn);
   editForm.appendChild(editActions);
 
+  function editValues() {
+    return {
+      name: nameInput.value, url: urlInput.value, cron: cronInput.value, qualifiedTimestamp: qualified_fromValue(editQualified.value),
+      changeNotifications: editChanges.read().body,
+    };
+  }
+  var cost = schedules_costBox({
+    lines: editCost,
+    nextRuns: editNextRuns,
+    button: saveBtn,
+    verb: 'Save',
+    // Only when the change can change the cost
+    values: function() {
+      var changes = scheduleUpdateBody(schedule, editValues());
+      delete changes.name;
+      delete changes.changeNotifications;
+      var pages = scheduleUrlLines(urlInput.value).length;
+      if (Object.keys(changes).length === 0 || pages > SCHEDULE_MAX_PAGES) return null;
+      var values = { scheduleId: schedule.id, cron: changes.cron || schedule.cron };
+      if (changes.url || changes.urls) values.urlCount = pages;
+      if (changes.qualifiedTimestamp !== undefined) values.qualifiedTimestamp = changes.qualifiedTimestamp;
+      return values;
+    },
+  });
+  editForm.addEventListener('input', cost.changed);
+
+  // The list answer has only the first 100 URLs. Saving those would drop the others.
+  function loadAllUrls() {
+    urlInput.disabled = true;
+    apiFetch('/v1/schedules/' + encodeURIComponent(schedule.id || '')).then(function(res) {
+      if (!res) return null;
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json().then(function(full) {
+        schedule.urls = full.urls;
+        urlInput.value = full.urls.join('\\n');
+        urlInput.disabled = false;
+      });
+    }).catch(function() {
+      editError.textContent = 'Could not load all pages of this schedule. You can still change the other fields.';
+    });
+  }
+
   function closeEdit() {
     editForm.hidden = true;
     editBtn.setAttribute('aria-expanded', 'false');
@@ -593,26 +911,37 @@ function buildScheduleRow(schedule, listEl) {
     editForm.hidden = !opening;
     editBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
     if (opening) nameInput.focus();
+    if (opening && schedule.urls && pageCount > schedule.urls.length) loadAllUrls();
   });
   cancelEditBtn.addEventListener('click', closeEdit);
+  // For a link to the setting of this schedule, from an email or the Notifications page
+  row._openChanges = function() {
+    editBtn.click();
+    row.scrollIntoView();
+    editChanges.focus();
+  };
   editForm.addEventListener('submit', function(e) {
     e.preventDefault();
-    var body = scheduleUpdateBody(schedule, { name: nameInput.value, url: urlInput.value, cron: cronInput.value, qualifiedTimestamp: qualified_fromValue(editQualified.value) });
+    var body = scheduleUpdateBody(schedule, editValues());
+    editError.textContent = editChanges.read().error || (body.urls ? schedules_tooLongText(body.urls.length) : '');
+    if (editError.textContent) return;
     if (Object.keys(body).length === 0) { closeEdit(); return; }
-    saveBtn.disabled = true;
-    saveBtn.textContent = 'Saving...';
-    editError.textContent = '';
-    patchSchedule(schedule.id || '', body).then(function(result) {
-      if (result.ok) {
-        var fresh = replaceScheduleRow(row, result.schedule, listEl);
-        var freshEdit = fresh.querySelector('.schedule-edit-btn');
-        if (freshEdit) freshEdit.focus();
-        schedulesAnnounce('Schedule updated.');
-        return;
-      }
-      saveBtn.disabled = false;
-      saveBtn.textContent = 'Save';
-      editError.textContent = result.message;
+    cost.ready().then(function(ready) {
+      if (!ready) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving...';
+      patchSchedule(schedule.id || '', body).then(function(result) {
+        if (result.ok) {
+          var fresh = replaceScheduleRow(row, result.schedule, listEl);
+          var freshEdit = fresh.querySelector('.schedule-edit-btn');
+          if (freshEdit) freshEdit.focus();
+          schedulesAnnounce('Schedule updated.');
+          return;
+        }
+        saveBtn.disabled = false;
+        cost.paint();
+        editError.textContent = result.message;
+      });
     });
   });
 
@@ -726,13 +1055,13 @@ function buildScheduleRow(schedule, listEl) {
 }
 
 // ---------------------------------------------------------------------------
-// updateScheduleCount -- update the "N of M schedules" indicator
+// updateScheduleCount -- "N of M schedules", if the operator has set a limit
 // ---------------------------------------------------------------------------
 
 function updateScheduleCount() {
   var limitEl = document.getElementById('schedule-limit');
   if (!limitEl) return;
-  limitEl.textContent = _schedules.length + ' of ' + _scheduleLimit + ' schedules';
+  limitEl.textContent = schedules_limitText(_schedules.length, _scheduleLimit);
 }
 
 // ---------------------------------------------------------------------------
@@ -758,6 +1087,13 @@ function populateScheduleList(listEl, schedules) {
   }
 }
 
+// Opens the form of the schedule that the address names (?edit=sch_...)
+function schedules_openLinked(listEl) {
+  var m = /[?&]edit=(sch_[a-f0-9]{32})(&|$)/.exec(location.hash);
+  var row = m && listEl.querySelector('[data-schedule-id="' + m[1] + '"]');
+  if (row) row._openChanges();
+}
+
 // ---------------------------------------------------------------------------
 // mountSchedules() -- wire events and fetch data
 // ---------------------------------------------------------------------------
@@ -768,6 +1104,7 @@ function mountSchedules() {
 
   var listEl = form._listEl;
   qualified_loadAccount();
+  changes_load();
 
   // Fetch existing schedules
   apiFetch('/v1/schedules').then(function(res) {
@@ -780,10 +1117,11 @@ function mountSchedules() {
 
     return res.json().then(function(body) {
       _schedules = (body && body.data) ? body.data : (Array.isArray(body) ? body : []);
-      _scheduleLimit = (body && body.limit) ? body.limit : _scheduleLimit;
+      _scheduleLimit = (body && body.limit) || null;
 
       populateScheduleList(listEl, _schedules);
       updateScheduleCount();
+      schedules_openLinked(listEl);
     });
   }).catch(function() {
     schedulesAnnounce('Connection failed loading schedules. Check your network.');
@@ -793,24 +1131,14 @@ function mountSchedules() {
     listEl.appendChild(errEl);
   });
 
-  // Wire frequency select: show/hide custom input, update preview
+  // The custom field belongs to the last option of the frequency list
   form._freqSelect.addEventListener('change', function() {
     var isCustom = form._freqSelect.value === '__custom__';
     form._customCronWrap.style.display = isCustom ? '' : 'none';
-
-    if (isCustom) {
-      form._customCronInput.required = true;
-      form._previewEl.textContent = 'Enter your cron expression above.';
-    } else {
-      form._customCronInput.required = false;
-      form._previewEl.textContent = cronNextPreview(form._freqSelect.value);
-    }
+    form._customCronInput.required = isCustom;
   });
-
-  form._customCronInput.addEventListener('input', function() {
-    var val = form._customCronInput.value.trim();
-    form._previewEl.textContent = val ? cronNextPreview(val) : 'Enter your cron expression above.';
-  });
+  form.addEventListener('input', form._cost.changed);
+  form._cost.load();
 
   // Wire form submission
   form.addEventListener('submit', function(e) {
@@ -825,13 +1153,10 @@ function mountSchedules() {
 
 function handleCreateSchedule(form) {
   var urlInput = form._urlInput;
-  var freqSelect = form._freqSelect;
   var customCronInput = form._customCronInput;
   var nameInput = form._nameInput;
   var statusEl = form._statusEl;
   var formErrorEl = form._formErrorEl;
-  var createBtn = form._createBtn;
-  var listEl = form._listEl;
 
   // Clear previous error
   formErrorEl.style.display = 'none';
@@ -841,13 +1166,14 @@ function handleCreateSchedule(form) {
   // Validate the URLs, one per line
   var urlLines = scheduleUrlLines(urlInput.value);
   if (urlLines.length === 0) {
-    formErrorEl.textContent = 'URL is required.';
+    formErrorEl.textContent = 'Enter the address of a page.';
     formErrorEl.style.display = '';
     urlInput.focus();
     return;
   }
-  if (urlLines.length > 100) {
-    formErrorEl.textContent = 'A schedule can capture up to 100 URLs; this list has ' + urlLines.length + '.';
+  var tooLong = schedules_tooLongText(urlLines.length);
+  if (tooLong) {
+    formErrorEl.textContent = tooLong;
     formErrorEl.style.display = '';
     urlInput.focus();
     return;
@@ -867,31 +1193,33 @@ function handleCreateSchedule(form) {
     }
   }
 
-  // Determine cron expression
-  var cron;
-  if (freqSelect.value === '__custom__') {
-    cron = customCronInput.value.trim();
-    if (!cron) {
-      formErrorEl.textContent = 'Custom cron expression is required.';
-      formErrorEl.style.display = '';
-      customCronInput.focus();
-      return;
-    }
-  } else {
-    cron = freqSelect.value;
+  var cron = schedules_formCron(form);
+  if (!cron) {
+    formErrorEl.textContent = 'Custom cron expression is required.';
+    formErrorEl.style.display = '';
+    customCronInput.focus();
+    return;
   }
 
   // Validate name
   var name = nameInput.value.trim();
   if (!name) {
-    formErrorEl.textContent = 'Schedule name is required.';
+    formErrorEl.textContent = 'Enter a name.';
     formErrorEl.style.display = '';
     nameInput.focus();
     return;
   }
 
-  // Check schedule limit
-  if (_schedules.length >= _scheduleLimit) {
+  var changes = form._changeFields.read();
+  if (changes.error) {
+    formErrorEl.textContent = changes.error;
+    formErrorEl.style.display = '';
+    form._changeFields.focus();
+    return;
+  }
+
+  // Only when the operator has set a limit
+  if (_scheduleLimit !== null && _schedules.length >= _scheduleLimit) {
     formErrorEl.textContent = 'Schedule limit reached (' + _scheduleLimit + '). Delete an existing schedule first.';
     formErrorEl.style.display = '';
     return;
@@ -900,6 +1228,19 @@ function handleCreateSchedule(form) {
   var createBody = Object.assign(scheduleUrlFields(urlLines), { cron: cron, name: name });
   var qualified = qualified_fromValue(form._qualifiedSelect.value);
   if (qualified !== null) createBody.qualifiedTimestamp = qualified;
+  if (changes.body.email !== 'off') createBody.changeNotifications = changes.body;
+
+  form._cost.ready().then(function(ready) {
+    if (ready) schedules_create(form, createBody);
+  });
+}
+
+// Sends the create request once the cost is on the screen
+function schedules_create(form, createBody) {
+  var statusEl = form._statusEl;
+  var formErrorEl = form._formErrorEl;
+  var createBtn = form._createBtn;
+  var listEl = form._listEl;
 
   createBtn.disabled = true;
   createBtn.textContent = 'Creating...';
@@ -909,14 +1250,9 @@ function handleCreateSchedule(form) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(createBody),
   }).then(function(res) {
-    if (!res) {
-      createBtn.disabled = false;
-      createBtn.textContent = 'Create Schedule';
-      return;
-    }
-
     createBtn.disabled = false;
-    createBtn.textContent = 'Create Schedule';
+    form._cost.paint();
+    if (!res) return; // 401 handled by apiFetch
 
     if (res.status === 201 || res.status === 200) {
       return res.json().then(function(data) {
@@ -936,13 +1272,14 @@ function handleCreateSchedule(form) {
         }
 
         // Reset form
-        urlInput.value = '';
-        nameInput.value = '';
-        freqSelect.selectedIndex = 0;
+        form._urlInput.value = '';
+        form._nameInput.value = '';
+        form._freqSelect.value = SCHEDULE_DEFAULT_CRON;
         form._qualifiedSelect.value = 'account';
+        form._changeFields.set(null);
         form._customCronWrap.style.display = 'none';
-        customCronInput.value = '';
-        form._previewEl.textContent = cronNextPreview(freqSelect.value);
+        form._customCronInput.value = '';
+        form._cost.load();
 
         // Update count
         updateScheduleCount();
@@ -958,7 +1295,7 @@ function handleCreateSchedule(form) {
     return res.json().then(function(data) {
       var detail;
       if (res.status === 429) {
-        detail = 'Schedule limit reached. Delete an existing schedule first.';
+        detail = (data && data.detail) ? data.detail : 'Schedule limit reached. Delete an existing schedule first.';
       } else if (res.status === 400) {
         detail = (data && data.detail) ? data.detail : 'Invalid schedule data. Check the URL and cron expression.';
       } else {
@@ -972,7 +1309,7 @@ function handleCreateSchedule(form) {
     });
   }).catch(function() {
     createBtn.disabled = false;
-    createBtn.textContent = 'Create Schedule';
+    form._cost.paint();
     formErrorEl.textContent = 'Connection failed. Check your network.';
     formErrorEl.style.display = '';
   });

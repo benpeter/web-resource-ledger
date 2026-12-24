@@ -20,6 +20,7 @@
 
 ## Trigger methods
 - Scheduled captures (cron-style)
+- Crawls: a whole website from one address, by following its links
 - Webhooks (event-driven)
 - API (on-demand)
 - MCP (AI-agent-driven)
@@ -31,6 +32,7 @@
 ## Change detection
 - Diff between captures of the same resource over time
 - Surface when and what changed
+- Change notifications: an email (off until turned on) and a webhook event when the text of a page changes, for a schedule, a site or one page
 
 ## Verification & retrieval
 - Public verification endpoint — third parties can independently confirm capture authenticity

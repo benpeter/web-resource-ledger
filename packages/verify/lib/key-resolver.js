@@ -10,6 +10,7 @@
  * network could serve a malicious signing key over plaintext HTTP.
  */ // tva
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const KEY_FETCH_TIMEOUT_MS   = 5_000;
@@ -179,15 +180,14 @@ function decodePublicKey(b64) {
 }
 
 /**
- * Extracts a short 8-hex-char key ID from a base64 public key.
- * Mirrors the server convention: first 4 bytes of the key as lowercase hex.
+ * The ID WRL gives a public key: the first 8 hex characters of its SHA-256
+ * hash, as in computeKeyId of src/signing.js.
  *
  * @param {string} b64
  * @returns {string}
  */
 function keyIdFromBase64(b64) {
-  const bytes = Buffer.from(b64, 'base64');
-  return bytes.slice(0, 4).toString('hex');
+  return createHash('sha256').update(Buffer.from(b64, 'base64')).digest('hex').slice(0, 8);
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +196,8 @@ function keyIdFromBase64(b64) {
 
 /**
  * Fetches a signing key from {origin}/.well-known/signing-keys.
- * Falls back to /.well-known/signing-key for v0.1.0 captures without keyId.
+ * Falls back to /.well-known/signing-key, the key in use: for v0.1.0 captures
+ * without keyId, and for a key the list does not have yet.
  *
  * @param {string} origin
  * @param {string|null} keyId  8-char hex key ID from signedData, or null
@@ -206,7 +207,6 @@ async function fetchKeyFromOrigin(origin, keyId) {
   // Try the multi-key endpoint first
   const keysUrl = `${origin}/.well-known/signing-keys`;
   let keysData;
-  let usedFallback = false;
 
   try {
     const bytes = await fetchBytes(keysUrl);
@@ -240,7 +240,6 @@ async function fetchKeyFromOrigin(origin, keyId) {
 
   // Fall back to the single-key endpoint
   const singleUrl = `${origin}/.well-known/signing-key`;
-  usedFallback = true;
   let singleData;
   try {
     const bytes = await fetchBytes(singleUrl);

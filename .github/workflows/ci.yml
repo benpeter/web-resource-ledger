@@ -79,6 +79,7 @@ jobs:
       - run: cd site && npm ci
       - run: npm run build:docs
       - run: npm run test:sync
+      - run: cd packages/extension && npm test
 
   test-verify:
     # The @w-r-l/verify package's own tests; nothing else runs them
