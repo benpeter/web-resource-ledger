@@ -127,7 +127,7 @@ const HEADER_FETCH_TIMEOUT_MS = 10000;
 export const MAX_FETCH_BYTES = 10 * 1024 * 1024; // 10 MB
 const FETCH_PROBE_MS = 3000;
 // The longest URL WRL captures (url-validation.js). A script can give its page
-// an address of megabytes, and the final address is stored and signed.
+// a much longer address, and the final address is stored and signed.
 const MAX_FINAL_URL_CHARS = 2048;
 const FETCH_TIMEOUT_MS = 60000;
 const KEEP_ALIVE_MS = 120000; // 2 minutes
