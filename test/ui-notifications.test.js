@@ -55,6 +55,19 @@ describe('notificationLabel -- human-readable labels', () => {
 // Partition B -- notificationDescription display variants
 // ---------------------------------------------------------------------------
 
+describe('page changes (phase 0311)', () => {
+  it('is a switch among the alerts and says that it needs a setting', () => {
+    expect(notificationLabel('page_changes')).toBe('Page changes');
+    expect(notificationDescription('page_changes')).toBe('When a page you watch changed. Only for the schedules, sites and pages where you turned it on.');
+    expect(defaultPreferences().page_changes).toBe(true);
+    expect(NOTIFICATIONS_JS).toMatch(/buildToggleSection\('Alerts', \[[^\]]*'page_changes'/);
+  });
+
+  it('comes with a list of the settings', () => {
+    expect(NOTIFICATIONS_JS).toContain('changes_listSection()');
+  });
+});
+
 describe('notificationDescription -- description text', () => {
   it('B1: capture_failure description is non-empty', () => {
     const result = notificationDescription('capture_failure');

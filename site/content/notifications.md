@@ -6,7 +6,7 @@ description: Which emails WRL sends about captures, sites, limits, invoices and 
 
 # Email Notifications
 
-WRL sends emails about your account from `notifications@webresourceledger.com`. Each kind can be turned on or off on the **Notifications** page of the [dashboard](https://api.webresourceledger.com/ui?from=docs). All of them are on for a new account.
+WRL sends emails about your account from `notifications@webresourceledger.com`. Each kind can be turned on or off on the **Notifications** page of the [dashboard](https://api.webresourceledger.com/ui?from=docs). All of them are on for a new account. **Page changes** sends nothing until you turn it on for a schedule, a site or a page.
 
 For events your own code should act on, use [webhooks](/webhooks/) instead: the `capture.failed` webhook fires for every failed capture, while the failure email goes out at most once a month.
 
@@ -30,6 +30,7 @@ To use another address, enter it on the **Notifications** page. WRL sends a veri
 | **Site ownership** | A 30-day check of a site whose [ownership](/site-ownership/) you verified did not find your token. The email says what WRL saw at the file and the DNS record and when it looks again (check 1 or 2 of 3). A third miss ends the verification, and a last email says so. A check you start yourself sends nothing. |
 | **First run of a site** | The first run of a site you added with **Add a site** (or a check with `maxCaptures`) is done: none of its captures is pending, or 24 hours have passed. It says how many pages were captured and how many failed. Once per first run. |
 | **Finished crawls** | A crawl you started is done or WRL stopped it, if it took longer than 5 minutes or ended early. The email says how many pages were captured, how many failed and why the others were left out. A second email goes out, once per crawl, when the free captures are used up and the crawl has to wait. Runs of a [schedule](/schedules/) and crawls you cancel send none. |
+| **Page changes** | The text of a page you watch changed, the page answers with an error, or it is back. Only for the schedules, sites and pages where you turned it on, once a day at 07:00 UTC or as it happens, at most one email an hour for each. See [Change Notifications](/change-notifications/). |
 
 Sign-in links and address verification emails are always sent; they have no setting.
 
@@ -42,3 +43,5 @@ When you mark a WRL email as spam, WRL turns off all notification emails for you
 ## Turning emails off
 
 Every notification email has an unsubscribe link, and mail clients that support one-click unsubscribe show a button for it. It turns off that one kind of email, not the others. To turn it back on, or to change several at once, use the **Notifications** page of the dashboard.
+
+The link in an email about page changes stops these emails for all schedules, sites and pages. To stop them for one of them only, see [Stop the emails](/change-notifications/#stop-the-emails).

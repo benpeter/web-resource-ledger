@@ -639,6 +639,7 @@ export function buildPageHistory(rows, origin, at = null) {
       id: row.id,
       createdAt: row.created_at,
       source: captureSource(row),
+      scheduleId: row.schedule_id ?? null,
       renderQuality: row.render_quality ?? null,
       httpStatus: row.http_status ?? null,
       bundleHash: row.bundle_hash ?? null,

@@ -139,6 +139,7 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `create_schedule` | Create a recurring capture schedule | `capture` |
 | `update_schedule` | Rename, retarget, reschedule, pause or resume a schedule | `capture` |
 | `delete_schedule` | Delete a capture schedule | `capture` |
+| `set_change_notifications` | Turn emails about page changes on or off for a schedule, a site or a page | `capture` |
 | `get_certificate` | Get evidence certificate metadata | `read` |
 | `list_sites` | List the websites you have captures of | `read` |
 | `list_site_pages` | List the pages of one site, with versions and state | `read` |
@@ -762,6 +763,7 @@ List all scheduled captures registered for this account, including their URL, cr
   Status:   active
   Next run: 2025-06-03T09:00:00.000Z
   Last run: 2025-06-02T09:00:00.000Z, complete: 1 captured, 0 failed
+  Change emails: once a day
   Created:  2025-06-01T08:00:00.000Z
   eIDAS qualified ts: account setting
 ```
@@ -783,6 +785,7 @@ Register a recurring capture schedule for a URL, or for a watch list of up to 10
 | `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
 | `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `change_emails` | string | no | Emails when a page of the schedule changed: `daily` (one a day), `immediate` (one per run, at most one an hour) or `off`. Off if left out. See [Change Notifications](/change-notifications/) |
 | `max_cost_eur` | number | only if the schedule costs something | The highest cost in euros a month that the user has agreed to. It is checked in this call and is not a spending limit |
 
 **Example output:**
@@ -796,6 +799,7 @@ Cron:     0 9 * * *
 Next run: 2025-06-02T09:00:00.000Z
 Cost:     free (about 30 captures a month)
 eIDAS qualified ts: account setting
+Change emails: once a day
 
 Use list_schedules to view all schedules or delete_schedule to remove this one.
 ```
@@ -825,6 +829,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, chang
 | `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
 | `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
+| `change_emails` | string | no | Emails when a page of the schedule changed: `daily`, `immediate` or `off` |
 | `max_cost_eur` | number | only if the change costs more | The highest cost in euros a month that the user has agreed to, as in `create_schedule` |
 
 **Example output:**
@@ -837,6 +842,7 @@ Cron: 0 9 * * *
 Status: paused
 Next run: (paused)
 eIDAS qualified ts: account setting
+Change emails: off
 ```
 
 The REST equivalent is `PATCH /v1/schedules/{id}`.
@@ -858,6 +864,38 @@ Delete a scheduled capture by ID. Answers "Schedule not found." both for an ID t
 ```
 Schedule deleted: sch_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
 ```
+
+---
+
+#### `set_change_notifications`
+
+Turn emails about page changes on or off for a schedule, a site or one page, and say which changes count. Pass only the fields to change. For one capture the most specific setting applies: page, then schedule, then site. The emails go to the verified address of the account, never to another one. A page is compared when it is captured again, so it needs a schedule, a site check or a publish hook.
+
+**Requires:** `capture` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `scope` | string | yes | `schedule`, `site` or `page` |
+| `target` | string | yes | The schedule ID, the host (`example.com`), or the address of the page exactly as it is captured |
+| `email` | string | no | `daily` for one email a day at 07:00 UTC, `immediate` for an email when a run is finished, at most one an hour, `off` for none. A new setting starts with `off` |
+| `min_words` | number | no | Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1 |
+| `ignore_numbers` | boolean | no | `true` leaves numbers out, for counters, clocks and dates. Price changes are then ignored too |
+| `ignore_selectors` | string[] | no | Up to 10 CSS selectors of parts of the page to leave out. Replaces the list there is |
+| `muted` | boolean | no | For a page only: no emails and no webhook events about it |
+
+**Example output:**
+
+```
+Change notifications saved.
+
+Schedule:        Competitor pricing (sch_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6)
+Emails:          once a day
+Smallest change: 1 word
+Ignore numbers:  no
+Ignored parts:   none
+```
+
+When the account has no verified email address, or emails about page changes are turned off for it, a last line says so and names the page where the user can change that. The REST equivalent is `PUT /v1/change-notifications/{scope}/{target}`. [Change Notifications](/change-notifications/) explains what counts as a change.
 
 ---
 
@@ -932,7 +970,7 @@ All four checks passing confirms: the screenshot, HTML, and HTTP headers match w
 > "Before I include this capture URL in the audit report, verify it hasn't been tampered with."
 
 **Track a page for changes over time:**
-> "Set up a daily schedule to capture this terms-of-service page and alert me if diff_captures shows it changed."
+> "Watch this terms-of-service page and email me once a day if it changes."
 
 **Capture multiple pages before a deadline:**
 > "Capture all three of these URLs as evidence before the site goes offline."
@@ -943,7 +981,7 @@ All four checks passing confirms: the screenshot, HTML, and HTTP headers match w
 
 ### "Insufficient scope: API key does not grant 'capture' scope"
 
-Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, `list_site_changes`, `get_file_record`, `list_cases`, and `get_case` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `create_file_record`, `create_case`, `add_to_case`, `list_schedules`, `create_schedule`, `update_schedule`, and `delete_schedule` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
+Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, `list_site_changes`, `get_file_record`, `list_cases`, and `get_case` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `create_file_record`, `create_case`, `add_to_case`, `list_schedules`, `create_schedule`, `update_schedule`, `delete_schedule`, and `set_change_notifications` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
 
 ### The tools are listed, but every call answers 401
 

@@ -4,7 +4,8 @@ import { fetchMock } from './fetch-mock.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { hashApiKey } from '../src/auth.js';
 import { seedApiKey, seedSchedule, seedTenantWithTier, seedUsageCounter, cleanDb, TEST_SCHEDULE_ID, TEST_URL, TEST_IP, partialRenderer, consentNotDetectedRenderer } from './fixtures.js';
-import { createCapture, computePeriod } from '../src/db.js';
+import { createCapture, computePeriod, upsertNotificationPreferences } from '../src/db.js';
+import { saveWatch, getWatch } from '../src/change-watches.js';
 import { createCrawl } from '../src/crawls.js';
 import { performCapture } from '../src/capture.js';
 import { handleMcp } from '../src/mcp.js';
@@ -104,7 +105,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 24 WRL tools', async () => {
+  it('lists all 25 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -138,13 +139,14 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('check_site');
     expect(names).toContain('get_page_history');
     expect(names).toContain('list_site_changes');
+    expect(names).toContain('set_change_notifications');
     expect(names).toContain('create_file_record');
     expect(names).toContain('get_file_record');
     expect(names).toContain('create_case');
     expect(names).toContain('list_cases');
     expect(names).toContain('get_case');
     expect(names).toContain('add_to_case');
-    expect(tools).toHaveLength(24);
+    expect(tools).toHaveLength(25);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
@@ -1332,6 +1334,17 @@ describe('tool: list_schedules -- with data', () => {
     expect((await res.json()).result.content[0].text).toMatch(/^1 of 5 schedules:/);
   });
 
+  it('says how often it emails about changes', async () => {
+    const line = async () => {
+      const res = await mcpPost(toolCall('list_schedules', {}));
+      return (await res.json()).result.content[0].text.split('\n').find((l) => l.includes('Change emails:'));
+    };
+    expect(await line()).toBe('  Change emails: off');
+    await saveWatch(env.DB, 'default', 'schedule', LIST_SCHEDULE_ID, { email: 'daily' });
+    expect(await line()).toBe('  Change emails: once a day');
+    await env.DB.prepare('DELETE FROM change_watches').run();
+  });
+
   it('says how the last run went', async () => {
     const { id } = await createCrawl(env.DB, {
       tenantId: 'default', scheduleId: LIST_SCHEDULE_ID, scope: 'list', urls: ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'],
@@ -1586,6 +1599,15 @@ describe('tool: update_schedule', () => {
     expect(row.paused).toBe(1);
   });
 
+  it('turns the emails about changes on and off', async () => {
+    const on = await call({ schedule_id: SCHED, change_emails: 'daily' });
+    expect(on.content[0].text).toContain('Change emails: once a day');
+    expect(on.content[0].text).toContain('No emails are sent yet: the account has no email address.');
+    expect((await getWatch(env.DB, 'default', 'schedule', SCHED)).email).toBe('daily');
+    expect((await call({ schedule_id: SCHED, name: 'After' })).content[0].text).toContain('Change emails: once a day');
+    expect((await call({ schedule_id: SCHED, change_emails: 'off' })).content[0].text).toContain('Change emails: off');
+  });
+
   it('logs the update under the same event name as the REST API', async () => {
     const logged = [];
     fetchMock.activate();
@@ -1696,5 +1718,73 @@ describe('tool: list_captures -- schedule filter (phase 0132)', () => {
   it('rejects a malformed schedule_id', async () => {
     const res = await mcpPost(toolCall('list_captures', { schedule_id: 'not-a-schedule' }));
     expect((await res.json()).result.isError).toBe(true);
+  });
+});
+
+describe('tool: set_change_notifications', () => {
+  const PAGE = 'https://example.com/pricing';
+
+  beforeEach(() => cleanDb(env.DB));
+  afterEach(() => cleanDb(env.DB));
+
+  async function call(args) {
+    const res = await mcpPost(toolCall('set_change_notifications', args));
+    return (await res.json()).result;
+  }
+
+  it('turns the emails about a page on and says what it saved', async () => {
+    await upsertNotificationPreferences(env.DB, 'default', { email: 'owner@example.com', emailVerified: true });
+    const result = await call({ scope: 'page', target: PAGE, email: 'daily', min_words: 5, ignore_selectors: ['.clock'] });
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0].text).toBe([
+      'Change notifications saved.',
+      '',
+      `Page:            ${PAGE}`,
+      'Emails:          once a day',
+      'Smallest change: 5 words',
+      'Ignore numbers:  no',
+      'Ignored parts:   .clock',
+    ].join('\n'));
+    expect(await getWatch(env.DB, 'default', 'page', PAGE)).toMatchObject({ email: 'daily', minWords: 5, ignoreSelectors: ['.clock'], muted: false });
+  });
+
+  it('says why no email comes', async () => {
+    const text = async (args) => (await call({ scope: 'site', target: 'example.com', ...args })).content[0].text;
+    expect(await text({ email: 'immediate' })).toContain('No emails are sent yet: the account has no email address. The user can add one at');
+    await upsertNotificationPreferences(env.DB, 'default', { email: 'owner@example.com' });
+    expect(await text({})).toContain('No emails are sent yet: the email address of the account is not verified. The user can verify it at');
+    await upsertNotificationPreferences(env.DB, 'default', { emailVerified: true, notifications: { page_changes: false } });
+    expect(await text({})).toContain('No emails are sent: emails about page changes are turned off for this account. The user can turn them on at');
+    expect(await text({ email: 'off' })).not.toContain('No emails are sent');
+  });
+
+  it('create_schedule turns them on for a new schedule', async () => {
+    const create = async (args) => {
+      const res = await mcpPost(toolCall('create_schedule', { url: 'https://93.184.216.34/', name: 'Pricing', cron: '0 0 * * *', ...args }));
+      return (await res.json()).result.content[0].text;
+    };
+    const text = await create({ change_emails: 'daily' });
+    expect(text).toContain('Change emails: once a day\n\nNo emails are sent yet: the account has no email address.');
+    expect(await getWatch(env.DB, 'default', 'schedule', /sch_[a-f0-9]{32}/.exec(text)[0])).toMatchObject({ email: 'daily' });
+    expect(await create({})).toContain('Change emails: off');
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM change_watches').first()).n).toBe(1);
+  });
+
+  it('mutes a page, and changes only what it gets', async () => {
+    await call({ scope: 'page', target: PAGE, email: 'daily', min_words: 5 });
+    expect((await call({ scope: 'page', target: PAGE, muted: true })).content[0].text).toContain('Muted:           yes, no emails and no webhook events about this page');
+    expect(await getWatch(env.DB, 'default', 'page', PAGE)).toMatchObject({ email: 'daily', minWords: 5, muted: true });
+  });
+
+  it('passes on what is wrong', async () => {
+    const error = async (args) => {
+      const result = await call(args);
+      expect(result.isError).toBe(true);
+      return result.content[0].text;
+    };
+    expect(await error({ scope: 'page', target: PAGE, ignore_selectors: ['p:has(b)'] })).toBe("Field 'ignoreSelectors[0]' is not a CSS selector WRL supports: p:has(b)");
+    expect(await error({ scope: 'site', target: 'example.com', muted: true })).toBe("Field 'muted' applies to a page only");
+    expect(await error({ scope: 'schedule', target: 'sch_' + 'e'.repeat(32), email: 'daily' })).toBe(`Schedule 'sch_${'e'.repeat(32)}' not found.`);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM change_watches').first()).n).toBe(0);
   });
 });

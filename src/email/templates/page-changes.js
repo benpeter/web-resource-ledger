@@ -1,0 +1,207 @@
+// tva
+/*
+ * page-changes.js -- Email template for page changes (phase 0311): one page, several
+ * pages, or the summary of a day.
+ *
+ * The email is a list of blocks. The text part and the HTML part are both made from
+ * it, so they say the same.
+ *
+ * Data (src/change-emails.js):
+ *   summary   { from, to } for the summary of a day, else null
+ *   sections  [{ scope, name, run, from, to, pages }], for a summary one per schedule and site
+ *     run     { startedAt, captured } when all changes are from one run, else null
+ *     pages   [{ url, times, kind, httpStatus, previousStatus, addedWords, removedWords, before,
+ *                after, isFile, sameTextAs, changesEachTime, capturedAt, comparedAt, compareUrl,
+ *                verifyUrl, settingsUrl }]
+ *   pageCount, moreUrl   All pages that changed, and where to see those that are not listed
+ *   settingsUrl, unsubscribeUrl
+ */
+
+import { escapeHtml } from '../../verify-page.js';
+import { emailLayout } from '../email-layout.js';
+import { tokens } from '../email-tokens.js';
+
+const { colors, fontSans } = tokens;
+const LABEL_CHARS = 80;
+const SCOPES = { schedule: 'Schedule', site: 'Site' };
+
+const count = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+
+/** '26 Dec 2026, 09:00 UTC' */
+function dateTime(iso) {
+  const [, day, month, year, time] = new Date(iso).toUTCString().split(' ');
+  return `${Number(day)} ${month} ${year}, ${time.slice(0, 5)} UTC`;
+}
+
+/** The address without https://, for the subject */
+function label(url) {
+  const short = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return short.length > LABEL_CHARS ? `${short.slice(0, LABEL_CHARS)}…` : short;
+}
+
+const address = ({ url, times }) => (times > 1 ? `${url} (changed ${times} times)` : url);
+
+/** What changed on a page, one sentence per line. */
+function statements(page) {
+  if (page.kind === 'error') {
+    return [`The page now answers HTTP ${page.httpStatus}.${page.previousStatus ? ` Before, it answered HTTP ${page.previousStatus}.` : ''}`];
+  }
+  const lines = [];
+  if (page.kind === 'back') lines.push(`The page is back.${page.httpStatus ? ` It answers HTTP ${page.httpStatus} again.` : ''}`);
+  if (page.sameTextAs) lines.push(`The page has the text of ${dateTime(page.sameTextAs)} again.`);
+  else if (page.addedWords === null) lines.push(page.isFile ? 'The file changed.' : 'The page is too long to show the difference here.');
+  return lines;
+}
+
+const difference = ({ addedWords, removedWords }) => (addedWords || removedWords
+  ? `${count(addedWords, 'word')} added, ${count(removedWords, 'word')} removed` : null);
+
+const excerpts = ({ before, after }) => (before === null || after === null ? []
+  : [`Before: ${before || '(no text)'}`, `Now:    ${after || '(no text)'}`]);
+
+const ignoreLink = (page) => (page.changesEachTime
+  ? [{ text: 'Changed in each of the last 5 captures. You can ignore a part of this page or mute it', url: page.settingsUrl }] : []);
+
+/** Email A: one page */
+function singlePage({ settingsUrl, sections: [{ scope, name, pages: [page] }] }) {
+  const words = difference(page);
+  return {
+    subject: { error: `${label(page.url)} now answers HTTP ${page.httpStatus}`, back: `${label(page.url)} is back` }[page.kind] ?? `${label(page.url)} changed`,
+    preheader: words ?? statements(page)[0],
+    blocks: [
+      { title: 'Page changed' },
+      {
+        lines: [
+          `Page: ${address(page)}`,
+          `New capture: ${dateTime(page.capturedAt)}`,
+          ...(page.comparedAt ? [`Compared with: the capture of ${dateTime(page.comparedAt)}`] : []),
+          ...statements(page),
+          ...(words ? [`Difference: ${words}`] : []),
+        ],
+        links: ignoreLink(page),
+      },
+      { lines: excerpts(page) },
+      { links: [{ text: 'Compare the two captures', button: 'Compare the captures', url: page.compareUrl }, { text: 'Verify the new capture', url: page.verifyUrl }] },
+      {
+        lines: [`You turned on change emails for ${{ schedule: `the schedule "${name}"`, site: `the site ${name}` }[scope] ?? 'this page'}.`],
+        links: [{ text: 'Change or stop them', url: settingsUrl }],
+      },
+    ],
+  };
+}
+
+const pageBlock = (page) => {
+  const words = difference(page);
+  return {
+    head: address(page),
+    lines: [...statements(page), ...(words ? [words] : []), ...excerpts(page)],
+    links: [...ignoreLink(page), { text: 'Compare', url: page.compareUrl }],
+  };
+};
+
+function morePages({ sections, pageCount, moreUrl }) {
+  const more = pageCount - sections.reduce((n, { pages }) => n + pages.length, 0);
+  return more > 0 ? [{ links: [{ text: `And ${count(more, 'more page')}`, url: moreUrl }] }] : [];
+}
+
+/** Email B: several pages of one schedule or site */
+function severalPages(data) {
+  const { settingsUrl, pageCount, sections: [{ scope, name, run, from, to, pages }] } = data;
+  const title = `${count(pageCount, 'page')} changed`;
+  const [first, last] = [dateTime(from), dateTime(to)];
+  return {
+    subject: `${title}: ${name}`,
+    preheader: pages.slice(0, 3).map(({ url }) => label(url)).join(', '),
+    blocks: [
+      { title },
+      {
+        lines: [
+          `${SCOPES[scope]}: ${name}`,
+          run ? `Run: ${dateTime(run.startedAt)}, ${count(run.captured, 'page')} captured` : `Captured: ${first === last ? first : `${first} to ${last}`}`,
+        ],
+      },
+      ...pages.map(pageBlock),
+      ...morePages(data),
+      { lines: [`You turned on change emails for this ${scope}.`], links: [{ text: 'Change or stop them', url: settingsUrl }] },
+    ],
+  };
+}
+
+/** Email C: the summary of a day */
+function daySummary(data) {
+  const { summary: { from, to }, settingsUrl, pageCount, sections } = data;
+  return {
+    subject: `Page changes on ${dateTime(to).split(',')[0]}: ${count(pageCount, 'page')}`,
+    preheader: sections.flatMap(({ pages }) => pages).slice(0, 3).map(({ url }) => label(url)).join(', '),
+    blocks: [
+      { title: 'Page changes' },
+      { lines: [`From ${dateTime(from)} to ${dateTime(to)}`] },
+      ...sections.flatMap(({ scope, name, pages }) => [{ heading: SCOPES[scope] ? `${SCOPES[scope]}: ${name}` : 'Single pages' }, ...pages.map(pageBlock)]),
+      ...morePages(data),
+      { lines: ['You get this summary once a day, on days with changes.'], links: [{ text: 'Change or stop it', url: settingsUrl }] },
+    ],
+  };
+}
+
+function toText({ title, heading, head, lines = [], links = [] }) {
+  if (title) return [title.toUpperCase(), '='.repeat(title.length), ''];
+  if (heading) return [heading.toUpperCase(), '-'.repeat(heading.length)];
+  const out = [...lines, ...links.map(({ text, url }) => `${text}: ${url}`)];
+  if (head) return [head, ...out.map((line) => `  ${line}`), ''];
+  return out.length > 0 ? [...out, ''] : [];
+}
+
+const paragraph = (html, style = '') => `<p style="margin:0 0 16px 0;overflow-wrap:anywhere;${style}">${html}</p>`;
+const linkStyle = `color:${colors.info};text-decoration:underline;`;
+
+function toHtml({ title, heading, head, lines = [], links = [] }) {
+  if (title) return '';
+  if (heading) return `<p style="margin:24px 0 8px 0;font-size:15px;font-weight:700;">${escapeHtml(heading)}</p>`;
+  const rows = [
+    ...(head ? [`<strong>${escapeHtml(head)}</strong>`] : []),
+    ...lines.map(escapeHtml),
+    ...links.filter(({ button }) => !button).map(({ text, url }) => `<a href="${escapeHtml(url)}" style="${linkStyle}">${escapeHtml(text)}</a>`),
+  ];
+  const buttons = links.filter(({ button }) => button).map(({ button, url }) => `
+          <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:16px;">
+            <tr>
+              <td style="border-radius:4px;background-color:${colors.primary};">
+                <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;font-family:${fontSans};font-size:14px;font-weight:600;color:${colors.primaryText};text-decoration:none;border-radius:4px;">${escapeHtml(button)}</a>
+              </td>
+            </tr>
+          </table>`);
+  const border = head ? `padding:12px 0 0 0;border-top:1px solid ${colors.borderSubtle};` : '';
+  return buttons.join('') + (rows.length > 0 ? paragraph(rows.join('<br>'), border) : '');
+}
+
+/**
+ * Render the email about page changes.
+ *
+ * @param {object} data  See the file comment
+ * @returns {{ html: string, text: string, subject: string }}
+ */
+export function pageChangesEmail(data) {
+  const { subject, preheader, blocks } = data.summary ? daySummary(data) : data.pageCount === 1 ? singlePage(data) : severalPages(data);
+
+  const bodyHtml = `
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+      <tr>
+        <td style="background-color:${colors.infoBg};border-left:4px solid ${colors.info};padding:20px 32px;">
+          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.infoText};line-height:1.2;">${escapeHtml(blocks[0].title)}</p>
+        </td>
+      </tr>
+    </table>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+      <tr>
+        <td style="padding:24px 32px;font-family:${fontSans};font-size:14px;color:${colors.text};line-height:1.5;">
+          ${blocks.map(toHtml).join('')}
+        </td>
+      </tr>
+    </table>`;
+
+  return {
+    subject,
+    html: emailLayout({ bodyHtml, unsubscribeUrl: data.unsubscribeUrl, preheaderText: preheader }),
+    text: [...blocks.flatMap(toText), '---', `Unsubscribe from all page change emails: ${data.unsubscribeUrl}`].join('\n'),
+  };
+}

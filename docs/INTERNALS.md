@@ -344,7 +344,7 @@ What an account set for the changes of a schedule, a site or a page (added in 00
 | `ignore_numbers`, `muted` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | `muted` only for a page |
 | `ignore_selectors` | TEXT | nullable | JSON array of CSS selectors, checked with `HTMLRewriter` when saved |
 | `last_change_at` | TEXT | nullable | ISO 8601, the newest row in `change_events` |
-| `last_email_at` | TEXT | nullable | ISO 8601. Not written yet |
+| `last_email_at` | TEXT | nullable | ISO 8601. When the last email of `email = 'immediate'` went out; the next one waits an hour |
 | `created_at`, `updated_at` | TEXT | NOT NULL | ISO 8601. The first comparison uses the last capture from before `created_at` |
 
 #### `change_events`
@@ -364,7 +364,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 | `before_text`, `after_text` | TEXT | nullable, at most 200 characters | The first place that differs, without web addresses |
 | `http_status`, `previous_status` | INTEGER | nullable | |
 | `created_at` | TEXT | NOT NULL | ISO 8601 |
-| `emailed_at` | TEXT | nullable | NULL: waits for an email. For a watch with `email = 'off'` the time of the change |
+| `emailed_at` | TEXT | nullable | NULL: waits for an email. `src/change-emails.js` sets it before it sends, so a change is never sent twice. For a watch with `email = 'off'` the time of the change |
 
 ### Webhook Tables
 
@@ -401,7 +401,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 | `notify_site_check_problems` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0024 |
 | `notify_site_ownership` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0027 |
 | `notify_site_first_run` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0029 |
-| `notify_page_changes` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0035. Not used yet |
+| `notify_page_changes` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0035. Sends nothing without a `change_watches` row with emails |
 | `notify_crawl_finished` | INTEGER | NOT NULL, default `1`, CHECK IN `(0,1)` | migration 0033. A crawl that is done, stopped or waiting (`src/crawl-emails.js`) |
 | `created_at` | TEXT | NOT NULL, default now | ISO 8601 |
 | `updated_at` | TEXT | nullable | ISO 8601 |
@@ -644,7 +644,7 @@ Webhook and email deliveries work differently: they retry on a fixed schedule of
 
 | Expression | Handler | Purpose |
 |---|---|---|
-| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), and delete expired sessions and sign-in links a day past their expiry |
+| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls`, `sendChangeEmails` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)), and send the emails about page changes that are due (see [Change emails](#change-emails)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), and delete expired sessions and sign-in links a day past their expiry |
 | `0 3 * * *` | `handleRescanTick` | Nightly re-scan of complete non-quarantined captures for threat changes: each URL not checked in the last 12 hours, up to 500 a run (a 24-hour cutoff skipped most URLs every second night until phase 0170). Captures an operator released from quarantine (a `threat_checks` row with `source = 'operator'`) are neither checked nor quarantined again (phase 0206) |
 | `0 9 * * MON` | `handleWeeklyDigest`, `runRetentionJobs`, `sendOperatorReport` | Weekly email digest, retention jobs and the operator report (Monday 09:00 UTC). Cloudflare numbers weekdays from 1 = Sunday, so the day is named; until 2026-10-23 this was `0 9 * * 1` and ran on Sundays |
 
@@ -684,6 +684,17 @@ One tick of `advanceCrawls`:
 Everything a site sends has a limit, because the site decides what it sends: 5,000 links per page, `max_pages` + 10,000 stored pages, 1,000 hosts, 500 KB of robots.txt, 5 MB per sitemap file. Rules of robots.txt are compared by a matcher with a budget of steps, not by a regular expression. A page whose comparison would exceed the budget is treated as forbidden.
 
 `quotaRoom` counts pending captures as used. `checkQuota`, which decides about a capture that a person starts, counts completed ones only.
+
+---
+
+## Change emails
+
+`reportChange` in `src/change-notifications.js` compares each finished capture and stores a change in `change_events`. A row without `emailed_at` waits for an email. `sendChangeEmails` in `src/change-emails.js` runs in the minute cron:
+
+- `email = 'immediate'`: one email per watch, a minute after the run that found the changes has ended, or 10 minutes after the first change of captures without a run. `last_email_at` allows at most one an hour.
+- `email = 'daily'`: one email per account at 07:00 UTC with the changes of all its watches.
+
+The rows are marked in one `UPDATE ... RETURNING` before the email is made, so overlapping ticks can't send a change twice. An error after that loses the email; the changes stay visible in the dashboard. Without a verified address, or with `notify_page_changes = 0`, the rows are marked and nothing goes out. A tick sends up to 20 emails of each kind, an email lists up to 20 pages.
 
 ---
 

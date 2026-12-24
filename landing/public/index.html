@@ -79,6 +79,7 @@
       "HTTP header recording",
       "Self-hostable (PolyForm Shield 1.0.0)",
       "Scheduled captures",
+      "Change notifications",
       "Website crawls"
     ],
     "license": "https://github.com/benpeter/web-resource-ledger/blob/main/LICENSE",
@@ -291,6 +292,14 @@
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show how to preserve a website before it goes offline."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Can WRL tell me when a page changes?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes, if you turn it on. WRL captures the page on a schedule and compares the text. When it differs, you get an email with the words before and after, or your server gets a webhook event. You can set how large a change has to be and which parts of the page to ignore. The docs explain change notifications."
         }
       }
     ]
@@ -758,6 +767,10 @@
           <details class="faq__item">
             <summary class="faq__question">How do I save a website before it goes offline?</summary>
             <p class="faq__answer">Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show <a href="https://docs.webresourceledger.com/use-cases/preserve-a-site/">how to preserve a website before it goes offline</a>.</p>
+          </details>
+          <details class="faq__item">
+            <summary class="faq__question">Can WRL tell me when a page changes?</summary>
+            <p class="faq__answer">Yes, if you turn it on. WRL captures the page on a schedule and compares the text. When it differs, you get an email with the words before and after, or your server gets a webhook event. You can set how large a change has to be and which parts of the page to ignore. The docs explain <a href="https://docs.webresourceledger.com/change-notifications/">change notifications</a>.</p>
           </details>
         </div>
       </div>

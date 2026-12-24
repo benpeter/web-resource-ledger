@@ -8,7 +8,7 @@
 
 import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createCapture, completeCapture, deleteTenantRows } from '../src/db.js';
+import { createCapture, completeCapture, deleteTenantRows, upsertNotificationPreferences } from '../src/db.js';
 import { detectChange } from '../src/change-detection.js';
 import { reportChange } from '../src/change-notifications.js';
 import { saveWatch, MAX_WATCHES } from '../src/change-watches.js';
@@ -453,10 +453,10 @@ describe('/v1/change-notifications', () => {
     const put = await api('PUT', pagePath(), { minWords: 5, ignoreSelectors: ['.clock'] });
     expect(put.status).toBe(200);
     expect(put.json).toEqual({
-      scope: 'page', target: PAGE, minWords: 5, ignoreNumbers: false, ignoreSelectors: ['.clock'], muted: false,
-      lastChangeAt: null, createdAt: expect.stringMatching(/Z$/),
+      scope: 'page', target: PAGE, scheduleName: null, email: 'off', minWords: 5, ignoreNumbers: false, ignoreSelectors: ['.clock'], muted: false,
+      emailBlocked: 'no_address', lastChangeAt: null, createdAt: expect.stringMatching(/Z$/),
     });
-    expect((await api('PUT', '/v1/change-notifications/site/Example.com', {})).json).toMatchObject({ scope: 'site', target: 'example.com', minWords: 1 });
+    expect((await api('PUT', '/v1/change-notifications/site/Example.com', { email: 'daily' })).json).toMatchObject({ scope: 'site', target: 'example.com', email: 'daily', minWords: 1 });
     expect((await api('GET', '/v1/change-notifications')).json.data.map((w) => [w.scope, w.target])).toEqual([['page', PAGE], ['site', 'example.com']]);
     expect(await api('DELETE', pagePath())).toEqual({ status: 200, json: { scope: 'page', target: PAGE, deleted: true } });
     expect((await api('DELETE', pagePath())).status).toBe(404);
@@ -467,6 +467,24 @@ describe('/v1/change-notifications', () => {
     await api('PUT', pagePath(), { minWords: 5, ignoreNumbers: true });
     expect((await api('PUT', pagePath(), { muted: true })).json).toMatchObject({ minWords: 5, ignoreNumbers: true, muted: true });
     expect((await api('PUT', pagePath(), { muted: false, minWords: 1 })).json).toMatchObject({ minWords: 1, ignoreNumbers: true, muted: false });
+  });
+
+  it('names what keeps the emails from the account', async () => {
+    const blocked = async () => (await api('GET', '/v1/change-notifications')).json.emailBlocked;
+    expect(await blocked()).toBe('no_address');
+    await upsertNotificationPreferences(env.DB, 'default', { email: 'owner@example.com' });
+    expect(await blocked()).toBe('not_verified');
+    await upsertNotificationPreferences(env.DB, 'default', { emailVerified: true });
+    expect(await blocked()).toBeNull();
+    expect((await api('PUT', pagePath(), { email: 'immediate' })).json).toMatchObject({ email: 'immediate', emailBlocked: null });
+    await upsertNotificationPreferences(env.DB, 'default', { notifications: { page_changes: false } });
+    expect(await blocked()).toBe('unsubscribed');
+  });
+
+  it('names the schedule of a setting', async () => {
+    await seedSchedule(env.DB, TEST_SCHEDULE_ID, { name: 'Competitor pricing' });
+    expect((await api('PUT', `/v1/change-notifications/schedule/${TEST_SCHEDULE_ID}`, { email: 'daily' })).json.scheduleName).toBe('Competitor pricing');
+    expect((await api('GET', '/v1/change-notifications')).json.data[0].scheduleName).toBe('Competitor pricing');
   });
 
   it('stores the address in the form captures have', async () => {
@@ -484,7 +502,9 @@ describe('/v1/change-notifications', () => {
     [{ ignoreSelectors: [' '] }, "Field 'ignoreSelectors[0]' is not a CSS selector WRL supports:  "],
     [{ ignoreSelectors: ['.' + 'a'.repeat(200)] }, "Field 'ignoreSelectors[0]' is longer than 200 characters"],
     [{ muted: 'yes' }, "Field 'muted' must be true or false"],
-    [{ regex: 'x' }, "Unknown field(s): 'regex'. Allowed fields: minWords, ignoreNumbers, ignoreSelectors, muted"],
+    [{ regex: 'x' }, "Unknown field(s): 'regex'. Allowed fields: email, minWords, ignoreNumbers, ignoreSelectors, muted"],
+    [{ email: 'weekly' }, "Field 'email' must be 'off', 'daily' or 'immediate'"],
+    [{ email: null }, "Field 'email' must be 'off', 'daily' or 'immediate'"],
     [[], 'Request body must be a JSON object'],
     ['{', 'Request body must be valid JSON'],
   ])('refuses %j', async (body, detail) => {
@@ -511,7 +531,7 @@ describe('/v1/change-notifications', () => {
     await seedApiKey(env.DB, TEST_TENANT_KEY_B, { tenantId: 'other', scopes: ['read'] });
     await seedSchedule(env.DB, TEST_SCHEDULE_ID);
     await api('PUT', pagePath(), {});
-    expect((await api('GET', '/v1/change-notifications', undefined, TEST_TENANT_KEY_B)).json).toEqual({ data: [] });
+    expect((await api('GET', '/v1/change-notifications', undefined, TEST_TENANT_KEY_B)).json).toEqual({ data: [], emailBlocked: 'no_address' });
     expect((await api('PUT', pagePath(), {}, TEST_TENANT_KEY_B)).status).toBe(403);
     expect((await api('DELETE', pagePath(), undefined, TEST_TENANT_KEY_B)).status).toBe(403);
     expect((await api('GET', '/v1/change-notifications', undefined, null)).status).toBe(401);
@@ -533,10 +553,10 @@ describe('/v1/change-notifications', () => {
 
 describe('changeNotifications of a schedule', () => {
   const schedule = { name: 'Competitor pricing', url: 'https://93.184.216.34/pricing', cron: '0 * * * *' };
-  const setting = { minWords: 3, ignoreNumbers: false, ignoreSelectors: ['.clock'] };
+  const setting = { email: 'daily', minWords: 3, ignoreNumbers: false, ignoreSelectors: ['.clock'], emailBlocked: 'no_address' };
 
   it('is set, read, changed and removed with the schedule', async () => {
-    const created = await api('POST', '/v1/schedules', { ...schedule, changeNotifications: { minWords: 3, ignoreSelectors: ['.clock'] } });
+    const created = await api('POST', '/v1/schedules', { ...schedule, changeNotifications: { email: 'daily', minWords: 3, ignoreSelectors: ['.clock'] } });
     expect(created).toMatchObject({ status: 201, json: { changeNotifications: setting } });
     const path = `/v1/schedules/${created.json.id}`;
     expect((await api('GET', path)).json.changeNotifications).toEqual(setting);
@@ -558,6 +578,7 @@ describe('changeNotifications of a schedule', () => {
     const post = (changeNotifications) => api('POST', '/v1/schedules', { ...schedule, changeNotifications });
     expect(await post({ ignoreSelectors: ['p:has(b)'] })).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications.ignoreSelectors[0]' is not a CSS selector WRL supports: p:has(b)" } });
     expect(await post({ muted: true })).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications.muted' applies to a page only" } });
+    expect(await post({ email: true })).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications.email' must be 'off', 'daily' or 'immediate'" } });
     expect(await post('daily')).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications' must be an object or null" } });
     expect((await api('GET', '/v1/schedules')).json.data).toEqual([]);
   });

@@ -314,3 +314,4 @@ software development.
 | [0304-cases-guide](0304-cases-guide/) | `@w-r-l/verify` 0.8.0 checks case reports and their bundles; the guide and website texts for cases |
 | [0293-crawl-dashboard](0293-crawl-dashboard/) | Crawls in the dashboard, an email when a crawl is done or has to wait, and the docs page "Crawl a Website" |
 | [0307-login-wall-signal](0307-login-wall-signal/) | A capture says when the page asked for a login, open dialogs count as cover, and a declined banner that gives way to a paywall is no success |
+| [0311-change-emails](0311-change-emails/) | Emails about page changes, off until turned on for a schedule, a site or a page, with the dashboard and an MCP tool |

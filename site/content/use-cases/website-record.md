@@ -73,7 +73,7 @@ curl -X POST https://api.webresourceledger.com/v1/sites/example.com/hook \
 
 A call that names pages captures them a minute later. A call without page URLs asks for a check. [Capture on Publish](/capture-on-publish/) describes both. The guides for [GitHub Actions](/github-actions/) and [WordPress](/wordpress/) show how to send the pages that changed.
 
-Some changes come without a publish, such as a plugin update or a colleague's edit in the database. For the few pages where that would matter, such as the terms and the pricing page, add a [schedule](/schedules/) that captures them every day.
+Some changes come without a publish, such as a plugin update or a colleague's edit in the database. For the few pages where that would matter, such as the terms and the pricing page, add a [schedule](/schedules/) that captures them every day. Turn on [change notifications](/change-notifications/) for it if you want an email about these changes.
 
 ### 4. When someone asks
 

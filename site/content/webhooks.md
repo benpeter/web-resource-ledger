@@ -197,31 +197,7 @@ The first capture of a page is never a change, and neither is a capture that fai
 
 #### Choose which changes count
 
-By default each changed word counts. For a page with a clock, a counter or rotating news you can say what to leave out, for a schedule, a site or one page:
-
-```bash
-curl -X PUT "https://api.webresourceledger.com/v1/change-notifications/page/https%3A%2F%2Fexample.com%2Fpricing" \
-  -H "Authorization: Bearer YOUR_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"minWords": 5, "ignoreSelectors": [".clock", "#latest-news"]}'
-```
-
-| Field | Default | What it does |
-|---|---|---|
-| `minWords` | `1` | Report a change when at least this many words were added or removed, whichever is more. Up to 10,000. |
-| `ignoreNumbers` | `false` | Leave numbers out of the comparison. Price changes are ignored too. |
-| `ignoreSelectors` | `[]` | Up to 10 CSS selectors. WRL removes the elements they match before it compares. `+`, `~`, `:has()` and pseudo-elements are not supported. |
-| `muted` | `false` | For a page only: send nothing about it. |
-
-The path ends with the scope and what it is set for:
-
-- `/v1/change-notifications/schedule/{id}` covers the captures the schedule makes. `changeNotifications` in `POST` and `PATCH /v1/schedules` sets the same.
-- `/v1/change-notifications/site/{host}` covers all captures of a host, however they were started. The site needs no settings.
-- `/v1/change-notifications/page/{address}` covers all captures of one URL. Encode the address, and give it exactly as the captures have it.
-
-If several cover a capture, the page comes first, then the schedule, then the site. `PUT` changes only the fields you send, `GET /v1/change-notifications` lists all, and `DELETE` removes one.
-
-With such a setting, a capture is compared with the version that was reported last, not with the capture before it. If a page changes by two words a day and `minWords` is 5, you hear about it on the third day. A page that goes back to the reported version is not reported.
+By default each changed word counts. To leave out small changes, numbers or parts of the page, or to mute a page, set [change notifications](/change-notifications/#ignore-small-changes) for a schedule, a site or one page. The event then follows the same rules as the emails, and a capture is compared with the version that was reported last. The emails can stay off.
 
 ### `site.check_complete`
 
