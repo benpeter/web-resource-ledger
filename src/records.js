@@ -23,7 +23,7 @@
 import { zipSync } from 'fflate';
 import { verifyApiKey } from './auth.js';
 import { verifySession } from './session.js';
-import { deleteFileRecord, getFileRecord, incrementUsage, insertFileRecord, listFileRecords } from './db.js';
+import { archiveSigningKey, deleteFileRecord, getFileRecord, incrementUsage, insertFileRecord, listFileRecords } from './db.js';
 import { log } from './log.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { jsonResponse, problemResponse } from './responses.js';
@@ -151,6 +151,8 @@ export async function createFileRecord(env, ctx, account, body, accountQualified
     digest: signed.digestText,
   };
   try {
+    // The published list of keys, where the verifier looks up who signed
+    await archiveSigningKey(env.DB, signed.keyId, signed.publicKeyBase64);
     await insertFileRecord(env.DB, row);
   } catch (err) {
     // D1 names tables and columns in its messages, not values

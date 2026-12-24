@@ -19,7 +19,7 @@ and 0298.
 
 ## Checks
 
-- 61 tests in `test/records.test.js`, with stubs for both timestamp authorities.
+- 62 tests in `test/records.test.js`, with stubs for both timestamp authorities.
   One of them runs every route, good and bad, and looks for the note, the
   hashes, the file name and the app in all log events and console lines.
 - Full unit suite: 2805 tests, the 19 failures that main has here without DNS,
@@ -34,6 +34,11 @@ and 0298.
   Each test has its own address now.
 - D1 enforces foreign keys, and the legacy single key has no row in `tenants`.
   Creating a record adds that row first, as captures and schedules do.
+- A record didn't put its signing key on the published list, as a capture does.
+  It came up in the end-to-end check of phase 0297, where the first record on a
+  fresh instance could not be checked with `--origin`. The same would happen
+  after a key rotation until the next capture. Creating a record stores the key
+  now, before the record.
 
 ## Before the merge
 
