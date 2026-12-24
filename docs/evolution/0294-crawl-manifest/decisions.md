@@ -26,6 +26,9 @@ Without a count, a list that kills the tick, for example by its memory, would be
 again each minute, and no crawl would ever get its email again. The migration has the
 number 0037, because 0034 belongs to phase 0312 and 0035 and 0036 are taken.
 
+**No email and no event for a crawl that ended more than two hours ago.** Crawls from
+before this phase wait for a list too, and their email has gone out already.
+
 **Ten minutes for the timestamp, then a list without one.** The spec says nothing about a
 timestamp service that is down. The captures have timestamps of their own, so a list
 without one is worth more than none, and the page says it.

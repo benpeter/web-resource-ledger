@@ -690,7 +690,7 @@ Everything a site sends has a limit, because the site decides what it sends: 5,0
 
 ### The signed list of a crawl
 
-`signCrawlList` (`src/crawl-manifest.js`) runs at the end of each tick and makes one list: `crawl.json` and a README, packed and signed like a capture bundle (`signDatapackage`). The email and the webhook event `crawl.complete` go out after it is stored, so a crawl that ends sends nothing before.
+`signCrawlList` (`src/crawl-manifest.js`) runs at the end of each tick and makes one list: `crawl.json` and a README, packed and signed like a capture bundle (`signDatapackage`). The email and the webhook event `crawl.complete` go out after it is stored, so a crawl that ends sends nothing before. For a crawl that ended more than two hours ago, from before there were lists, they are left out.
 
 - **Order.** `idx_crawls_list` finds the crawl that was tried least often, then the one that ended first. `list_tries` is counted before the work, so a list that ends the tick each time waits behind the others and is given up after 15 tries.
 - **Timestamp.** For 10 minutes after the end of the crawl a list without a timestamp is not stored, and the next tick tries again. Then it is signed without one. Without a signing key the state is `failed` at once.

@@ -34,6 +34,8 @@ const dec = new TextDecoder();
 
 // So long a list waits for the timestamp service. Then it is signed without a timestamp.
 const TIMESTAMP_WAIT_MS = 10 * 60 * 1000;
+// The email about a crawl that ended before there were lists went out back then
+const TELL_MS = 2 * 60 * 60 * 1000;
 // A tick that dies while it makes a list leaves nothing but this count
 const MAX_TRIES = 15;
 const PAGES_PER_READ = 2000;
@@ -69,7 +71,8 @@ export async function signCrawlList(env, ctx, now) {
   ).first();
   if (!row) return;
 
-  const waited = now.getTime() - Date.parse(row.finished_at) >= TIMESTAMP_WAIT_MS;
+  const age = now.getTime() - Date.parse(row.finished_at);
+  const waited = age >= TIMESTAMP_WAIT_MS;
   const say = (severity, data) => ctx.waitUntil(log(env, severity, 'crawl', { crawlId: row.id, tenantId: row.tenant_id, ...data }) ?? Promise.resolve());
   let hash = null;
   try {
@@ -86,7 +89,7 @@ export async function signCrawlList(env, ctx, now) {
   const { meta } = await env.DB.prepare(
     "UPDATE crawls SET manifest_state = ?, manifest_hash = ? WHERE id = ? AND manifest_state = 'due'",
   ).bind(hash ? 'done' : 'failed', hash, row.id).run();
-  if (meta.changes === 0) return;
+  if (meta.changes === 0 || age > TELL_MS) return;
   await sendFinishedEmail(env, ctx, row);
   await dispatchCrawlWebhooks(env, row, { startUrls: await startUrlsOf(env.DB, row), ...listLinks(env, row.id, hash !== null) });
 }

@@ -21,7 +21,7 @@ without an account.
 
 ## Commits
 
-- Tests first: 4c26d586, 9eab9ad9.
+- Tests first: 4c26d586, 9eab9ad9, 17e358e8.
 - Code: cc69c219.
 
 ## Surprises
@@ -35,7 +35,7 @@ without an account.
 
 ## Verified
 
-- `test/crawl-manifest.test.js` (35 tests). The one with 10,000 captures and 10,000 other
+- `test/crawl-manifest.test.js` (36 tests). The one with 10,000 captures and 10,000 other
   pages takes 0.3 seconds on a laptop, with making and checking the list.
 - `test/integration/crawl.test.js`: a crawl with a real browser ends with a list whose
   check compares all captures.
