@@ -296,3 +296,4 @@ software development.
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |
 | [0296-file-records-api](0296-file-records-api/) | `POST /v1/records` signs and timestamps the hashes of files the account has; the files never reach WRL |
 | [0297-file-records-ui](0297-file-records-ui/) | "Chat exports" in the dashboard: the browser hashes the files, WRL signs, the user downloads one ZIP |
+| [0298-file-records-docs](0298-file-records-docs/) | Docs page "Record a Chat Export", comparison pages, MCP tools `create_file_record` and `get_file_record` |

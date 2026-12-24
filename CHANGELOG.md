@@ -12,6 +12,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- MCP tools `create_file_record` and `get_file_record`: an agent sends the hashes and sizes of files you have, such as a chat export, and gets the record and the commands that build the ZIP. File names and content are refused.
+- Docs page [Record a Chat Export](https://docs.webresourceledger.com/chat-exports/): what a record shows and what it doesn't, how to export from Slack, Teams, Google Chat, Zoom, Discord, WhatsApp, Telegram, SMS and email, and how to check a record.
 - **Chat exports** in the dashboard: choose the files of a chat export, and your browser works out their hashes, has WRL sign and timestamp them, and gives you one ZIP with your files and the signature. The files and their names are not sent to WRL.
 - File records: `POST /v1/records` signs and timestamps the SHA-256 hashes of files you already have, such as a chat export. The files stay with you, and only your account can read the record (`GET /v1/records`, `GET /v1/records/{id}`, `GET /v1/records/{id}/bundle`, `DELETE /v1/records/{id}`). A record counts as one capture. The terms, the privacy policy and the data processing agreement say what WRL stores for it.
 - `@w-r-l/verify` 0.7.0 checks file records, WRL's signature and timestamp over the hashes of files that stay with you, such as a chat export. `--without-files` checks a record that is passed on without its files, and large ZIPs without compression are no longer refused.
