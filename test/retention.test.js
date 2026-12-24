@@ -215,7 +215,7 @@ describe('purgeListRuns', () => {
   const URLS = ['https://example.com/a', 'https://example.com/b'];
 
   async function seedRun({ scheduleId = SCH, daysAgo = null, scope = 'list', manifestState = null, urls = URLS } = {}) {
-    const { id } = await createCrawl(env.DB, { tenantId: 'default', scheduleId, scope, urls, now: NOW });
+    const { id } = await createCrawl(env.DB, { tenantId: 'default', scheduleId, scope, urls, maxPages: 100, now: NOW });
     if (daysAgo !== null) {
       await env.DB.prepare("UPDATE crawls SET status = 'complete', finished_at = ?, manifest_state = ? WHERE id = ?")
         .bind(new Date(NOW.getTime() - daysAgo * DAY).toISOString(), manifestState, id).run();

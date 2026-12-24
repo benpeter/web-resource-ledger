@@ -83,7 +83,7 @@ const ALL_READ = `(scope = 'list' OR (
  * @param {string|null} [crawl.name]
  * @param {string|null} [crawl.pathPrefix]
  * @param {number|null} [crawl.maxDepth]
- * @param {number} [crawl.maxPages]  For a list, the number of its pages
+ * @param {number} [crawl.maxPages]  Required, except for a list: its limit is the number of its pages
  * @param {boolean} [crawl.sitemap]
  * @param {boolean} [crawl.ignoreRobots]  On the start hosts, while the account owns them
  * @returns {Promise<{ id: string, pages: number }>}
