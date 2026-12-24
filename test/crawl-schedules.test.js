@@ -445,6 +445,48 @@ describe('the comparison with the run before', () => {
     expect((await getSchedule()).lastRun.compared).toBeNull();
   });
 
+  it('stays fast with 10,000 pages, also after a run that ended early', async () => {
+    await schedule({ maxPages: 10_000 });
+    // The pages from..to, all linked from page 1
+    const seed = async (number, minute, endReason, from, to) => {
+      const id = `crl_${String(number).repeat(32)}`;
+      const at = new Date(T0 + minute * MINUTE).toISOString();
+      const counter = 'WITH RECURSIVE counter(i) AS (SELECT 1 UNION ALL SELECT IIF(i = 1, MAX(CAST(?3 AS INTEGER), 2), i + 1) FROM counter WHERE i < ?4)';
+      await env.DB.prepare(
+        `INSERT INTO crawls (id, tenant_id, schedule_id, scope, start_urls, max_pages, status, end_reason, counts, created_at, finished_at)
+         VALUES (?, 'default', ?, 'host', '["${HOST}/1"]', 10000, 'complete', ?, '{"captured":1}', ?, ?)`,
+      ).bind(id, TEST_SCHEDULE_ID, endReason, at, at).run();
+      await env.DB.prepare(
+        `INSERT INTO captures (id, tenant_id, url, host, status, created_at, completed_at, render, text_changed, crawl_id, schedule_id)
+         ${counter} SELECT printf('cap_${number}%031d', i), 'default', '${HOST}/' || i, 'example.com', 'complete', ?2, ?2, '{"httpStatus":200}', i % 2, ?1, ?5 FROM counter`,
+      ).bind(id, at, from, to, TEST_SCHEDULE_ID).run();
+      await env.DB.prepare(
+        `INSERT INTO crawl_pages (crawl_id, n, url, url_key, host, found_by, found_on, state, capture_id, http_status, links_read)
+         ${counter} SELECT ?1, i, '${HOST}/' || i, '${HOST}/' || i, 'example.com', IIF(i = 1, 'start', 'link'), IIF(i = 1, NULL, 1), 'captured', printf('cap_${number}%031d', i), 200, ?2 FROM counter`,
+      ).bind(id, 1, from, to).run();
+      return id;
+    };
+    const comparisonOf = async (id, minute) => {
+      const ctx = createExecutionContext();
+      const start = performance.now();
+      await compareRuns(testEnv, ctx, new Date(T0 + minute * MINUTE));
+      const took = performance.now() - start;
+      await waitOnExecutionContext(ctx);
+      // A query of D1 may take 30 seconds
+      expect(took).toBeLessThan(10_000);
+      return (await getCrawl(id)).compared;
+    };
+
+    await comparisonOf(await seed(1, 0, 'all_pages_done', 1, 10_000), 1);
+    // The first page and 5,001 to 15,000: half of the site is new, the other half gone
+    const second = await seed(2, 10, 'all_pages_done', 5_002, 15_000);
+    expect(await comparisonOf(second, 11)).toMatchObject({ newPages: 5_000, changedPages: 2_500, gonePages: 5_000 });
+    await comparisonOf(await seed(3, 20, 'quota', 1, 200), 21);
+    // The run before saw 200 pages, so each of the others is looked up in the runs before that
+    const fourth = await seed(4, 30, 'all_pages_done', 1, 10_000);
+    expect(await comparisonOf(fourth, 31)).toMatchObject({ newPages: 0, changedPages: 100, gonePages: 0 });
+  }, 60_000);
+
   it('reads indexes, not all runs, pages or captures', async () => {
     const seen = new Map();
     const db = new Proxy(env.DB, {
