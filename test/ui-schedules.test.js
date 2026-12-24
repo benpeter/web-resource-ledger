@@ -380,6 +380,20 @@ describe('schedules_costBox -- nothing is saved before its cost was shown', () =
     expect(await t.costBox.ready()).toBe(true);
   });
 
+  it('an answer for values that were changed back is not shown', async () => {
+    const values = { now: { cron: '0 0 * * *', urlCount: 1 } };
+    const t = box([estimateOf({ with: { hasPaymentMethod: true } }), PAID], values);
+    await t.costBox.load();
+    const before = t.lines.textContent;
+    values.now = DAILY;
+    const late = t.costBox.load();
+    values.now = { cron: '0 0 * * *', urlCount: 1 };
+    t.costBox.changed();
+    await late;
+    expect(t.lines.textContent).toBe(before);
+    expect(t.button.textContent).toBe('Create schedule');
+  });
+
   it('one press is enough when there is nothing to pay', async () => {
     expect(await box([estimateOf()], { now: DAILY }).costBox.ready()).toBe(true);
   });
