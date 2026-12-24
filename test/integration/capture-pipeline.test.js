@@ -20,7 +20,7 @@
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
-import { performCapture, defaultRenderer } from '../../src/capture.js';
+import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
 
 // ---------------------------------------------------------------------------
@@ -915,10 +915,13 @@ describe('integration: final address of the page', () => {
   });
   afterEach(async () => { await cleanupCapture(captureId); });
 
-  // The test server has private addresses only, which WRL refuses when a page
-  // goes there from another host. This renderer lets it go anywhere.
-  const toAnyHost = (rendererEnv, url, id, options) =>
-    defaultRenderer(rendererEnv, url, id, { ...options, checkMove: async () => ({ ok: true }) });
+  // The other host name, "localhost", has no DNS answer here. One renderer
+  // lets a page go there, the other gets a private address for it.
+  const withCheck = (checkMove) => (rendererEnv, url, id, options) =>
+    defaultRenderer(rendererEnv, url, id, { ...options, checkMove });
+  const toAnyHost = withCheck(async () => ({ ok: true }));
+  const privateHost = { resolve4: async () => ['10.0.0.7'], resolve6: async () => [] };
+  const toPublicHosts = withCheck((target, rendererEnv) => checkMoveTarget(target, rendererEnv, { resolvers: privateHost }));
 
   async function run(path, renderer) {
     const origin = `http://127.0.0.1:${inject('testServerPort')}`;
@@ -952,7 +955,7 @@ describe('integration: final address of the page', () => {
   });
 
   it('fails when a redirect ended at an address WRL does not capture', async () => {
-    const { record } = await run('/moved-to-other-host');
+    const { record } = await run('/moved-to-other-host', toPublicHosts);
     expect(record.status).toBe('failed');
     expect(record.error).toBe('The URL redirects to an address WRL does not capture: Host resolves to a private IP address');
   });
@@ -963,8 +966,9 @@ describe('integration: final address of the page', () => {
     expect(render.finalUrl).toBe(`${origin}/fast.html?from=script`);
   });
 
-  // At once, while the page loads, and later, when WRL has its first screenshot
-  for (const after of [0, 2500]) {
+  // While the page loads, while WRL waits for it and scrolls it, and when WRL
+  // has its first screenshot. A capture of this page takes three seconds.
+  for (const after of [0, 1000, 2000]) {
     it(`goes along when the page's own script moves to another host after ${after} ms`, async () => {
       const direct = await capturePath('/fast.html');
       const { render, html, screenshot, record } = await capturePath(`/script-to-other-host.html?after=${after}`, toAnyHost);
@@ -976,7 +980,7 @@ describe('integration: final address of the page', () => {
     });
 
     it(`keeps the page when its script wants to go to an address WRL does not open after ${after} ms`, async () => {
-      const { render, html } = await capturePath(`/script-to-other-host.html?after=${after}`);
+      const { render, html } = await capturePath(`/script-to-other-host.html?after=${after}`, toPublicHosts);
       expect(html).toContain('stayed-marker');
       expect(render).not.toHaveProperty('finalUrl');
     });
