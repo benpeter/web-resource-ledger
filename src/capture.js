@@ -82,6 +82,7 @@
 
 import { completeCapture, failCapture, recordAttemptError, archiveSigningKey } from './db.js';
 import { buildWacz } from './wacz.js';
+import { byteLength } from './stored-zip.js';
 import { log } from './log.js';
 import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_VERSION } from './consent.js';
 import { dismissConsentWall, wallConsentSettings } from './consent-wall.js';
@@ -136,7 +137,13 @@ const HEADER_FETCH_TIMEOUT_MS = 10000;
 // Fetch capture of files that aren't web pages (backlog #58): the header
 // fetch gets FETCH_PROBE_MS to say what the URL is before the browser starts.
 // A file is held whole in Worker memory to be signed, hence the size limit.
-export const MAX_FETCH_BYTES = 10 * 1024 * 1024; // 10 MB
+// Measured peak for a file of this size: see docs/evolution/0309-files-25-mb.
+const MAX_FETCH_MB = 25;
+export const MAX_FETCH_BYTES = MAX_FETCH_MB * 1024 * 1024;
+const FILE_TOO_LARGE = `File exceeded ${MAX_FETCH_MB} MB size limit`;
+// How much of a file the page hands over at once. It comes as text in a JSON
+// message, which takes several times its size in memory.
+const FILE_SLICE_BYTES = 3 * 1024 * 1024;
 const FETCH_PROBE_MS = 3000;
 // The longest URL WRL captures (url-validation.js). A script can give its page
 // a much longer address, and the final address is stored and signed.
@@ -535,33 +542,34 @@ async function fetchResource(url) {
   }
   if (Number(resp.headers.get('content-length')) > MAX_FETCH_BYTES) {
     await resp.body?.cancel();
-    throw new Error('File exceeded 10 MB size limit');
+    throw new Error(FILE_TOO_LARGE);
   }
-  const chunks = [];
+  // One buffer of the announced size, so that the file is in memory once. It
+  // grows when the site announced no size, or that of a compressed answer.
+  let buffer = new Uint8Array(Number(resp.headers.get('content-length')) || 1024 * 1024);
   let total = 0;
   const reader = resp.body?.getReader();
   while (reader) {
     const { done, value } = await reader.read();
     if (done) break;
-    total += value.byteLength;
-    if (total > MAX_FETCH_BYTES) {
+    if (total + value.byteLength > MAX_FETCH_BYTES) {
       await reader.cancel();
-      throw new Error('File exceeded 10 MB size limit');
+      throw new Error(FILE_TOO_LARGE);
     }
-    chunks.push(value);
-  }
-  const bytes = new Uint8Array(total);
-  let pos = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, pos);
-    pos += chunk.byteLength;
+    if (total + value.byteLength > buffer.length) {
+      const larger = new Uint8Array(Math.min(MAX_FETCH_BYTES, 2 * (total + value.byteLength)));
+      larger.set(buffer.subarray(0, total));
+      buffer = larger;
+    }
+    buffer.set(value, total);
+    total += value.byteLength;
   }
   return {
     status: resp.status,
     statusText: resp.statusText,
     headers: storedHeaders(resp),
     contentType: resp.headers.get('content-type') ?? 'application/octet-stream',
-    bytes,
+    bytes: buffer.subarray(0, total),
   };
 }
 
@@ -649,21 +657,34 @@ export function startsWithMarkup(bytes) {
 }
 
 /**
- * Runs in the page: fetches the file the page shows, with the browser's
- * cookies, and returns it base64-encoded, or null when it is larger than
- * maxBytes.
+ * Reads the file the page shows, with a second request that has the browser's
+ * cookies, in slices of FILE_SLICE_BYTES.
  *
- * @param {{ fileUrl: string, maxBytes: number }} args
- * @returns {Promise<string|null>}
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {string} fileUrl
+ * @returns {Promise<Uint8Array>}
+ * @throws {Error} When the file is larger than MAX_FETCH_BYTES or doesn't arrive
  */
-async function readFileInPage({ fileUrl, maxBytes }) {
-  const resp = await fetch(fileUrl, { credentials: 'include' });
-  if (!resp.ok) throw new Error(`File fetch in the browser answered HTTP ${resp.status}`);
-  const buf = new Uint8Array(await resp.arrayBuffer());
-  if (buf.byteLength > maxBytes) return null;
-  let text = '';
-  for (let i = 0; i < buf.length; i += 0x8000) text += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
-  return btoa(text);
+async function readFileInPage(page, fileUrl) {
+  const NOT_ARRIVED = 'The file did not arrive from the browser';
+  const file = await answerWithin(page.evaluateHandle(async (address) => {
+    const resp = await fetch(address, { credentials: 'include' });
+    if (!resp.ok) throw new Error(`File fetch in the browser answered HTTP ${resp.status}`);
+    return new Uint8Array(await resp.arrayBuffer());
+  }, fileUrl), PAGE_READ_MAX_MS, NOT_ARRIVED);
+  const size = await answerWithin(file.evaluate((bytes) => bytes.byteLength), PAGE_READ_MAX_MS, NOT_ARRIVED);
+  if (size > MAX_FETCH_BYTES) throw new Error(FILE_TOO_LARGE);
+  const bytes = new Uint8Array(size);
+  for (let at = 0; at < size; at += FILE_SLICE_BYTES) {
+    const slice = await answerWithin(file.evaluate((all, [from, to]) => {
+      const part = all.subarray(from, to);
+      let text = '';
+      for (let i = 0; i < part.length; i += 0x8000) text += String.fromCharCode.apply(null, part.subarray(i, i + 0x8000));
+      return btoa(text);
+    }, [at, at + FILE_SLICE_BYTES]), PAGE_READ_MAX_MS, NOT_ARRIVED);
+    bytes.set(Buffer.from(slice, 'base64'), at);
+  }
+  return bytes;
 }
 
 /**
@@ -676,13 +697,18 @@ async function signIntoWacz(env, url, captureId, tenantId, cip, waczArtifacts, q
   try {
     const result = await buildWacz(url, new Date().toISOString(), waczArtifacts, env, { qualifiedTimestamps });
     if (!result) return null;
-    const { waczBytes, waczHash, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus } = result;
-    await env.BUCKET.put(`captures/${waczHash}.wacz`, waczBytes, {
-      httpMetadata: {
-        contentType: 'application/wacz+zip',
-        contentDisposition: `attachment; filename="${waczHash}.wacz"`,
-      },
-    });
+    const { waczParts, waczHash, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus } = result;
+    const size = byteLength(waczParts);
+    const { readable, writable } = new FixedLengthStream(size);
+    await Promise.all([
+      env.BUCKET.put(`captures/${waczHash}.wacz`, readable, {
+        httpMetadata: {
+          contentType: 'application/wacz+zip',
+          contentDisposition: `attachment; filename="${waczHash}.wacz"`,
+        },
+      }),
+      writeParts(writable, waczParts),
+    ]);
     // Archive signing key BEFORE completeCapture() -- no race window
     try {
       await archiveSigningKey(env.DB, keyId, publicKeyBase64);
@@ -693,7 +719,7 @@ async function signIntoWacz(env, url, captureId, tenantId, cip, waczArtifacts, q
     return {
       key: `captures/${waczHash}.wacz`,
       bundleHash,
-      size: waczBytes.byteLength,
+      size,
       keyId,
       timestampStatus,
       qualifiedTimestampStatus,
@@ -704,6 +730,13 @@ async function signIntoWacz(env, url, captureId, tenantId, cip, waczArtifacts, q
     await log(env, 4, 'capture', { event: 'capture.wacz_fail', captureId, tenantId, cip, errorMessage: String(err?.message ?? '').slice(0, 256) });
     return null;
   }
+}
+
+/** Writes a list of byte arrays to a stream, one after the other. */
+async function writeParts(writable, parts) {
+  const writer = writable.getWriter();
+  for (const part of parts) await writer.write(part);
+  await writer.close();
 }
 
 /**
@@ -1173,26 +1206,26 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     if (fileAnswer) {
       const fileResponse = fileAnswer === navAnswer ? navResponse : mainResponse;
       // Fail before the bytes are read into the Worker (backlog #99)
-      if (exceedsFetchLimit(fileAnswer.headers)) throw new Error('File exceeded 10 MB size limit');
+      if (exceedsFetchLimit(fileAnswer.headers)) throw new Error(FILE_TOO_LARGE);
       const fileMove = await mayMoveTo(fileResponse.url());
       if (!fileMove.ok) throw new Error(`Redirect target refused: ${fileMove.detail}`);
       let bytes = null;
       try {
-        bytes = await answerWithin(fileResponse.body(), PAGE_READ_MAX_MS, 'The file did not arrive from the browser');
-        // For a PDF Chromium hands over its viewer page, not the file: fetch
-        // the file again from inside the page, with the browser's cookies
-        if (startsWithMarkup(bytes)) {
-          const b64 = await answerWithin(page.evaluate(readFileInPage, { fileUrl: url, maxBytes: MAX_FETCH_BYTES }), PAGE_READ_MAX_MS, 'The file did not arrive from the browser');
-          if (b64 === null) throw new Error('File exceeded 10 MB size limit');
-          bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        try {
+          bytes = await answerWithin(fileResponse.body(), PAGE_READ_MAX_MS, 'The file did not arrive from the browser');
+        } catch (err) {
+          // Chromium keeps no body of more than about 10 MB
+          if (!String(err?.message).includes('evicted from inspector cache')) throw err;
         }
+        // For a PDF Chromium hands over its viewer page, not the file
+        if (!bytes || startsWithMarkup(bytes)) bytes = await readFileInPage(page, url);
       } catch (err) {
         if (String(err?.message).includes('File exceeded')) throw err;
         bytes = null;
         logLine(4, { event: 'render.default.file_body_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
       if (bytes) {
-        if (bytes.byteLength > MAX_FETCH_BYTES) throw new Error('File exceeded 10 MB size limit');
+        if (bytes.byteLength > MAX_FETCH_BYTES) throw new Error(FILE_TOO_LARGE);
         const fileHeaders = {};
         for (const [key, value] of Object.entries(fileAnswer.headers)) {
           // SECURITY: Strip Set-Cookie values (privacy)
@@ -1205,7 +1238,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
             statusText: fileResponse.statusText(),
             headers: fileHeaders,
             contentType: fileHeaders['content-type'],
-            bytes: new Uint8Array(bytes),
+            bytes,
             finalUrl: finalAddress(url, fileResponse.url()),
           },
           browserLocation,
@@ -2359,8 +2392,8 @@ export function categorizeError(error) {
   if (error?.name === 'TimeoutError' || msg.includes('timeout') || msg.includes('Timeout')) {
     return { message: `Page did not finish loading within ${NAV_TIMEOUT_MS / 1000} seconds`, retryable: true };
   }
-  if (msg.includes('File exceeded 10 MB')) {
-    return { message: 'The file is larger than 10 MB, more than WRL fetches in one capture', retryable: false };
+  if (msg.includes(FILE_TOO_LARGE)) {
+    return { message: `The file is larger than ${MAX_FETCH_MB} MB, more than WRL fetches in one capture`, retryable: false };
   }
   if (msg.includes('HTML exceeded 15 MB')) {
     return { message: 'The page\'s HTML is larger than 15 MB, more than WRL can sign in one capture', retryable: false };

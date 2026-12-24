@@ -1325,7 +1325,7 @@ describe('integration: file that only the browser gets', () => {
   // Chromium hands over its viewer page for a PDF, and the file itself for an image
   it.each([
     ['application/pdf', '%PDF-1.7'],
-    ['image/png', '\x89PNG'],
+    ['image/png', '\u2030PNG'], // 0x89 in Windows-1252, which "latin1" means here
   ])('signs a file of 24 MB, %s, byte for byte', async (type, start) => {
     const url = `http://127.0.0.1:${inject('testServerPort')}/browser-only-file?mb=24&type=${type}`;
     await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
