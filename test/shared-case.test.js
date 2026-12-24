@@ -126,7 +126,6 @@ describe('the shared page', () => {
         },
         {
           itemNo: 5, id: cap(5), url: 'https://example.com/5', completedAt: '2026-12-23T09:01:38.544Z', timestamps: { standard: false, qualified: false },
-          verifyUrl: `https://verify.webresourceledger.com/v1/verify/${cap(5)}`,
         },
       ],
       withheld: [{ itemNo: 4, url: 'https://flagged.example/' }],
@@ -156,8 +155,7 @@ describe('the shared page', () => {
     expect(shown.match(/Qualified timestamp/g)).toHaveLength(1);
     expect(page).toContain(`href="https://verify.webresourceledger.com/v1/verify/${cap(1)}"`);
     expect(page).toContain(`href="https://verify.webresourceledger.com/v1/captures/${cap(1)}/artifacts/wacz"`);
-    expect(page).not.toContain(`/captures/${cap(5)}/artifacts/wacz`);
-    for (const hidden of [cap(2), cap(3), cap(4), 'SECRET-REASON', 'href="https://example.com', 'href="https://flagged']) expect(page).not.toContain(hidden);
+    for (const hidden of [cap(2), cap(3), cap(4), cap(5), 'SECRET-REASON', 'href="https://example.com', 'href="https://flagged']) expect(page).not.toContain(hidden);
   });
 
   it('has the words of the owner only when the owner shows them', async () => {

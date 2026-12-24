@@ -174,7 +174,7 @@ describe('GET /v1/cases/{caseId}', () => {
     await add(id, { captureIds: [cap(1)] });
     const [item] = (await read(id)).captures;
     expect(item).toMatchObject({ httpStatus: null, renderQuality: 'full' });
-    for (const field of ['bundleHash', 'waczBytes', 'timestamps', 'finalUrl']) expect(item).not.toHaveProperty(field);
+    for (const field of ['bundleHash', 'waczBytes', 'timestamps', 'verifyUrl', 'finalUrl']) expect(item).not.toHaveProperty(field);
   });
 });
 
