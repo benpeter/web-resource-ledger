@@ -332,6 +332,10 @@ export async function generateCertificate(capture, signingKeys, origin, operator
   gap(2);
   drawKV('URL:',            capture.url,                     { indent: 12, labelWidth: 120, valueFont: fonts.courier, valueSize: 9 });
   gap(2);
+  if (capture.render?.finalUrl) {
+    drawKV('Final Address:', capture.render.finalUrl,        { indent: 12, labelWidth: 120, valueFont: fonts.courier, valueSize: 9 });
+    gap(2);
+  }
   drawKV('Initiated:',      fmtUtc(capture.createdAt),       { indent: 12, labelWidth: 120 });
   gap(2);
   drawKV('Completed:',      fmtUtc(capture.completedAt),     { indent: 12, labelWidth: 120 });
