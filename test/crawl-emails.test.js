@@ -7,6 +7,8 @@ import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:
 import { describe, it, expect, beforeEach } from 'vitest';
 import { advanceCrawls, createCrawl } from '../src/crawls.js';
 import { crawlFinishedEmail } from '../src/email/templates/crawl-finished.js';
+import { PAGE_REASONS } from '../src/crawl-store.js';
+import { escapeHtml } from '../src/verify-page.js';
 import { computePeriod, upsertNotificationPreferences } from '../src/db.js';
 import { seedUsageCounter, cleanDb } from './fixtures.js';
 
@@ -131,8 +133,8 @@ describe('the email about a crawl that is done', () => {
   });
 
   it('a crawl whose email fails still ends, and so do the others', async () => {
-    const [first, second] = [await seedCrawl(), await seedCrawl()];
-    await env.DB.prepare('UPDATE crawls SET start_urls = ? WHERE id = ?').bind('not JSON', first).run();
+    await seedCrawl({ pages: [['captured', null, 1], ['left_out', 'a_reason_without_a_text', 1]] });
+    const second = await seedCrawl();
     await tick();
     const { results } = await env.DB.prepare('SELECT id, status FROM crawls').all();
     expect(new Set(results.map((r) => r.status))).toEqual(new Set(['complete']));
@@ -180,7 +182,7 @@ describe('the texts, by the way a crawl ended', () => {
     expect(actual).toBe(subject);
     expect(text.split('\n')).toContain(sentence);
     expect(text.startsWith(over.status === 'stopped' ? 'CRAWL STOPPED\n=============\n' : 'CRAWL FINISHED\n')).toBe(true);
-    expect(html).toContain(sentence.replaceAll("'", '&#39;'));
+    expect(html).toContain(escapeHtml(sentence));
   });
 
   it('numbers of one, more than one website, and a name', () => {
@@ -189,6 +191,14 @@ describe('the texts, by the way a crawl ended', () => {
     expect(one.text).toContain('Crawl: Harbour story\n');
     expect(one.text).toContain('WRL captured 1 page. 1 failed. 2 were left out: 1 is not allowed by robots.txt, 1 is an image or another file.');
     expect(mail(left({ trap: 1 }, 3)).text).toContain('1 was left out: 1 has an address that looks endless.');
+  });
+
+  it('has a text for each reason a page can be left out for', () => {
+    // The first two belong to failed pages, and a cancelled crawl sends no email
+    for (const reason of PAGE_REASONS.filter((r) => !['no_result', 'not_started', 'cancelled'].includes(r))) {
+      expect(mail(left({ [reason]: 1 }, 3)).text).toMatch(/1 was left out: 1 (is|was|has) /);
+      expect(mail(left({ [reason]: 2 }, 3)).text).toMatch(/2 were left out: 2 (are|were|have) /);
+    }
   });
 
   it('has the same sentences in HTML, with everything escaped', () => {

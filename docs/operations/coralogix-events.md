@@ -271,6 +271,7 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 | 4 | `crawl.retry_after_error` | The stored headers of a capture could not be read, so the host slows down for the standard time |
 | 4 | `crawl.backlog` | A page has waited more than 30 minutes only because all slots were taken (`waitedMinutes`, `crawls`). If this shows up often, raise `RUN_SLOTS` and `max_concurrency` of the capture queue |
 | 5 | `crawl.page_error` | One page could not be started (`reason: start`), or its failure could not be recorded (`reason: record`); the other pages go on |
+| 5 | `crawl.email_error` | The email about a crawl that ended or waits could not be made; the crawl itself is not affected |
 | 5 | `crawl.prepare_error` | The pages of one crawl could not be checked; the next tick tries again |
 | 5 | `crawl.robots_store_error` | robots.txt was read but not stored (KV or D1); the next tick reads it again |
 | 5 | `crawl.sitemap_error` | The sitemap was not added because of an error in WRL (`tries`, at most 3) |

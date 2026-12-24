@@ -265,13 +265,13 @@ describe('dispatchNotification -- enqueue', () => {
       EMAIL_QUEUE: { send: async () => { throw new Error('Queue unavailable'); } },
     };
 
-    // Must not throw
+    // Must not throw, and says that no email went out
     await expect(
       dispatchNotification(mockEnv, 'default', 'invoice_generated', {
         amountFormatted: '€4.75', currency: 'EUR', period: 'March 2026',
         portalUrl: 'https://billing.stripe.com/session/test',
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
   });
 });
 
