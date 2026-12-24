@@ -31,9 +31,10 @@ async function mockedFetch(input, init) {
   }
   if (!interceptor.persistent) interceptor.remaining -= 1;
   if (interceptor.error) throw interceptor.error;
-  const body = request.body ? await request.text() : '';
+  const bytes = new Uint8Array(await request.arrayBuffer());
+  const body = new TextDecoder().decode(bytes);
   let replyBody = typeof interceptor.body === 'function'
-    ? await interceptor.body({ origin: url.origin, path, method, body, headers: Object.fromEntries(request.headers) })
+    ? await interceptor.body({ origin: url.origin, path, method, body, bytes, headers: Object.fromEntries(request.headers) })
     : interceptor.body;
   const headers = new Headers(interceptor.options?.headers);
   if (replyBody !== null && typeof replyBody === 'object' && !(replyBody instanceof ArrayBuffer) && !ArrayBuffer.isView(replyBody)) {
