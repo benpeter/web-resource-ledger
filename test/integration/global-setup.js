@@ -179,6 +179,7 @@ export async function setup({ provide }) {
       '/login-wall.html': 'login-wall.html',
       '/drawn-in-view.html': 'drawn-in-view.html',
       '/hangs-after-agree.html': 'hangs-after-agree.html',
+      '/refetches.html': 'refetches.html',
       '/script-to-other-host.html': 'script-to-other-host.html',
       '/script-to-same-host.html': 'script-to-same-host.html',
     };

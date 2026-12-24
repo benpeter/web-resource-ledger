@@ -1096,6 +1096,24 @@ describe('integration: page over the subresource cap', () => {
     expect(record.render?.waitUntilReached).toBe('load');
   });
 
+  // Phase 0308: a request past the cap fails at once, and a page that asks again
+  // at once kept the connection to the browser busy (40 s for this page)
+  it('ends the loop of a page that repeats what WRL refuses', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/refetches.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('partial');
+    expect(record.render?.subresourceLimitReached).toBe(true);
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    const failed = Number(html.match(/<span id="failed">(\d+)<\/span>/)[1]);
+    expect(failed).toBeGreaterThan(0);
+    expect(failed).toBeLessThanOrEqual(500);
+  });
+
   it('captures a page with 1200 requests whole', async () => {
     const port = inject('testServerPort');
     const url = `http://127.0.0.1:${port}/many-resources.html?n=1200`;
