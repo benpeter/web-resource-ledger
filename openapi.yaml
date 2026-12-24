@@ -31,7 +31,7 @@ tags:
   - name: account
     description: Tenant account information and usage
   - name: notifications
-    description: Email notification preferences and one-click unsubscribe
+    description: Email notification preferences, one-click unsubscribe, and which page changes are reported
   - name: schedules
     description: Scheduled recurring captures (cron-style)
   - name: sites
@@ -2567,10 +2567,11 @@ components:
           type: array
           description: >
             Event types this webhook subscribes to. At least one required.
-            Valid values: capture.complete, capture.failed, capture.quarantined, site.check_complete.
+            Valid values: capture.complete, capture.failed, capture.quarantined,
+            capture.changed, site.check_complete.
           items:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete]
+            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete]
           minItems: 1
           examples:
             - [capture.complete, capture.failed]
@@ -2695,7 +2696,7 @@ components:
           minItems: 1
           items:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete]
+            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete]
         name:
           type: string
           pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
@@ -2720,7 +2721,7 @@ components:
           $ref: '#/components/schemas/CaptureId'
         eventType:
           type: string
-          enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete]
+          enum: [capture.complete, capture.failed, capture.quarantined]
         eventId:
           type: string
           description: Id of the new event, as in the delivered payload.
@@ -2820,13 +2821,17 @@ components:
             - evt_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         type:
           type: string
-          enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete, ping]
+          enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete, ping]
           description: >
             Event type. "capture.complete" fires when a capture finishes
             successfully. "capture.failed" fires when a capture fails,
             including one still pending 24 hours after it was submitted.
             "capture.quarantined" fires when the nightly re-scan finds the URL of
             a complete capture on a Google Web Risk threat list.
+            "capture.changed" fires when a capture shows another text than the
+            version of the page before it, or when the page answers with an error
+            now or is back. Change notifications (/v1/change-notifications) can
+            narrow it down.
             "site.check_complete" fires after each site check (see
             /v1/sites/{host}/check). "ping" is sent by POST
             /v1/webhooks/{id}/ping for testing.
@@ -2846,10 +2851,14 @@ components:
             capture.failed includes captureId, status, url, verificationUrl,
             failedAt, error, and retryable. capture.quarantined includes
             captureId, status, url, verificationUrl, quarantineReason, and
-            quarantinedAt. site.check_complete includes host, sitemapUrl,
+            quarantinedAt. capture.changed includes the fields of
+            CaptureChangedData. site.check_complete includes host, sitemapUrl,
             checkedAt, pagesRead, newPages, changedPages, captured,
             leftOutCount, error (null unless the sitemap could not be read) and
             siteUrl. ping includes a webhookId field.
+          anyOf:
+            - $ref: '#/components/schemas/CaptureChangedData'
+            - type: object
       examples:
         - id: evt_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
           type: capture.complete
@@ -2885,6 +2894,24 @@ components:
             verificationUrl: https://api.webresourceledger.com/v1/verify/cap_c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8
             quarantineReason: SOCIAL_ENGINEERING
             quarantinedAt: '2026-03-22T12:05:20.000Z'
+        - id: evt_e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0
+          type: capture.changed
+          createdAt: '2026-12-26T09:00:48.000Z'
+          data:
+            url: https://example.com/pricing
+            kind: text
+            captureId: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
+            previousCaptureId: cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3
+            httpStatus: 200
+            previousHttpStatus: 200
+            addedWords: 1
+            removedWords: 1
+            before: Team plan $49 per month, billed yearly
+            after: Team plan $59 per month, billed yearly
+            diffUrl: https://api.webresourceledger.com/v1/captures/cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3/diff/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
+            verificationUrl: https://api.webresourceledger.com/v1/verify/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
+            scheduleId: sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4
+            crawlId: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         - id: evt_d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9
           type: site.check_complete
           createdAt: '2026-11-29T06:01:12.000Z'
@@ -2899,6 +2926,172 @@ components:
             leftOutCount: 0
             error: null
             siteUrl: https://api.webresourceledger.com/v1/sites/example.com
+
+    CaptureChangedData:
+      type: object
+      description: >
+        The data of a capture.changed event. A capture is compared with the last
+        full capture of the same URL in the account, or, if change notifications
+        are set for the page, with the version that was reported last.
+      required: [url, kind, captureId, previousCaptureId, httpStatus, previousHttpStatus, addedWords, removedWords, before, after, diffUrl, verificationUrl, scheduleId, crawlId]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: The page.
+        kind:
+          type: string
+          enum: [text, error, back]
+          description: >
+            text: the text of the page differs. error: the page answered below 400
+            before and answers with an error now. 404 and 410 are reported at once,
+            other errors when two captures in a row show one. back: the page
+            answers below 400 again after an error.
+        captureId:
+          $ref: '#/components/schemas/CaptureId'
+        previousCaptureId:
+          allOf:
+            - $ref: '#/components/schemas/CaptureId'
+          description: >
+            The capture it was compared with. For back, the last version before the
+            error, or the error itself when there is no earlier version.
+        httpStatus:
+          type: ['integer', 'null']
+          description: HTTP status of the page in the new capture.
+        previousHttpStatus:
+          type: ['integer', 'null']
+          description: HTTP status before the change. For back, the status of the error.
+        addedWords:
+          type: ['integer', 'null']
+          description: >
+            Words that are new in the text. Null for kind error, for a file such as
+            a PDF, and when the text of the page is over 500 KB.
+        removedWords:
+          type: ['integer', 'null']
+          description: Words that are gone from the text. Null in the same cases as addedWords.
+        before:
+          type: ['string', 'null']
+          maxLength: 160
+          description: >
+            The first place in the text that differs, as it was, with a few words
+            around it. Web addresses in it are replaced with [link].
+        after:
+          type: ['string', 'null']
+          maxLength: 160
+          description: The same place as it is now.
+        diffUrl:
+          type: string
+          format: uri
+          description: Compares the two captures in full.
+        verificationUrl:
+          type: string
+          format: uri
+          description: Verification page of the new capture.
+        scheduleId:
+          type: ['string', 'null']
+          description: The schedule that made the capture, if one did.
+        crawlId:
+          type: ['string', 'null']
+          description: The run of the schedule that made the capture, if one did.
+
+    ChangeRules:
+      type: object
+      description: >
+        Which changes of a page are reported. In a request, only the fields you
+        send change; a new setting gets the defaults for the others.
+      properties:
+        minWords:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 1
+          description: >
+            Report a change when at least this many words were added or removed,
+            whichever is more. Smaller changes add up, because a capture is
+            compared with the version that was reported last.
+        ignoreNumbers:
+          type: boolean
+          default: false
+          description: >
+            Leave numbers out of the comparison, for counters, clocks and dates.
+            Price changes are ignored too.
+        ignoreSelectors:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            maxLength: 200
+          default: []
+          description: >
+            CSS selectors of parts of the page that WRL removes before it compares,
+            such as `.cookie-banner` or `#latest-news`. Combinators with `+` and
+            `~`, `:has()` and pseudo-elements are not supported and answer 400.
+          example: ['.clock', '#latest-news']
+
+    ChangeNotificationInput:
+      allOf:
+        - $ref: '#/components/schemas/ChangeRules'
+      description: The change notifications of a schedule, a site or a page.
+      type: object
+      unevaluatedProperties: false
+      properties:
+        muted:
+          type: boolean
+          default: false
+          description: >
+            For a page only. Nothing is reported about this page, whatever its
+            schedule or site says.
+
+    ChangeNotification:
+      type: object
+      description: What an account set for the changes of a schedule, a site or a page.
+      required: [scope, target, minWords, ignoreNumbers, ignoreSelectors, muted, lastChangeAt, createdAt]
+      properties:
+        scope:
+          $ref: '#/components/schemas/ChangeNotificationScope'
+        target:
+          type: string
+          description: The schedule ID, the host of the site or the address of the page.
+          example: 'https://example.com/pricing'
+        minWords:
+          type: integer
+          description: The smallest change that is reported, in words.
+        ignoreNumbers:
+          type: boolean
+          description: Whether numbers are left out of the comparison.
+        ignoreSelectors:
+          type: array
+          items:
+            type: string
+          description: CSS selectors of the parts of the page that are left out.
+        muted:
+          type: boolean
+          description: Whether nothing is reported about this page.
+        lastChangeAt:
+          type: ['string', 'null']
+          format: date-time
+          description: When a change was last reported for this setting. Null when none was.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the setting was made. Changes after this time are reported.
+      example:
+        scope: page
+        target: 'https://example.com/pricing'
+        minWords: 5
+        ignoreNumbers: false
+        ignoreSelectors: ['.clock']
+        muted: false
+        lastChangeAt: null
+        createdAt: '2026-12-26T09:03:11.000Z'
+
+    ChangeNotificationScope:
+      type: string
+      enum: [schedule, site, page]
+      description: >
+        schedule covers the captures the schedule makes, site all captures of a
+        host, page all captures of one URL. When several match a capture, the page
+        comes first, then the schedule, then the site.
 
     AdminKeyRevoked:
       type: object
@@ -3195,6 +3388,11 @@ components:
         qualifiedTimestamp:
           $ref: '#/components/schemas/QualifiedTimestampChoice'
           description: The stored choice for the captures of this schedule. Null when the schedule follows the account setting.
+        changeNotifications:
+          oneOf:
+            - $ref: '#/components/schemas/ChangeRules'
+            - type: 'null'
+          description: Which changes of the pages of this schedule are reported. Null when nothing is set for it.
         nextRunAt:
           type: ['string', 'null']
           format: date-time
@@ -3463,6 +3661,14 @@ components:
           description: >
             Whether the captures of this schedule get an eIDAS qualified
             timestamp. Left out or null, the schedule follows the account setting.
+        changeNotifications:
+          oneOf:
+            - $ref: '#/components/schemas/ChangeRules'
+            - type: 'null'
+          description: >
+            Which changes of the pages are reported, the same as `PUT
+            /v1/change-notifications/schedule/{id}`. Left out or null, nothing is
+            set for the schedule.
 
     ScheduleListResponse:
       type: object
@@ -4840,6 +5046,19 @@ components:
               summary: Service is at capacity
               value: {type: about:blank, status: 503, title: Service Unavailable, detail: Service is at capacity. Retry in 10 seconds.}
 
+    ChangeNotificationsFull:
+      description: >
+        Conflict. The account has change notifications for 5,000 schedules, sites
+        and pages, the most it can have. Delete one first.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: about:blank
+            status: 409
+            title: Conflict
+            detail: Your account has settings for 5000 schedules, sites and pages. Delete one first.
     ScheduleBodyTooLarge:
       description: The request body is larger than 1 MB, or its URLs are too long to be stored as one list.
       headers:
@@ -10444,6 +10663,8 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '409':
+          $ref: '#/components/responses/ChangeNotificationsFull'
         '413':
           $ref: '#/components/responses/ScheduleBodyTooLarge'
         '429':
@@ -10774,6 +10995,13 @@ paths:
                     Whether the captures of this schedule get an eIDAS qualified
                     timestamp, from the next run. null goes back to the account
                     setting; left out, the stored choice stays.
+                changeNotifications:
+                  oneOf:
+                    - $ref: '#/components/schemas/ChangeRules'
+                    - type: 'null'
+                  description: >
+                    Which changes of the pages are reported. Only the fields you send
+                    change. null removes the setting, with the changes reported for it.
             examples:
               pause:
                 summary: Pause a schedule
@@ -10829,6 +11057,8 @@ paths:
           $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/ChangeNotificationsFull'
         '413':
           $ref: '#/components/responses/ScheduleBodyTooLarge'
         '429':
@@ -12452,6 +12682,182 @@ paths:
           $ref: '#/components/responses/SharedCaseNotFound'
         '429':
           $ref: '#/components/responses/Problem429'
+  /v1/change-notifications:
+    get:
+      operationId: listChangeNotifications
+      summary: List change notifications
+      description: >
+        Everything the account set for the changes of its schedules, sites and
+        pages, in the order it was made.
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The settings.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    description: Empty when nothing is set; never null.
+                    items:
+                      $ref: '#/components/schemas/ChangeNotification'
+        '401':
+          $ref: '#/components/responses/Problem401'
+  /v1/change-notifications/{scope}/{target}:
+    parameters:
+      - name: scope
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/ChangeNotificationScope'
+      - name: target
+        in: path
+        required: true
+        schema:
+          type: string
+        description: >
+          For schedule the schedule ID, for site the host with a port only when it
+          is not the default, for page the URL-encoded address. The address has to
+          be the one the captures have.
+        example: 'https%3A%2F%2Fexample.com%2Fpricing'
+    put:
+      operationId: putChangeNotification
+      summary: Set up or change change notifications
+      description: >
+        Says which changes of a schedule, a site or a page are reported. The
+        webhook event `capture.changed` follows it; without a setting that event
+        fires for every change of the text. A capture is compared with the version
+        of the page that was reported last, and the first one with the last capture
+        from before the setting was made. A site needs no captures and no settings
+        of its own. Only the fields you send change. An account can have 5,000 of
+        these settings.
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeNotificationInput'
+            examples:
+              rules:
+                summary: Report changes of 5 words or more, without the clock on the page
+                value:
+                  minWords: 5
+                  ignoreSelectors: ['.clock']
+              mute:
+                summary: Report nothing about this page
+                value:
+                  muted: true
+      responses:
+        '200':
+          description: The setting.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangeNotification'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/ChangeNotificationsFull'
+        '413':
+          description: The body is larger than 16 KB.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+    delete:
+      operationId: deleteChangeNotification
+      summary: Remove change notifications
+      description: >
+        Removes the setting of a schedule, a site or a page, with the changes
+        that were reported for it. The captures stay.
+      tags: [notifications]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Removed.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scope, target, deleted]
+                properties:
+                  scope:
+                    $ref: '#/components/schemas/ChangeNotificationScope'
+                  target:
+                    type: string
+                    description: The schedule ID, the host or the address of the page.
+                  deleted:
+                    type: boolean
+                    const: true
+                    description: Always true in this response.
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
   /v1/sites:
     get:
       operationId: listSites
@@ -13393,8 +13799,8 @@ webhooks:
       summary: Event delivery to your endpoint
       description: >
         WRL sends this request to each active webhook of the account that
-        subscribed to the event type, when a capture completes, fails or is
-        quarantined, or a site check has run. Verify the signature in
+        subscribed to the event type, when a capture completes, fails, is
+        quarantined or shows a change of the page, or a site check has run. Verify the signature in
         X-WRL-Signature-256 before you process the body; the webhooks guide
         has code for it. Answer with any 2xx within 10 seconds. A timeout, a
         connection error, a 5xx, 408 or 429 is retried after 1, 5 and 15
@@ -13426,7 +13832,7 @@ webhooks:
           description: The event type, the same as `type` in the body.
           schema:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined, site.check_complete, ping]
+            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete, ping]
         - name: X-WRL-Delivery
           in: header
           required: true

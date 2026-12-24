@@ -94,6 +94,9 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `GET /v1/records/{id}` | `read` |
 | `GET /v1/records/{id}/bundle` | `read` |
 | `DELETE /v1/records/{id}` | `capture` |
+| `GET /v1/change-notifications` | `read` |
+| `PUT /v1/change-notifications/{scope}/{target}` | `capture` |
+| `DELETE /v1/change-notifications/{scope}/{target}` | `capture` |
 | `GET /v1/sites` | `read` |
 | `GET /v1/sites/{host}` | `read` |
 | `GET /v1/sites/{host}/pages` | `read` |

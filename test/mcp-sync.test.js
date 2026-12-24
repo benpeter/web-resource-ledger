@@ -78,6 +78,11 @@ const EXCLUDED_OPERATIONS = {
   getHealth: 'infrastructure/health',
   preflightCaptures: 'infrastructure/health (CORS preflight)',
 
+  // Phase 0311 adds the MCP tool set_change_notifications
+  listChangeNotifications: 'comes with the emails about changes',
+  putChangeNotification: 'comes with the emails about changes',
+  deleteChangeNotification: 'comes with the emails about changes',
+
   // Subset / redundant -- getCapture already returns status; a separate
   // status-only endpoint adds no additional MCP surface.
   getCaptureStatus: 'subset/redundant (getCapture returns full object including status)',

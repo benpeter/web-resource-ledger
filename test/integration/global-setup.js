@@ -19,9 +19,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = join(__dirname, 'fixtures');
 
 export async function setup({ provide }) {
+  let price = '$49';
   const hits = []; // requests to /hit/..., in order
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+
+    // A page with a price that ?set= changes, and a clock that differs on each request
+    if (url.pathname === '/price.html') {
+      price = url.searchParams.get('set') ?? price;
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!DOCTYPE html><html><head><title>Prices</title></head><body><p>Team plan ${price} per month</p><p class="clock">${process.hrtime.bigint()}</p></body></html>`);
+      return;
+    }
 
     if (url.pathname === '/ping') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });

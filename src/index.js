@@ -9,6 +9,8 @@ import {
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
 import { detectChange, pageText, backfillTextHashes } from './change-detection.js';
+import { reportChange } from './change-notifications.js';
+import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
@@ -195,6 +197,10 @@ const routes = [
   ['GET',    /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleGetSchedule],
   ['PATCH',  /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleUpdateSchedule],
   ['DELETE', /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleDeleteSchedule],
+  // Change notifications (phase 0310): the target is a schedule ID, a host or a URL-encoded page address
+  ['GET',    /^\/v1\/change-notifications$/, handleListWatches],
+  ['PUT',    /^\/v1\/change-notifications\/(schedule|site|page)\/(.+)$/, handlePutWatch],
+  ['DELETE', /^\/v1\/change-notifications\/(schedule|site|page)\/(.+)$/, handleDeleteWatch],
   ['POST',   /^\/v1\/crawls$/, handleCreateCrawl],
   ['GET',    /^\/v1\/crawls$/, handleListCrawls],
   ['POST',   /^\/v1\/crawls\/estimate$/, handleEstimateCrawl],
@@ -425,6 +431,12 @@ async function handleCaptureMessage(msg, env, ctx) {
           // The tick reads them two minutes later (readLateLinks)
           log(env, 4, 'crawl', { event: 'crawl.links_error', crawlId, captureId, errorMessage: String(err?.message ?? '').slice(0, 128) });
         }
+      }
+      try {
+        await reportChange(env, captureId);
+      } catch (err) {
+        // With a setting for the page, the next capture is compared with the same version and reports it
+        log(env, 4, 'change', { event: 'change.report_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
       try {
         const captureRecord = await getCapture(env.DB, captureId);
