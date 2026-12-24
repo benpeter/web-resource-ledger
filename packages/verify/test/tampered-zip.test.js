@@ -96,7 +96,7 @@ describe('files the manifest of a capture does not list', () => {
     const result = await verifyWacz(waczBytes, keys.publicKeyBytes);
     assert.strictEqual(result.verified, false);
     assert.strictEqual(result.capture.unlistedFiles, 1);
-    const detail = 'This ZIP holds a file WRL did not sign: archive/extra.warc';
+    const detail = 'This ZIP has a file WRL did not sign: archive/extra.warc';
     assert.deepStrictEqual(integrity(result), { name: 'artifactHashes', status: 'fail', detail });
     assert.ok(printed(formatHuman, result).includes(`File integrity FAIL ${detail}`));
     assert.ok(printed(formatLegal, result).includes(`Detail: ${detail}`));
@@ -106,9 +106,9 @@ describe('files the manifest of a capture does not list', () => {
 
   it('are named together, without control characters and up to five', async () => {
     const some = await verifyWacz(rezip((files) => { files['b\u001b[2J.txt'] = enc.encode('b'); files['a.pdf'] = enc.encode('a'); }), keys.publicKeyBytes);
-    assert.strictEqual(integrity(some).detail, 'This ZIP holds files WRL did not sign: b [2J.txt, a.pdf');
+    assert.strictEqual(integrity(some).detail, 'This ZIP has files WRL did not sign: b [2J.txt, a.pdf');
     const many = await verifyWacz(rezip((files) => { for (let i = 1; i <= 7; i++) files[`${i}.txt`] = enc.encode('x'); }), keys.publicKeyBytes);
-    assert.strictEqual(integrity(many).detail, 'This ZIP holds files WRL did not sign: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 2 more');
+    assert.strictEqual(integrity(many).detail, 'This ZIP has files WRL did not sign: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 2 more');
   });
 
   it('do not hide a file that was changed', async () => {

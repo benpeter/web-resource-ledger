@@ -306,3 +306,4 @@ software development.
 | [0301-cases-report](0301-cases-report/) | A signed and timestamped report of a case: a ZIP with a PDF, the record of the captures and the owner's notes |
 | [0302-cases-share](0302-cases-share/) | A link to a read-only page of a case, on the verify host, that the owner turns on and off |
 | [0303-cases-export-mcp](0303-cases-export-mcp/) | Download of a case: its bundles in ZIP files of up to 500 MB, and four MCP tools for cases |
+| [0304-cases-guide](0304-cases-guide/) | `@w-r-l/verify` 0.8.0 checks case reports and their bundles; the guide and website texts for cases |

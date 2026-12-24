@@ -180,7 +180,7 @@ function findUnlisted(resources, files) {
 function unlistedText(unlisted) {
   const names = unlisted.slice(0, 5).map(path => printable(path)).join(', ');
   const more  = unlisted.length > 5 ? ` and ${unlisted.length - 5} more` : '';
-  return `This ZIP holds ${unlisted.length === 1 ? 'a file' : 'files'} WRL did not sign: ${names}${more}`;
+  return `This ZIP has ${unlisted.length === 1 ? 'a file' : 'files'} WRL did not sign: ${names}${more}`;
 }
 
 /**

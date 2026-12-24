@@ -34,7 +34,7 @@ const EXPLANATIONS = {
     pass: 'All files within the archive match their recorded hashes. No ' +
       'file has been added, removed, or modified since the archive was created.',
     fail: 'One or more files within the archive do not match their recorded ' +
-      'hashes, or the archive holds a file its manifest does not list. The ' +
+      'hashes, or the archive has a file its manifest does not list. The ' +
       'archive contents may have been modified after creation.',
     skip: 'File integrity verification was not applicable for this archive.',
     significance: 'Establishes that the individual captured resources ' +
@@ -193,7 +193,7 @@ const REPORT_EXPLANATIONS = {
     pass: 'All files of the report match their recorded hashes. No file has ' +
       'been added, removed, or changed since WRL signed the report.',
     fail: 'One or more files of the report do not match their recorded hashes, ' +
-      'or the ZIP holds a file the signed manifest does not list.',
+      'or the ZIP has a file the signed manifest does not list.',
     skip: 'File integrity verification was not applicable.',
     significance: 'Establishes that the PDF and the lists are the ones WRL ' +
       'made. It does not check the bundles of the listed captures, which are ' +
@@ -328,8 +328,8 @@ const REPORT_TERMS = {
     'that an account holder put into one case. WRL made it from its records, ' +
     'signed it and had it timestamped by an independent authority. The name ' +
     'of the case and the notes are the words of the account holder. The ' +
-    'report lists the hash of the bundle of each capture. The bundles hold ' +
-    'the captured pages and are separate files.',
+    'report lists the hash of the bundle of each capture. The bundles with ' +
+    'the captured pages are separate files.',
   limitation: 'This tool verifies cryptographic integrity only. It does not ' +
     'verify the accuracy, legality, or completeness of the captured pages or ' +
     'of the notes, or whether the case holds everything it should.',

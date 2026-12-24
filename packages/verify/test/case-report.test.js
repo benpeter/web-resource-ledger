@@ -67,7 +67,7 @@ describe('verifyWacz -- case report', () => {
     const { zipBytes } = await buildTestCaseReport(priv, pub, { extra: { 'extra.pdf': enc.encode('another report') } });
     const result = await verifyWacz(zipBytes, pub);
     assert.strictEqual(result.verified, false);
-    assert.strictEqual(integrity(result).detail, 'This ZIP holds a file WRL did not sign: extra.pdf');
+    assert.strictEqual(integrity(result).detail, 'This ZIP has a file WRL did not sign: extra.pdf');
     assert.strictEqual(result.report.unlistedFiles, 1);
   });
 
@@ -107,7 +107,7 @@ describe('output for a case report', () => {
     const { zipBytes } = await buildTestCaseReport(priv, pub, { extra: { 'extra.pdf': enc.encode('x') } });
     const { status, flat } = runCli(zipBytes);
     assert.strictEqual(status, 1);
-    assert.ok(flat.includes('File integrity FAIL This ZIP holds a file WRL did not sign: extra.pdf'));
+    assert.ok(flat.includes('File integrity FAIL This ZIP has a file WRL did not sign: extra.pdf'));
     assert.ok(flat.includes("This case report can't be verified. Failed: File integrity."));
   });
 
