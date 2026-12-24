@@ -23,6 +23,12 @@ export function hostOf(url) {
   return parsed.port ? `${name}:${parsed.port}` : name;
 }
 
+/** The website some addresses are on, for a heading: 'example.com' or 'example.com and other sites'. */
+export function siteOf(urls) {
+  const hosts = new Set(urls.map(hostOf));
+  return `${hosts.values().next().value}${hosts.size > 1 ? ' and other sites' : ''}`;
+}
+
 const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/;
 
 /**

@@ -148,6 +148,7 @@ const EXCLUDED_OPERATIONS = {
   getCrawl: 'MCP tools follow in a later PR',
   listCrawlPages: 'MCP tools follow in a later PR',
   cancelCrawl: 'MCP tools follow in a later PR',
+  getCrawlManifest: 'binary content (not suitable for MCP text response)',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {

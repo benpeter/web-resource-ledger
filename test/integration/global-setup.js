@@ -154,11 +154,12 @@ export async function setup({ provide }) {
       '/robots.txt': ['text/plain', `User-agent: *\nDisallow: /site/private/\nSitemap: ${site}/sitemap.xml\n`],
       '/site/sitemap.xml': ['application/xml', `<urlset><url><loc>${site}/about</loc></url><url><loc>${site}/from-sitemap</loc></url></urlset>`],
       '/site/': ['text/html', `<a href="about">About</a> <a href="old">Moved</a> <a href="missing">Missing</a> <a href="private/a">Private</a>
-        <a href="logo.png">Logo</a> <a href="https://elsewhere.example/">Elsewhere</a> <p id="menu"></p>
+        <a href="logo.png">Logo</a> <a href="https://elsewhere.example/">Elsewhere</a> <a href="export.csv">CSV</a> <p id="menu"></p>
         <script>document.getElementById('menu').innerHTML = '<a href="from-script?a=1&amp;b=2">Menu</a>';</script>`],
       '/site/about': ['text/html', '<a href="./">Start</a> <a href="about#team">Team</a>'],
       '/site/new/': ['text/html', '<a href="child">Child</a>'],
       '/site/new/child': ['text/html', '<a href="/site/">Start</a>'],
+      '/site/export.csv': ['text/csv', 'name,phone\r\nReception,100\r\n'],
       '/site/from-script': ['text/html', '<a href="about">About</a>'],
       '/site/from-sitemap': ['text/html', '<a href="about">About</a>'],
     };

@@ -5,7 +5,10 @@
 //
 // Tests: test/ui-crawls.test.js
 
+import { PAGE_REASON_TEXT } from '../crawl-reasons.js';
+
 export const CRAWLS_JS = `
+var CRAWLS_REASONS = ${JSON.stringify(PAGE_REASON_TEXT)};
 var CRAWLS_ID_RE = /^crl_[a-f0-9]{32}$/;
 var CRAWLS_POLL_MS = 15000;
 var CRAWLS_ESTIMATE_DELAY_MS = 600;
@@ -15,6 +18,8 @@ var CRAWLS_MAX_PAGES = 10000;
 var CRAWLS_ROWS = 200;        // pages shown at a time
 var CRAWLS_ALL_ROWS = 5000;   // the most one request answers with
 var CRAWLS_LIST = 50;
+// The signed list comes with the end, or up to 10 minutes later when the timestamp service is down
+var CRAWLS_SIGNING_MS = 15 * 60000;
 
 var _crawlsLiveEl = null;
 // Settings for the form, when another view or another crawl opens it
@@ -161,31 +166,19 @@ function crawls_notes(crawl) {
   return notes;
 }
 
+// Whether the signed list of a crawl that has ended is still to come. Runs of a schedule with a list of pages have none.
+function crawls_isSigning(crawl, now) {
+  return Boolean(crawl.finishedAt) && !crawl.verifyUrl && !(crawl.scheduleId && crawl.scope === 'list') && now - Date.parse(crawl.finishedAt) < CRAWLS_SIGNING_MS;
+}
+
 function crawls_path(url) {
   var u = new URL(url);
   return u.pathname + u.search;
 }
 
 function crawls_reasonText(page) {
-  switch (page.reason) {
-    case 'robots': return 'robots.txt does not allow it';
-    case 'file_type': return 'An image, video, archive or other file';
-    case 'query_limit': return 'More than 50 variants of this address';
-    case 'trap': return 'The address looks endless';
-    case 'action_link': return 'A sign-in, comment or shopping cart link';
-    case 'duplicate': return 'Same page as ' + (page.duplicateOf ? crawls_path(page.duplicateOf) : 'another one');
-    case 'not_public': return 'The address is not on the public web';
-    case 'unsafe': return 'Listed as unsafe by Google Web Risk';
-    case 'host_limit': return 'A crawl covers up to 1,000 hosts';
-    case 'page_limit': return 'The page limit was reached';
-    case 'quota': return 'No captures left this month';
-    case 'account': return 'The account could not capture';
-    case 'site_refused': return 'The site refused WRL';
-    case 'cancelled': return 'The crawl was cancelled';
-    case 'time_limit': return 'The crawl ran out of time';
-    case 'no_result': return 'No result after 90 minutes';
-    default: return 'The capture could not be started';
-  }
+  if (page.reason === 'duplicate' && page.duplicateOf) return 'Same page as ' + crawls_path(page.duplicateOf);
+  return CRAWLS_REASONS[page.reason] || CRAWLS_REASONS.not_started;
 }
 
 function crawls_pageText(page) {
@@ -700,6 +693,10 @@ function crawls_buildPage(box, first) {
       crawls_openForm({ urls: pages.map(function(p) { return p.url; }), scope: 'list', name: crawl.name, qualifiedTimestamp: crawl.qualifiedTimestamp });
     });
   });
+  var signedList = cases_link('/v1/verify/' + first.id, 'Signed list', 'btn btn--ghost');
+  signedList.target = '_blank';
+  signedList.rel = 'noopener';
+  actions.appendChild(signedList);
   var csv = action('Download pages (CSV)', 'btn--ghost', function(button) {
     withPages(button, '', function(pages) {
       sites_saveCsv('wrl-crawl-' + hosts[0], crawls_csv(pages));
@@ -877,7 +874,8 @@ function crawls_buildPage(box, first) {
     });
     aboutEl.textContent = crawls_aboutText(record);
     notesEl.textContent = '';
-    crawls_notes(record).forEach(function(note) { notesEl.appendChild(cases_el('p', 'sites-hint', note)); });
+    crawls_notes(record).concat(crawls_isSigning(record, Date.now()) ? ['WRL is making the signed list of this crawl.'] : [])
+      .forEach(function(note) { notesEl.appendChild(cases_el('p', 'sites-hint', note)); });
 
     cancel.hidden = !active || !canCapture;
     if (!active) closeQuestion();
@@ -886,6 +884,7 @@ function crawls_buildPage(box, first) {
     others.hidden = rest === 0;
     others.textContent = rest === 1 ? 'Capture the other page' : 'Capture the other ' + schedules_number(rest) + ' pages';
     csv.hidden = again.hidden = !record.finishedAt;
+    signedList.hidden = !record.verifyUrl;
     var numbers = { failed: c.failed, left_out: c.leftOut };
     buttons.forEach(function(b) {
       b.el.textContent = b.label + (numbers[b.state] ? ' (' + schedules_number(numbers[b.state]) + ')' : '');
@@ -915,7 +914,7 @@ function crawls_buildPage(box, first) {
   var timer = null;
   function poll() {
     clearTimeout(timer);
-    if (crawl.finishedAt) return;
+    if (crawl.finishedAt && !crawls_isSigning(crawl, Date.now())) return;
     timer = setTimeout(function() {
       if (box.isConnected) refresh().then(poll);
     }, CRAWLS_POLL_MS);

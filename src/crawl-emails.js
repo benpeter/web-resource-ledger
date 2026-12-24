@@ -16,18 +16,18 @@ import { log } from './log.js';
 const SHORT_CRAWL_MS = 5 * 60 * 1000;
 
 /**
- * The email about a crawl that has ended. finishCrawls() ends a crawl once, so
- * it goes out once.
+ * The email about a crawl that has ended. signCrawlList() calls it once, when the
+ * signed list is there.
  *
  * @param {object} env
  * @param {ExecutionContext} ctx
- * @param {{ id: string, tenant_id: string, schedule_id: string|null, status: string, created_at: string }} row
- * @param {Date} now  When it ended
+ * @param {{ id: string, tenant_id: string, schedule_id: string|null, status: string, created_at: string, finished_at: string }} row
  */
-export async function sendFinishedEmail(env, ctx, row, now) {
-  const wasShort = now.getTime() - Date.parse(row.created_at) <= SHORT_CRAWL_MS;
+export async function sendFinishedEmail(env, ctx, row) {
+  const ended = new Date(row.finished_at);
+  const wasShort = ended.getTime() - Date.parse(row.created_at) <= SHORT_CRAWL_MS;
   if (row.schedule_id || row.status === 'cancelled' || (row.status === 'complete' && wasShort)) return;
-  await send(env, ctx, { id: row.id, tenantId: row.tenant_id }, now);
+  await send(env, ctx, { id: row.id, tenantId: row.tenant_id }, ended);
 }
 
 /**

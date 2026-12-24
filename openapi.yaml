@@ -2590,10 +2590,10 @@ components:
           description: >
             Event types this webhook subscribes to. At least one required.
             Valid values: capture.complete, capture.failed, capture.quarantined,
-            capture.changed, site.check_complete.
+            capture.changed, crawl.complete, site.check_complete.
           items:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete]
+            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, crawl.complete, site.check_complete]
           minItems: 1
           examples:
             - [capture.complete, capture.failed]
@@ -2718,7 +2718,7 @@ components:
           minItems: 1
           items:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete]
+            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, crawl.complete, site.check_complete]
         name:
           type: string
           pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
@@ -2843,7 +2843,7 @@ components:
             - evt_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         type:
           type: string
-          enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete, ping]
+          enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, crawl.complete, site.check_complete, ping]
           description: >
             Event type. "capture.complete" fires when a capture finishes
             successfully. "capture.failed" fires when a capture fails,
@@ -2854,6 +2854,8 @@ components:
             version of the page before it, or when the page answers with an error
             now or is back. Change notifications (/v1/change-notifications) can
             narrow it down.
+            "crawl.complete" fires once when a crawl ends in any way, after its
+            signed list is stored; runs of schedules with a list of pages don't send it.
             "site.check_complete" fires after each site check (see
             /v1/sites/{host}/check). "ping" is sent by POST
             /v1/webhooks/{id}/ping for testing.
@@ -2874,7 +2876,11 @@ components:
             failedAt, error, and retryable. capture.quarantined includes
             captureId, status, url, verificationUrl, quarantineReason, and
             quarantinedAt. capture.changed includes the fields of
-            CaptureChangedData. site.check_complete includes host, sitemapUrl,
+            CaptureChangedData. crawl.complete includes
+            crawlId, scheduleId, status, endReason, startUrls (at most 100), counts
+            (found, captured, failed, leftOut), crawlUrl, manifestUrl and
+            verificationUrl (both null when WRL could not make the signed list).
+            site.check_complete includes host, sitemapUrl,
             checkedAt, pagesRead, newPages, changedPages, captured,
             leftOutCount, error (null unless the sitemap could not be read) and
             siteUrl. ping includes a webhookId field.
@@ -2934,6 +2940,19 @@ components:
             verificationUrl: https://api.webresourceledger.com/v1/verify/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
             scheduleId: sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4
             crawlId: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        - id: evt_f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1
+          type: crawl.complete
+          createdAt: '2026-12-28T09:26:45.000Z'
+          data:
+            crawlId: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+            scheduleId: null
+            status: complete
+            endReason: all_pages_done
+            startUrls: ['https://old.example.edu/']
+            counts: {found: 151, captured: 104, failed: 2, leftOut: 45}
+            crawlUrl: https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+            manifestUrl: https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/manifest
+            verificationUrl: https://api.webresourceledger.com/v1/verify/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         - id: evt_d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9
           type: site.check_complete
           createdAt: '2026-11-29T06:01:12.000Z'
@@ -3931,7 +3950,7 @@ components:
       description: >
         A crawl of a website, of a list of pages, or a run of a schedule. The list
         of its pages is at `GET /v1/crawls/{crawlId}/pages`.
-      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, dashboardUrl]
+      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, dashboardUrl, manifestUrl, verifyUrl]
       properties:
         id:
           type: string
@@ -4039,6 +4058,17 @@ components:
           type: string
           format: uri
           description: The page of the crawl in the dashboard. It needs a sign-in to the same account.
+        manifestUrl:
+          type: ['string', 'null']
+          format: uri
+          description: >
+            The signed list of the crawl as a ZIP file (`GET /v1/crawls/{crawlId}/manifest`).
+            Null until WRL has signed it, usually within a minute after the end, and always
+            null for the runs of a schedule with a list of pages.
+        verifyUrl:
+          type: ['string', 'null']
+          format: uri
+          description: The page that checks the signed list. Anyone with the link can open it. Null when `manifestUrl` is.
       example:
         id: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         name: old.example.edu before shutdown
@@ -4069,6 +4099,8 @@ components:
         finishedAt: null
         estimatedEndAt: '2026-12-28T09:35:10.000Z'
         dashboardUrl: https://api.webresourceledger.com/ui#/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        manifestUrl: null
+        verifyUrl: null
 
     CrawlCreate:
       type: object
@@ -4498,6 +4530,119 @@ components:
           description: >
             Settings and metadata about how the capture was performed. Present when
             capture settings were recorded.
+
+    CrawlVerification:
+      type: object
+      description: >
+        Result of the check of a crawl's signed list. A 200 status does NOT mean the
+        list is verified; check the `verified` field.
+      required: [verified, crawl, signing, checks]
+      properties:
+        verified:
+          type: boolean
+          description: True when no check fails.
+        crawl:
+          type: object
+          description: The crawl, without its name, which only your account can read.
+          required: [id, startUrls, scope, status, endReason, counts, startedAt, finishedAt, manifestUrl]
+          properties:
+            id:
+              type: string
+              pattern: '^crl_[a-f0-9]{32}$'
+              description: Crawl identifier.
+            startUrls:
+              type: ['array', 'null']
+              items: {type: string, format: uri}
+              description: The addresses the crawl started at. Null for a list of pages.
+            scope:
+              type: string
+              enum: [host, subdomains, list]
+              description: What the crawl covered, as in the crawl itself.
+            status:
+              type: string
+              enum: [complete, cancelled, stopped]
+              description: How the crawl ended.
+            endReason:
+              type: string
+              description: Why it ended, as in the crawl itself.
+            counts:
+              type: object
+              description: Pages the crawl found, captured, could not capture and left out.
+              required: [found, captured, failed, leftOut]
+              properties:
+                found: {type: integer, description: All pages in the list.}
+                captured: {type: integer, description: Pages with a capture.}
+                failed: {type: integer, description: Pages whose capture failed.}
+                leftOut: {type: integer, description: Pages WRL did not try to capture.}
+            startedAt:
+              type: string
+              format: date-time
+              description: ISO 8601 timestamp of the start of the crawl.
+            finishedAt:
+              type: string
+              format: date-time
+              description: ISO 8601 timestamp when the last page was done.
+            manifestUrl:
+              type: string
+              format: uri
+              description: The signed list as a ZIP file.
+        signing:
+          description: What the ZIP says about its signature and timestamps. Null when it is missing or broken.
+          oneOf:
+            - $ref: '#/components/schemas/VerificationSigning'
+            - type: "null"
+        checks:
+          type: array
+          description: >
+            In this order: artifactHashes, bundleHash, signature, timestamp,
+            qualifiedTimestamp when there is one, and captures. When one of the others
+            fails, captures is missing.
+          items:
+            type: object
+            required: [name, status]
+            properties:
+              name:
+                type: string
+                enum: [artifactHashes, bundleHash, signature, timestamp, qualifiedTimestamp, captures]
+                description: >
+                  The first ones are the same as for a capture. `captures` compares the
+                  hash of each capture in the list with the capture WRL has now.
+              status:
+                type: string
+                enum: [pass, partial, skip, fail]
+                description: >
+                  `partial` means that some captures are no longer available, because
+                  WRL withheld or deleted them, and the others match. `skip` means there is nothing to check, for example
+                  no timestamp. Neither makes `verified` false.
+              detail:
+                type: string
+                description: What the check found, in words.
+      example:
+        verified: true
+        crawl:
+          id: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+          startUrls: ['https://old.example.edu/']
+          scope: host
+          status: complete
+          endReason: all_pages_done
+          counts: {found: 151, captured: 104, failed: 2, leftOut: 45}
+          startedAt: '2026-12-28T09:14:02.000Z'
+          finishedAt: '2026-12-28T09:26:00.000Z'
+          manifestUrl: https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/manifest
+        signing:
+          bundleHash: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+          signature: 'base64encodedSignatureHere=='
+          publicKey: 'base64encodedPublicKeyHere='
+          signedAt: '2026-12-28T09:26:00.000Z'
+          timestamp:
+            genTime: '2026-12-28T09:26:44.000Z'
+            tsa: 'http://timestamp.digicert.com'
+        checks:
+          - {name: artifactHashes, status: pass}
+          - {name: bundleHash, status: pass}
+          - {name: signature, status: pass}
+          - {name: timestamp, status: pass}
+          - {name: captures, status: partial, detail: 103 of 104 captures have the hash given in the list. 1 is no longer available.}
 
     NotificationPreferences:
       type: object
@@ -7098,7 +7243,7 @@ paths:
   /v1/verify/{captureId}:
     get:
       operationId: verifyCapture
-      summary: Verify a capture's WACZ bundle
+      summary: Verify a capture or the signed list of a crawl
       description: >
         Performs cryptographic verification of the WACZ bundle for a completed capture
         and returns the result. No authentication required.
@@ -7124,6 +7269,11 @@ paths:
         and verify like full captures; `capture.renderQuality` is `partial` for
         them. Captures without a WACZ bundle return 404 from this endpoint; that
         includes partial captures made before November 2026, which were not signed.
+
+        With the ID of a crawl (`crl_...`) it checks the signed list of the crawl and
+        compares the hash of each capture in it with the capture WRL has now. The JSON
+        is a `CrawlVerification`, and the page needs no JavaScript. This check runs at
+        most every 5 minutes, so a capture that WRL withholds can still count until then.
       tags: [verification]
       security: []
       parameters:
@@ -7131,8 +7281,10 @@ paths:
           in: path
           required: true
           schema:
-            $ref: '#/components/schemas/CaptureId'
-          description: Capture ID to verify.
+            type: string
+            pattern: '^(cap|crl)_[a-f0-9]{32}$'
+          description: ID of the capture, or of the crawl whose signed list to verify.
+          example: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
       responses:
         '200':
           description: >
@@ -7153,8 +7305,9 @@ paths:
               $ref: '#/components/headers/TermsLink'
             Cache-Control:
               description: >
-                "public, max-age=86400, stale-while-revalidate=604800" for verified captures;
-                "no-store" for non-verified captures.
+                "public, max-age=86400, stale-while-revalidate=604800" for verified captures,
+                "public, max-age=300" for the verified list of a crawl, and "no-store" when
+                the check failed.
               schema:
                 type: string
             Access-Control-Allow-Origin:
@@ -7174,7 +7327,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/VerificationResult'
+                oneOf:
+                  - $ref: '#/components/schemas/VerificationResult'
+                  - $ref: '#/components/schemas/CrawlVerification'
               examples:
                 verified:
                   summary: All four checks passed (v0.2.0 bundle with timestamp)
@@ -7199,6 +7354,34 @@ paths:
                       - {name: bundleHash, status: pass}
                       - {name: signature, status: pass}
                       - {name: timestamp, status: pass}
+                crawl:
+                  summary: Signed list of a crawl, with one capture no longer available
+                  value:
+                    verified: true
+                    crawl:
+                      id: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                      startUrls: ['https://old.example.edu/']
+                      scope: host
+                      status: complete
+                      endReason: all_pages_done
+                      counts: {found: 151, captured: 104, failed: 2, leftOut: 45}
+                      startedAt: '2026-12-28T09:14:02.000Z'
+                      finishedAt: '2026-12-28T09:26:00.000Z'
+                      manifestUrl: https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/manifest
+                    signing:
+                      bundleHash: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+                      signature: 'base64encodedSignatureHere=='
+                      publicKey: 'base64encodedPublicKeyHere='
+                      signedAt: '2026-12-28T09:26:00.000Z'
+                      timestamp:
+                        genTime: '2026-12-28T09:26:44.000Z'
+                        tsa: 'http://timestamp.digicert.com'
+                    checks:
+                      - {name: artifactHashes, status: pass}
+                      - {name: bundleHash, status: pass}
+                      - {name: signature, status: pass}
+                      - {name: timestamp, status: pass}
+                      - {name: captures, status: partial, detail: 103 of 104 captures have the hash given in the list. 1 is no longer available.}
                 verifiedLegacy:
                   summary: All three checks passed (v0.1.0 legacy bundle, no timestamp)
                   value:
@@ -7262,6 +7445,38 @@ paths:
                   no-script fallback links to the JSON endpoint.
         '404':
           $ref: '#/components/responses/Problem404'
+        '409':
+          description: The crawl has no signed list yet.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Retry-After:
+              description: 60 when the crawl has ended and WRL is making the list.
+              schema:
+                type: string
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                running:
+                  summary: The crawl is not done
+                  value: {type: about:blank, status: 409, title: Conflict, detail: The signed list is made when the crawl ends. This crawl is still running.}
+                signing:
+                  summary: The crawl has ended a moment ago
+                  value: {type: about:blank, status: 409, title: Conflict, detail: The signed list of this crawl is being made. Try again in a minute.}
         '422':
           description: Unprocessable Content — WACZ bundle exceeds maximum verifiable size.
           headers:
@@ -10539,6 +10754,136 @@ paths:
                     status: 404
                     title: Not Found
                     detail: "Crawl not found"
+        '429':
+          $ref: '#/components/responses/Problem429'
+
+  /v1/crawls/{crawlId}/manifest:
+    parameters:
+      - name: crawlId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+        description: Crawl identifier.
+    get:
+      operationId: getCrawlManifest
+      summary: Download the signed list of a crawl
+      description: >
+        A ZIP file that ties the captures of a crawl together. `crawl.json` has the
+        settings of the crawl, what robots.txt and the sitemap of each host answered,
+        each capture with its `bundleHash`, and the pages that failed or were left out,
+        with the reason. `datapackage-digest.json` has WRL's signature and timestamp.
+        Check the file with `npx @w-r-l/verify`, or open `/v1/verify/{crawlId}`.
+
+        WRL makes the list when the crawl ends, also when it was cancelled or stopped.
+        Runs of a schedule with a list of pages have none. The list has the pages WRL
+        found, and the website may have more. It doesn't have the name of the crawl.
+
+        No authentication required, as for the bundle of a capture. Anyone with the ID
+        can read it.
+      tags: [crawls]
+      security: []
+      responses:
+        '200':
+          description: The signed list.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Content-Disposition:
+              description: Always "attachment", with a file name like `wrl-crawl-old-example-edu-20261228T092600Z.zip`.
+              schema:
+                type: string
+            Cache-Control:
+              description: The list never changes.
+              schema:
+                type: string
+                enum: ['public, max-age=31536000, immutable']
+            Access-Control-Allow-Origin:
+              description: Allows cross-origin access to the list.
+              schema:
+                type: string
+                enum: ['*']
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+                description: crawl.json, README.txt, datapackage.json and datapackage-digest.json.
+        '404':
+          description: There is no crawl with this ID, or it has no signed list.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  summary: No crawl with this ID
+                  value: {type: about:blank, status: 404, title: Not Found, detail: Crawl not found}
+                noList:
+                  summary: A run of a schedule with a list of pages, or WRL could not make the list
+                  value: {type: about:blank, status: 404, title: Not Found, detail: This crawl has no signed list}
+        '409':
+          description: The crawl has no signed list yet.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Retry-After:
+              description: 60 when the crawl has ended and WRL is making the list.
+              schema:
+                type: string
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                running:
+                  summary: The crawl is not done
+                  value: {type: about:blank, status: 409, title: Conflict, detail: The signed list is made when the crawl ends. This crawl is still running.}
+                signing:
+                  summary: The crawl has ended a moment ago
+                  value: {type: about:blank, status: 409, title: Conflict, detail: The signed list of this crawl is being made. Try again in a minute.}
         '429':
           $ref: '#/components/responses/Problem429'
 
@@ -13941,7 +14286,7 @@ webhooks:
           description: The event type, the same as `type` in the body.
           schema:
             type: string
-            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, site.check_complete, ping]
+            enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, crawl.complete, site.check_complete, ping]
         - name: X-WRL-Delivery
           in: header
           required: true

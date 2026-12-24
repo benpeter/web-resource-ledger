@@ -595,7 +595,7 @@ describe('the cost of a tick', () => {
     for (const [sql, args] of seen) {
       if (!/\bcrawls\b|\bcrawl_pages\b/.test(sql)) continue;
       const plan = (await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).bind(...args).all()).results.map((r) => r.detail);
-      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|schedules|[cpr])\b/.test(step) && !step.includes('idx_crawls_active')));
+      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|schedules|[cpr])\b/.test(step) && !/idx_crawls_active|idx_crawls_list/.test(step)));
     }
     expect(seen.size).toBeGreaterThan(15);
     expect(scans).toEqual([]);

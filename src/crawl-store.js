@@ -23,10 +23,6 @@ export const PAGES_BY_STATE = 'crawl_pages INDEXED BY idx_crawl_pages_state';
 export const UNCHECKED = 'unchecked';
 
 export const PAGE_STATES = ['queued', 'capturing', 'captured', 'failed', 'left_out'];
-export const PAGE_REASONS = [
-  'robots', 'file_type', 'query_limit', 'trap', 'action_link', 'duplicate', 'not_public', 'unsafe', 'host_limit',
-  'page_limit', 'quota', 'account', 'site_refused', 'cancelled', 'time_limit', 'no_result', 'not_started',
-];
 export const CRAWL_STATUSES = ['running', 'waiting', 'complete', 'cancelled', 'stopped'];
 
 /** How long a crawl can take, not counting the time it waits. */
@@ -197,6 +193,11 @@ export function getCrawlRow(db, tenantId, id) {
   return db.prepare(`SELECT *, ${SHOWN_STATUS} AS shown_status FROM crawls WHERE id = ? AND tenant_id = ?`).bind(id, tenantId).first();
 }
 
+/** A crawl of any account, for the pages that everybody with the link can read. */
+export function getPublicCrawlRow(db, id) {
+  return db.prepare('SELECT * FROM crawls WHERE id = ?').bind(id).first();
+}
+
 /**
  * The crawls of an account, newest first. Runs of schedules that capture a list
  * only when the schedule is given: one that runs each minute would fill the list.
@@ -291,20 +292,40 @@ export async function describeCrawls(env, tenantId, rows, now) {
       leftOutReasons: reasons,
       linksOutsideScope: row.outside_links,
       notListed: row.not_listed,
-      hosts: Object.entries(hosts).filter(([, host]) => host.robots).map(([name, host]) => ({
-        host: name,
-        robots: { status: host.robots.status ?? null, startAllowed: host.robots.startAllowed ?? null, crawlDelay: host.robots.crawlDelay ?? null },
-        sitemapUrls: host.sitemapUrls ?? null,
-        sitemapError: host.sitemapError ?? null,
-        refused: host.refused ? { httpStatus: host.refused.httpStatus ?? null } : null,
-        startsPerMinute: Math.round(pace(name) * 100) / 100,
-      })),
+      hosts: crawledHosts(row).map((host) => ({ ...host, startsPerMinute: Math.round(pace(host.host) * 100) / 100 })),
       createdAt: row.created_at,
       finishedAt: row.finished_at ?? null,
       estimatedEndAt: row.shown_status === 'running' ? estimateEnd(row, counts, of(waiting, row), hosts, pace, account.perMinute, now) : null,
       dashboardUrl: `${apiOrigin(env)}/ui#/crawls/${row.id}`,
+      ...listLinks(env, row.id, row.manifest_state === 'done'),
     };
   });
+}
+
+/** Where the signed list of a crawl is, and the page that checks it. */
+export function listLinks(env, crawlId, signed) {
+  return {
+    manifestUrl: signed ? `${apiOrigin(env)}/v1/crawls/${crawlId}/manifest` : null,
+    verifyUrl: signed ? `${apiOrigin(env)}/v1/verify/${crawlId}` : null,
+  };
+}
+
+/** What a crawl found out about its hosts: robots.txt, sitemap and whether the site refused WRL. */
+export function crawledHosts(row) {
+  return Object.entries(JSON.parse(row.hosts ?? '{}')).filter(([, host]) => host.robots).map(([name, host]) => ({
+    host: name,
+    robots: { status: host.robots.status ?? null, startAllowed: host.robots.startAllowed ?? null, crawlDelay: host.robots.crawlDelay ?? null },
+    sitemapUrls: host.sitemapUrls ?? null,
+    sitemapError: host.sitemapError ?? null,
+    refused: host.refused ? { httpStatus: host.refused.httpStatus ?? null } : null,
+  }));
+}
+
+/** The addresses a crawl started at. Of a list, whose pages all count as such, the first 100. */
+export async function startUrlsOf(db, row) {
+  if (row.start_urls) return JSON.parse(row.start_urls);
+  const { results } = await db.prepare('SELECT url FROM crawl_pages WHERE crawl_id = ? AND n <= ? ORDER BY n').bind(row.id, START_URLS_SHOWN).all();
+  return results.map((page) => page.url);
 }
 
 function countPages(rows) {
@@ -338,18 +359,9 @@ function estimateEnd(row, counts, waiting, hosts, pace, perMinute, now) {
  * @param {{ state?: string|null, reason?: string|null, after: number, limit: number }} filter
  * @returns {Promise<object[]>}
  */
-export async function listCrawlPages(env, crawlId, { state = null, reason = null, after, limit }) {
-  const { results } = await env.DB.prepare(
-    `SELECT p.n, p.url, p.state, NULLIF(p.reason, '${UNCHECKED}') AS reason, p.depth, p.found_by, f.url AS found_on, p.capture_id,
-            p.http_status, p.final_url, c.status AS capture_status, c.error, c.url AS capture_url, c.completed_at,
-            json_extract(c.wacz, '$.bundleHash') AS bundle_hash
-     FROM crawl_pages p
-     LEFT JOIN crawl_pages f ON f.crawl_id = p.crawl_id AND f.n = p.found_on
-     LEFT JOIN captures c ON c.id = p.capture_id
-     WHERE p.crawl_id = ?1 AND p.n > ?2 AND (?3 IS NULL OR p.state = ?3) AND (?4 IS NULL OR p.reason = ?4)
-     ORDER BY p.n LIMIT ?5`,
-  ).bind(crawlId, after, state, reason, limit).all();
-  return results.map((row) => ({
+export async function listCrawlPages(env, crawlId, filter) {
+  const rows = await readCrawlPages(env.DB, crawlId, filter);
+  return rows.map((row) => ({
     n: row.n,
     url: row.url,
     state: row.state,
@@ -366,4 +378,19 @@ export async function listCrawlPages(env, crawlId, { state = null, reason = null
     bundleHash: row.bundle_hash,
     verifyUrl: row.capture_status === 'complete' ? `${apiOrigin(env)}/v1/verify/${row.capture_id}` : null,
   }));
+}
+
+/** The rows behind listCrawlPages() and the signed list, each with its capture. */
+export async function readCrawlPages(db, crawlId, { state = null, reason = null, after, limit }) {
+  const { results } = await db.prepare(
+    `SELECT p.n, p.url, p.state, NULLIF(p.reason, '${UNCHECKED}') AS reason, p.depth, p.found_by, f.url AS found_on, p.capture_id,
+            p.http_status, p.final_url, c.status AS capture_status, c.error, c.url AS capture_url, c.completed_at,
+            json_extract(c.wacz, '$.bundleHash') AS bundle_hash, json_extract(c.wacz, '$.key') AS wacz_key
+     FROM crawl_pages p
+     LEFT JOIN crawl_pages f ON f.crawl_id = p.crawl_id AND f.n = p.found_on
+     LEFT JOIN captures c ON c.id = p.capture_id
+     WHERE p.crawl_id = ?1 AND p.n > ?2 AND (?3 IS NULL OR p.state = ?3) AND (?4 IS NULL OR p.reason = ?4)
+     ORDER BY p.n LIMIT ?5`,
+  ).bind(crawlId, after, state, reason, limit).all();
+  return results;
 }

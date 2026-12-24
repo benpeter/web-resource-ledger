@@ -29,6 +29,7 @@
  */ // tva
 
 import { getCapture, getActiveWebhooksForEvent, getWebhook } from './db.js';
+import { apiOrigin } from './crawl-store.js';
 import { log } from './log.js';
 import { signWebhookPayload, SIGNATURE_HEADER, TIMESTAMP_HEADER } from './webhook-signing.js';
 import { validateWebhookUrl } from './webhooks.js';
@@ -453,6 +454,47 @@ export async function handleWebhookDlqMessage(msg, env, ctx) {
   msg.ack();
 }
 
+
+// ---------------------------------------------------------------------------
+// Crawls (phase 0294)
+// ---------------------------------------------------------------------------
+
+/**
+ * Enqueue crawl.complete for each active webhook of the account that takes it.
+ * Never throws: the tick that ends a crawl must go on.
+ *
+ * @param {object} env
+ * @param {object} row  The crawl, which has ended
+ * @param {{ startUrls: string[], manifestUrl: string|null, verifyUrl: string|null }} more
+ */
+export async function dispatchCrawlWebhooks(env, row, { startUrls, manifestUrl, verifyUrl }) {
+  const eventType = 'crawl.complete';
+  let webhooks;
+  try {
+    webhooks = await getActiveWebhooksForEvent(env.DB, row.tenant_id, eventType);
+  } catch (err) {
+    log(env, 4, 'webhook', { event: 'webhook.dispatch_error', tenantId: row.tenant_id, webhookEvent: eventType, phase: 'query_webhooks', errorCategory: classifyDeliveryError(err, null) });
+    return;
+  }
+  if (webhooks.length === 0) return;
+  const { found, captured, failed, leftOut } = JSON.parse(row.counts);
+  await enqueueWebhooks(env, row.tenant_id, webhooks, eventType, JSON.stringify({
+    id: 'evt_' + crypto.randomUUID().replace(/-/g, ''),
+    type: eventType,
+    createdAt: new Date().toISOString(),
+    data: {
+      crawlId: row.id,
+      scheduleId: row.schedule_id,
+      status: row.status,
+      endReason: row.end_reason,
+      startUrls,
+      counts: { found, captured, failed, leftOut },
+      crawlUrl: `${apiOrigin(env)}/v1/crawls/${row.id}`,
+      manifestUrl,
+      verificationUrl: verifyUrl,
+    },
+  }));
+}
 
 // ---------------------------------------------------------------------------
 // Site events (sites PR 10)

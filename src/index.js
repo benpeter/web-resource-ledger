@@ -38,6 +38,7 @@ import { advanceCrawls } from './crawls.js';
 import { sendChangeEmails } from './change-emails.js';
 import { readLinks } from './crawl-discovery.js';
 import { handleCreateCrawl, handleEstimateCrawl, handleListCrawls, handleGetCrawl, handleListCrawlPages, handleCancelCrawl } from './crawl-routes.js';
+import { crawlListResponse, crawlVerifyResponse } from './crawl-public.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
@@ -122,6 +123,7 @@ const routes = [
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
+  ['GET',    /^\/v1\/verify\/(crl_[a-f0-9]{32})$/, handleVerifyCrawl],
   ['GET',    /^\/\.well-known\/signing-key$/, handleGetSigningKey],
   ['GET',    /^\/\.well-known\/signing-keys$/, handleGetSigningKeys],
   ['GET',    /^\/\.well-known\/security\.txt$/, handleSecurityTxt],
@@ -207,6 +209,7 @@ const routes = [
   ['POST',   /^\/v1\/crawls\/estimate$/, handleEstimateCrawl],
   ['GET',    /^\/v1\/crawls\/(crl_[a-f0-9]{32})$/, handleGetCrawl],
   ['GET',    /^\/v1\/crawls\/(crl_[a-f0-9]{32})\/pages$/, handleListCrawlPages],
+  ['GET',    /^\/v1\/crawls\/(crl_[a-f0-9]{32})\/manifest$/, handleGetCrawlManifest],
   ['POST',   /^\/v1\/crawls\/(crl_[a-f0-9]{32})\/cancel$/, handleCancelCrawl],
   // OAuth / session routes
   ['GET',    /^\/auth\/login$/, handleAuthLogin],
@@ -252,7 +255,8 @@ const HEAD_PATHS = [
   /^\/favicon\.ico$/,
   /^\/ui$/,
   /^\/tools\/link-rot-checker$/,
-  /^\/v1\/verify\/cap_[a-f0-9]{32}$/,
+  /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
+  /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
   /^\/v1\/shared-cases\/[^/]+$/,
   /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
@@ -275,6 +279,7 @@ function getRateLimitGroup(method, pathname) {
   if (pathname === '/v1/schedules/estimate') return 'estimate';
   if (pathname.startsWith('/v1/schedules')) return 'capture';
   if (pathname === '/v1/records' || pathname.startsWith('/v1/records/')) return 'capture';
+  if (/^\/v1\/crawls\/[^/]+\/manifest$/.test(pathname)) return 'verify';
   if (pathname.startsWith('/v1/crawls')) return 'capture';
   if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/v1/shared-cases/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
   // Account and billing routes share AUTH_RATE_LIMITER with sign-in
@@ -664,7 +669,8 @@ export default {
     // serve verification-related paths -- all other paths return 404.
     if (url.hostname.startsWith('verify')) {
       const VERIFY_ALLOWLIST = [
-        /^\/v1\/verify\/cap_[a-f0-9]{32}$/,
+        /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
+        /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
         /^\/v1\/shared-cases\/[^/]+$/,
         // The verification page loads the keyless capture record from its own origin.
         /^\/v1\/captures\/cap_[a-f0-9]{32}$/,
@@ -2607,6 +2613,15 @@ async function handleDiffCaptures(request, env, ctx, match) {
   }) ?? Promise.resolve());
 
   return jsonResponse(responseBody, 200, { 'Cache-Control': 'no-store' });
+}
+
+/** GET /v1/crawls/{crawlId}/manifest: public, like the bundle of a capture. */
+async function handleGetCrawlManifest(request, env, ctx, match) {
+  return await limitPublicCaptureRequest(request, env, ctx, null, 'crawl_manifest') ?? crawlListResponse(env, match[1]);
+}
+
+async function handleVerifyCrawl(request, env, ctx, match) {
+  return await limitPublicCaptureRequest(request, env, ctx, null, 'verify_crawl') ?? crawlVerifyResponse(request, env, ctx, match[1]);
 }
 
 // Public endpoint -- no authentication. Rate-limited per IP.

@@ -3027,17 +3027,20 @@ export async function getTenantDeletion(db, tenantId) {
 }
 
 /**
- * R2 keys of a tenant's capture artifacts and WACZ bundles, from the capture rows.
+ * R2 keys of a tenant's capture artifacts and WACZ bundles, from the capture rows,
+ * and of the signed lists of its crawls.
  *
  * @param {D1Database} db
  * @param {string} tenantId
  * @returns {Promise<{ captureCount: number, keys: string[] }>}
  */
 export async function listTenantObjectKeys(db, tenantId) {
-  const { results } = await db.prepare(
-    'SELECT artifacts, wacz FROM captures WHERE tenant_id = ?',
-  ).bind(tenantId).all();
-  const keys = [];
+  const [{ results }, lists] = await db.batch([
+    db.prepare('SELECT artifacts, wacz FROM captures WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('SELECT id, manifest_hash FROM crawls WHERE tenant_id = ? AND manifest_hash IS NOT NULL').bind(tenantId),
+  ]);
+  // As listKey() in src/crawl-manifest.js
+  const keys = lists.results.map((crawl) => `crawls/${crawl.id}/${crawl.manifest_hash}.zip`);
   for (const row of results) {
     const artifacts = row.artifacts ? JSON.parse(row.artifacts) : {};
     for (const key of Object.values(artifacts)) {

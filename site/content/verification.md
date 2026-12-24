@@ -70,6 +70,10 @@ The bundles of the captures are separate files. Add `--captures` and a folder th
 
 [Check a report](/cases/#check-a-report) shows the output, and [What a report shows](/cases/#what-a-report-shows) says what a report does not prove. This needs `@w-r-l/verify` 0.8.0 or later.
 
+### The list of a crawl
+
+A [crawl](/crawls/) ends with a signed list of its captures, a ZIP that the CLI checks like a capture. [The signed list](/crawls/#the-signed-list) says what is in it and how to get it.
+
 ### Legal report
 
 Add `--legal` to produce a structured plain-text report formatted for use in legal proceedings or formal documentation:

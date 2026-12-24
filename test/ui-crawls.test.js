@@ -24,7 +24,7 @@ import * as tos from '../src/ui/ui-tos.js';
 import * as welcome from '../src/ui/ui-welcome.js';
 import { CRAWLS_JS } from '../src/ui/ui-crawls.js';
 import { htmlDashboard } from '../src/ui/ui-shell.js';
-import { PAGE_REASONS } from '../src/crawl-store.js';
+import { PAGE_REASONS } from '../src/crawl-reasons.js';
 import { miniDocument } from './mini-dom.js';
 
 const ID = 'crl_' + 'a'.repeat(32);
@@ -98,11 +98,12 @@ const crawl = (over = {}) => ({
   leftOutReasons: {}, linksOutsideScope: 0, notListed: 0,
   hosts: [{ host: 'old.example.edu', robots: { status: 200, startAllowed: true, crawlDelay: null }, sitemapUrls: 96, sitemapError: null, refused: null, startsPerMinute: 10 }],
   createdAt: '2026-12-28T09:14:02.000Z', finishedAt: null, estimatedEndAt: '2026-12-28T09:34:10.000Z',
-  dashboardUrl: 'https://api.webresourceledger.com/ui#/crawls/x', ...over,
+  dashboardUrl: 'https://api.webresourceledger.com/ui#/crawls/x', manifestUrl: null, verifyUrl: null, ...over,
   counts: { found: 257, queued: 120, capturing: 8, captured: 84, failed: 2, leftOut: 43, ...over.counts },
 });
 const done = (over = {}) => crawl({
-  status: 'complete', endReason: 'all_pages_done', finishedAt: '2026-12-28T09:26:00.000Z', estimatedEndAt: null, ...over,
+  status: 'complete', endReason: 'all_pages_done', finishedAt: '2026-12-28T09:26:00.000Z', estimatedEndAt: null,
+  verifyUrl: `https://api.webresourceledger.com/v1/verify/${ID}`, ...over,
   counts: { found: 151, queued: 0, capturing: 0, captured: 104, failed: 2, leftOut: 45, ...over.counts },
 });
 const item = (n, path, over = {}) => ({
@@ -549,6 +550,27 @@ describe('#/crawls/{id}', () => {
     expect(page.byLabel('Links to follow from the start page, at most').value).toBe('3');
     expect(page.byLabel('Also capture the pages in the sitemap').checked).toBe(false);
     expect(page.byLabel('Ignore robots.txt (only for sites whose ownership you verified)').checked).toBe(true);
+  });
+
+  it('links the signed list when it is there, and waits for it after the end', async () => {
+    const unsigned = done({ finishedAt: new Date(NOW).toISOString(), verifyUrl: null });
+    const page = await show(unsigned, { [`GET /v1/crawls/${ID}`]: [[200, unsigned], [200, done()]] });
+    expect(page.link('Signed list')).toBeUndefined();
+    expect(page.text()).toContain('WRL is making the signed list of this crawl.');
+    await page.tick(15000);
+    expect(page.link('Signed list').href).toBe(`/v1/verify/${ID}`);
+    expect(page.text()).not.toContain('WRL is making');
+    expect(page.waiting(15000)).toBe(0);
+  });
+
+  it('does not wait for a list that never comes', async () => {
+    for (const over of [{ finishedAt: new Date(NOW - 16 * 60_000).toISOString() }, { finishedAt: new Date(NOW).toISOString(), scope: 'list', scheduleId: 'sch_x' }]) {
+      const record = done({ ...over, verifyUrl: null });
+      const page = await show(record);
+      expect(page.text()).not.toContain('signed list');
+      expect(page.link('Signed list')).toBeUndefined();
+      expect(page.waiting(15000)).toBe(0);
+    }
   });
 
   it('saves all pages as CSV', async () => {

@@ -12,6 +12,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- Each crawl ends with a signed list: every capture with its hash, how the pages were chosen, and what failed or was left out. `GET /v1/verify/{crawlId}` checks the list and all its captures on a page anyone can open, and `GET /v1/crawls/{crawlId}/manifest` has it as a ZIP for `npx @w-r-l/verify`. Crawls have `manifestUrl` and `verifyUrl`, and the email and the dashboard link the page. Self-hosters apply migration 0037 first.
+- Webhook event `crawl.complete`, once when a crawl has ended and its list is signed.
 - **Crawls** in the dashboard: enter an address, see how long the crawl takes and what it costs at most, and start it. The page of a crawl shows its progress and lists each page with its result, names why pages were left out, captures the pages beyond the page limit and saves the list as CSV. Captures and Sites link to it, for example when a site has no sitemap.
 - An email when a crawl is done or stopped, if it took longer than 5 minutes or ended early, and one when it has to wait because the free captures are used up. **Finished crawls** on the Notifications page turns both off. Self-hosters apply migration 0033 first.
 - Crawls in the API have `dashboardUrl`. Their pages have `capturedAt`, `bundleHash` and, for a page that another one redirected to, `duplicateOf`.

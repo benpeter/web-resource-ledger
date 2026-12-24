@@ -1,12 +1,12 @@
 ---
 layout: layouts/doc.njk
 title: Webhooks
-description: Signed events when a capture completes or fails, a page changed or a site check has run. Register an HTTPS endpoint and WRL posts to it.
+description: Signed events when a capture completes or fails, a page changed, or a crawl or a site check is done. Register an HTTPS endpoint and WRL posts to it.
 ---
 
 # Webhooks
 
-WRL can push event notifications to your HTTPS endpoint whenever a capture completes or fails, when a page changed, and after each check of one of your sites. You don't have to poll `/v1/captures`: your server receives a signed POST request when the state changes.
+WRL can push event notifications to your HTTPS endpoint whenever a capture completes or fails, when a page changed, when a crawl is done, and after each check of one of your sites. You don't have to poll `/v1/captures`: your server receives a signed POST request when the state changes.
 
 To receive these events in Zapier, Make or n8n, see [Zapier, Make and n8n](/automation/).
 
@@ -198,6 +198,31 @@ The first capture of a page is never a change, and neither is a capture that fai
 #### Choose which changes count
 
 By default each changed word counts. To leave out small changes, numbers or parts of the page, or to mute a page, set [change notifications](/change-notifications/#ignore-small-changes) for a schedule, a site or one page. The event then follows the same rules as the emails, and a capture is compared with the version that was reported last. The emails can stay off.
+
+### `crawl.complete`
+
+Fired once when a [crawl](/crawls/) ends, also when you cancelled it or WRL stopped it. `endReason` says why it ended. The event goes out after WRL has signed the [list of the captures](/crawls/#the-signed-list), so the links in it work. If WRL can't make the list, `manifestUrl` and `verificationUrl` are null. Each capture of the crawl sends its own `capture.complete` or `capture.failed`. The runs of a schedule with a list of pages don't send this event.
+
+```json
+{
+  "id": "evt_f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1",
+  "type": "crawl.complete",
+  "createdAt": "2026-12-28T09:26:45.000Z",
+  "data": {
+    "crawlId": "crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+    "scheduleId": null,
+    "status": "complete",
+    "endReason": "all_pages_done",
+    "startUrls": ["https://old.example.edu/"],
+    "counts": { "found": 151, "captured": 104, "failed": 2, "leftOut": 45 },
+    "crawlUrl": "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+    "manifestUrl": "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/manifest",
+    "verificationUrl": "https://api.webresourceledger.com/v1/verify/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+  }
+}
+```
+
+`startUrls` has the first 100 addresses. `crawlUrl` needs your API key, the other two links don't.
 
 ### `site.check_complete`
 
