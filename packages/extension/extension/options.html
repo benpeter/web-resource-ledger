@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title data-i18n="settingsTitle"></title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="options.js"></script>
+</head>
+<body>
+  <main>
+    <h1 id="heading"></h1>
+    <p data-i18n="aboutWrl"></p>
+    <ul class="facts">
+      <li data-i18n="aboutServers"></li>
+      <li data-i18n="aboutLinks"></li>
+      <li data-i18n="aboutPrice"></li>
+    </ul>
+
+    <section aria-labelledby="account-heading">
+      <h2 id="account-heading" data-i18n="account"></h2>
+      <p id="account"></p>
+      <p class="buttons">
+        <button type="button" class="primary" id="sign-in" data-i18n="signIn" hidden></button>
+        <button type="button" class="primary" id="connect" hidden></button>
+        <button type="button" id="disconnect" data-i18n="disconnect" hidden></button>
+      </p>
+      <p id="message" role="status"></p>
+      <details id="paste" hidden>
+        <summary data-i18n="pasteKey"></summary>
+        <form id="paste-form">
+          <p id="paste-help"><span data-i18n="pasteHelp"></span> <a id="dashboard-settings" target="_blank" data-i18n="dashboardSettings"></a></p>
+          <label for="key" data-i18n="apiKey"></label>
+          <p class="buttons">
+            <input id="key" type="password" required autocomplete="off" spellcheck="false" aria-describedby="paste-help">
+            <button data-i18n="connect"></button>
+          </p>
+        </form>
+      </details>
+    </section>
+
+    <section aria-labelledby="how-heading">
+      <h2 id="how-heading" data-i18n="how"></h2>
+      <ul class="facts">
+        <li data-i18n="howButton"></li>
+        <li data-i18n="howMenu"></li>
+        <li><span id="shortcut"></span> <button type="button" class="small" id="change-shortcut" data-i18n="changeShortcut"></button></li>
+        <li data-i18n="howTabs"></li>
+      </ul>
+    </section>
+
+    <section>
+      <fieldset aria-describedby="qualified-help">
+        <legend data-i18n="qualifiedHeading"></legend>
+        <p id="qualified-help" data-i18n="qualifiedHelp"></p>
+        <label><input type="radio" name="qualified" value="account"> <span data-i18n="qualifiedAccount"></span></label>
+        <label><input type="radio" name="qualified" value="always"> <span data-i18n="qualifiedAlways"></span></label>
+        <label><input type="radio" name="qualified" value="never"> <span data-i18n="qualifiedNever"></span></label>
+      </fieldset>
+    </section>
+
+    <section aria-labelledby="privacy-heading">
+      <h2 id="privacy-heading" data-i18n="privacy"></h2>
+      <p data-i18n="privacyText"></p>
+      <p id="tabs-access" hidden><span data-i18n="tabsAccess"></span> <button type="button" class="small" id="remove-tabs-access" data-i18n="removeTabsAccess"></button></p>
+      <p><a href="https://docs.webresourceledger.com/chrome-extension/" target="_blank" data-i18n="docs"></a></p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,570 @@
+{
+  "extensionName": {
+    "message": "Web Resource Ledger: Capture Web Pages",
+    "description": "Name in the store and in chrome://extensions, at most 75 characters"
+  },
+  "extensionDescription": {
+    "message": "Capture web pages as signed, timestamped records that anyone can verify. One page, a link or all tabs of a window.",
+    "description": "Summary in the store, at most 132 characters"
+  },
+  "buttonTitle": {
+    "message": "Capture with WRL",
+    "description": "Tooltip of the toolbar button"
+  },
+  "titleRunningOne": {
+    "message": "WRL: 1 page is being captured"
+  },
+  "titleRunningMany": {
+    "message": "WRL: $COUNT$ pages are being captured",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "titleFailed": {
+    "message": "WRL: a page was not captured. Click for the reason."
+  },
+  "titleDone": {
+    "message": "WRL: captured. Click for the link."
+  },
+  "menuPage": {
+    "message": "Capture this page with WRL"
+  },
+  "menuLink": {
+    "message": "Capture this link with WRL"
+  },
+  "thisPage": {
+    "message": "This page",
+    "description": "Heading of the popup"
+  },
+  "thisLink": {
+    "message": "This link",
+    "description": "Heading of the popup after a right-click on a link"
+  },
+  "capturePage": {
+    "message": "Capture this page"
+  },
+  "captureLink": {
+    "message": "Capture this link"
+  },
+  "captureAnyway": {
+    "message": "Capture anyway"
+  },
+  "cancel": {
+    "message": "Cancel"
+  },
+  "settings": {
+    "message": "Settings"
+  },
+  "captureTabs": {
+    "message": "Capture tabs of this window ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "captureSelected": {
+    "message": "Capture the selected tabs ($COUNT$)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "noteServers": {
+    "message": "WRL opens pages on its own servers, without your logins. What only you can see is not captured. Anyone who has the link to a capture can open it."
+  },
+  "noteQualified": {
+    "message": "With a qualified timestamp: 50 a month are free, then EUR 0.10 each."
+  },
+  "cannotCapture": {
+    "message": "WRL can't capture this. $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "looksPrivate": {
+    "message": "The address contains \"$PART$\". It may be a private link or a link that signs you in. WRL would keep the address and the page, and anyone who has the link to the capture could open both.",
+    "description": "PART is a part of the address, such as token",
+    "placeholders": {
+      "part": {
+        "content": "$1"
+      }
+    }
+  },
+  "pageCapturing": {
+    "message": "Capturing. This usually takes 20 to 60 seconds. You can close this and go on working."
+  },
+  "pageDone": {
+    "message": "Captured. The link is below."
+  },
+  "pageFailed": {
+    "message": "Not captured. The reason is below."
+  },
+  "signInFirst": {
+    "message": "Sign in to WRL first. A free account is enough."
+  },
+  "signIn": {
+    "message": "Sign in to WRL"
+  },
+  "keyRefused": {
+    "message": "WRL no longer accepts the key of this extension. Sign in to WRL again, and the pages that are waiting will be sent."
+  },
+  "recentCaptures": {
+    "message": "Recent captures"
+  },
+  "waitingOne": {
+    "message": "1 page is waiting."
+  },
+  "waitingMany": {
+    "message": "$COUNT$ pages are waiting.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "nextInOne": {
+    "message": "The next pages go in 1 second."
+  },
+  "nextInMany": {
+    "message": "The next pages go in $COUNT$ seconds.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "allCaptures": {
+    "message": "All captures in the dashboard"
+  },
+  "clearList": {
+    "message": "Clear this list"
+  },
+  "listCleared": {
+    "message": "The list is cleared. The captures are still in your WRL account."
+  },
+  "stateQueued": {
+    "message": "Waiting"
+  },
+  "stateCapturing": {
+    "message": "Capturing"
+  },
+  "stateDone": {
+    "message": "Captured, $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "copyLink": {
+    "message": "Copy link"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "openVerification": {
+    "message": "Verification page"
+  },
+  "openDashboard": {
+    "message": "Dashboard"
+  },
+  "tryAgain": {
+    "message": "Try again"
+  },
+  "setupTitle": {
+    "message": "Set up the WRL extension"
+  },
+  "settingsTitle": {
+    "message": "WRL extension settings"
+  },
+  "aboutWrl": {
+    "message": "Web Resource Ledger (WRL) keeps a public web page as a signed, timestamped record that anyone can verify later."
+  },
+  "aboutServers": {
+    "message": "WRL opens every page on its own servers, without your logins. A page that only you can see, such as your mailbox, is not captured."
+  },
+  "aboutLinks": {
+    "message": "Anyone who has the link to a capture can open it."
+  },
+  "aboutPrice": {
+    "message": "200 captures a month are free."
+  },
+  "account": {
+    "message": "Account"
+  },
+  "signInHelp": {
+    "message": "Sign in with GitHub or with a link sent to your email address. The extension then gets its own key for your account. You can take it back here at any time."
+  },
+  "waitingForSignIn": {
+    "message": "Waiting for you to sign in to WRL in the other tab. Come back here when you are signed in."
+  },
+  "waitingForTerms": {
+    "message": "Accept the terms on the WRL page in the other tab, then come back here."
+  },
+  "connectAs": {
+    "message": "Connect as $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectedAs": {
+    "message": "Connected as $NAME$",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "connectedWithKey": {
+    "message": "Connected with the API key ending in $END$",
+    "placeholders": {
+      "end": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready": {
+    "message": "Ready. To keep the button in view, click the puzzle piece next to the address bar and pin WRL."
+  },
+  "disconnect": {
+    "message": "Disconnect"
+  },
+  "disconnectedRevoked": {
+    "message": "Disconnected, and its key is revoked."
+  },
+  "disconnectedKeyLeft": {
+    "message": "Disconnected. The key \"$NAME$\" still works, because you are not signed in to WRL. Sign in there and revoke it under Settings.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
+  "disconnectedPasted": {
+    "message": "Disconnected. The API key itself still works. If nothing else uses it, revoke it in the WRL dashboard under Settings."
+  },
+  "pasteKey": {
+    "message": "Use an API key instead"
+  },
+  "pasteHelp": {
+    "message": "An API key lets a program capture for your account. You can create one in the WRL dashboard under Settings. Choose the capture scope and copy the key, which starts with wrl_live_."
+  },
+  "dashboardSettings": {
+    "message": "Open the dashboard settings"
+  },
+  "apiKey": {
+    "message": "API key"
+  },
+  "connect": {
+    "message": "Connect"
+  },
+  "checkingKey": {
+    "message": "Checking the key."
+  },
+  "keyInvalid": {
+    "message": "WRL does not know this key. Copy it again in full. It starts with wrl_live_."
+  },
+  "keyReadOnly": {
+    "message": "This key can only read. Use one with the capture scope."
+  },
+  "keyLimit": {
+    "message": "Your account has the 5 API keys it can have. Revoke one you no longer use in the dashboard settings, or paste one of them below."
+  },
+  "unreachable": {
+    "message": "No answer from WRL. Check your internet connection and try again."
+  },
+  "busy": {
+    "message": "WRL gets too many requests from your network right now. Try again in a minute."
+  },
+  "serverError": {
+    "message": "WRL reported an error. Try again in a few minutes."
+  },
+  "how": {
+    "message": "How to capture"
+  },
+  "howButton": {
+    "message": "Click the WRL button next to the address bar."
+  },
+  "howMenu": {
+    "message": "Right-click a page or a link and choose the WRL entry."
+  },
+  "howShortcut": {
+    "message": "Press $KEYS$ to capture the page you are on.",
+    "placeholders": {
+      "keys": {
+        "content": "$1"
+      }
+    }
+  },
+  "howNoShortcut": {
+    "message": "There is no keyboard shortcut yet."
+  },
+  "changeShortcut": {
+    "message": "Change the shortcut"
+  },
+  "howTabs": {
+    "message": "For many tabs at once, click the WRL button and then \"Capture tabs of this window\". To capture some of them, first select them with Ctrl or Cmd and a click."
+  },
+  "qualifiedHeading": {
+    "message": "Qualified timestamps (eIDAS)"
+  },
+  "qualifiedHelp": {
+    "message": "WRL asks an independent service for a timestamp with every capture. A qualified one comes from a provider that is certified for it in the EU, and EU courts presume that its time is correct. 50 a month are free, then EUR 0.10 each."
+  },
+  "qualifiedAccount": {
+    "message": "As set in my WRL account"
+  },
+  "qualifiedAlways": {
+    "message": "Always"
+  },
+  "qualifiedNever": {
+    "message": "Never"
+  },
+  "privacy": {
+    "message": "What the extension keeps and sends"
+  },
+  "privacyText": {
+    "message": "Your key, these settings and the last 200 captures are kept in this browser and are not synced. The addresses you capture go to api.webresourceledger.com together with the key. Nothing else is sent, and nobody else gets anything."
+  },
+  "tabsAccess": {
+    "message": "The extension may see the addresses of your open tabs. It reads them when you capture tabs."
+  },
+  "removeTabsAccess": {
+    "message": "Take this permission back"
+  },
+  "docs": {
+    "message": "Help for this extension"
+  },
+  "tabsTitle": {
+    "message": "Capture tabs of this window"
+  },
+  "tabsPermission": {
+    "message": "To list your tabs, the extension needs to see their addresses. Chrome asks for this as \"Read your browsing history\". The extension reads only the tabs that are open in this window, and sends only those you choose. You can take the permission back in the settings."
+  },
+  "showTabs": {
+    "message": "Show my tabs"
+  },
+  "tickAll": {
+    "message": "Tick all"
+  },
+  "tickNone": {
+    "message": "Untick all"
+  },
+  "captureNowOne": {
+    "message": "Capture 1 page"
+  },
+  "captureNowMany": {
+    "message": "Capture $COUNT$ pages",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendingTakesOne": {
+    "message": "Sending them takes about 1 minute."
+  },
+  "sendingTakesMany": {
+    "message": "Sending them takes about $COUNT$ minutes.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "sendingPace": {
+    "message": "WRL takes $COUNT$ pages a minute. You can close this page and go on working, but keep Chrome open.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "freeLeft": {
+    "message": "$LEFT$ of $LIMIT$ free captures left this month.",
+    "placeholders": {
+      "left": {
+        "content": "$1"
+      },
+      "limit": {
+        "content": "$2"
+      }
+    }
+  },
+  "freeMissingOne": {
+    "message": "1 of these pages will not be captured."
+  },
+  "freeMissingMany": {
+    "message": "$COUNT$ of these pages will not be captured.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabDuplicate": {
+    "message": "Same address as another tab"
+  },
+  "tabPrivate": {
+    "message": "Contains \"$PART$\": may be a private link",
+    "placeholders": {
+      "part": {
+        "content": "$1"
+      }
+    }
+  },
+  "tabRecent": {
+    "message": "Captured already, $TIME$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "progressLabel": {
+    "message": "Pages finished"
+  },
+  "sentOf": {
+    "message": "$SENT$ of $TOTAL$ sent",
+    "placeholders": {
+      "sent": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "allSent": {
+    "message": "$SENT$ of $TOTAL$ sent. Waiting for the results.",
+    "placeholders": {
+      "sent": {
+        "content": "$1"
+      },
+      "total": {
+        "content": "$2"
+      }
+    }
+  },
+  "finishedOne": {
+    "message": "1 captured"
+  },
+  "finishedMany": {
+    "message": "$COUNT$ captured",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "finishedSome": {
+    "message": "$DONE$ captured, $FAILED$ not captured",
+    "placeholders": {
+      "done": {
+        "content": "$1"
+      },
+      "failed": {
+        "content": "$2"
+      }
+    }
+  },
+  "copyAll": {
+    "message": "Copy all links"
+  },
+  "copyAllHelp": {
+    "message": "Copies one line per page: its address and its verification link. In a spreadsheet they become two columns."
+  },
+  "chooseAgain": {
+    "message": "Choose tabs again"
+  },
+  "urlInvalid": {
+    "message": "This is not a complete web address."
+  },
+  "urlHidden": {
+    "message": "Chrome does not show its address to extensions. It is a page of the browser or a file on your computer, and WRL captures pages on the public web."
+  },
+  "urlBrowserPage": {
+    "message": "It is a page of the browser, not a page on the web."
+  },
+  "urlFile": {
+    "message": "It is a file on your computer. WRL captures pages on the public web."
+  },
+  "urlLocal": {
+    "message": "The address only exists on your computer or in your network. WRL opens pages from the internet and cannot reach it."
+  },
+  "urlPrivate": {
+    "message": "The address belongs to a private network. WRL opens pages from the internet and cannot reach it."
+  },
+  "urlCredentials": {
+    "message": "The address contains a user name or password."
+  },
+  "urlTooLong": {
+    "message": "The address is longer than 2,048 characters."
+  },
+  "urlEncoding": {
+    "message": "The address contains characters that are encoded twice, which WRL refuses."
+  },
+  "failUnresolved": {
+    "message": "WRL could not find this site. The address may be misspelled, or the site is no longer online."
+  },
+  "failUnsafe": {
+    "message": "The address is on a list of dangerous sites, so WRL did not open it."
+  },
+  "failServer": {
+    "message": "WRL had a problem (error $STATUS$). Try again in a few minutes.",
+    "placeholders": {
+      "status": {
+        "content": "$1"
+      }
+    }
+  },
+  "failReadOnly": {
+    "message": "The API key can only read. Connect with one that has the capture scope, in the settings."
+  },
+  "failQuota": {
+    "message": "The $LIMIT$ free captures of this month are used up. They start again on $DATE$. With a payment method in the WRL dashboard you can go on now.",
+    "placeholders": {
+      "limit": {
+        "content": "$1"
+      },
+      "date": {
+        "content": "$2"
+      }
+    }
+  },
+  "failStorage": {
+    "message": "The free storage of your WRL account is full. Add a payment method in the WRL dashboard to go on."
+  },
+  "failOffline": {
+    "message": "There was no connection to WRL. Check your internet connection and try again."
+  },
+  "failNoAnswer": {
+    "message": "The answer from WRL did not arrive, so it is unknown whether the capture started. Look in the dashboard before you try again."
+  },
+  "failSlow": {
+    "message": "There was no result after an hour. Look in the dashboard, or try again."
+  },
+  "failGone": {
+    "message": "WRL no longer has this capture."
+  },
+  "failQuarantined": {
+    "message": "WRL holds this capture back for a check."
+  },
+  "failStopped": {
+    "message": "You stopped it before it was sent."
+  },
+  "failUnknown": {
+    "message": "The capture did not work, and WRL gave no reason."
+  }
+}

@@ -13,7 +13,7 @@ const DETAILS = {
 
 export const REASON_KEYS = [
   ...Object.values(DETAILS),
-  'urlBrowserPage', 'urlFile', 'urlLocal', 'urlCredentials',
+  'urlHidden', 'urlBrowserPage', 'urlFile', 'urlLocal', 'urlCredentials',
   'failServer', 'failReadOnly', 'failQuota', 'failStorage', 'failOffline', 'failNoAnswer',
   'failSlow', 'failGone', 'failQuarantined', 'failStopped', 'failUnknown',
 ];
