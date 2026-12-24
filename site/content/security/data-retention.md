@@ -37,6 +37,8 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 **Capture data is kept indefinitely by design.** WRL exists to create tamper-evident archival records. Deleting captures on a schedule would undermine that purpose. If you need to remove specific captures before account closure, contact support.
 
+**You can delete a case yourself.** Its name, description and notes are gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted case can still be in those backups.
+
 **Quarantined captures are different.** When a capture is flagged by threat detection, its artifacts are quarantined rather than served normally. Quarantined content is automatically purged after 90 days regardless of account status.
 
 **Usage counters go back 12 billing periods** (approximately one year) so that billing disputes can be resolved with accurate historical data.

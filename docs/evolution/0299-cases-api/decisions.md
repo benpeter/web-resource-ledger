@@ -46,6 +46,10 @@ limit, as on the 429 answers, but no waiting frees a slot, so it isn't a 429.
 with one capture ID and a note does the same thing whether the capture was
 there or not. Without a note, the note that is there stays.
 
+**The privacy policy, the DPA and the retention page change in this part.** The
+plan had the privacy page in the last one, but names and notes are stored from
+the first request on.
+
 **Session or key, as for sites.** The dashboard needs these routes, and so do
 scripts. Reads need the `read` scope, writes `capture`. The routes are outside
 the capture rate limit, because nothing is captured.
