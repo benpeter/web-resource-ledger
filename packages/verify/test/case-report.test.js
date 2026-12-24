@@ -15,6 +15,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { zipSync } from 'fflate';
 import { verifyWacz } from '../lib/verify.js';
 import { formatHuman } from '../lib/format.js';
 import { parseArgs } from '../lib/cli.js';
@@ -200,6 +201,30 @@ describe('--captures', () => {
     const { status, flat } = runCli(zipBytes, '--captures', folder);
     assert.strictEqual(status, 1);
     assert.ok(flat.includes(`1 FAIL https://example.com/1 001-example.com-${cap(1)}.wacz is not the bundle the report lists`), flat);
+  });
+
+  it('fails a crafted bundle alone, and prints none of its control characters', async () => {
+    const digest = (signatures) => zipSync({ 'datapackage.json': enc.encode('{}'), 'datapackage-digest.json': enc.encode(JSON.stringify({ signedData: { version: '0.2.0', hash: bundles[1].bundleHash, signatures } })) });
+    put('1.wacz', digest([null]));
+    put(`002-\u001b[2J-${cap(2)}.wacz`, bundles[1].waczBytes.subarray(0, 40));
+    put('3.wacz', bundles[3].waczBytes);
+    const { status, stdout, flat } = runCli((await report([item(1), item(2), item(3)])).zipBytes, '--captures', folder);
+    assert.strictEqual(status, 1);
+    assert.ok(!stdout.includes('\u001b'));
+    assert.ok(flat.includes('1 FAIL https://example.com/1'), flat);
+    assert.ok(flat.includes(`2 FAIL https://example.com/2 002- [2J-${cap(2)}.wacz is not the bundle the report lists`), flat);
+    assert.ok(flat.includes('3 pass https://example.com/3'));
+
+    const unknownKey = digest([{ type: 'self', keyId: '\u001b[2Jabc' }]);
+    writeFileSync(join(folder, '1.wacz'), unknownKey);
+    const original = globalThis.fetch;
+    globalThis.fetch = async (url) => new Response(JSON.stringify(url.endsWith('s') ? { keys: [] } : { publicKey: pubBase64 }));
+    try {
+      const [first] = await checkBundles({ captures: [item(1)] }, folder, { origin: 'https://wrl.example' }, {});
+      assert.deepStrictEqual([first.status, first.detail], ['fail', 'Key not found for keyId:  [2Jabc']);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   it('fails a bundle signed with another key', async () => {
