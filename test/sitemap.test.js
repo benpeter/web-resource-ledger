@@ -60,6 +60,11 @@ describe('parseSitemap', () => {
     const xml = '<urlset><url><loc>https://example.com/?a=1&amp;b=2</loc></url><url><loc><![CDATA[https://example.com/c?d=1&e=2]]></loc></url></urlset>';
     expect(parseSitemap(xml).locs).toEqual(['https://example.com/?a=1&b=2', 'https://example.com/c?d=1&e=2']);
   });
+
+  it('leaves a character reference that no character has as it is', () => {
+    const xml = '<urlset><url><loc>https://example.com/&#x110000;&#9999999;</loc></url><url><loc>https://example.com/b</loc></url></urlset>';
+    expect(parseSitemap(xml).locs).toEqual(['https://example.com/&#x110000;&#9999999;', 'https://example.com/b']);
+  });
 });
 
 describe('readSitemap', () => {
