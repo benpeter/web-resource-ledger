@@ -2,11 +2,8 @@
 // Hosts whose captures end the same way every time (phase 0306): the user
 // hears it before the capture, in the dashboard form, in the answer of
 // POST /v1/captures and from MCP capture_url. The capture still runs.
-import dns from 'node:dns';
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import worker from '../src/index.js';
-import { handleMcp } from '../src/mcp.js';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { siteNote } from '../src/site-note.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { cleanDb, seedApiKey } from './fixtures.js';
@@ -62,20 +59,36 @@ describe('answers to a capture request', () => {
   const TENANT = 'site-note';
   let sent;
   let testEnv;
+  let worker;
+  let handleMcp;
+
+  // x.com has to be a name, and the test must not depend on a name server.
+  // The worker is loaded before the tests, so it is loaded again with the mock.
+  beforeAll(async () => {
+    vi.resetModules();
+    vi.doMock('../src/url-validation.js', async (original) => ({
+      ...await original(),
+      validateUrl: async (url) => ({ ok: true, url: new URL(url).href, ip: '93.184.216.34' }),
+    }));
+    worker = (await import('../src/index.js')).default;
+    ({ handleMcp } = await import('../src/mcp.js'));
+  });
+
+  afterAll(() => {
+    vi.doUnmock('../src/url-validation.js');
+    vi.resetModules();
+  });
 
   beforeEach(async () => {
     await cleanDb(env.DB);
     const { keys } = await env.KV.list({ prefix: 'rl:' });
     for (const k of keys) await env.KV.delete(k.name);
     await seedApiKey(env.DB, KEY, { tenantId: TENANT, scopes: ['capture', 'read'] });
-    vi.spyOn(dns.promises, 'resolve4').mockResolvedValue(['93.184.216.34']);
-    vi.spyOn(dns.promises, 'resolve6').mockResolvedValue([]);
     sent = [];
     testEnv = { ...env, CAPTURE_QUEUE: { send: async (body) => { sent.push(body); } } };
   });
 
   afterEach(async () => {
-    vi.restoreAllMocks();
     await cleanDb(env.DB);
   });
 

@@ -253,10 +253,10 @@ describe('browserErrorReason -- why Chromium shows its own error page', () => {
   });
 
   it('names no status when nothing answered, or when the last answer was fine', () => {
-    expect(browserErrorReason({ url: 'https://example.com/', errorText: 'net::ERR_CONNECTION_REFUSED', httpStatus: null, blockedByWrl: false }))
-      .toBe('Captured page is not target content (chromium-error-page)');
-    expect(browserErrorReason({ url: 'https://example.com/', errorText: undefined, httpStatus: 200, blockedByWrl: false }))
-      .toBe('Captured page is not target content (chromium-error-page)');
+    expect(browserErrorReason({ url: 'https://example.com/', errorText: 'net::ERR_CONNECTION_REFUSED', httpStatus: null, blockedByWrl: false })).toBeNull();
+    expect(browserErrorReason({ url: 'https://example.com/', errorText: undefined, httpStatus: 200, blockedByWrl: false })).toBeNull();
+    // An error answer whose script then goes to a host that does not answer
+    expect(browserErrorReason({ url: 'https://example.com/', errorText: 'net::ERR_CONNECTION_REFUSED', httpStatus: 404, blockedByWrl: false })).toBeNull();
   });
 
   it('recognises the block of a site without https', () => {
@@ -265,10 +265,8 @@ describe('browserErrorReason -- why Chromium shows its own error page', () => {
   });
 
   it('does not say so when WRL blocked requests itself, or for an https address', () => {
-    expect(browserErrorReason({ url: 'http://textfiles.com/', errorText: blocked, httpStatus: null, blockedByWrl: true }))
-      .toBe('Captured page is not target content (chromium-error-page)');
-    expect(browserErrorReason({ url: 'https://textfiles.com/', errorText: blocked, httpStatus: null, blockedByWrl: false }))
-      .toBe('Captured page is not target content (chromium-error-page)');
+    expect(browserErrorReason({ url: 'http://textfiles.com/', errorText: blocked, httpStatus: null, blockedByWrl: true })).toBeNull();
+    expect(browserErrorReason({ url: 'https://textfiles.com/', errorText: blocked, httpStatus: null, blockedByWrl: false })).toBeNull();
   });
 });
 

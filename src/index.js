@@ -26,6 +26,7 @@ import { failStaleCaptures } from './stale-captures.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
+import { siteNote } from './site-note.js';
 import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS, getEffectiveLimit } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
@@ -1245,10 +1246,12 @@ async function handleCreateCapture(request, env, ctx) {
   const statusUrl = new URL(`/v1/captures/${captureId}/status`, request.url).href;
 
   // Step 11: Return 202
+  const knownOutcome = siteNote(result.url);
   return jsonResponse({
     id: captureId,
     statusUrl,
     note: 'Use GET /v1/captures to list and search your captures.',
+    ...(knownOutcome ? { siteNote: knownOutcome } : {}),
   }, 202, { 'Retry-After': '10', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
 
@@ -1866,6 +1869,7 @@ async function handleListCaptures(request, env, ctx) {
     if (r.status === 'complete') {
       summary.completedAt = r.completedAt;
       summary.renderQuality = r.renderQuality ?? 'full';
+      if (r.render?.httpStatus) summary.httpStatus = r.render.httpStatus;
       if (r.scheduleId) summary.scheduleId = r.scheduleId;
       if (r.wacz) {
         summary.timestamps = {
@@ -2861,7 +2865,8 @@ async function handleCaptureStatus(request, env, ctx, match) {
 
   if (record.status === 'complete') {
     const captureUrl = new URL(`/v1/captures/${captureId}`, request.url).href;
-    return jsonResponse({ id: captureId, status: 'complete', captureUrl }, 200, headers);
+    const httpStatus = record.render?.httpStatus;
+    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}) }, 200, headers);
   }
 
   // failed

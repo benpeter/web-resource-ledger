@@ -904,6 +904,13 @@ describe('tool: list_captures -- with data', () => {
     // Should mention "Found N capture(s)"
     expect(text).toMatch(/found \d+ capture/i);
   });
+
+  it('names the status the site answered with', async () => {
+    const { completeCapture: complete } = await import('../src/db.js');
+    await complete(env.DB, LIST_ID_1, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 403, durationMs: 1 });
+    const text = (await (await mcpPost(toolCall('list_captures', {}))).json()).result.content[0].text;
+    expect(text.match(/HTTP status: .*/g)).toEqual(['HTTP status: 403']);
+  });
 });
 
 describe('tool: list_captures -- status filter', () => {
