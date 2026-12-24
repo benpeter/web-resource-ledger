@@ -17,6 +17,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Tenant account record | D1 database | Until deletion request, plus 30-day grace period |
 | Capture metadata (URLs, timestamps, status) | D1 database | Indefinite while active; purged 30 days after account deletion |
 | Capture artifacts (screenshot, HTML, headers, WACZ) | R2 object storage (wrl-captures) | Same as capture metadata |
+| File records (hashes, sizes, app name, note, signature) | D1 database | Until you delete them, or 30 days after account deletion |
 | API key hashes | D1 database | Until individually revoked or account deletion |
 | Usage counters | D1 database | Current billing period plus 12 prior periods |
 | Sessions | D1 database | 7 days; the row is deleted within an hour after it expires |
@@ -35,6 +36,8 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 ### Notes on specific categories
 
 **Capture data is kept indefinitely by design.** WRL exists to create tamper-evident archival records. Deleting captures on a schedule would undermine that purpose. If you need to remove specific captures before account closure, contact support.
+
+**File records are yours to delete.** A file record holds the hashes of files that stay with you, never the files or their names. Deleting one takes effect at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted record can still be in those backups. A record you downloaded before can still be checked.
 
 **Quarantined captures are different.** When a capture is flagged by threat detection, its artifacts are quarantined rather than served normally. Quarantined content is automatically purged after 90 days regardless of account status.
 
@@ -61,7 +64,7 @@ When you request deletion:
 After the 30-day grace period ends:
 
 1. All capture artifacts are deleted from R2 object storage.
-2. All capture metadata records are removed from the database.
+2. All capture metadata records and file records are removed from the database.
 3. All sessions and API keys are invalidated.
 4. Your tenant record, GitHub or email sign-in identity, usage counters, schedules, webhooks, and notification preferences are permanently removed.
 5. Your Stripe subscription is cancelled. Any unused prepaid captures are non-refundable after the grace period ends; see the [Refund Policy](https://webresourceledger.com/refund-policy).
@@ -106,7 +109,7 @@ Capture records and artifact URLs are in the response from `GET /v1/captures`. S
 <details>
 <summary>Implementation details for infosec reviewers</summary>
 
-**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, captures, schedules, webhooks, API keys, usage counters, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
+**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, captures, schedules, webhooks, API keys, usage counters, site settings, file records, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
 
 **R2 artifact resolution.** Artifact objects in R2 are keyed by capture ID (e.g., `captures/{captureId}/screenshot.png`); the WACZ bundle is stored under its content hash (`captures/{hash}.wacz`). The capture row lists both, so deletion reads the row first, deletes the R2 objects, then deletes the row. A WACZ object that another capture still references is kept.
 
