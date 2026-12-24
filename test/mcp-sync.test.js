@@ -37,6 +37,7 @@ const TOOL_TO_OPERATION = {
   create_schedule: 'createSchedule',
   delete_schedule: 'deleteSchedule',
   update_schedule: 'updateSchedule',
+  set_change_notifications: 'putChangeNotification',
   get_certificate: 'getCaptureCertificate',
   list_sites: 'listSites',
   list_site_pages: 'listSitePages',
@@ -72,11 +73,6 @@ const EXCLUDED_OPERATIONS = {
   getHealth: 'infrastructure/health',
   preflightCaptures: 'infrastructure/health (CORS preflight)',
 
-  // Phase 0311 adds the MCP tool set_change_notifications
-  listChangeNotifications: 'comes with the emails about changes',
-  putChangeNotification: 'comes with the emails about changes',
-  deleteChangeNotification: 'comes with the emails about changes',
-
   // Subset / redundant -- getCapture already returns status; a separate
   // status-only endpoint adds no additional MCP surface.
   getCaptureStatus: 'subset/redundant (getCapture returns full object including status)',
@@ -109,6 +105,8 @@ const EXCLUDED_OPERATIONS = {
   // single-schedule getter is redundant in the MCP surface.
   getSchedule: 'redundant (list_schedules has the same fields; single getter adds no agent value)',
   estimateSchedule: 'redundant (create_schedule and update_schedule name the cost before they save)',
+  listChangeNotifications: 'redundant (list_schedules shows the emails of a schedule, set_change_notifications answers with the setting)',
+  deleteChangeNotification: 'redundant (set_change_notifications with email off stops the emails)',
   getSite: 'redundant (list_site_pages starts with the same site totals)',
   // Site settings and the hook URL are set up once by a person (dashboard or
   // API); the hook itself is called by deploy platforms, not agents.
