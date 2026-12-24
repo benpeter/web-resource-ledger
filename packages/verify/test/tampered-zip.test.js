@@ -35,7 +35,7 @@ function printed(format, result) {
   const originalWrite = process.stdout.write;
   process.stdout.write = (chunk) => { out += chunk; return true; };
   try {
-    format(result, { version: '0.8.0', noColor: true });
+    format(result, { version: '0.9.0', noColor: true });
   } finally {
     process.stdout.write = originalWrite;
   }
