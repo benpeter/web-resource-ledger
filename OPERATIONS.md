@@ -182,6 +182,25 @@ curl -s -X DELETE "$API/v1/admin/captures/$CAPTURE_ID/quarantine?scope=url" -H "
 
 Each released capture gets a `threat_checks` row with verdict `safe` and source `operator`, and the re-scan leaves it alone from then on, even while Web Risk still lists the URL. New captures of the URL are checked as usual. No webhook fires; tell the tenant by email. Logged as `admin.quarantine_released`.
 
+### Turning off the link of a shared case
+
+After an abuse report about `https://verify.webresourceledger.com/v1/shared-cases/wrlc_...`. The page
+closes at once, the captures stay public under their own links. The owner can turn on a new link, so
+talk to them too.
+
+```bash
+unset CLOUDFLARE_API_TOKEN && npx wrangler d1 execute wrl-metadata --remote \
+  --command "UPDATE cases SET share_token = NULL, shared_at = NULL, share_notes = 0 WHERE share_token = '<TOKEN>' RETURNING id, tenant_id"
+```
+
+The token is in no log, so you need the link from the report. The answer names the case and the account.
+
+### Stopping runs of schedules and crawls
+
+If captures of schedules or crawls cause trouble, on someone's site or in WRL, set the variable `CRAWLS_PAUSED` to `"1"` in `wrangler.toml` under `[vars]` and deploy, or add it in the Cloudflare dashboard (Workers, `wrl`, Settings, Variables). From the next minute on no page of a run or crawl starts, and no robots.txt or sitemap is read for a crawl. Captures in progress finish, captures that a person starts are not affected, and the runs keep their state. Remove the variable to go on. The next deploy resets a variable that was set in the dashboard.
+
+To stop one schedule, pause or delete it: its pages that haven't started are left out. To stop one crawl, its owner calls `POST /v1/crawls/{id}/cancel`.
+
 ### Staging retention
 
 Staging sets `CAPTURE_RETENTION_DAYS = "30"`: on the hour, the per-minute cron deletes up to 100 captures created more than 30 days ago, with their R2 objects (`retention.expired_purged` in Coralogix). A staging capture used as a battery baseline is gone after 30 days, so keep the battery's JSON results (they hold the numbers) rather than relying on the capture. Production leaves the variable unset.

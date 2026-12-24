@@ -20,6 +20,7 @@
 
 ## Trigger methods
 - Scheduled captures (cron-style)
+- Crawls: a whole website from one address, by following its links
 - Webhooks (event-driven)
 - API (on-demand)
 - MCP (AI-agent-driven)

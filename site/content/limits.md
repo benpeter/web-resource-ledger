@@ -95,9 +95,13 @@ For example, if you have 5 captures remaining and submit a batch of 8 URLs, all 
 
 See [Batch Captures](/batch/) for full batch error handling patterns.
 
+### File Records and Quotas
+
+A [file record](/chat-exports/) (`POST /v1/records`) counts as one capture, whatever the number of files in it, and it uses no storage. A record can have up to 20 files, 500 MB together. WRL gets their hashes, not the files. If the timestamp service doesn't answer, the request returns `503` and nothing is counted.
+
 ### MCP Captures and Quotas
 
-The MCP tools `capture_url` and `batch_capture` check the same quota, and `batch_capture` checks it for the whole batch. Instead of a `429` they answer with a tool error whose text is the `detail` above, for example "Free tier limit reached (200/200). Add a payment method to continue capturing. Resets 2026-04-01T00:00:00.000Z."
+The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the same quota, and `batch_capture` checks it for the whole batch. Instead of a `429` they answer with a tool error whose text is the `detail` above, for example "Free tier limit reached (200/200). Add a payment method to continue capturing. Resets 2026-04-01T00:00:00.000Z."
 
 ### Accounts That Can't Capture
 
@@ -110,13 +114,88 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 
 ---
 
-## Schedule Limit
+## Schedules
 
-Each account can have 10 [schedules](/schedules/); paused schedules count toward the limit. One schedule can capture up to 100 URLs (a watch list). Creating one more answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+| Limit | Value |
+|---|---|
+| [Schedules](/schedules/) per account | No limit |
+| Shortest interval | 1 minute |
+| URLs per schedule | 10,000 |
+| Request body with a list of URLs | 1 MB (256 KB in MCP) |
+| Captures a run starts | 10 a minute for an account, over all its schedules |
+| Captures started on one host | 10 a minute, over all accounts |
+| Longest run | 7 days, then the remaining pages are left out |
 
-- "Schedule limit reached (10). Delete an existing schedule to create a new one."
+Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
 
-There is no `Retry-After` header because waiting doesn't free a slot; deleting a schedule does. `GET /v1/schedules` returns your limit as `limit`, and MCP `list_schedules` shows it as "2 of 10 schedules". Each scheduled run uses one capture per URL from the monthly quota.
+An operator can limit the number of schedules of one account. If yours has a limit, `GET /v1/schedules` returns it as `limit`, which is `null` otherwise. Creating one schedule too many answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+
+- "Schedule limit reached (5). Delete an existing schedule to create a new one."
+
+Paused schedules count. There is no `Retry-After` header because waiting doesn't help; deleting a schedule does.
+
+---
+
+## Crawls
+
+A [crawl](/crawls/) captures a website by following its links, or a list of pages.
+
+| Limit | Value |
+|---|---|
+| Pages per crawl | 100 unless you set `maxPages`, at most 10,000 |
+| Start addresses | 100 |
+| Pages in a list (`"scope": "list"`) | 10,000 |
+| Request body | 1 MB |
+| Crawls at the same time | No limit. They share the pace of the account |
+| Pages started | 10 a minute for an account, together with its schedules |
+| Pages started on one host | 10 a minute, over all accounts. Fewer when robots.txt has a `Crawl-delay`, or when the site answers 429 or 503. No limit on hosts you have [verified](/site-ownership/) |
+| Links read on one page | 5,000 |
+| Query strings on one path | 50 |
+| Hosts in one crawl | 1,000 |
+| Sitemap | 5,000 URLs from up to 50 files, each at most 5 MB |
+| Longest crawl | 7 days, or 14 days when it had to wait for captures |
+
+Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`.
+
+If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, or no answer), the crawl captures nothing more there.
+
+---
+
+## Case Limits
+
+A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
+
+| What | Limit |
+|---|---|
+| Cases per account | 200 |
+| Captures per case | 500 |
+| Case name | 120 characters, one line |
+| Case description, and the note of a capture | 2,000 characters each |
+| Body of a request to `/v1/cases` | 64 KB |
+| Reports | 10 a minute per account |
+| ZIP file with bundles | 500 MB. A larger case is split, and `GET /v1/cases/{caseId}` lists the files under `export` |
+
+One case or capture too many answers `409`. For a case, `limitType` is `"cases"`:
+
+- "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again."
+
+For captures it is `"case_captures"`, and none of the captures in the call is added:
+
+- "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added."
+
+`POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
+
+Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
+
+---
+
+## Change Notifications
+
+| What | Limit |
+|---|---|
+| Schedules, sites and pages with [settings for changes](/webhooks/#choose-which-changes-count) per account | 5,000 |
+| CSS selectors in one setting | 10, each up to 200 characters |
+| Text of a page that is compared word by word | 500 KB. A longer page is reported without the words. |
 
 ---
 
@@ -150,7 +229,7 @@ Unauthenticated or low-trust requests are subject to per-IP rate limiting. The l
 
 | What | Limit per IP address |
 |---|---|
-| Verification and signing keys (`/v1/verify/{id}`, `/.well-known/signing-key`, `/.well-known/signing-keys`), capture records, status, artifact and certificate downloads without an API key (`/v1/captures/{id}`, `/status`, `/artifacts/...`, `/certificate`), and MCP tool listing without a key | 60 a minute, shared |
+| Verification and signing keys (`/v1/verify/{id}`, `/.well-known/signing-key`, `/.well-known/signing-keys`), shared cases (`/v1/shared-cases/{token}`), capture records, status, artifact and certificate downloads without an API key (`/v1/captures/{id}`, `/status`, `/artifacts/...`, `/certificate`), and MCP tool listing without a key | 60 a minute, shared |
 | `GET /v1/account/usage`, sign-in and the dashboard's account routes | 10 a minute, shared |
 
 ### Per-Tenant Limits
@@ -159,8 +238,10 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 
 | What | Default per tenant |
 |---|---|
-| Captures (each URL in a batch counts) | 10 a minute |
+| Captures (each URL in a batch counts), file records and started crawls (each counts once) | 10 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
+| Cost estimates of schedules (`POST /v1/schedules/estimate`) | 60 a minute |
+| Cost estimates of crawls (`POST /v1/crawls/estimate`) | 10 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 
@@ -275,7 +356,7 @@ WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those wit
 
 ## Custom Quotas (Operators)
 
-Operators can override the default tier quotas, the schedule limit and the capture rate limit for individual tenants via the admin API. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
+Operators can override the default tier quotas and the capture rate limit for individual tenants via the admin API, and limit how many schedules a tenant can have. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
 
 ```bash
 curl -X PUT https://api.webresourceledger.com/v1/admin/tenants/acme-corp/config \
@@ -308,7 +389,7 @@ Request fields:
 |---|---|---|
 | `quotas.capturesPerMonth` | integer | Override for monthly capture limit. Replaces the tier default. |
 | `quotas.storageBytes` | integer | Override for storage limit in bytes. Replaces the tier default. |
-| `schedules.maxSchedules` | integer | Maximum number of schedules, 1 to 100. Replaces the default of 10. |
+| `schedules.maxSchedules` | integer | Maximum number of schedules. Without it there is no limit. |
 | `rateLimit.capture.limit` | integer | Captures per window for this tenant. Replaces the default of 10; values above 100 are treated as 100. |
 | `rateLimit.capture.period` | integer | Window length in seconds, `10` or `60`. Defaults to 60. |
 

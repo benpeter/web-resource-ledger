@@ -503,13 +503,66 @@ export async function dispatchSiteCheckWebhooks(env, tenantId, host, result) {
     return;
   }
   if (!webhooks || webhooks.length === 0) return;
-  const payload = buildSiteCheckPayload(host, result, env);
+  await enqueueWebhooks(env, tenantId, webhooks, 'site.check_complete', buildSiteCheckPayload(host, result, env));
+}
+
+/**
+ * Enqueue one event for each of the webhooks. Never throws: one that can't be
+ * enqueued is logged, and the others still get theirs.
+ *
+ * @param {object} env
+ * @param {string} tenantId
+ * @param {object[]} webhooks  From getActiveWebhooksForEvent
+ * @param {string} eventType
+ * @param {string} payload  The serialized event
+ * @param {string|null} [captureId]
+ */
+export async function enqueueWebhooks(env, tenantId, webhooks, eventType, payload, captureId = null) {
   const eventId = JSON.parse(payload).id;
-  for (const webhook of webhooks) {
+  for (const { webhookId } of webhooks) {
     try {
-      await env.WEBHOOK_QUEUE.send({ webhookId: webhook.webhookId, tenantId, captureId: null, eventType: 'site.check_complete', eventId, payload });
+      await env.WEBHOOK_QUEUE.send({ webhookId, tenantId, captureId, eventType, eventId, payload });
     } catch (err) {
-      log(env, 4, 'webhook', { event: 'webhook.dispatch_error', webhookId: webhook.webhookId, tenantId, webhookEvent: 'site.check_complete', phase: 'enqueue', errorCategory: classifyDeliveryError(err, null) });
+      log(env, 4, 'webhook', { event: 'webhook.dispatch_error', webhookId, tenantId, captureId, webhookEvent: eventType, phase: 'enqueue', errorCategory: classifyDeliveryError(err, null) });
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Page changes (phase 0310)
+// ---------------------------------------------------------------------------
+
+/**
+ * The capture.changed payload.
+ *
+ * @param {object} capture  Row of the capture that shows the change
+ * @param {object} change   From reportChange (src/change-notifications.js)
+ * @param {object} env
+ * @returns {string}
+ */
+export function buildChangePayload(capture, { kind, previousCaptureId, previousHttpStatus, addedWords, removedWords, before, after }, env) {
+  const base = env?.VERIFICATION_BASE_URL
+    ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
+    : 'https://api.webresourceledger.com';
+  return JSON.stringify({
+    id: 'evt_' + crypto.randomUUID().replace(/-/g, ''),
+    type: 'capture.changed',
+    createdAt: new Date().toISOString(),
+    data: {
+      url: capture.url,
+      kind,
+      captureId: capture.id,
+      previousCaptureId,
+      httpStatus: capture.http_status,
+      previousHttpStatus,
+      addedWords,
+      removedWords,
+      before,
+      after,
+      diffUrl: `${base}/v1/captures/${previousCaptureId}/diff/${capture.id}`,
+      verificationUrl: `${base}/v1/verify/${capture.id}`,
+      scheduleId: capture.schedule_id,
+      crawlId: capture.crawl_id,
+    },
+  });
 }

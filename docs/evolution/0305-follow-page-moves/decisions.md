@@ -32,6 +32,6 @@
   word "agree", and WRL clicked it on reddit.com. The label rule now excludes
   "agreement", "acceptable" and "acceptance", and a link that leads to another
   host is never an answer to a banner, whatever it says.
-- **Not done:** the hourly Web Risk check of finished captures asks about the
+- **Not done:** the nightly Web Risk check of finished captures asks about the
   requested URL only, not about the final address. That is so for redirects
   today, and it needs its own query and quarantine by final address.

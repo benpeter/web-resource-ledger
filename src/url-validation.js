@@ -40,6 +40,23 @@ const defaultResolvers = {
   resolve6: (hostname) => dns.promises.resolve6(hostname),
 };
 
+/**
+ * Resolvers for validateUrl() that ask DNS once for each host, for many
+ * addresses on few hosts. For one request: they never forget an answer.
+ *
+ * @param {{ resolve4: Function, resolve6: Function }} [resolvers]
+ */
+export function resolveOnce({ resolve4, resolve6 } = defaultResolvers) {
+  const once = (resolve) => {
+    const answers = new Map();
+    return (hostname) => {
+      if (!answers.has(hostname)) answers.set(hostname, resolve(hostname));
+      return answers.get(hostname);
+    };
+  };
+  return { resolve4: once(resolve4), resolve6: once(resolve6) };
+}
+
 // ---------------------------------------------------------------------------
 // Private / reserved IP blocklist
 // Each entry: { cidr: 'prefix/bits', note: 'RFC / reason' } for IPv4,
@@ -301,6 +318,9 @@ function isPrivateIPv6(v6) {
 // Main export
 // ---------------------------------------------------------------------------
 
+/** detail of a host that DNS has no address for right now; every other refusal is final */
+export const UNRESOLVED_HOST = 'Could not resolve hostname';
+
 /**
  * Validates a URL for safe use with Browser Rendering (headless Chromium).
  *
@@ -320,7 +340,24 @@ function isPrivateIPv6(v6) {
  *   { ok: false, status: number, detail: string }
  * >}
  */
-export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolvers) {
+export async function validateUrl(rawUrl, resolvers = defaultResolvers) {
+  const form = checkUrlForm(rawUrl);
+  if (!form.ok) return form;
+  if (form.ip) return { ok: true, url: form.url, ip: form.ip };
+  const host = await checkHost(form.hostname, resolvers);
+  return host.ok ? { ok: true, url: form.url, ip: host.ip } : host;
+}
+
+/**
+ * The part of validateUrl() that needs no DNS lookup, so a list with many URLs on
+ * one host can look the host up once (src/schedules.js). A URL that passes is safe
+ * to capture only after checkHost(hostname), unless `ip` is set: then the URL
+ * names a public address itself.
+ *
+ * @param {string} rawUrl
+ * @returns {{ ok: true, url: string, hostname: string, ip: string|null } | { ok: false, status: number, detail: string }}
+ */
+export function checkUrlForm(rawUrl) {
   // Step 1: Length check
   if (rawUrl.length > 2048) {
     return { ok: false, status: 400, detail: 'URL exceeds 2048 character limit' };
@@ -368,8 +405,7 @@ export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolv
     if (isPrivateIPv4(ipv4ToInt(directIPv4))) {
       return { ok: false, status: 422, detail: 'Host resolves to a private IP address' };
     }
-    // Skip to double-encoding check (step 8)
-    return finalizeResult(parsed, directIPv4);
+    return finalizeForm(parsed, directIPv4);
   }
 
   if (directIPv6 !== null) {
@@ -377,9 +413,20 @@ export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolv
     if (isPrivateIPv6(directIPv6)) {
       return { ok: false, status: 422, detail: 'Host resolves to a private IP address' };
     }
-    return finalizeResult(parsed, rawHostname);
+    return finalizeForm(parsed, rawHostname);
   }
 
+  return finalizeForm(parsed, null);
+}
+
+/**
+ * Looks a host up and checks every address it has.
+ *
+ * @param {string} hostname  From checkUrlForm()
+ * @param {{ resolve4: Function, resolve6: Function }} resolvers
+ * @returns {Promise<{ ok: true, ip: string } | { ok: false, status: number, detail: string }>}
+ */
+export async function checkHost(hostname, { resolve4, resolve6 } = defaultResolvers) {
   // Step 6: DNS resolution
   let v4results = [];
   let v6results = [];
@@ -394,7 +441,7 @@ export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolv
   v6results = v6;
 
   if ((v4results.length === 0 && v6results.length === 0) || (v4error && v6error)) {
-    return { ok: false, status: 422, detail: 'Could not resolve hostname' };
+    return { ok: false, status: 422, detail: UNRESOLVED_HOST };
   }
 
   // Cloudflare's node:dns resolver can return CNAMEs alongside IPs.
@@ -404,7 +451,7 @@ export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolv
   const allIPs = [...v4results, ...v6results].filter((s) => isIPv4(s) || isIPv6(s));
 
   if (allIPs.length === 0) {
-    return { ok: false, status: 422, detail: 'Could not resolve hostname' };
+    return { ok: false, status: 422, detail: UNRESOLVED_HOST };
   }
 
   // Step 7: IP classification -- check EVERY resolved address
@@ -417,17 +464,19 @@ export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolv
 
   // Prefer IPv4 for the returned informational IP
   const firstPublicIP = v4results.length > 0 ? v4results[0] : v6results[0];
-  return finalizeResult(parsed, firstPublicIP);
+  // NOTE: Browser Rendering independently re-resolves DNS at render time --
+  // the returned ip is informational only and subject to a TOCTOU race.
+  return { ok: true, ip: firstPublicIP };
 }
 
 /**
  * Performs the double-encoding check (step 8) and returns the success result.
  *
  * @param {URL} parsed
- * @param {string} ip The first public IP to include in the success result
- * @returns {{ ok: true, url: string, ip: string } | { ok: false, status: number, detail: string }}
+ * @param {string|null} ip The public IP the URL names, if it names one
+ * @returns {{ ok: true, url: string, hostname: string, ip: string|null } | { ok: false, status: number, detail: string }}
  */
-function finalizeResult(parsed, ip) {
+function finalizeForm(parsed, ip) {
   // Step 8: Double-encoding detection in both pathname AND query string
   // SECURITY: Attackers can smuggle double-encoded path traversal or injection
   // sequences (%2500 = double-encoded NUL, %252f = double-encoded slash) in
@@ -440,7 +489,5 @@ function finalizeResult(parsed, ip) {
   // Step 9: Return success
   // SECURITY: Return parsed.href (re-serialized by WHATWG URL), not raw input,
   // so downstream consumers receive exactly the validated form.
-  // NOTE: Browser Rendering independently re-resolves DNS at render time --
-  // the returned ip is informational only and subject to a TOCTOU race.
-  return { ok: true, url: parsed.href, ip };
+  return { ok: true, url: parsed.href, hostname: parsed.hostname, ip };
 }

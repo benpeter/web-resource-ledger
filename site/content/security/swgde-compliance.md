@@ -124,7 +124,7 @@ For the complete capture pipeline configuration, see [Architecture](/architectur
 
 SWGDE 21-F-001 Section 4.2 notes that content volatility or tampering may require multiple acquisitions to document content changes.
 
-WRL supports this directly. Scheduled captures ([Schedules](/schedules/)) allow tenants to configure recurring captures of a URL on defined intervals: hourly, daily, or custom cadences. The batch API ([Batch](/batch/)) allows submitting large sets of URLs for capture in a single request, supporting efficient acquisition of many URLs at once.
+WRL supports this directly. Scheduled captures ([Schedules](/schedules/)) capture a URL or a list of URLs at set times, as often as every minute. The batch API ([Batch](/batch/)) allows submitting large sets of URLs for capture in a single request, supporting efficient acquisition of many URLs at once.
 
 Each individual capture is a discrete signed, timestamped record. Comparing two captures of the same URL at different times produces two independently verifiable records that can demonstrate content change between those points in time. The SHA-256 bundle hash changes if any content changes; two captures with identical hashes confirm the content was identical at both capture times.
 

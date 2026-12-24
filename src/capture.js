@@ -763,7 +763,7 @@ export function parseCloudflareTrace(text) {
  * @param {unknown} browserBinding Cloudflare BROWSER binding
  * @returns {Promise<import('@cloudflare/playwright').Browser>}
  */
-async function getOrCreateSession(browserBinding) {
+export async function getOrCreateSession(browserBinding) {
   const { connect, acquire, sessions, limits } = await import('@cloudflare/playwright');
   // Try to reuse a free existing session
   const activeSessions = await sessions(browserBinding);

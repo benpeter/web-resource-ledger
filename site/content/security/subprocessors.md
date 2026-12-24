@@ -56,8 +56,8 @@ If you object to a planned addition, contact [hello@webresourceledger.com](mailt
 ### DigiCert
 
 **Entity:** DigiCert, Inc. (USA)
-**Purpose:** RFC 3161 timestamping — WRL submits a SHA-256 hash of each WACZ bundle to DigiCert's timestamp authority to obtain a signed proof of the capture time
-**Data processed:** SHA-256 hash of the WACZ bundle only. No personal data is transmitted.
+**Purpose:** RFC 3161 timestamping — WRL submits a SHA-256 hash of each WACZ bundle and file record to DigiCert's timestamp authority to obtain a signed proof of the time
+**Data processed:** SHA-256 hash of the WACZ bundle or file record only. No personal data is transmitted.
 **Data location:** USA
 **Transfer mechanism:** No personal data transferred
 **DPA / Privacy:** [privacy.digicert.com/policies/en](https://privacy.digicert.com/policies/en/)
@@ -67,8 +67,8 @@ If you object to a planned addition, contact [hello@webresourceledger.com](mailt
 ### Sectigo
 
 **Entity:** Sectigo (Europe) SL (Spain), the qualified trust service provider named in the timestamp certificates
-**Purpose:** eIDAS-qualified RFC 3161 timestamping — WRL submits a SHA-256 hash of each WACZ bundle to Sectigo's qualified timestamp authority (EU Trust List) when the customer has turned on eIDAS timestamps, for the account or for the capture, its schedule or its site
-**Data processed:** SHA-256 hash of the WACZ bundle only. No personal data is transmitted.
+**Purpose:** eIDAS-qualified RFC 3161 timestamping — WRL submits a SHA-256 hash of the WACZ bundle or file record to Sectigo's qualified timestamp authority (EU Trust List) when the customer has turned on eIDAS timestamps, for the account or for the capture, its schedule or site, or the file record
+**Data processed:** SHA-256 hash of the WACZ bundle or file record only. No personal data is transmitted.
 **Data location:** Spain (EU)
 **Transfer mechanism:** No personal data transferred
 **DPA / Privacy:** [sectigo.com/privacy-policy](https://sectigo.com/privacy-policy)
@@ -89,7 +89,7 @@ If you object to a planned addition, contact [hello@webresourceledger.com](mailt
 ### Resend
 
 **Entity:** Resend, Inc. (USA)
-**Purpose:** Transactional email delivery — WRL sends notifications such as capture failures, quota alerts, invoices, email verification messages and sign-in links through Resend
+**Purpose:** Transactional email delivery — WRL sends notifications such as capture failures, quota alerts, finished crawls, invoices, email verification messages and sign-in links through Resend
 **Data processed:** Recipient email addresses and email content (notification text). Email addresses are never logged by WRL; they pass directly to Resend in queue messages.
 **Data location:** USA
 **Transfer mechanism:** Standard Contractual Clauses

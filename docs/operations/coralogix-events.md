@@ -245,15 +245,62 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `schedule.get` | Single schedule fetched |
 | 3 | `schedule.tick_start` | Cron tick started (evaluating due schedules) |
 | 3 | `schedule.tick_empty` | Cron tick found no due schedules |
-| 3 | `schedule.tick_complete` | Cron tick finished |
-| 3 | `schedule.execute` | Scheduled capture enqueued |
-| 4 | `schedule.execute_skip` | Scheduled capture skipped; `skipReason` is `quota_exhausted` (also when billing-blocked) or `deletion_requested` |
+| 3 | `schedule.tick_complete` | Cron tick finished; `executed` counts the runs created, `skipped` the schedules that were due and didn't run |
+| 3 | `schedule.execute` | A page of a run started: its capture is created and goes to the queue (`captureId`, `crawlId`) |
+| 4 | `schedule.execute_skip` | Run skipped; `skipReason` is `quota_exhausted` (also when billing-blocked), `deletion_requested`, or `previous_run_waiting` when pages of the run before still wait to be started |
 | 4 | `schedule.blocked_threat` | Scheduled URL blocked by threat check |
-| 5 | `schedule.execute_fail` | Scheduled capture execution failed |
+| 5 | `schedule.execute_fail` | A due schedule could not start its run |
 | 5 | `schedule.create_fail` | Schedule creation failed |
 | 5 | `schedule.delete_fail` | Schedule deletion failed |
 | 5 | `schedule.list_fail` | Schedule list query failed |
-| 5 | `schedule.batch_enqueue_fail` | Schedule batch enqueue failed |
+
+## Crawl (`crawl`)
+
+A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287). Crawls that a user starts are here too (phase 0292), with `scheduleId: null` or without it. Page addresses are logged only for `crawl.blocked_threat`.
+
+| Sev | Event | Meaning |
+|-----|-------|---------|
+| 3 | `crawl.started` | Run created (`crawlId`, `scheduleId`, `pages`), or a crawl over the API (`crawlId`, `scope`, `startPages`, `maxPages`) |
+| 3 | `crawl.finished` | Run ended: `status`, `endReason` (`all_pages_done`, `page_limit`, `quota`, `account`, `site_refused`, `time_limit`, `cancelled`), `pages`, `captured`, `failed`, `leftOut`, `durationMs` |
+| 3 | `crawl.cancelled` | The user cancelled a crawl; `crawl.finished` follows when its last capture is done |
+| 3 | `crawl.waiting` | A crawl has no captures left and waits up to 7 days (`reason`: `payment_required`, `capture_limit` or `storage_limit`) |
+| 3 | `crawl.host_slowed` | The site answered 429 or 503: one start a minute for `slowSeconds` |
+| 3 | `crawl.host_refused` | The site refused five pages in a row (`host`, `httpStatus`); the crawl leaves this host alone |
+| 3 | `crawl.robots_error` | robots.txt could not be read (`host`, `httpStatus`, `reason`). Logged at the first try, and with `givenUp: true` after 10 minutes, when the pages of the host are left out |
+| 4 | `crawl.blocked_threat` | A page was left out because Web Risk lists its address |
+| 4 | `crawl.links_error` | The links of a capture could not be read. From the queue consumer: a tick tries again. With `givenUp: true`: the crawl goes on without them |
+| 4 | `crawl.retry_after_error` | The stored headers of a capture could not be read, so the host slows down for the standard time |
+| 4 | `crawl.backlog` | A page has waited more than 30 minutes only because all slots were taken (`waitedMinutes`, `crawls`). If this shows up often, raise `RUN_SLOTS` and `max_concurrency` of the capture queue |
+| 5 | `crawl.page_error` | One page could not be started (`reason: start`), or its failure could not be recorded (`reason: record`); the other pages go on |
+| 5 | `crawl.email_error` | The email about a crawl that ended or waits could not be made; the crawl itself is not affected |
+| 5 | `crawl.prepare_error` | The pages of one crawl could not be checked; the next tick tries again |
+| 5 | `crawl.robots_store_error` | robots.txt was read but not stored (KV or D1); the next tick reads it again |
+| 5 | `crawl.sitemap_error` | The sitemap was not added because of an error in WRL (`tries`, at most 3) |
+| 5 | `crawl.refusal_error` | The answer of a site (429, 503, five refusals) could not be recorded |
+| 5 | `crawl.account_error` | The quota or configuration of one account could not be read; the other accounts go on |
+| 5 | `crawl.enqueue_fail` | The capture queue refused a batch; its captures are failed with "Queue dispatch failed" |
+| 5 | `crawl.tick_fail` | A tick of the run engine failed as a whole; the next one tries again |
+
+## Case (`case`)
+
+`tenantId`, `keyHashPrefix`, `authMethod` and `caseId` on every event. Names, descriptions, notes and share tokens are never logged.
+
+| Sev | Event | Meaning |
+|-----|-------|---------|
+| 3 | `case.created` | Case made (`via` is `mcp` for the MCP tools, also on `case.captures_added`) |
+| 3 | `case.updated` | Name or description changed (`fields`, a list of their names) |
+| 3 | `case.deleted` | Case deleted; its captures stay |
+| 3 | `case.captures_added` | Captures the account has were added (`count`; `byTime` when they were chosen by time span) |
+| 3 | `case.note_saved` | Note of a capture written (`captureId`) |
+| 3 | `case.capture_removed` | Capture taken out of a case (`captureId`) |
+| 3 | `case.shared` | Link turned on, or the choice about the notes changed (`notes`, `captures`) |
+| 3 | `case.share_ended` | Link turned off |
+| 3 | `case.report_made` | Report made (`captured`, `notCaptured`, `withheld`, `notes` true when the owner's words are in it, `bytes`, `durationMs`) |
+| 3 | `case.exported` | Bundles downloaded (`from`, `to`, `captures`, `bytes`, `durationMs`) |
+| 3 | `case.export_stopped` | The client left before the end of a download (same fields) |
+| 5 | `case.export_fail` | A bundle is missing in R2 or has another size than D1 says, so the download broke off: `captureId`, `errorMessage` |
+| 4 | `case.report_fail` | No report, the user can try again: `step` is `browser` (none free) or `timestamp` (the authority did not answer) |
+| 5 | `case.report_fail` | No report, someone has to look: `step` is `pdf` (the browser failed to print) or `signing` (no signing key) |
 
 ## Sitemap (`sitemap`)
 
@@ -303,11 +350,12 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `retention.quarantine_purged` | Weekly purge of captures quarantined more than 90 days ago (`purged`, `failed`, `before`) |
 | 4 | `retention.quarantine_purge_fail` | One quarantined capture could not be deleted (`captureId`, `errorMessage`) |
 | 3 | `retention.usage_trimmed` | Weekly trim of usage counters older than 12 periods (`cutoff`, `deleted`) |
+| 3 | `retention.list_runs_purged` | Weekly purge of schedule runs that ended more than 30 days ago, with their page lists (`runs`, `before`) |
 | 3 | `retention.sign_ins_purged` | Hourly purge of expired sessions and sign-in links, only when it deleted something (`sessions`, `loginTokens`) |
 | 3 | `retention.expired_purged` | Hourly purge of captures created more than `CAPTURE_RETENTION_DAYS` ago, only when it deleted something (`purged`, `failed`, `r2Objects`, `before`, `days`); staging only |
 | 4 | `retention.expired_purge_fail` | One expired capture could not be deleted (`captureId`, `errorMessage`) |
 | 4 | `retention.tenant_capture_purge_fail` | One capture could not be deleted by `DELETE /v1/admin/tenants/{tenantId}/captures` (`captureId`, `errorMessage`) |
-| 4 | `retention.job_fail` | A retention job failed as a whole (`job`: `quarantine`, `usage`, `sign_ins`, `expired_captures`; `errorMessage`) |
+| 4 | `retention.job_fail` | A retention job failed as a whole (`job`: `quarantine`, `usage`, `list_runs`, `sign_ins`, `expired_captures`; `errorMessage`) |
 
 ## Pirsch (`pirsch`)
 
