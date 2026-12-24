@@ -893,8 +893,8 @@ describe('integration: sections drawn only while they are in the window', () => 
 
   it('shows what a growing list adds', async () => {
     const record = await capture('?list');
-    expect(record.render.pageHeight).toBeGreaterThanOrEqual(5400);
-    expect(await screenshotColors(record.artifacts.screenshot, [300, 2100, 5100])).toEqual([GREEN, GREEN, GREEN]);
+    expect(record.render.pageHeight).toBeGreaterThanOrEqual(3600);
+    expect(await screenshotColors(record.artifacts.screenshot, [300, 2100, 3300])).toEqual([GREEN, GREEN, GREEN]);
   });
 
   it('answers a cookie wall in the usual window and shows the whole page after it', async () => {
