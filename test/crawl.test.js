@@ -8,7 +8,7 @@
 // consume() does what the queue consumer does with a capture that rendered.
 // test/integration/crawl.test.js crawls a site in a real browser.
 
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
+import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { advanceCrawls, createCrawl } from '../src/crawls.js';
 import { readLinks } from '../src/crawl-discovery.js';
@@ -126,6 +126,11 @@ const states = async (id) => (await pages(id)).data.map((p) => [new URL(p.url).p
 
 const useCaptures = (tenantId, captureCount) => seedUsageCounter(env.DB, { tenantId, period: computePeriod(), captureCount });
 const pay = (tenantId = 'default') => env.DB.prepare("UPDATE tenants SET payment_method_added_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(tenantId).run();
+async function seedSchedule() {
+  const id = 'sch_' + 'c'.repeat(32);
+  await env.DB.prepare("INSERT INTO schedules (id, tenant_id, url, name, cron, next_run_at, created_at) VALUES (?, 'default', 'https://example.com/', 'x', '0 * * * *', '2027-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')").bind(id).run();
+  return id;
+}
 async function own(host, tenantId = 'default', fields = { confirmed_at: '2026-01-01T00:00:00.000Z' }) {
   await createSiteOwnership(env.DB, tenantId, host, 'wrlv_test', '2026-01-01T00:00:00.000Z');
   await updateSiteOwnership(env.DB, tenantId, host, fields);
@@ -251,7 +256,8 @@ describe('a crawl', () => {
     await env.DB.prepare("UPDATE tenants SET eidas_qualified = 1 WHERE id = 'default'").run();
     await start({ url: 'https://example.org/' });
     await tick();
-    expect(sent.map((m) => [m.body.url, m.body.qualifiedTimestamps, m.body.cip])).toEqual([
+    const messages = sent.map(({ body }) => [body.url, body.qualifiedTimestamps, body.cip]);
+    expect(messages.sort()).toEqual([
       [`${HOST}/`, false, 'crawl'], ['https://example.org/', true, 'crawl'],
     ]);
   });
@@ -386,6 +392,53 @@ describe('links', () => {
   });
 });
 
+describe('a site with more hosts than a crawl takes', () => {
+  it('gets the pages of the first 1,000', async () => {
+    website('example.com', { '/': links('https://one-more.example.com/', '/a') });
+    const id = await start({ url: `${HOST}/`, scope: 'subdomains', sitemap: false });
+    await run(0, 0);
+    const known = Object.fromEntries(Array.from({ length: 999 }, (_, i) => [`h${i}.example.com`, { robots: { status: 404, rules: 0 } }]));
+    await env.DB.prepare('UPDATE crawls SET hosts = json_patch(hosts, ?)').bind(JSON.stringify(known)).run();
+    await run(1, 2);
+    expect(await states(id)).toEqual([['/', 'captured'], ['/', 'host_limit'], ['/a', 'captured']]);
+    expect(requests).toEqual([`${HOST}/robots.txt`]);
+  });
+});
+
+describe('the statements of a crawl', () => {
+  it('never read all crawls, all pages or all captures', async () => {
+    const seen = new Map();
+    testEnv.DB = new Proxy(env.DB, {
+      get(target, key) {
+        if (key !== 'prepare') return typeof target[key] === 'function' ? target[key].bind(target) : target[key];
+        return (sql) => {
+          const statement = target.prepare(sql);
+          const bind = statement.bind.bind(statement);
+          seen.set(sql, []);
+          statement.bind = (...args) => { seen.set(sql, args); return bind(...args); };
+          return statement;
+        };
+      },
+    });
+    website('example.com', { '/': links('/a', '/b?x=1', '/old'), '/old': { location: '/new' }, '/a': { status: 429 }, '/sitemap.xml': sitemap(`${HOST}/c`) });
+    const id = await start({ url: `${HOST}/`, maxPages: 4 });
+    await run(0, 3);
+    await call(handleListCrawls);
+    await get(id);
+    await pages(id);
+    await cancel(id);
+
+    const scans = [];
+    for (const [sql, args] of seen) {
+      if (!/\bcrawls\b|\bcrawl_pages\b/.test(sql)) continue;
+      const plan = (await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).bind(...args).all()).results.map((r) => r.detail);
+      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|cap|[cprsh])\b/.test(step) && !/idx_crawls_active|VIRTUAL TABLE/.test(step)));
+    }
+    expect(seen.size).toBeGreaterThan(30);
+    expect(scans).toEqual([]);
+  });
+});
+
 describe('private addresses', () => {
   it('are neither captured nor asked for robots.txt or a sitemap', async () => {
     deps.resolvers = {
@@ -491,6 +544,44 @@ describe('robots.txt', () => {
       [`${HOST}/`, 'captured'], [`${HOST}/a`, 'captured'], ['https://www.example.com/b', 'robots'],
     ]);
   });
+
+  it('is followed again when the account no longer owns the host', async () => {
+    website('example.com', { '/robots.txt': 'User-agent: *\nDisallow: /', '/': links('/a'), '/a': links('/b') });
+    await own('example.com');
+    const id = await start({ url: `${HOST}/`, robots: 'ignore' });
+    await run(0, 0);
+    await tick(1);
+    await updateSiteOwnership(env.DB, 'default', 'example.com', { ended_at: '2026-02-01T00:00:00.000Z' });
+    await consume();
+    await run(2, 3);
+    expect(await states(id)).toEqual([['/', 'captured'], ['/a', 'captured'], ['/b', 'robots']]);
+  });
+
+  it('is read again when its rules are lost', async () => {
+    website('example.com', { '/robots.txt': 'User-agent: *\nDisallow: /private', '/': links('/private', '/a') });
+    const id = await start({ url: `${HOST}/`, sitemap: false });
+    await run(0, 0);
+    for (const { name } of (await env.KV.list({ prefix: 'crawl-robots:' })).keys) await env.KV.delete(name);
+    await run(1, 4);
+    expect(requests).toEqual([`${HOST}/robots.txt`, `${HOST}/robots.txt`]);
+    expect(await states(id)).toEqual([['/', 'captured'], ['/private', 'robots'], ['/a', 'captured']]);
+  });
+
+  it('made to be slow does not hold up the other crawls', async () => {
+    const pattern = `/${'*a'.repeat(400)}b`;
+    website('example.com', {
+      '/robots.txt': `User-agent: *\n${`Disallow: ${pattern}\n`.repeat(400)}`,
+      '/': links(...Array.from({ length: 300 }, (_, i) => `/${'a'.repeat(1500)}${i}`)),
+    });
+    website('example.org', { '/': links('/a') });
+    await start({ url: `${HOST}/`, sitemap: false });
+    await start({ url: 'https://example.org/', sitemap: false }, OTHER_KEY);
+    await run(0, 0);
+    const before = performance.now();
+    await tick(1);
+    expect(performance.now() - before).toBeLessThan(5000);
+    expect(sent.map((m) => m.body.url)).toContain('https://example.org/a');
+  });
 });
 
 describe('a sitemap', () => {
@@ -524,6 +615,15 @@ describe('a sitemap', () => {
     const crawl = await get(id);
     expect(crawl.hosts[0]).toMatchObject({ sitemapUrls: null, sitemapError: 'The sitemap answered with HTTP 404' });
     expect(crawl).toMatchObject({ status: 'complete', counts: { captured: 2 } });
+  });
+
+  it('is read once when ticks overlap', async () => {
+    website('example.com', { '/': '', '/sitemap.xml': sitemap(`${HOST}/a`, `${HOST}/b`) });
+    const id = await start({ url: `${HOST}/` });
+    await run(0, 0);
+    await Promise.all([tick(1), tick(1), tick(1)]);
+    expect(requests.filter((url) => url.endsWith('sitemap.xml'))).toHaveLength(1);
+    expect((await get(id)).counts.found).toBe(3);
   });
 
   it('is not read when the user does not want it', async () => {
@@ -584,6 +684,19 @@ describe('a site that refuses WRL', () => {
     expect((await states(id)).at(-1)).toEqual(['/b', 'captured']);
   });
 
+  it('ends a list as well, but not the run of a schedule, whose pages the user watches', async () => {
+    const urls = Array.from({ length: 20 }, (_, i) => `${HOST}/${i}`);
+    website('example.com', wall(20, { status: 403 }));
+    const list = await start({ urls, scope: 'list' });
+    await run(0, 4);
+    expect(await get(list)).toMatchObject({ status: 'stopped', endReason: 'site_refused', counts: { captured: 10, leftOut: 10 }, hosts: [] });
+
+    const scheduleId = await seedSchedule();
+    const { id } = await createCrawl(env.DB, { tenantId: 'default', scheduleId, scope: 'list', urls, now: new Date(T0) });
+    await run(5, 8);
+    expect(await get(id)).toMatchObject({ status: 'complete', scheduleId, counts: { captured: 20 } });
+  });
+
   it('is slowed down to one page a minute after a 429, for as long as it asks', async () => {
     const page = Array.from({ length: 30 }, (_, i) => `/${i}`);
     website('example.com', { '/': links(...page), '/0': { status: 429, headers: { 'retry-after': '180' } } });
@@ -633,6 +746,36 @@ describe('the pace', () => {
     expect(sent).toHaveLength(10);
   });
 
+  // Starts pages behind the back of a tick that has already chosen its own
+  async function startElsewhere(tenantId, urls) {
+    const { id } = await createCrawl(env.DB, { tenantId, scope: 'list', urls, now: new Date(T0) });
+    await env.DB.prepare("UPDATE crawl_pages SET state = 'capturing', started_at = ? WHERE crawl_id = ?").bind(new Date(T0 + MINUTE).toISOString(), id).run();
+  }
+  const eight = (host) => Array.from({ length: 8 }, (_, i) => `https://${host}/x${i}`);
+
+  it.each([
+    ['of the host', 2, () => startElsewhere('other', eight('example.com'))],
+    ['of the account', 2, () => startElsewhere('default', eight('elsewhere.example'))],
+    ['of all accounts', 4, () => startElsewhere('other', eight('elsewhere.example'))],
+    ['of the crawl', 3, () => env.DB.prepare('UPDATE crawls SET max_pages = 4').run()],
+    ['nobody else reached', 10, async () => {}],
+  ])('keeps the limit %s when it was reached after a tick chose its pages', async (_name, started, meanwhile) => {
+    website('example.com', { '/': links(...page) });
+    await start({ url: `${HOST}/`, sitemap: false });
+    await run(0, 0);
+    // The check for dangerous addresses comes right before the start
+    testEnv.GOOGLE_WEB_RISK_API_KEY = 'test-key';
+    testEnv.RUN_SLOTS = '12';
+    let first = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      if (first) await meanwhile();
+      first = false;
+      return Response.json({});
+    });
+    await tick(1);
+    expect(sent).toHaveLength(started);
+  });
+
   it('is only that of the account on a host it has verified', async () => {
     await own('example.com');
     await env.DB.prepare(`UPDATE tenants SET config = '{"rateLimit":{"capture":{"limit":15,"period":60}}}' WHERE id = 'default'`).run();
@@ -679,6 +822,22 @@ describe('the quota', () => {
     expect((await get(id)).status).toBe('waiting');
     await tick(7 * 24 * 60 + 5);
     expect(await get(id)).toMatchObject({ status: 'stopped', endReason: 'quota', leftOutReasons: { quota: 30 } });
+  });
+
+  it('does not count the time a crawl waited toward its 7 days', async () => {
+    website('example.com', { '/': links(...page) });
+    await useCaptures('default', 199);
+    const id = await start({ url: `${HOST}/` });
+    await run(0, 1);
+    await env.DB.prepare("UPDATE usage_counters SET capture_count = 100 WHERE tenant_id = 'default'").run();
+    await tick(6 * 24 * 60);
+    expect(await get(id)).toMatchObject({ status: 'running', waitingUntil: null });
+    await consume();
+    await tick(8 * 24 * 60);
+    expect((await get(id)).endReason).toBeNull();
+    await consume();
+    await tick(14 * 24 * 60 + 5);
+    expect((await get(id)).endReason).toBe('time_limit');
   });
 
   it('ends a crawl when the account may not capture any more', async () => {
@@ -836,9 +995,22 @@ describe('GET /v1/crawls', () => {
     expect((await list('?before=yesterday')).status).toBe(400);
   });
 
+  it('gives each crawl once when several started at the same time', async () => {
+    const ids = [];
+    for (const host of ['a', 'b', 'c']) ids.push(await start({ url: `https://${host}.example/`, sitemap: false }));
+    await env.DB.prepare('UPDATE crawls SET created_at = ?').bind(new Date(T0).toISOString()).run();
+    const seen = [];
+    let next = '';
+    while (next !== null) {
+      const { json } = await list(`?limit=1${next && `&before=${encodeURIComponent(next)}`}`);
+      seen.push(...json.data.map((c) => c.id));
+      next = json.next;
+    }
+    expect(seen.sort()).toEqual(ids.sort());
+  });
+
   it('has the runs of list schedules only when asked for the schedule', async () => {
-    const scheduleId = 'sch_' + 'c'.repeat(32);
-    await env.DB.prepare("INSERT INTO schedules (id, tenant_id, url, name, cron, next_run_at, created_at) VALUES (?, 'default', 'https://example.com/', 'x', '0 * * * *', '2027-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')").bind(scheduleId).run();
+    const scheduleId = await seedSchedule();
     const { id } = await createCrawl(env.DB, { tenantId: 'default', scheduleId, scope: 'list', urls: [`${HOST}/`], now: new Date(T0) });
     expect((await list()).json.data).toEqual([]);
     expect((await list(`?schedule_id=${scheduleId}`)).json.data).toMatchObject([{ id, scheduleId }]);
@@ -872,5 +1044,49 @@ describe('GET /v1/crawls/{id}/pages', () => {
       captureId: expect.stringMatching(/^cap_/), httpStatus: 200, finalUrl: null,
       verifyUrl: `https://api.webresourceledger.com/v1/verify/${page.captureId}`,
     });
+  });
+});
+
+describe('GET /v1/captures', () => {
+  const captures = async (query, key = TEST_TENANT_KEY) => {
+    const response = await SELF.fetch(`https://api.example.test/v1/captures${query}`, { headers: { Authorization: `Bearer ${key}` } });
+    return { status: response.status, json: await response.json() };
+  };
+
+  it('filters by crawl and by changed text', async () => {
+    website('example.com', { '/': links('/a') });
+    const id = await start({ url: `${HOST}/` });
+    await start({ url: 'https://example.org/' });
+    await run(0, 1);
+    const own = (await captures(`?crawl_id=${id}`)).json.data;
+    expect(own.map((c) => c.url).sort()).toEqual([`${HOST}/`, `${HOST}/a`]);
+    expect((await captures('?changed=true')).json.data).toEqual([]);
+    await env.DB.prepare('UPDATE captures SET text_changed = 1 WHERE id = ?').bind(own[0].id).run();
+    expect((await captures(`?crawl_id=${id}&changed=true`)).json.data.map((c) => c.id)).toEqual([own[0].id]);
+    expect((await captures(`?crawl_id=${id}`, OTHER_KEY)).json.data).toEqual([]);
+    expect((await captures('?crawl_id=crl_1')).status).toBe(400);
+    expect((await captures('?changed=yes')).status).toBe(400);
+  });
+});
+
+describe('the page history', () => {
+  it('says that a crawl made a capture', async () => {
+    const id = await start({ url: `${HOST}/`, sitemap: false });
+    await run(0, 1);
+    const response = await SELF.fetch(`https://api.example.test/v1/sites/example.com/history?url=${encodeURIComponent(`${HOST}/`)}`, { headers: { Authorization: `Bearer ${TEST_TENANT_KEY}` } });
+    const json = await response.json();
+    expect(JSON.stringify(json)).toContain((await pages(id)).data[0].captureId);
+    expect(JSON.stringify(json)).toContain('"source":"crawl"');
+  });
+});
+
+describe('the routes', () => {
+  it('need a key', async () => {
+    const id = 'crl_' + 'a'.repeat(32);
+    const routes = [['GET', ''], ['POST', ''], ['POST', '/estimate'], ['GET', `/${id}`], ['GET', `/${id}/pages`], ['POST', `/${id}/cancel`]];
+    for (const [method, path] of routes) {
+      const response = await SELF.fetch(`https://api.example.test/v1/crawls${path}`, { method, headers: method === 'POST' ? { 'Content-Type': 'application/json' } : {} });
+      expect([method, path, response.status]).toEqual([method, path, 401]);
+    }
   });
 });
