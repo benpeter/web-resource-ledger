@@ -28,13 +28,19 @@ const open = async (url) => {
   await page.goto(url);
   return page;
 };
+// A page the extension opened by itself.
+async function openedPage(name) {
+  let page;
+  await expect.poll(() => { page = chrome.context.pages().find((candidate) => candidate.url().includes(name)); return page; }).toBeTruthy();
+  return page;
+}
 const popupText = (popup) => expect.poll(() => popup.text(), { timeout: 30_000 });
 const badgeText = () => expect.poll(async () => (await chrome.worker()).evaluate(() => chrome.action.getBadgeText({})), { timeout: 30_000 });
 const sentUrls = () => stub.batches.flatMap((batch) => batch.urls.map(({ url }) => url));
 
 test('first run: sign in on the WRL page, and the extension connects by itself', async () => {
   await start();
-  const settings = chrome.context.pages().find((page) => page.url().includes('options.html')) ?? await chrome.context.waitForEvent('page');
+  const settings = await openedPage('options.html');
   await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Set up the WRL extension');
   await expect(settings.getByText('on its own servers, without your logins')).toBeVisible();
 
@@ -99,18 +105,17 @@ test('toolbar button: capture the page, see it finish, copy the link', async () 
   expect(captureRequests.every(({ cookie, authorization }) => !cookie && authorization?.startsWith('Bearer wrl_live_'))).toBe(true);
 });
 
-test('an address with a token asks first, and Cancel sends nothing', async () => {
+test('an address with a token asks first, with the focus on Cancel', async () => {
   await start();
   await connect();
   const page = await open('http://example.com/file?token=s3cret');
-  let popup = await chrome.openPopup(page);
+  const popup = await chrome.openPopup(page);
   await popupText(popup).toContain('"token"');
-  expect(await popup.run(`document.activeElement.innerText`)).not.toContain('Capture anyway');
+  expect(await popup.run(`document.activeElement.innerText`)).toBe('Cancel');
   expect(stub.batches).toEqual([]);
   await popup.click('Capture anyway');
   await popupText(popup).toContain('Capturing');
-  expect(sentUrls()).toEqual(['http://example.com/file?token=s3cret']);
-  popup = null;
+  await expect.poll(sentUrls).toEqual(['http://example.com/file?token=s3cret']);
 });
 
 test('a page WRL cannot reach is refused with the reason', async () => {
@@ -200,7 +205,7 @@ test('tabs of the window: the number first, then sent at the pace WRL allows', a
   await expect(tabs.getByRole('checkbox', { name: /localhost/ })).toBeDisabled();
   expect(stub.batches).toEqual([]);
 
-  await tabs.getByRole('checkbox', { name: 'Page /3 ' }).uncheck();
+  await tabs.getByRole('checkbox', { name: /^Page \/3 / }).uncheck();
   await tabs.getByRole('button', { name: 'Capture 12 pages' }).click();
   await expect(tabs.getByRole('status')).toContainText('10 of 12 sent');
   await expect(tabs.getByRole('status')).toContainText('11 captured, 1 not captured', { timeout: 60_000 });
@@ -208,7 +213,7 @@ test('tabs of the window: the number first, then sent at the pace WRL allows', a
   expect(sentUrls()).not.toContain('http://example.com/3');
   await expect(tabs.getByText('WRL could not find this site')).toBeVisible();
 
-  await chrome.context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: chrome.page('').slice(0, -1) });
+  await chrome.context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await tabs.getByRole('button', { name: 'Copy all links' }).click();
   const lines = (await tabs.evaluate(() => navigator.clipboard.readText())).split('\n');
   expect(lines).toHaveLength(11);
@@ -216,8 +221,26 @@ test('tabs of the window: the number first, then sent at the pace WRL allows', a
 
   // The next sitting: what is captured already starts unticked.
   await tabs.getByRole('button', { name: 'Choose tabs again' }).click();
-  await expect(tabs.getByRole('checkbox', { name: 'Page /1 ' })).not.toBeChecked();
+  await expect(tabs.getByRole('checkbox', { name: /^Page \/1 / })).not.toBeChecked();
   await expect(tabs.getByRole('button', { name: 'Capture 2 pages' })).toBeVisible();
+
+  // All means all pages, but a link that looks private only goes when it is ticked itself.
+  await tabs.getByRole('button', { name: 'Tick all', exact: true }).click();
+  await expect(tabs.getByRole('button', { name: 'Capture 13 pages' })).toBeVisible();
+  await expect(tabs.getByRole('checkbox', { name: /private\?sid=1/ })).not.toBeChecked();
+});
+
+test('a batch goes on after Chrome has stopped the service worker', async () => {
+  await start();
+  await connect();
+  stub.window = 15_000;
+  const tabs = await open(chrome.page('tabs.html'));
+  await tabs.evaluate(() => chrome.runtime.sendMessage({ action: 'capture', run: 'r', urls: Array.from({ length: 12 }, (_, i) => `http://example.com/${i}`) }));
+  await expect.poll(sentUrls).toHaveLength(10);
+  await tabs.close(); // an open page of the extension could wake it
+  await chrome.stopWorker();
+  expect(sentUrls()).toHaveLength(10);
+  await expect.poll(sentUrls, { timeout: 50_000 }).toHaveLength(12);
 });
 
 test('without the tabs permission nothing is listed until it is asked for', async () => {

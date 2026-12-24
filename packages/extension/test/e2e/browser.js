@@ -46,6 +46,13 @@ export async function launch({ rules = '', grantTabs = false, api, colorScheme =
     // The service worker, started again if Chrome stopped it.
     worker: async () => context.serviceWorkers()[0] ?? context.waitForEvent('serviceworker'),
 
+    // What Chrome does after 30 idle seconds.
+    async stopWorker() {
+      const running = async () => (await targets()).find((target) => target.type === 'service_worker' && target.url.includes(id));
+      await browser.send('Target.closeTarget', { targetId: (await running()).targetId });
+      while (await running()) await new Promise((resolve) => { setTimeout(resolve, 50); });
+    },
+
     // A click on the toolbar button while `page` is shown.
     async openPopup(page) {
       await page.bringToFront();
@@ -94,13 +101,27 @@ async function attach(browser, targetId) {
   };
   return {
     send, run,
-    text: () => run('document.body.innerText'),
-    click: (name) => run(`(() => {
+    text: () => run('document.body?.innerText ?? ""'),
+    // Waits up to 5 seconds for it, like Playwright does.
+    click: (name) => run(`(async () => {
       const name = ${JSON.stringify(name)};
-      const element = [...document.querySelectorAll('button, a')].find((el) => el.checkVisibility() && (el.getAttribute('aria-label') ?? el.innerText).trim().startsWith(name));
-      if (!element) throw new Error('nothing to click: ' + name);
-      element.click();
+      const find = () => [...document.querySelectorAll('button, a')].find((el) => el.checkVisibility() && (el.getAttribute('aria-label') ?? el.innerText).trim().startsWith(name));
+      for (let i = 0; i < 100 && !find(); i += 1) await new Promise((resolve) => { setTimeout(resolve, 50); });
+      if (!find()) throw new Error('nothing to click: ' + name);
+      find().click();
     })()`),
+    // PNG as base64, once the popup has the size of its content.
+    async screenshot(colorScheme) {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: colorScheme }] });
+      let size;
+      for (let i = 0; i < 40; i += 1) {
+        await new Promise((resolve) => { setTimeout(resolve, 100); });
+        size = await run('({ width: innerWidth, height: innerHeight, content: document.documentElement.offsetHeight })');
+        if (i > 4 && size.height === Math.min(size.content, 600)) break;
+      }
+      const { width, height } = size;
+      return (await send('Page.captureScreenshot', { clip: { x: 0, y: 0, width, height, scale: 2 } })).data;
+    },
     close: () => browser.send('Target.closeTarget', { targetId }),
   };
 }

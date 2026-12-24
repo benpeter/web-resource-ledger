@@ -21,7 +21,7 @@ function certificate(host) {
 const listen = (server) => new Promise((resolve) => { server.listen(0, '127.0.0.1', () => resolve(server.address().port)); });
 
 export async function startStub() {
-  const stub = { requests: [], keys: new Set(), captures: new Map(), batches: [], doneAfter: 0, limit: 10, window: 60_000, used: 37 };
+  const stub = { requests: [], keys: new Set(), captures: new Map(), batches: [], doneAfter: 0, limit: 10, window: 60_000, used: 37, blocked: 'bot-check', titles: {} };
   let windowStart = 0;
   let counted = 0;
 
@@ -53,7 +53,7 @@ export async function startStub() {
       const capture = stub.captures.get(status[1]);
       if (!capture) return problem(404, 'Capture not found');
       if (Date.now() - capture.at < stub.doneAfter) return { body: { id: status[1], status: 'pending' } };
-      if (capture.url.includes('bot-check')) {
+      if (capture.url.includes(stub.blocked)) {
         return { body: { id: status[1], status: 'failed', retryable: false, error: 'The site showed a Cloudflare bot check instead of the page, so WRL did not capture it.' } };
       }
       return { body: { id: status[1], status: 'complete' } };
@@ -105,7 +105,8 @@ export async function startStub() {
 
   const web = http.createServer((request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' });
-    response.end(`<!doctype html><title>Page ${request.url}</title><h1>${request.headers.host}</h1><a href="/linked">a link</a>`);
+    const title = stub.titles[request.headers.host + request.url] ?? `Page ${request.url}`;
+    response.end(`<!doctype html><title>${title}</title><h1>${request.headers.host}</h1><a href="/linked">a link</a>`);
   });
 
   const [apiPort, webPort] = await Promise.all([listen(api), listen(web)]);
