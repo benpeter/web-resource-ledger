@@ -41,7 +41,7 @@ The evidence is on social media. Page Vault captures six social platforms. WRL c
 
 Anyone can check a capture without trusting the company that made it. Each WRL capture has SHA-256 hashes of every file, an Ed25519 signature over them and an RFC 3161 timestamp from DigiCert. The verification page and the open-source `@w-r-l/verify` tool check all of that on their own, and the timestamp comes from a third party, so not even WRL could backdate a capture. With Page Vault, the evidence for a capture's integrity is Page Vault's hashing, its own timestamps and its witnesses.
 
-It works in the EU as well. Accounts can add an eIDAS-qualified timestamp, which under Article 41(2) of the eIDAS Regulation is presumed accurate in every EU member state. [Legal Evidence](/legal-evidence/) explains both the US and the EU rules.
+It works in the EU as well. To every capture, or only to the ones you choose, you can add an eIDAS-qualified timestamp, which under Article 41(2) of the eIDAS Regulation is presumed accurate in every EU member state. [Legal Evidence](/legal-evidence/) explains both the US and the EU rules.
 
 It is built for software. WRL takes a URL through a REST API or an MCP server, captures batches of up to 20 URLs, runs schedules and sends webhooks. That suits work where many pages are captured without a person clicking through each one: monitoring sellers, documenting a compliance survey, or an AI agent that saves its sources.
 

@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
 - The pages CSV of a site has a `latest_http_status` column, so error answers show in the file.
 - `GET /v1/sites/{host}` gives `capturedPages`, the pages with a complete capture. MCP `list_site_pages` adds a sitemap line with the counts of the last check and says "1 needs attention".
 - `GET /v1/sites` gives each site `capturedPages` (pages with a complete capture) and `sitemapPages` (the pages the last check read in the sitemap, or null). The dashboard's Sites list and MCP `list_sites` show them, so a site reads "36 pages in the sitemap · 2 captured" as on its own page.

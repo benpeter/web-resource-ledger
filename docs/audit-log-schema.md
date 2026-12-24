@@ -100,7 +100,7 @@ fewer fields.
 | `deliveryStatus` | number | HTTP status code from endpoint (delivery events) |
 | `deliveryLatencyMs` | number | Round-trip latency in ms (delivery events) |
 | `threatTypes` | string[] | Threat categories returned by the Web Risk API (e.g., `['MALWARE']`, `['SOCIAL_ENGINEERING']`); present on `threatcheck.block` and `threatcheck.quarantine` events |
-| `qualifiedTimestampStatus` | string | Status of the qualified (eIDAS) timestamp attempt: `'ok'`, `'error'`, or `'skipped'` (tenant does not have `eidas_qualified` enabled) |
+| `qualifiedTimestampStatus` | string | Status of the qualified (eIDAS) timestamp attempt: `'ok'`, `'error'`, or `'skipped'` (not turned on for the capture: by its own choice, its schedule's or site's, else the tenant's `eidas_qualified`) |
 | `context` | string | Execution context for `threatcheck.api_fail`: `'pre_capture'` (user-facing, blocking) or `'rescan'` (background, non-blocking) |
 | `scannedCount` | number | Number of captures scanned in a re-scan batch (`threatcheck.rescan_tick`) |
 | `flaggedCount` | number | Number of captures quarantined in a re-scan batch (`threatcheck.rescan_tick`) |

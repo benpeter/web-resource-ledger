@@ -291,3 +291,4 @@ software development.
 | [0282-pages-csv-status](0282-pages-csv-status/) | The pages CSV has the latest capture's HTTP status |
 | [0283-sites-unknown-site](0283-sites-unknown-site/) | The page of an unknown site offers Set up this site and hides what needs captures |
 | [0284-operator-weekly-report](0284-operator-weekly-report/) | A weekly mail to the operator: signups, active users, captures and problems |
+| [0285-eidas-per-capture](0285-eidas-per-capture/) | Qualified (eIDAS) timestamps can be chosen per capture, schedule and site |

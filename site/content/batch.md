@@ -60,6 +60,8 @@ The response is `207 Multi-Status`. Each item in `items` corresponds to the URL 
 
 Items with `"status": 202` have been accepted. Collect their `id` values; you will use them to poll for results.
 
+To decide about [qualified (eIDAS) timestamps](/legal-evidence/#turn-on-qualified-timestamps) for the batch, add `"qualifiedTimestamp": true` or `"qualifiedTimestamp": false` next to `urls`. It applies to every URL of the batch. Without it, your account setting decides.
+
 ### Poll for completion
 
 Wait a few seconds, then check each accepted capture individually using its ID.

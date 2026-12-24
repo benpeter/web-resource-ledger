@@ -33,6 +33,7 @@ curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
 | `dailyCheck` | `false` | Check the sitemap once a day |
 | `maxCapturesPerCheck` | `100` | The most captures one check starts, 1 to 1,000 |
 | `hookDelaySeconds` | `60` | How long pages named in a hook call wait before WRL captures them, 0 to 600 |
+| `qualifiedTimestamp` | `null` | Whether the captures of checks and hook calls get a [qualified (eIDAS) timestamp](/legal-evidence/#turn-on-qualified-timestamps): `true` for always, `false` for never, `null` to follow your account setting |
 
 Send only the fields you want to change. `GET /v1/sites/example.com` shows the settings with the result of the last check; `DELETE /v1/sites/example.com` removes them and the hook, and keeps the captures. Your account can have settings for 10 sites.
 
@@ -124,7 +125,7 @@ Someone who has the hook URL can start captures of pages on your site, on your a
 
 ## From an API key or an agent
 
-`POST /v1/sites/{host}/check` takes the same bodies as the hook, with an API key with the `capture` scope. Without URLs it also takes `maxCaptures` (1 to 1,000), the most pages the next check captures; the answer repeats it. The hook ignores `maxCaptures`, so a leaked hook URL can't raise what a check costs. The MCP tool `check_site` does the same for AI agents, without `maxCaptures`; see [MCP](/mcp/#check-site).
+`POST /v1/sites/{host}/check` takes the same bodies as the hook, with an API key with the `capture` scope. Without URLs it also takes `maxCaptures` (1 to 1,000), the most pages the next check captures; the answer repeats it. With or without URLs it takes `qualifiedTimestamp`, which wins over the site's setting for these captures or for the next check. The hook ignores `maxCaptures` and `qualifiedTimestamp`, so a leaked hook URL can't raise what a check costs. The MCP tool `check_site` does the same for AI agents, without `maxCaptures`; see [MCP](/mcp/#check-site).
 
 ## Related
 

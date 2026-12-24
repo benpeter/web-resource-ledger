@@ -100,7 +100,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `billing_status` | TEXT | NOT NULL, default `'active'` | App-layer valid values: `VALID_BILLING_STATUSES = ['active', 'grace_period', 'blocked']` |
 | `grace_period_end` | TEXT | nullable | ISO 8601. Non-null only when `billing_status = 'grace_period'` |
 | `payment_method_added_at` | TEXT | nullable | ISO 8601. Set once when `checkout.session.completed` fires; never unset |
-| `eidas_qualified` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Per-tenant opt-in for eIDAS qualified timestamps |
+| `eidas_qualified` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Per-tenant opt-in for eIDAS qualified timestamps. The default for captures without a choice of their own, of their schedule or of their site |
 | `stripe_invoice_amount_cents` | INTEGER | nullable | Cached Stripe upcoming invoice `amount_due` in cents. Updated hourly by meter reporter |
 | `stripe_invoice_currency` | TEXT | nullable | Cached Stripe invoice currency (e.g. `eur`). Updated with `stripe_invoice_amount_cents` |
 | `stripe_invoice_cached_at` | TEXT | nullable | ISO 8601. When the invoice cache was last refreshed |
@@ -213,6 +213,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `cron` | TEXT | NOT NULL, length ≤ 128 | Cron expression for recurrence |
 | `next_run_at` | TEXT | NOT NULL | ISO 8601. Updated after each run |
 | `paused` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | |
+| `qualified_timestamp` | INTEGER | nullable, CHECK IN `(0,1)` | Added in 0030. NULL follows `tenants.eidas_qualified`; `1` always requests an eIDAS qualified timestamp, `0` never |
 | `last_run_at` | TEXT | nullable | ISO 8601 |
 | `last_capture_id` | TEXT | nullable | Most recent capture from this schedule |
 | `last_capture_status` | TEXT | nullable | Status of most recent capture |
