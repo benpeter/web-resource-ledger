@@ -59,6 +59,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- Landing page: crawls, schedules with change emails, the Chrome extension, cases and chat exports have their own feature row, and a new question covers chat exports. Two sentences said more than WRL does (a capture has no stylesheets and images, and the process is not "deterministic"). On a phone the header menu no longer runs into the page, and links in texts have the site's color.
 - The content policy says who starts a crawl and what limits it.
 - A schedule can run every minute (it was once an hour) and have up to 10,000 URLs (it was 100), and there is no limit to the number of schedules (it was 10). `limit` in `GET /v1/schedules` is `null` unless the operator has set a limit for the account.
 - `GET /v1/schedules` returns the first 100 URLs of each schedule. `GET /v1/schedules/{id}` returns all of them.

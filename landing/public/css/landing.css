@@ -118,6 +118,11 @@ body {
    7. (Site header styles are in site-nav.css)
    =================================================================== */
 
+/* On a phone the menu needs a second row, and the header has room for one */
+@media (max-width: 599px) {
+  .site-header__nav a[href^="#"] { display: none; }
+}
+
 /* ===================================================================
    8. Section base (landing override -- sections here are big)
    =================================================================== */
@@ -332,25 +337,30 @@ body {
   line-height: var(--leading-relaxed);
 }
 
+/* Links in a text. The buttons have a class. */
+.landing-section a:not([class]) {
+  color: var(--color-accent-hover);
+  text-underline-offset: 2px;
+}
+
+.landing-section a:not([class]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
 .use-case-cta {
   margin: var(--space-4) 0 0;
   font-size: var(--text-sm);
 }
 
-.use-case-cta a {
-  color: var(--color-accent);
+.landing-section .use-case-cta a {
   text-decoration: none;
 }
 
-.use-case-cta a:hover {
+.landing-section .use-case-cta a:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-.use-case-cta a:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
 }
 
 /* 2-col at tablet */
