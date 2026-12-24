@@ -9,7 +9,8 @@ import { classifyConsentButton, dismissConsentWall, wallConsentSettings } from '
 describe('classifyConsentButton', () => {
   it('reads decline buttons in the languages of the sites WRL sees', () => {
     for (const text of ['Reject all', 'Decline', 'Alle ablehnen', 'Nur notwendige Cookies', 'Rifiuta',
-      'Tout refuser', 'Continuer sans accepter', 'Alles weigeren', 'Rechazar todo', 'Only necessary cookies']) {
+      'Tout refuser', 'Continuer sans accepter', 'Alles weigeren', 'Rechazar todo', 'Only necessary cookies',
+      'Nicht erlauben']) {
       expect(classifyConsentButton(text), text).toBe('decline');
     }
   });
@@ -22,7 +23,7 @@ describe('classifyConsentButton', () => {
   });
 
   it('reads settings, save and accept buttons', () => {
-    for (const text of ['Cookie settings', 'Datenschutzeinstellungen', 'Preferenze', 'Instellen', 'Gérer mes choix', 'Manage options']) {
+    for (const text of ['Cookie settings', 'Datenschutzeinstellungen', 'Preferenze', 'Instellen', 'Gérer mes choix', 'Manage options', 'Verwalten']) {
       expect(classifyConsentButton(text), text).toBe('settings');
     }
     for (const text of ['Save choices', 'Auswahl speichern', 'Salva e chiudi', 'Enregistrer', 'Opslaan', 'Confirm my choices']) {
@@ -104,5 +105,19 @@ describe('dismissConsentWall on a page that stops answering', () => {
   it('fails when the page never answered', async () => {
     const error = await run(fakePage('Agree', 0));
     expect(error.message).toBe('The page stopped answering while WRL looked for a cookie wall');
+  });
+
+  it('does not wait for a page that hangs while its settings are closed', async () => {
+    const scans = [['Cookie settings', 'Accept'], ['Close'], ['Close'], ['Close'], ['Close']];
+    const page = {
+      ...fakePage('', 0),
+      evaluate: async () => ({ buttons: scans.shift() }),
+      keyboard: { press: () => new Promise(() => {}) },
+    };
+    vi.useFakeTimers();
+    const result = dismissConsentWall(page);
+    await vi.advanceTimersByTimeAsync(20000);
+    const wall = await Promise.race([result, Promise.resolve('still waiting')]);
+    expect(wall).toMatchObject({ status: 'failed', route: null, clicks: ['settings:Cookie settings', 'close:Escape'] });
   });
 });

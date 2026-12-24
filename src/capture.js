@@ -1323,9 +1323,13 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
 
     // A page that is still loading can hold page.content() back, so the
     // timed-out path gives it one second. The length is read in the page
-    // first, so HTML too large for the Worker never gets there.
+    // first, so HTML too large for the Worker never gets there. The marks of the
+    // cookie wall step (src/consent-wall.js) are WRL's and not the page's.
     const checkedContent = async () => {
-      const htmlChars = await page.evaluate(() => document.documentElement?.outerHTML.length ?? 0);
+      const htmlChars = await page.evaluate(() => {
+        document.querySelectorAll('[data-wrl-wall]').forEach((el) => el.removeAttribute('data-wrl-wall'));
+        return document.documentElement?.outerHTML.length ?? 0;
+      });
       if (htmlChars > MAX_HTML_CHARS) {
         logLine(3, { event: 'render.default.html_limit', url, captureId, htmlChars });
         throw new Error('Page HTML exceeded 15 MB size limit');

@@ -320,3 +320,4 @@ software development.
 | [0308-blank-lower-screenshot](0308-blank-lower-screenshot/) | The window is as high as the page for the screenshot, and a page that hangs or is too heavy gives a partial capture instead of none |
 | [0312-crawl-schedules-mcp](0312-crawl-schedules-mcp/) | A schedule can crawl a website: each run is compared with the run before, new and gone pages are in the emails, and the MCP server has four crawl tools |
 | [0309-files-25-mb](0309-files-25-mb/) | Files up to 25 MB: the Worker holds a file once, a bundle is a list of parts streamed to R2, and the browser hands a file over in slices |
+| [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |

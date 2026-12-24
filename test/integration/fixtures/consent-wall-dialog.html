@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html><head><title>WRL Integration Test - Consent Settings Dialog</title>
+<style>
+  #toast { position: fixed; bottom: 20px; right: 20px; width: 300px; padding: 20px; background: #fff; border: 1px solid #888; }
+  #dialog { position: fixed; top: 0; right: 0; width: 50%; height: 100%; display: flex; background: #fff; box-shadow: 0 4px 16px #888; }
+  #scroller { flex: 1 1 auto; overflow: auto; }
+  .settings { display: flex; flex-direction: column; justify-content: space-between; position: relative; padding: 0 80px; }
+  .close { position: absolute; top: 22px; right: 24px; }
+  .choice { margin-top: 32px; min-height: 180px; }
+  .buttons { position: sticky; bottom: 0; display: flex; padding: 8px 0 24px; background: #fff; }
+  .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+</head>
+<body>
+<h1>Consent Settings Dialog Test Page</h1>
+<p id="content">content-marker: the chart beside the dialog.</p>
+<p id="outcome"></p>
+
+<!--
+  The cookie notice of tradingview.com and the settings dialog its "Manage"
+  opens, with the site's layout: the buttons are in a bar that sticks to the
+  lower edge of the dialog, and that bar has no word about cookies in it.
+  Closing the dialog without a choice brings the notice back.
+  ?          the dialog closes with its buttons, its X and the Escape key
+  ?slow      the same, but the dialog fills 1.6 seconds after the click
+  ?icons     the buttons of the bar are pictures without a name, so nobody can
+             tell which one saves
+  ?noescape  the same, and the Escape key does nothing
+-->
+
+<script>
+  const variant = location.search.slice(1);
+  const outcome = document.getElementById('outcome');
+  const pictures = variant === 'icons' || variant === 'noescape';
+
+  function showToast() {
+    const toast = document.createElement('div');
+    toast.id = 'toast';
+    toast.innerHTML = '<p>We use cookies to improve your visit.</p><button id="manage">Manage</button> <button id="accept">Accept all</button>';
+    document.body.append(toast);
+    document.getElementById('manage').addEventListener('click', () => { toast.remove(); openDialog(); });
+    document.getElementById('accept').addEventListener('click', () => { toast.remove(); outcome.textContent = 'dialog-outcome:accepted'; });
+  }
+
+  function openDialog() {
+    const on = { analytics: true, ads: true };
+    const dialog = document.createElement('div');
+    dialog.id = 'dialog';
+    dialog.innerHTML = '<div id="scroller"></div>';
+    document.body.append(dialog);
+    const onKey = (e) => { if (e.key === 'Escape' && variant !== 'noescape') close(); };
+    const close = (text) => {
+      dialog.remove();
+      removeEventListener('keydown', onKey);
+      outcome.textContent = text ?? 'dialog-outcome:closed';
+      if (!text) showToast();
+    };
+    addEventListener('keydown', onKey);
+    setTimeout(() => {
+      const choice = (id, label) => `<div class="choice"><input type="checkbox" role="switch" id="${id}" checked aria-checked="true"> <label for="${id}">${label}</label><p>These cookies are used to count visitors.</p></div>`;
+      document.getElementById('scroller').innerHTML = `<div class="settings" role="dialog" aria-labelledby="title">
+        <div>
+          <button class="close" type="button"><span class="hidden">Close</span></button>
+          <h2 id="title">Manage your privacy preferences</h2>
+          ${choice('analytics', 'Analytics cookies')}${choice('ads', 'Advertising cookies')}
+          <a href="/cookies-policy/" target="_blank">More information about Cookies Policy</a>
+        </div>
+        <div class="buttons">
+          <button id="save">${pictures ? '<svg width="24" height="24"></svg>' : 'Save preferences'}</button>
+          <button id="all">${pictures ? '<svg width="24" height="24"></svg>' : 'Allow all'}</button>
+        </div></div>`;
+      for (const id of Object.keys(on)) {
+        const input = document.getElementById(id);
+        input.addEventListener('change', () => { on[id] = input.checked; input.setAttribute('aria-checked', String(input.checked)); });
+      }
+      dialog.querySelector('.close').addEventListener('click', () => close());
+      document.getElementById('save').addEventListener('click', () => {
+        close(`dialog-outcome:saved:${Object.keys(on).filter((id) => on[id]).join(',') || 'none'}`);
+      });
+      document.getElementById('all').addEventListener('click', () => close('dialog-outcome:accepted'));
+    }, variant === 'slow' ? 1600 : 200);
+  }
+
+  showToast();
+</script>
+</body>
+</html>
