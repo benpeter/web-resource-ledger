@@ -7,7 +7,7 @@ import { env, SELF } from 'cloudflare:test';
 import { fetchMock } from './fetch-mock.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { unzipSync } from 'fflate';
-import { performCapture, isFetchCapture, startsWithMarkup, pickFileAnswer, exceedsFetchLimit, categorizeError, MAX_FETCH_BYTES } from '../src/capture.js';
+import { performCapture, isFetchCapture, startsWithMarkup, pickFileAnswer, exceedsFetchLimit, readBrowserFile, categorizeError, MAX_FETCH_BYTES } from '../src/capture.js';
 import { createCapture, getCapture } from '../src/db.js';
 import { performVerification } from '../src/verify.js';
 import { TEST_TENANT_KEY, seedApiKey } from './fixtures.js';
@@ -247,6 +247,33 @@ describe('pickFileAnswer', () => {
     expect(pickFileAnswer(nav, answer(200, 'text/html'))).toBe(nav);
     expect(pickFileAnswer(answer(200, 'text/html'), answer(200, 'text/html'))).toBe(null);
     expect(pickFileAnswer(null, null)).toBe(null);
+  });
+});
+
+// A file only the browser got. It arrives as one message, or, when the browser
+// can't send it like that, in slices the page reads (phase 0309).
+describe('readBrowserFile', () => {
+  const file = new Uint8Array(7 * 1024 * 1024).map((_, i) => i % 251);
+  const page = { evaluateHandle: async () => ({ evaluate: async (fn, arg) => fn(file, arg) }) };
+  const answer = (body) => ({ body });
+
+  it.each([
+    'response.body: Protocol error (Network.getResponseBody): Request content was evicted from inspector cache',
+    'response.body: Protocol error (Network.getResponseBody): CDP message exceeds 32 MiB limit',
+  ])('reads the file in slices after "%s"', async (message) => {
+    const bytes = await readBrowserFile(answer(async () => { throw new Error(message); }), page, 'https://example.com/a.pdf');
+    expect(bytes.byteLength).toBe(file.byteLength);
+    expect(bytes.every((byte, i) => byte === file[i])).toBe(true);
+  });
+
+  it('takes the body of the answer when it is the file', async () => {
+    const body = new TextEncoder().encode('%PDF-1.7');
+    expect(await readBrowserFile(answer(async () => body), page, 'https://example.com/a.pdf')).toBe(body);
+  });
+
+  it('passes on any other error', async () => {
+    await expect(readBrowserFile(answer(async () => { throw new Error('Target closed'); }), page, 'https://example.com/a.pdf'))
+      .rejects.toThrow('Target closed');
   });
 });
 
