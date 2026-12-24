@@ -367,6 +367,8 @@ export async function cleanDb(db) {
     db.prepare('DELETE FROM crawl_pages'),
     db.prepare('DELETE FROM crawls'),
     db.prepare('DELETE FROM schedules'),
+    db.prepare('DELETE FROM change_events'),
+    db.prepare('DELETE FROM change_watches'),
     db.prepare('DELETE FROM sites'),
     db.prepare('DELETE FROM site_ownership'),
     db.prepare('DELETE FROM api_keys'),
