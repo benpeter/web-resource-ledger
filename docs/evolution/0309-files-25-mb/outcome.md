@@ -25,6 +25,9 @@ Python's `zipfile`, macOS and bsdtar, and passes all five checks of `@w-r-l/veri
 - Chromium keeps no response body of more than about 10 MB for the inspector. With the old
   limit nobody met that. WRL now asks the page for the file again in that case, as it
   already did for PDFs.
+- Cloudflare's browser sends 32 MiB in one message at most, which the staging check of
+  phase 0308 found. A file of 24 MB is more than that as text. WRL reads it in slices then,
+  too. Local Chromium has no such limit, so a unit test covers it with a made-up answer.
 
 ## Backlog changes
 

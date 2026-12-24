@@ -141,6 +141,7 @@ const HEADER_FETCH_TIMEOUT_MS = 10000;
 const MAX_FETCH_MB = 25;
 export const MAX_FETCH_BYTES = MAX_FETCH_MB * 1024 * 1024;
 const FILE_TOO_LARGE = `File exceeded ${MAX_FETCH_MB} MB size limit`;
+const FILE_NOT_ARRIVED = 'The file did not arrive from the browser';
 // How much of a file the page hands over at once. It comes as text in a JSON
 // message, which takes several times its size in memory.
 const FILE_SLICE_BYTES = 3 * 1024 * 1024;
@@ -666,13 +667,12 @@ export function startsWithMarkup(bytes) {
  * @throws {Error} When the file is larger than MAX_FETCH_BYTES or doesn't arrive
  */
 async function readFileInPage(page, fileUrl) {
-  const NOT_ARRIVED = 'The file did not arrive from the browser';
   const file = await answerWithin(page.evaluateHandle(async (address) => {
     const resp = await fetch(address, { credentials: 'include' });
     if (!resp.ok) throw new Error(`File fetch in the browser answered HTTP ${resp.status}`);
     return new Uint8Array(await resp.arrayBuffer());
-  }, fileUrl), PAGE_READ_MAX_MS, NOT_ARRIVED);
-  const size = await answerWithin(file.evaluate((bytes) => bytes.byteLength), PAGE_READ_MAX_MS, NOT_ARRIVED);
+  }, fileUrl), PAGE_READ_MAX_MS, FILE_NOT_ARRIVED);
+  const size = await answerWithin(file.evaluate((bytes) => bytes.byteLength), PAGE_READ_MAX_MS, FILE_NOT_ARRIVED);
   if (size > MAX_FETCH_BYTES) throw new Error(FILE_TOO_LARGE);
   const bytes = new Uint8Array(size);
   for (let at = 0; at < size; at += FILE_SLICE_BYTES) {
@@ -681,10 +681,31 @@ async function readFileInPage(page, fileUrl) {
       let text = '';
       for (let i = 0; i < part.length; i += 0x8000) text += String.fromCharCode.apply(null, part.subarray(i, i + 0x8000));
       return btoa(text);
-    }, [at, at + FILE_SLICE_BYTES]), PAGE_READ_MAX_MS, NOT_ARRIVED);
+    }, [at, at + FILE_SLICE_BYTES]), PAGE_READ_MAX_MS, FILE_NOT_ARRIVED);
     bytes.set(Buffer.from(slice, 'base64'), at);
   }
   return bytes;
+}
+
+/**
+ * Reads a file the browser received instead of a page: the body of its answer,
+ * or the file read again in slices when that isn't to be had. Chromium keeps no
+ * body of more than about 10 MB, Cloudflare's browser sends 32 MiB at most, which
+ * a file of 24 MB is as text, and for a PDF Chromium hands over its viewer page.
+ *
+ * @param {import('@cloudflare/playwright').Response} response
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {string} fileUrl
+ * @returns {Promise<Uint8Array>}
+ */
+export async function readBrowserFile(response, page, fileUrl) {
+  try {
+    const bytes = await answerWithin(response.body(), PAGE_READ_MAX_MS, FILE_NOT_ARRIVED);
+    if (!startsWithMarkup(bytes)) return bytes;
+  } catch (err) {
+    if (!/evicted from inspector cache|exceeds 32 MiB/.test(String(err?.message))) throw err;
+  }
+  return readFileInPage(page, fileUrl);
 }
 
 /**
@@ -1211,14 +1232,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       if (!fileMove.ok) throw new Error(`Redirect target refused: ${fileMove.detail}`);
       let bytes = null;
       try {
-        try {
-          bytes = await answerWithin(fileResponse.body(), PAGE_READ_MAX_MS, 'The file did not arrive from the browser');
-        } catch (err) {
-          // Chromium keeps no body of more than about 10 MB
-          if (!String(err?.message).includes('evicted from inspector cache')) throw err;
-        }
-        // For a PDF Chromium hands over its viewer page, not the file
-        if (!bytes || startsWithMarkup(bytes)) bytes = await readFileInPage(page, url);
+        bytes = await readBrowserFile(fileResponse, page, url);
       } catch (err) {
         if (String(err?.message).includes('File exceeded')) throw err;
         bytes = null;
