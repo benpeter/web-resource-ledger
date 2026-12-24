@@ -12,6 +12,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
+- Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
 - `@w-r-l/verify` 0.7.0 checks file records, WRL's signature and timestamp over the hashes of files that stay with you, such as a chat export. `--without-files` checks a record that is passed on without its files, and large ZIPs without compression are no longer refused.
 - A Chrome extension captures the page you are on, a link or all tabs of a window, and copies the verification links. Signing in to WRL is enough, no API key needed. It isn't in the Chrome Web Store yet: [the docs](https://docs.webresourceledger.com/chrome-extension/) have the ZIP and how to load it.
 - Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
@@ -26,12 +28,17 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- A run of a schedule starts up to 10 captures a minute, and at most 10 a minute on one host, so a long list is spread over some minutes. The next run starts only when all pages of the run before have been started.
+- A run that doesn't fit into the monthly quota captures the first URLs of its list and leaves out the rest. It used to be skipped as a whole. Captures in progress count as used, also for site checks.
+- Pausing or deleting a schedule stops the pages of its current run that haven't been started.
 - When the first run of Add a site can't take every page, the form says that the daily check captures the other pages, up to 100 per check.
 - The site tree shows a folder with only one page under it as that page, and sorts numbers in paths by value (`/page2` before `/page10`).
 - The dashboard's list and sitemap import under Captures points site owners to Sites, which keeps a site's record current.
 
 ### Fixed
 
+- `@w-r-l/verify` shows the signing time from the signed manifest. It used to show a field that the signature does not cover, so a changed date went unnoticed unless you compared it with the timestamp. A ZIP with two entries of the same name now fails, and files that the manifest of a capture does not list are mentioned.
+- A capture ends as failed, with the reason, when its host no longer resolves or resolves to a private address. It used to stay pending for a day.
 - The page of a site the account has no captures of no longer shows Settings, the pages CSV, the filters and the search, and offers **Set up this site**.
 - Add a site offers the www name (**Use www.example.com**) when the sitemap of a bare host such as `example.com` can't be read.
 - The page history's answer for a date gives both captures their `httpStatus`, and MCP `get_page_history` names a capture of an error answer (`error answer HTTP 429`), as the dashboard does.

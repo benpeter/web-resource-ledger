@@ -25,6 +25,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Sign-in links | D1 database | SHA-256 hash only; a link expires 15 minutes after it is sent, and the row is deleted a day after expiry |
 | First API key, shown once after sign-up | KV store | Deleted when shown, at most 24 hours |
 | Capture schedules | D1 database | Until deleted by tenant or account deletion |
+| Runs of schedules (which page of the list was captured, failed or left out) | D1 database | 30 days after the run ended; the captures stay |
 | Webhooks | D1 database | Until deleted by tenant or account deletion |
 | Notification preferences and email address | D1 database | Until account deletion |
 | Quarantined captures | R2 + D1 database | 90 days from quarantine date, then purged automatically |
@@ -63,7 +64,7 @@ After the 30-day grace period ends:
 1. All capture artifacts are deleted from R2 object storage.
 2. All capture metadata records are removed from the database.
 3. All sessions and API keys are invalidated.
-4. Your tenant record, GitHub or email sign-in identity, usage counters, schedules, webhooks, and notification preferences are permanently removed.
+4. Your tenant record, GitHub or email sign-in identity, usage counters, schedules and their runs, webhooks, and notification preferences are permanently removed.
 5. Your Stripe subscription is cancelled. Any unused prepaid captures are non-refundable after the grace period ends; see the [Refund Policy](https://webresourceledger.com/refund-policy).
 6. Coralogix operational logs are deleted automatically after about two days, and never kept longer than 90 days. Because they are pseudonymized, they cannot be attributed to your account after deletion.
 
@@ -106,7 +107,7 @@ Capture records and artifact URLs are in the response from `GET /v1/captures`. S
 <details>
 <summary>Implementation details for infosec reviewers</summary>
 
-**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, captures, schedules, webhooks, API keys, usage counters, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
+**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, captures, the runs of schedules with their pages, schedules, webhooks, API keys, usage counters, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
 
 **R2 artifact resolution.** Artifact objects in R2 are keyed by capture ID (e.g., `captures/{captureId}/screenshot.png`); the WACZ bundle is stored under its content hash (`captures/{hash}.wacz`). The capture row lists both, so deletion reads the row first, deletes the R2 objects, then deletes the row. A WACZ object that another capture still references is kept.
 
@@ -115,6 +116,8 @@ Capture records and artifact URLs are in the response from `GET /v1/captures`. S
 **Quarantine purge.** Quarantined captures are purged by a weekly scheduled job (Mondays 09:00 UTC, `0 9 * * MON` in `wrangler.toml`, code in `src/retention.js`). It deletes the R2 objects and D1 rows (the capture and its threat checks) of captures quarantined more than 90 days earlier, up to 100 per run. Quarantined artifacts are not served, so no cache purge is needed. This runs independently of the tenant deletion flow.
 
 **Usage counter trimming.** The same weekly job deletes usage counters for periods more than 12 billing periods before the current one.
+
+**Runs of schedules.** The same weekly job deletes the runs that ended more than 30 days earlier, with their lists of pages (tables `crawls` and `crawl_pages`). The captures of these runs are not touched.
 
 **Session TTL.** Sessions have an `expires_at` column set to 7 days from creation and count as expired from then on. An hourly job (`purgeExpiredSignIns` in `src/retention.js`, run by the per-minute cron at minute 0) deletes expired sessions, and sign-in links a day after they expired. For deletion purposes, all sessions for a tenant are removed explicitly regardless of expiry state.
 
