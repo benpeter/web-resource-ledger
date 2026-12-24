@@ -76,9 +76,11 @@ function sharedCase(record, items, origin) {
       completedAt: item.completedAt,
       timestamps: { standard: item.wacz?.timestampStatus === 'present', qualified: item.wacz?.qualifiedTimestampStatus === 'present' },
       ...(item.wacz ? {
-        bundleHash: item.wacz.bundleHash, waczUrl: `${origin}/v1/captures/${item.captureId}/artifacts/wacz`, waczBytes: item.wacz.size,
+        bundleHash: item.wacz.bundleHash,
+        verifyUrl: `${origin}/v1/verify/${item.captureId}`,
+        waczUrl: `${origin}/v1/captures/${item.captureId}/artifacts/wacz`,
+        waczBytes: item.wacz.size,
       } : {}),
-      verifyUrl: `${origin}/v1/verify/${item.captureId}`,
       ...note(item),
     })),
     withheld: withheld.map((item) => ({ itemNo: item.itemNo, url: item.url, ...note(item) })),
@@ -135,9 +137,9 @@ function captureHtml(capture) {
   const link = (url, text) => `<a href="${escapeHtml(url)}">${text}<span class="sr-only">, item ${itemNo}</span></a>`;
   const stamp = timestamps.qualified ? ' · Qualified timestamp (eIDAS)' : timestamps.standard ? '' : ' · No independent timestamp';
   return itemHtml(capture, `<p>Captured ${utc(completedAt)}${stamp}</p>
-${waczUrl ? '' : '<p>WRL could not make a signed bundle of this capture.</p>\n'
-}<p class="links">${link(verifyUrl, 'Check this capture')}${
-  waczUrl ? ` ${link(waczUrl, `Download bundle (WACZ, ${Math.max(0.1, waczBytes / 1e6).toFixed(1)} MB)`)}` : ''}</p>`);
+${waczUrl
+    ? `<p class="links">${link(verifyUrl, 'Check this capture')} ${link(waczUrl, `Download bundle (WACZ, ${Math.max(0.1, waczBytes / 1e6).toFixed(1)} MB)`)}</p>`
+    : '<p>WRL could not make a signed bundle of this capture.</p>'}`);
 }
 
 function sharedCasePage({ name, description, counts, captures, withheld }) {

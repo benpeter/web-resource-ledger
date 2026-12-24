@@ -223,8 +223,8 @@ export function publicCaseItem(item, origin) {
         standard: item.wacz.timestampStatus === 'present',
         qualified: item.wacz.qualifiedTimestampStatus === 'present',
       };
+      shown.verifyUrl = `${origin}/v1/verify/${item.captureId}`;
     }
-    shown.verifyUrl = `${origin}/v1/verify/${item.captureId}`;
   } else if (item.status === 'failed') {
     shown.failedAt = item.failedAt;
     shown.error = item.error;
