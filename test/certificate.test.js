@@ -365,7 +365,8 @@ describe('certificate generation -- another screenshot in place of the last one 
   it('says that the screenshot and the HTML are from an earlier moment', async () => {
     const signingKeys = await getSigningKeys(env);
     const streams = await pdfStreams(mockCapture({ renderQuality: 'partial', render: { screenshotFallback: 'earlier' } }), signingKeys);
-    expect(pdfContains(streams, 'the screenshot and the HTML are from the moment before')).toBe(true);
+    expect(pdfContains(streams, 'The page stopped answering before the last screenshot')).toBe(true);
+    expect(pdfContains(streams, 'from the moment before the cookie banner was answered')).toBe(true);
   });
 
   it('says that the screenshot shows only the window', async () => {

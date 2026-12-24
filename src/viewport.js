@@ -43,3 +43,20 @@ export function viewportText(viewport) {
   if (!viewport || !Number.isInteger(viewport.width) || !Number.isInteger(viewport.height)) return null;
   return `${viewport.width} x ${viewport.height} CSS pixels`;
 }
+
+/**
+ * Why the screenshot is not the last one of the whole page (phase 0308), or
+ * null when it is.
+ *
+ * @param {{ screenshotFallback?: string }|null|undefined} render
+ * @returns {string|null}
+ */
+export function screenshotFallbackText(render) {
+  if (render?.screenshotFallback === 'window') {
+    return 'The browser could not take a screenshot of the whole page; this one shows only the part that was in the window.';
+  }
+  if (render?.screenshotFallback === 'earlier') {
+    return 'The page stopped answering before the last screenshot; the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed.';
+  }
+  return null;
+}
