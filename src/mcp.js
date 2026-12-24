@@ -52,6 +52,7 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { viewportText } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
+import { checkCaptureCase } from './cases.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
 const MAX_TOOL_INPUT_ELEMENTS = 1000;
@@ -187,6 +188,15 @@ function mcpQualifiedRefusal(env, choice) {
   return check.ok ? null : { isError: true, content: [{ type: 'text', text: check.detail }] };
 }
 
+// The optional case of the capture tools (phase 0299)
+const caseIdParam = (what) => z.string().optional().describe(`Put ${what} in this case (case_ and 32 hex characters).`);
+
+// Tool error for a case the captures can't go into, as on the REST endpoints; null when they can.
+async function mcpCaseRefusal(env, auth, caseId, adding = 1) {
+  const check = await checkCaptureCase(env, auth.tenantId, caseId, adding, 'case_id');
+  return check.ok ? null : { isError: true, content: [{ type: 'text', text: check.detail }] };
+}
+
 // A schedule's stored choice as text
 function qualifiedChoiceText(choice) {
   if (choice === null || choice === undefined) return 'account setting';
@@ -227,8 +237,9 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       url: z.string().describe('The URL to capture (http:// or https://).'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      case_id: caseIdParam('the capture'),
     },
-    async ({ url, qualified_timestamp: qualifiedTimestamp }) => {
+    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -238,6 +249,8 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       const qualifiedRefusal = mcpQualifiedRefusal(env, qualifiedTimestamp);
       if (qualifiedRefusal) return qualifiedRefusal;
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
+      if (caseRefusal) return caseRefusal;
 
       // Step 2: Rate limit check (CF ceiling + KV counter) -- before DNS resolution
       // MCP requests don't carry CF-Connecting-IP; skip IP guard
@@ -338,7 +351,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
       // Step 5: Write pending record to KV
       try {
-        await createCapture(env.DB, captureId, result.url, result.ip, auth.tenantId);
+        await createCapture(env.DB, captureId, result.url, result.ip, auth.tenantId, null, null, caseId);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'capture', {
           event: 'capture.kv_create_fail',
@@ -398,6 +411,7 @@ function createMcpServer(env, ctx, auth, origin) {
           text: [
             `Capture submitted for: ${displayUrl}`,
             `Capture ID: ${captureId}`,
+            ...(caseId ? [`Case: ${caseId}`] : []),
             '',
             'Use get_capture to check status. Captures typically complete in 20-60 seconds.',
             `Status URL: ${origin}/v1/captures/${captureId}/status`,
@@ -461,6 +475,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const lines = [
         `Capture ${captureId} is complete.`,
         `URL: ${record.url}`,
+        ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
         `Created: ${record.createdAt}`,
         `Completed: ${record.completedAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
@@ -712,6 +727,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const lines = [
         `Verification ${verdict} for capture ${captureId}.`,
         `Captured URL: ${record.url}`,
+        ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
         `Captured: ${record.createdAt}`,
         `Completed: ${record.completedAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
@@ -761,8 +777,9 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       urls: z.array(z.string()).min(1).max(20).describe('Array of URLs to capture (http:// or https://, max 20).'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      case_id: caseIdParam('the captures'),
     },
-    async ({ urls, qualified_timestamp: qualifiedTimestamp }) => {
+    async ({ urls, qualified_timestamp: qualifiedTimestamp, case_id: caseId }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -774,6 +791,8 @@ function createMcpServer(env, ctx, auth, origin) {
       if (qualifiedRefusal) return qualifiedRefusal;
 
       const batchSize = urls.length;
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId, batchSize);
+      if (caseRefusal) return caseRefusal;
 
       // Step 2: Tenant rate limit, as in the HTTP batch handler: the CF rate
       // limiter once for the batch, then the KV counter charged one slot per URL
@@ -880,7 +899,7 @@ function createMcpServer(env, ctx, auth, origin) {
         // Generate capture ID and create pending record
         const captureId = 'cap_' + crypto.randomUUID().replace(/-/g, '');
         try {
-          await createCapture(env.DB, captureId, validation.url, validation.ip, auth.tenantId);
+          await createCapture(env.DB, captureId, validation.url, validation.ip, auth.tenantId, null, null, caseId);
         } catch (err) {
           ctx.waitUntil(log(env, 5, 'capture', {
             event: 'capture.kv_create_fail',
@@ -944,6 +963,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       if (accepted > 0) {
         lines.push('');
+        if (caseId) lines.push(`Case: ${caseId}`);
         lines.push('Use get_capture with each capture ID to check progress.');
       }
 

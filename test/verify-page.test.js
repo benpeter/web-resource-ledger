@@ -602,6 +602,35 @@ describe('verify page script -- viewport (backlog #66)', () => {
   });
 });
 
+describe('verify page script -- final address (phase 0291)', () => {
+  const verifyData = {
+    verified: true,
+    capture: { id: TEST_ID, url: 'https://example.com/blog', completedAt: '2026-12-24T10:00:00.000Z', renderQuality: 'full' },
+    signing: {},
+    checks: PASSING_CHECKS,
+    captureSettings: { version: 1, viewport: { width: 1280, height: 720 } },
+  };
+
+  it('has a row for where a redirect ended, without writing the address into the markup', async () => {
+    const out = await renderVerifyPage(verifyData, {
+      render: { httpStatus: 200, finalUrl: 'https://example.com/<img src=x>' },
+    });
+    expect(out).toContain('<div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div>');
+    expect(out).not.toContain('<img src=x>');
+  });
+
+  it('has no row when the page is at the requested URL', async () => {
+    const out = await renderVerifyPage(verifyData, { render: { httpStatus: 200 } });
+    expect(out).toContain('Viewport');
+    expect(out).not.toContain('Final address');
+  });
+
+  it('has no row for a value that is not a web address', async () => {
+    const out = await renderVerifyPage(verifyData, { render: { httpStatus: 200, finalUrl: 'javascript:alert(1)' } });
+    expect(out).not.toContain('Final address');
+  });
+});
+
 describe('verify page script -- clipped screenshot', () => {
   it('captions a screenshot that covers only the top of the page', async () => {
     const out = await renderVerifyPage({

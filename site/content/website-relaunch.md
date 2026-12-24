@@ -129,16 +129,18 @@ curl --fail-with-body -sS -X POST https://api.webresourceledger.com/v1/sites/exa
 
 28 of them answer with HTTP 404. WRL captures a "not found" page like any other page: the capture completes and is signed, and the page gets the state `error_status`, which the dashboard shows as "HTTP 404". Only an error answer with an empty page fails. `GET /v1/sites/example.com/pages?state=error_status` lists the 28. They stay under "Needs attention", because WRL has no way to mark a page as retired.
 
-The other 56 answer with a redirect to the new address of their post. WRL's browser follows it, so the capture of `/2025/03/descaling-guide/` shows the page at `/blog/descaling-guide/` with status 200, filed under the old address. Where the redirect went is in the response headers, which WRL fetches in a request of its own without following redirects:
+The other 56 answer with a redirect to the new address of their post. WRL's browser follows it, so the capture of `/2025/03/descaling-guide/` shows the page at `/blog/descaling-guide/` with status 200, filed under the old address. The capture says where the redirect ended:
 
 ```bash
-curl -s https://api.webresourceledger.com/v1/captures/cap_8b3d5f7a9c1e4b20a6d8f0c2e4a6b8d1/artifacts/headers \
-  | jq -c '{status, location: .headers.location}'
+curl -s https://api.webresourceledger.com/v1/captures/cap_8b3d5f7a9c1e4b20a6d8f0c2e4a6b8d1 \
+  | jq -c '{url, status: .render.httpStatus, finalUrl: .render.finalUrl}'
 ```
 
 ```json
-{"status":301,"location":"https://example.com/blog/descaling-guide/"}
+{"url":"https://example.com/2025/03/descaling-guide/","status":200,"finalUrl":"https://example.com/blog/descaling-guide/"}
 ```
+
+The redirect itself, with its status `301` and `location`, is in the response headers (`/artifacts/headers`), which WRL fetches in a request of its own without following redirects.
 
 `gone-captures.json` has the IDs of the 84 captures. Run this call over them, at most 60 a minute, for a list of what each old address answered on the day of the switch.
 

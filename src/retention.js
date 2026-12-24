@@ -5,6 +5,7 @@
  *   quarantine: R2 artifacts first, then the D1 rows. Re-running after a
  *   partial failure is safe, since deleting a missing R2 key is a no-op.
  * - Usage counters older than 12 billing periods are deleted.
+ * - The page lists of schedule runs are deleted 30 days after the run ended.
  *
  * Captures older than CAPTURE_RETENTION_DAYS are deleted hourly from the
  * per-minute cron, when that variable is set (phase 0196). Staging sets 30;
@@ -25,6 +26,10 @@ export const USAGE_RETENTION_PERIODS = 12;
 export const QUARANTINE_PURGE_BATCH = 100;
 // Captures deleted per hourly run, and per call of the admin route.
 export const CAPTURE_PURGE_BATCH = 100;
+export const LIST_RUN_RETENTION_DAYS = 30;
+// Runs, and pages of runs, deleted per transaction
+const RUN_PURGE_BATCH = 500;
+const RUN_PURGE_PAGES = 10_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -184,9 +189,45 @@ export async function purgeExpiredSignIns(env, now = new Date()) {
   }
 }
 
-/** Both jobs, each on its own so one failing doesn't skip the other. */
+/**
+ * Delete the runs of list schedules, with their pages, 30 days after they ended
+ * (phase 0287). A page captured every minute adds 43,200 rows a month to each
+ * table. The captures stay. A run of a list never gets a signed manifest, which
+ * tells it apart from the crawls that are kept, also when its schedule is gone.
+ *
+ * @returns {Promise<{ runs: number }>}
+ */
+export async function purgeListRuns(env, now = new Date(), limit = RUN_PURGE_BATCH) {
+  const before = new Date(now.getTime() - LIST_RUN_RETENTION_DAYS * DAY_MS).toISOString();
+  let runs = 0;
+  for (;;) {
+    const { results } = await env.DB.prepare(
+      `SELECT id, max_pages AS pages FROM crawls
+       WHERE scope = 'list' AND manifest_state IS NULL AND finished_at < ? LIMIT ?`,
+    ).bind(before, limit).all();
+    if (results.length === 0) break;
+    const ids = [];
+    let pages = 0;
+    for (const run of results) {
+      if (ids.length > 0 && pages + run.pages > RUN_PURGE_PAGES) break;
+      ids.push(run.id);
+      pages += run.pages;
+    }
+    const list = JSON.stringify(ids);
+    await env.DB.batch([
+      env.DB.prepare('UPDATE captures SET crawl_id = NULL WHERE crawl_id IN (SELECT value FROM json_each(?))').bind(list),
+      env.DB.prepare('DELETE FROM crawl_pages WHERE crawl_id IN (SELECT value FROM json_each(?))').bind(list),
+      env.DB.prepare('DELETE FROM crawls WHERE id IN (SELECT value FROM json_each(?))').bind(list),
+    ]);
+    runs += ids.length;
+  }
+  await log(env, 3, 'retention', { event: 'retention.list_runs_purged', runs, before });
+  return { runs };
+}
+
+/** The jobs of the weekly cron, each on its own so one failing doesn't skip the others. */
 export async function runRetentionJobs(env, now = new Date()) {
-  for (const [job, fn] of [['quarantine', purgeQuarantinedCaptures], ['usage', trimUsageCounters]]) {
+  for (const [job, fn] of [['quarantine', purgeQuarantinedCaptures], ['usage', trimUsageCounters], ['list_runs', purgeListRuns]]) {
     try {
       await fn(env, now);
     } catch (err) {

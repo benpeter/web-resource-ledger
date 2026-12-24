@@ -9,6 +9,7 @@ import { QUALIFIED_JS } from './ui-qualified.js';
 import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
+import { CASES_JS } from './ui-cases.js';
 import { RECORDS_JS } from './ui-records.js';
 import { BILLING_JS } from './ui-billing.js';
 import { NOTIFICATIONS_JS } from './ui-notifications.js';
@@ -73,6 +74,9 @@ ${SCHEDULES_JS}
 // === SITES ===
 ${SITES_JS}
 
+// === CASES ===
+${CASES_JS}
+
 // === RECORDS ===
 ${RECORDS_JS}
 
@@ -121,7 +125,7 @@ function route() {
     return;
   }
 
-  // /captures, optionally ?schedule=sch_... (phase 0132)
+  // /captures, optionally ?schedule=sch_... (phase 0132) or ?case=case_... (phase 0300)
   if (path === '/captures' || path.indexOf('/captures?') === 0) {
     updateNavCurrent('/captures');
     renderCaptures();
@@ -231,6 +235,27 @@ function route() {
       mountSite(siteHost);
       return;
     }
+  }
+
+  // /cases, /cases/new and /cases/:id (phase 0300)
+  if (path === '/cases') {
+    updateNavCurrent('/cases');
+    renderCases();
+    mountCases();
+    return;
+  }
+  if (path === '/cases/new') {
+    updateNavCurrent('/cases');
+    renderNewCase();
+    mountNewCase();
+    return;
+  }
+  var caseMatch = path.match(/^\\/cases\\/([^/?#]+)$/);
+  if (caseMatch) {
+    updateNavCurrent('/cases');
+    renderCase();
+    mountCase(caseMatch[1]);
+    return;
   }
 
   // /diff/:id1/:id2

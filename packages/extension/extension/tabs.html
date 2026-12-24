@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title data-i18n="tabsTitle"></title>
+  <link rel="icon" href="icons/32.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="tabs.js"></script>
+</head>
+<body>
+  <main>
+    <h1 data-i18n="tabsTitle"></h1>
+
+    <section id="permission" hidden>
+      <p data-i18n="tabsPermission"></p>
+      <p class="buttons"><button type="button" class="primary" id="allow" data-i18n="showTabs"></button></p>
+    </section>
+
+    <section id="choice" hidden>
+      <p class="note" data-i18n="noteServers"></p>
+      <div class="sticky">
+        <p class="buttons">
+          <button type="button" class="primary" id="start"></button>
+          <button type="button" class="small" id="all" data-i18n="tickAll"></button>
+          <button type="button" class="small" id="none" data-i18n="tickNone"></button>
+        </p>
+        <p id="time"></p>
+        <p id="free"></p>
+        <p id="qualified" data-i18n="noteQualified" hidden></p>
+      </div>
+      <ul id="tabs"></ul>
+    </section>
+
+    <section id="sign-in" hidden>
+      <p data-i18n="signInFirst"></p>
+      <p class="buttons"><button type="button" class="primary" id="settings" data-i18n="signIn"></button></p>
+    </section>
+
+    <section id="progress" hidden>
+      <div class="sticky">
+        <progress id="bar" data-i18n-label="progressLabel"></progress>
+        <p id="message" role="status"></p>
+        <p id="next"></p>
+        <p class="buttons">
+          <button type="button" class="primary" id="copy-all" data-i18n="copyAll" aria-describedby="copy-help" hidden></button>
+          <button type="button" id="stop" data-i18n="stop" hidden></button>
+          <button type="button" id="again" data-i18n="chooseAgain"></button>
+        </p>
+        <p id="copy-help" class="note" data-i18n="copyAllHelp" hidden></p>
+      </div>
+      <ul id="results"></ul>
+    </section>
+    <p id="announcer" class="hidden-text" aria-live="polite"></p>
+  </main>
+</body>
+</html>

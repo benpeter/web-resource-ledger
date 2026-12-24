@@ -104,6 +104,14 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'URL', urlText);
   }
 
+  // Where a redirect ended, when that is not the URL above (phase 0291)
+  if (data.render && data.render.finalUrl) {
+    var finalUrlText = document.createElement('span');
+    finalUrlText.className = 'text-break';
+    finalUrlText.textContent = data.render.finalUrl;
+    addDataRow(grid, 'Final Address', finalUrlText);
+  }
+
   // Capture ID
   var idSpan = document.createElement('span');
   idSpan.className = 'text-mono';
@@ -136,6 +144,9 @@ function buildMetadataSection(data) {
     schedLink.textContent = data.scheduleId;
     addDataRow(grid, 'Schedule', schedLink);
   }
+
+  // The account's cases with this capture (phase 0300)
+  if (data.id) addDataRow(grid, 'Cases', cases_captureCases(data.id));
 
   // Render quality
   if (data.renderQuality) {

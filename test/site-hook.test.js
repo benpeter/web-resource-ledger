@@ -18,7 +18,7 @@ import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloud
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createCapture, completeCapture, getSiteSettings, computePeriod } from '../src/db.js';
 import { parseHookBody, capturePages, runSiteCheck, runDueSiteChecks, hashHookToken } from '../src/site-check.js';
-import { cleanDb, seedUsageCounter } from './fixtures.js';
+import { cleanDb, seedCapture, seedUsageCounter } from './fixtures.js';
 
 const AUTH = 'Bearer test-api-key-for-vitest';
 const TENANT = 'default';
@@ -225,6 +225,21 @@ describe('capturePages', () => {
     await waitOnExecutionContext(ctx);
     expect(result.accepted.length).toBe(2);
     expect(result.leftOut).toEqual([{ url: 'https://example.com/c', reason: 'monthly capture quota used up' }]);
+  });
+
+  it('counts captures that are still pending as used', async () => {
+    await seedUsageCounter(env.DB, { tenantId: TENANT, period: computePeriod(), captureCount: 197 });
+    for (const i of [1, 2]) {
+      await seedCapture(env.DB, 'cap_' + String(i).repeat(32), { tenantId: TENANT, url: `https://example.org/${i}`, status: 'pending' });
+    }
+    const ctx = createExecutionContext();
+    const result = await capturePages(env, ctx, {
+      tenantId: TENANT, host: 'example.com', source: 'check',
+      urls: ['https://example.com/a', 'https://example.com/b'],
+    }, { resolvers: PUBLIC_DNS });
+    await waitOnExecutionContext(ctx);
+    expect(result.accepted.map((a) => a.url)).toEqual(['https://example.com/a']);
+    expect(result.leftOut).toEqual([{ url: 'https://example.com/b', reason: 'monthly capture quota used up' }]);
   });
 });
 
