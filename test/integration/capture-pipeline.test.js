@@ -882,8 +882,8 @@ describe('integration: sections drawn only while they are in the window', () => 
     expect(record.render.windowHeight).toBe(720);
   });
 
-  it('keeps the window when a popup with a backdrop covers it', async () => {
-    const record = await capture('?backdrop');
+  it.each(['?backdrop', '?shadow'])('keeps the window when a popup with a backdrop covers it (%s)', async (variant) => {
+    const record = await capture(variant);
     // The backdrop darkens the first window and nothing below it
     const [first, below] = await screenshotColors(record.artifacts.screenshot, [700, 5700]);
     expect(first[1]).toBeLessThan(60);

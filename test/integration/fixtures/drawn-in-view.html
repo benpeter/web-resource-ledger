@@ -17,6 +17,8 @@
   ?          as described
   ?window    three sections as high as the window instead (heatds.com)
   ?backdrop  a popup with a backdrop over the window (a newsletter, a login)
+  ?shadow    the same in a shadow root and with a long text, as some cookie
+             banners are
   ?list      three sections to begin with; three more come 300 ms after the last
              one is in the window, up to nine (Mastodon, YouTube)
   ?wall      a cookie wall that goes away on "Reject all"; the page notes how high
@@ -48,6 +50,11 @@
 
   if (variant === 'backdrop') {
     document.body.insertAdjacentHTML('beforeend', '<div id="backdrop"><div id="box">Get more stories like this in your inbox.</div></div>');
+  }
+  if (variant === 'shadow') {
+    const host = document.createElement('div');
+    document.body.append(host);
+    host.attachShadow({ mode: 'open' }).innerHTML = `<div style="position:fixed;inset:0;background:rgba(0,0,0,0.8);overflow:hidden"><p>${'We say a lot here. '.repeat(200)}</p></div>`;
   }
   if (variant === 'wall') {
     document.body.insertAdjacentHTML('beforeend', '<div id="backdrop"><div id="box">We and our 307 partners use cookies to measure the audience. <button id="reject">Reject all</button></div></div>');
