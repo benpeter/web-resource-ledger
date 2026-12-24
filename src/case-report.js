@@ -171,13 +171,18 @@ To check that nothing was changed, install Node.js and run:
 
   ${checkCommand(fileName, origin)}
 
-The check covers the files named in datapackage.json. Any other file in this ZIP was
-added by someone else. The captures the report lists are separate files. To check
-one, run the same command with its verifyUrl from record.json, or with its .wacz file.
+It fails when a file in this ZIP was changed or added.
+
+The captures the report lists are separate files. To check them too, put their
+.wacz files into a folder, such as the unpacked download of the case, and run:
+
+  ${checkCommand(fileName, origin)} --captures FOLDER
+
+To check a single capture, open its verifyUrl from record.json.
 `;
 }
 
-const checkCommand = (fileName, origin) => `npx @w-r-l/verify ${fileName} --origin ${origin}`;
+const checkCommand = (fileName, origin) => `npx @w-r-l/verify@latest ${fileName} --origin ${origin}`;
 
 // ---------------------------------------------------------------------------
 // The PDF, as HTML. Everything that isn't written here goes through escapeHtml,
@@ -294,7 +299,8 @@ ${withheld.map((item) => itemHtml({ ...item, reason: null }, noteOf.get(item.ite
 <ol>
 <li>Install Node.js.</li>
 <li>Run: <code>${escapeHtml(checkCommand(fileName, record.issuer.origin))}</code></li>
-<li>To check one capture, open its link above, or run the same command with the link instead of the file.</li>
+<li>To check one capture, open its link above.</li>
+<li>To check all captures, download their bundles, unpack them into a folder and run: <code>${escapeHtml(checkCommand(fileName, record.issuer.origin))} --captures FOLDER</code></li>
 </ol>
 </body></html>`;
 }
