@@ -221,18 +221,18 @@ export function recordAppText(record) {
 }
 
 /**
- * Note on files in the ZIP that the signed manifest does not list, or null.
+ * Note on files in the ZIP that a file record does not list, or null. In a
+ * capture and in a case report such a file fails the check.
  *
  * @param {object} result  verifyWacz result
  * @returns {string|null}  without a full stop
  */
 export function unlistedFilesNote(result) {
-  const n = (result.record ?? result.capture)?.unlistedFiles;
+  const n = result.record?.unlistedFiles;
   if (!n) return null;
-  const [zip, noun] = result.record ? ['ZIP', 'record'] : ['archive', 'capture'];
   return n === 1
-    ? `1 other file in this ${zip} is not part of the ${noun} and was not checked`
-    : `${n} other files in this ${zip} are not part of the ${noun} and were not checked`;
+    ? '1 other file in this ZIP is not part of the record and was not checked'
+    : `${n} other files in this ZIP are not part of the record and were not checked`;
 }
 
 /**
@@ -270,6 +270,50 @@ export function recordVerdict(checks, record) {
 }
 
 // ---------------------------------------------------------------------------
+// Case reports
+// ---------------------------------------------------------------------------
+
+/**
+ * "12 captured, 2 not captured, 1 withheld", from the signed record.
+ *
+ * @param {{ captured: number|null, notCaptured: number|null, withheld: number|null }} counts
+ * @returns {string}
+ */
+export function reportCountsText(counts) {
+  return `${counts.captured ?? '?'} captured, ${counts.notCaptured ?? '?'} not captured, ${counts.withheld ?? '?'} withheld`;
+}
+
+/**
+ * What the checks say about a case report and about the bundles it lists.
+ *
+ * @param {Array<{ name: string, status: string }>} checks
+ * @param {{ captures: Array<{ bundleHash: string|null, status?: string }> }} report
+ * @returns {string}
+ */
+export function reportVerdict(checks, report) {
+  const broken = checks.filter(c => c.status === 'fail');
+  if (broken.length > 0) {
+    return `This case report can't be verified. Failed: ${broken.map(c => checkLabel(c.name)).join(', ')}.`;
+  }
+  return `This case report has not been modified since WRL signed it. ${bundlesText(report.captures)}`;
+}
+
+function bundlesText(captures) {
+  const bundles = captures.filter(c => c.bundleHash);
+  const total   = bundles.length;
+  if (total === 0) return 'It lists no bundles.';
+  if (!bundles[0].status) {
+    return 'The bundles of its captures were not checked: put them into a folder and add --captures <folder>.';
+  }
+  const failed  = bundles.filter(c => c.status === 'fail').length;
+  const missing = bundles.filter(c => c.status === 'missing').length;
+  if (failed + missing === 0) return total === 1 ? 'The bundle matches the report.' : `All ${total} bundles match the report.`;
+  if (total === 1) return `Its bundle ${failed ? 'failed' : 'is missing'}.`;
+  const parts = [failed && `${failed} failed`, missing && `${missing} ${missing === 1 ? 'is' : 'are'} missing`].filter(Boolean);
+  return `Of its ${total} bundles, ${parts.join(' and ')}.`;
+}
+
+// ---------------------------------------------------------------------------
 // Human-readable formatter
 // ---------------------------------------------------------------------------
 
@@ -291,6 +335,7 @@ export function recordVerdict(checks, record) {
  *     qualifiedTimestamp?: { genTime: string, tsa: string }
  *   },
  *   record?: object,  in place of capture for a file record
+ *   report?: object,  in place of capture for a case report
  *   keyResolution?: {
  *     keyId: string,
  *     source: string,
@@ -303,8 +348,8 @@ export function recordVerdict(checks, record) {
  */
 export function formatHuman(result, opts = {}) {
   const color = shouldColor(opts);
-  const record = result.record;
-  const subject = record ?? result.capture;
+  const { record, report } = result;
+  const subject = record ?? report ?? result.capture;
 
   // Merge timestamp checks before ordering
   const merged = mergeTimestampChecks(result.checks);
@@ -355,6 +400,11 @@ export function formatHuman(result, opts = {}) {
     for (const file of record.files) {
       process.stdout.write(`  File      ${file.path} (${file.bytes} bytes${file.supplied ? '' : ', not supplied'})\n`);
     }
+  }
+
+  if (report) {
+    process.stdout.write(`  Case      ${report.name ?? 'unknown'}\n`);
+    process.stdout.write(`  Captures  ${reportCountsText(report.counts)}\n`);
   }
 
   const unlisted = unlistedFilesNote(result);
@@ -423,9 +473,22 @@ export function formatHuman(result, opts = {}) {
     process.stdout.write(`  Hash      ${truncated}\n`);
   }
 
+  // The bundles of a case report, after --captures
+  if (report?.captures[0]?.status) {
+    process.stdout.write('\n');
+    const paint = { pass: green('pass', color), fail: red('FAIL', color), missing: red('missing', color), skip: dim('skip', color) };
+    for (const { itemNo, url, captureId, status, detail } of report.captures) {
+      const pad = ' '.repeat(9 - status.length);
+      const more = detail ?? (status === 'missing' ? captureId : null);
+      process.stdout.write(`  ${String(itemNo ?? '?').padStart(3)}  ${paint[status]}${pad}${url ?? 'unknown'}${more ? `  ${dim(more, color)}` : ''}\n`);
+    }
+  }
+
   // Verdict line
   process.stdout.write('\n');
-  const verdict = record ? recordVerdict(orderedChecks, record) : buildVerdict(orderedChecks);
+  const verdict = record ? recordVerdict(orderedChecks, record)
+    : report ? reportVerdict(orderedChecks, report)
+      : buildVerdict(orderedChecks);
   process.stdout.write(`Verdict: ${verdict}\n`);
 }
 
@@ -478,6 +541,7 @@ function buildVerdict(checks) {
  *   checks: Array<{ name: string, status: string, detail?: string }>,
  *   capture?: object,
  *   record?: object,  in place of capture for a file record
+ *   report?: object,  in place of capture for a case report
  *   keyResolution?: object,
  *   source: string,
  *   error?: string,
@@ -492,9 +556,10 @@ export function formatJson(result) {
   }));
 
   // Remap the subject: rename publicKey -> embeddedPublicKey per spec
+  const kind = result.record ? 'record' : result.report ? 'report' : 'capture';
   let subject = null;
-  if (result.record ?? result.capture) {
-    const { publicKey, ...rest } = result.record ?? result.capture;
+  if (result[kind]) {
+    const { publicKey, ...rest } = result[kind];
     subject = { ...rest };
     if (publicKey !== undefined) {
       subject.embeddedPublicKey = publicKey;
@@ -504,7 +569,7 @@ export function formatJson(result) {
   const out = {
     verified:      result.verified ?? null,
     checks,
-    [result.record ? 'record' : 'capture']: subject,
+    [kind]:        subject,
     keyResolution: result.keyResolution ?? null,
     source:        result.source,
     verifiedAt:    new Date().toISOString(),

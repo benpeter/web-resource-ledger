@@ -1,0 +1,13 @@
+{
+  "name": "wrl-chrome-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chrome extension that captures pages, links and tabs with Web Resource Ledger",
+  "license": "SEE LICENSE IN ../../LICENSE",
+  "type": "module",
+  "scripts": {
+    "test": "node --test 'test/*.test.js'",
+    "test:e2e": "playwright test --config test/e2e/playwright.config.js",
+    "build": "node scripts/build.js"
+  }
+}

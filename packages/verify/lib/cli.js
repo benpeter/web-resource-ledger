@@ -13,12 +13,12 @@
 
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { unzipSync } from 'fflate';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
-import { verifyWacz } from './verify.js';
+import { extractSignedData, verifyWacz } from './verify.js';
+import { checkBundles } from './case-bundles.js';
 import { loadTrustedRoots } from './cms-verify.js';
 import { formatHuman, formatJson, formatJsonError } from './format.js';
 import { formatLegal, formatLegalJson } from './format-legal.js';
@@ -40,11 +40,12 @@ const HELP = `
 USAGE
   $ wrl-verify <file-or-url> [options]
 
-  Verify the cryptographic integrity of a WRL WACZ capture or file record.
+  Verify the cryptographic integrity of a WRL WACZ capture, file record or
+  case report.
 
 ARGUMENTS
-  <file-or-url>    Path to a .wacz file or a file record (.zip), or a WRL
-                   capture URL
+  <file-or-url>    Path to a .wacz file, a file record or a case report (.zip),
+                   or a WRL capture URL
 
 OPTIONS
   --origin <url>       WRL instance URL for key resolution
@@ -54,6 +55,8 @@ OPTIONS
   --trust-root <path>  Additional trusted root certificate (PEM)
   --without-files      Accept a file record without its files, which are then
                        not checked
+  --captures <folder>  Also check the bundles a case report lists: the .wacz
+                       files in this folder and its subfolders
   --json               Output machine-readable JSON to stdout
   --legal              Detailed verification report for legal proceedings
   --no-color           Disable colored output
@@ -89,6 +92,7 @@ TRUST MODEL
  *   trustEmbedded: boolean,
  *   trustRoots: string[],
  *   withoutFiles: boolean,
+ *   captures: string|null,
  *   json: boolean,
  *   legal: boolean,
  *   noColor: boolean,
@@ -106,6 +110,7 @@ export function parseArgs(argv) {
     trustEmbedded: false,
     trustRoots:    [],
     withoutFiles:  false,
+    captures:      null,
     json:          false,
     legal:         false,
     noColor:       false,
@@ -113,7 +118,7 @@ export function parseArgs(argv) {
     version:       false,
   };
 
-  const VALUE_FLAGS = new Set(['--origin', '--key', '--key-file', '--trust-root']);
+  const VALUE_FLAGS = new Set(['--origin', '--key', '--key-file', '--trust-root', '--captures']);
   const BOOL_FLAGS  = new Set(['--trust-embedded', '--without-files', '--json', '--legal', '--no-color', '-h', '--help', '--version']);
 
   let i = 0;
@@ -190,6 +195,13 @@ export function parseArgs(argv) {
       continue;
     }
 
+    if (arg === '--captures') {
+      if (i + 1 >= argv.length) throw new Error('--captures requires a value');
+      opts.captures = argv[++i];
+      i++;
+      continue;
+    }
+
     // Reject any other flags
     if (arg.startsWith('-')) {
       throw new Error(`Unknown flag: ${arg}`);
@@ -219,29 +231,6 @@ function getVersion() {
     return pkg.version ?? '0.0.0';
   } catch {
     return '0.0.0';
-  }
-}
-
-// ---------------------------------------------------------------------------
-// WACZ digest extraction
-// ---------------------------------------------------------------------------
-
-/**
- * Extracts the signedData object from WACZ bytes by reading
- * datapackage-digest.json from the ZIP.
- *
- * @param {Uint8Array} waczBytes
- * @returns {object|null}  signedData or null on failure
- */
-function extractSignedData(waczBytes) {
-  try {
-    const files = unzipSync(waczBytes, { filter: f => f.name === 'datapackage-digest.json' });
-    const digestRaw = files['datapackage-digest.json'];
-    if (!digestRaw) return null;
-    const digest = JSON.parse(new TextDecoder().decode(digestRaw));
-    return digest?.signedData ?? null;
-  } catch {
-    return null;
   }
 }
 
@@ -388,13 +377,13 @@ export async function run(argv) {
     // -----------------------------------------------------------------------
     // Resolve signing key
     // -----------------------------------------------------------------------
-    const keyResolution = await resolveKey({
+    const keyOptions = {
       origin,
       key:           opts.key,
       keyFile:       opts.keyFile,
       trustEmbedded: opts.trustEmbedded,
-      signedData,
-    });
+    };
+    const keyResolution = await resolveKey({ ...keyOptions, signedData });
 
     // -----------------------------------------------------------------------
     // Load trusted roots
@@ -408,6 +397,17 @@ export async function run(argv) {
       trustedRoots,
       withoutFiles: opts.withoutFiles,
     });
+
+    if (opts.captures !== null) {
+      if (result.capture || result.record) {
+        throw new Error(`--captures needs the report of a case, and ${sourceName} is not one`);
+      }
+      if (result.report) {
+        const captures = await checkBundles(result.report, opts.captures, keyOptions, { trustedRoots });
+        result.report.captures = captures;
+        result.verified &&= captures.every(c => c.status === 'pass' || c.status === 'skip');
+      }
+    }
 
     // Attach resolution metadata for output
     result.source = sourceName;

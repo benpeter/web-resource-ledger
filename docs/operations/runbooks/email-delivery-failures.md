@@ -24,7 +24,8 @@ event:"email.send_fail" AND applicationName:"wrl"
 Look at these fields in the matching events:
 - `notificationType` — which email type is failing (`capture_failure`,
   `approaching_limit`, `limit_reached`, `invoice_generated`, `payment_failure`,
-  `weekly_digest`)
+  `weekly_digest`, `site_check_problems`, `site_ownership`, `site_first_run`,
+  `crawl_finished`)
 - `httpStatus` — the HTTP status returned by Resend (401, 403, 429, 5xx, or null
   for network errors)
 - `errorCategory` — `http_4xx`, `http_5xx`, `timeout`, `dns`, `tls`, or

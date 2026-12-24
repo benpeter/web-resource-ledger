@@ -29,6 +29,7 @@
  */ // tva
 
 import { getCapture, getActiveWebhooksForEvent, getWebhook } from './db.js';
+import { apiOrigin } from './crawl-store.js';
 import { log } from './log.js';
 import { signWebhookPayload, SIGNATURE_HEADER, TIMESTAMP_HEADER } from './webhook-signing.js';
 import { validateWebhookUrl } from './webhooks.js';
@@ -455,6 +456,47 @@ export async function handleWebhookDlqMessage(msg, env, ctx) {
 
 
 // ---------------------------------------------------------------------------
+// Crawls (phase 0294)
+// ---------------------------------------------------------------------------
+
+/**
+ * Enqueue crawl.complete for each active webhook of the account that takes it.
+ * Never throws: the tick that ends a crawl must go on.
+ *
+ * @param {object} env
+ * @param {object} row  The crawl, which has ended
+ * @param {{ startUrls: string[], manifestUrl: string|null, verifyUrl: string|null }} more
+ */
+export async function dispatchCrawlWebhooks(env, row, { startUrls, manifestUrl, verifyUrl }) {
+  const eventType = 'crawl.complete';
+  let webhooks;
+  try {
+    webhooks = await getActiveWebhooksForEvent(env.DB, row.tenant_id, eventType);
+  } catch (err) {
+    log(env, 4, 'webhook', { event: 'webhook.dispatch_error', tenantId: row.tenant_id, webhookEvent: eventType, phase: 'query_webhooks', errorCategory: classifyDeliveryError(err, null) });
+    return;
+  }
+  if (webhooks.length === 0) return;
+  const { found, captured, failed, leftOut } = JSON.parse(row.counts);
+  await enqueueWebhooks(env, row.tenant_id, webhooks, eventType, JSON.stringify({
+    id: 'evt_' + crypto.randomUUID().replace(/-/g, ''),
+    type: eventType,
+    createdAt: new Date().toISOString(),
+    data: {
+      crawlId: row.id,
+      scheduleId: row.schedule_id,
+      status: row.status,
+      endReason: row.end_reason,
+      startUrls,
+      counts: { found, captured, failed, leftOut },
+      crawlUrl: `${apiOrigin(env)}/v1/crawls/${row.id}`,
+      manifestUrl,
+      verificationUrl: verifyUrl,
+    },
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // Site events (sites PR 10)
 // ---------------------------------------------------------------------------
 
@@ -503,13 +545,66 @@ export async function dispatchSiteCheckWebhooks(env, tenantId, host, result) {
     return;
   }
   if (!webhooks || webhooks.length === 0) return;
-  const payload = buildSiteCheckPayload(host, result, env);
+  await enqueueWebhooks(env, tenantId, webhooks, 'site.check_complete', buildSiteCheckPayload(host, result, env));
+}
+
+/**
+ * Enqueue one event for each of the webhooks. Never throws: one that can't be
+ * enqueued is logged, and the others still get theirs.
+ *
+ * @param {object} env
+ * @param {string} tenantId
+ * @param {object[]} webhooks  From getActiveWebhooksForEvent
+ * @param {string} eventType
+ * @param {string} payload  The serialized event
+ * @param {string|null} [captureId]
+ */
+export async function enqueueWebhooks(env, tenantId, webhooks, eventType, payload, captureId = null) {
   const eventId = JSON.parse(payload).id;
-  for (const webhook of webhooks) {
+  for (const { webhookId } of webhooks) {
     try {
-      await env.WEBHOOK_QUEUE.send({ webhookId: webhook.webhookId, tenantId, captureId: null, eventType: 'site.check_complete', eventId, payload });
+      await env.WEBHOOK_QUEUE.send({ webhookId, tenantId, captureId, eventType, eventId, payload });
     } catch (err) {
-      log(env, 4, 'webhook', { event: 'webhook.dispatch_error', webhookId: webhook.webhookId, tenantId, webhookEvent: 'site.check_complete', phase: 'enqueue', errorCategory: classifyDeliveryError(err, null) });
+      log(env, 4, 'webhook', { event: 'webhook.dispatch_error', webhookId, tenantId, captureId, webhookEvent: eventType, phase: 'enqueue', errorCategory: classifyDeliveryError(err, null) });
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Page changes (phase 0310)
+// ---------------------------------------------------------------------------
+
+/**
+ * The capture.changed payload.
+ *
+ * @param {object} capture  Row of the capture that shows the change
+ * @param {object} change   From reportChange (src/change-notifications.js)
+ * @param {object} env
+ * @returns {string}
+ */
+export function buildChangePayload(capture, { kind, previousCaptureId, previousHttpStatus, addedWords, removedWords, before, after }, env) {
+  const base = env?.VERIFICATION_BASE_URL
+    ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
+    : 'https://api.webresourceledger.com';
+  return JSON.stringify({
+    id: 'evt_' + crypto.randomUUID().replace(/-/g, ''),
+    type: 'capture.changed',
+    createdAt: new Date().toISOString(),
+    data: {
+      url: capture.url,
+      kind,
+      captureId: capture.id,
+      previousCaptureId,
+      httpStatus: capture.http_status,
+      previousHttpStatus,
+      addedWords,
+      removedWords,
+      before,
+      after,
+      diffUrl: `${base}/v1/captures/${previousCaptureId}/diff/${capture.id}`,
+      verificationUrl: `${base}/v1/verify/${capture.id}`,
+      scheduleId: capture.schedule_id,
+      crawlId: capture.crawl_id,
+    },
+  });
 }

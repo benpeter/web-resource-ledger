@@ -56,6 +56,24 @@ Exit code `0` means all checks passed. Exit code `1` means one or more checks fa
 
 For machine-readable output, add `--json`. For a legal report, add `--legal` (see below). For full CLI options, see the [verify package README](https://github.com/benpeter/web-resource-ledger/tree/main/packages/verify).
 
+The CLI also checks file records: ZIPs with files of your own, such as a chat export, whose hashes WRL signed and timestamped. See [Record a Chat Export](/chat-exports/#check-a-record).
+
+### Case reports
+
+A [case](/cases/) is a named group of captures. Its report is a ZIP with a PDF, a list of the captures, and WRL's signature and timestamp over both. The CLI checks it like a capture:
+
+```bash
+npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceledger.com
+```
+
+The bundles of the captures are separate files. Add `--captures` and a folder that has them, and the CLI finds each bundle by the hash in the report and checks it too. The exit code is `1` when a bundle fails or is missing.
+
+[Check a report](/cases/#check-a-report) shows the output, and [What a report shows](/cases/#what-a-report-shows) says what a report does not prove. This needs `@w-r-l/verify` 0.8.0 or later.
+
+### The list of a crawl
+
+A [crawl](/crawls/) ends with a signed list of its captures, a ZIP that the CLI checks like a capture. [The signed list](/crawls/#the-signed-list) says what is in it and how to get it.
+
 ### Legal report
 
 Add `--legal` to produce a structured plain-text report formatted for use in legal proceedings or formal documentation:
@@ -115,7 +133,7 @@ Pasted into Slack, Teams, LinkedIn, X, WhatsApp, Discord, Telegram, Mastodon or 
 
 | Check | What it confirms |
 |-------|-----------------|
-| **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. |
+| **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. From version 0.8.0 on, the CLI also fails when the archive has a file that WRL did not sign, and names it. |
 | **Bundle integrity** (`bundleHash`) | The archive manifest (`datapackage.json`) has not been altered. The hash covers the canonical form of the manifest. |
 | **Digital signature** (`signature`) | The bundle was signed by the operator's Ed25519 private key. The signature is over the bundle hash. |
 | **Time verification** (`timeVerification`) | An independent timestamp authority recorded the time of capture. Shows the strongest available tier: qualified electronic timestamp (eIDAS Art. 41) when present, otherwise standard RFC 3161 timestamp. |
@@ -215,7 +233,7 @@ WRL's browser follows redirects, also to another host. The capture keeps the add
 
 Another host has to pass the checks of a URL you submit: no private address, and no address on Google's list of dangerous sites (Web Risk). When a redirect ends at a refused address, the capture fails with "The URL redirects to an address WRL does not capture". When the page's own script wants to go to one, WRL keeps the page where it is and captures it there.
 
-WRL leaves the field out when only the part after `#` differs and when the final address is longer than 2,048 characters. Captures made before 25 December 2026 don't have it.
+WRL leaves the field out when only the part after `#` differs and when the final address is longer than 2,048 characters. Captures made before 24 December 2026 don't have it.
 
 ---
 

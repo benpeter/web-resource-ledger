@@ -9,10 +9,11 @@
  *   - @reboot and other non-standard specifiers (@yearly, @annually, @monthly,
  *     @weekly, @daily, @hourly)
  *   - Expressions producing fewer than 2 occurrences within 2 years (security cap)
- *   - Expressions where any two consecutive fires are less than 60 minutes apart
- *     (minimum hourly interval enforcement)
  *
- * Tests: test/cron.test.js
+ * The shortest interval is 1 minute: five fields can't describe a shorter one,
+ * and the cron trigger runs once a minute.
+ *
+ * Tests: test/cron-parse.test.js
  */ // tva
 
 import { Cron } from 'croner';
@@ -28,14 +29,8 @@ const REJECTED_SPECIALS = new Set([
   '@reboot', '@yearly', '@annually', '@monthly', '@weekly', '@daily', '@hourly',
 ]);
 
-/** Minimum gap between consecutive fire times, in milliseconds (60 minutes). */
-const MIN_INTERVAL_MS = 60 * 60 * 1000;
-
 /** Lookahead window for the 2-year security cap, in milliseconds. */
 const TWO_YEARS_MS = 2 * 365 * 24 * 60 * 60 * 1000;
-
-/** How many consecutive fire times to check for minimum-interval enforcement. */
-const INTERVAL_CHECK_COUNT = 5;
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -46,7 +41,6 @@ const INTERVAL_CHECK_COUNT = 5;
  *
  * Enforces:
  *   - 5-field standard cron only (no seconds, no @specials)
- *   - Minimum hourly interval between consecutive fires
  *   - At least 2 occurrences within the next 2 years
  *   - Maximum expression length of 128 characters
  *
@@ -99,28 +93,6 @@ export function validateCron(expression) {
   const firstTwo = lookahead.nextRuns(2);
   if (firstTwo.length < 2) {
     return { ok: false, detail: "Cron expression produces no valid occurrences within the next 2 years" };
-  }
-
-  // Minimum interval enforcement: compute next INTERVAL_CHECK_COUNT fire times
-  // and verify no two consecutive fires are less than 60 minutes apart.
-  let checkCron;
-  try {
-    checkCron = new Cron(trimmed, { legacyMode: false });
-  } catch {
-    // Already caught above; this branch is unreachable
-    return { ok: false, detail: "Invalid cron expression" };
-  }
-
-  const fireTimes = checkCron.nextRuns(INTERVAL_CHECK_COUNT);
-  for (let i = 1; i < fireTimes.length; i++) {
-    const gapMs = fireTimes[i].getTime() - fireTimes[i - 1].getTime();
-    if (gapMs < MIN_INTERVAL_MS) {
-      const gapMin = Math.round(gapMs / 60000);
-      return {
-        ok: false,
-        detail: `Cron expression fires too frequently: minimum interval is 60 minutes, but consecutive runs are only ${gapMin} minute(s) apart`,
-      };
-    }
   }
 
   return { ok: true, cron: trimmed };

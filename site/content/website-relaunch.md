@@ -16,7 +16,7 @@ The site is an example with invented dates and counts: 160 pages on WordPress at
 
 Start at least a week before the switch, so that you have time to fix what the first run shows.
 
-WRL doesn't follow links. It captures the pages a sitemap lists and the pages you name. WordPress serves its sitemap at `/wp-sitemap.xml`. Count what it lists:
+This guide captures the pages that the sitemap lists. For a site without one, start a [crawl](/crawls/), which follows links. WordPress serves its sitemap at `/wp-sitemap.xml`. Count what it lists:
 
 ```bash
 curl -X POST https://api.webresourceledger.com/v1/sites/example.com/sitemap \

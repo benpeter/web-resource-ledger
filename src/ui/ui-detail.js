@@ -145,6 +145,9 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Schedule', schedLink);
   }
 
+  // The account's cases with this capture (phase 0300)
+  if (data.id) addDataRow(grid, 'Cases', cases_captureCases(data.id));
+
   // Render quality
   if (data.renderQuality) {
     addDataRow(grid, 'Render Quality', data.renderQuality);
@@ -334,10 +337,10 @@ function buildCompareSection(currentId, data) {
   if (nudgeHref) {
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
-    nudge.appendChild(document.createTextNode('To see how this page changes over time, '));
+    nudge.appendChild(document.createTextNode('To hear about it when this page changes, '));
     var nudgeLink = document.createElement('a');
     nudgeLink.href = nudgeHref;
-    nudgeLink.textContent = 'capture it on a schedule';
+    nudgeLink.textContent = 'watch this page';
     nudge.appendChild(nudgeLink);
     nudge.appendChild(document.createTextNode('.'));
     section.appendChild(nudge);

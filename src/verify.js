@@ -279,6 +279,25 @@ export async function verifyWacz(waczBytes, publicKeyBytes) {
 // ---------------------------------------------------------------------------
 
 /**
+ * The public key a stored bundle is checked with.
+ *
+ * SECURITY: keyId comes from WRL's own record of the bundle (server-controlled),
+ * NEVER from its signedData. The embedded keyId is for offline/third-party
+ * verifiers only and must not influence server-side key selection.
+ * Priority: archived key of keyId → current key (legacy captures without a keyId)
+ *
+ * @param {{ DB: D1Database, SIGNING_KEY: string }} deps
+ * @param {string|null|undefined} keyId
+ * @returns {Promise<Uint8Array|null>}
+ */
+export async function publicKeyFor({ DB, SIGNING_KEY }, keyId) {
+  const archived = keyId ? await getArchivedSigningKey(DB, keyId) : null;
+  if (archived) return Uint8Array.from(atob(archived.publicKey), c => c.charCodeAt(0));
+  const keys = await getSigningKeys({ SIGNING_KEY });
+  return keys?.publicKeyBytes ?? null;
+}
+
+/**
  * Core verification orchestration: KV lookup → key resolution → R2 fetch → WACZ verify.
  * Shared between REST handler and MCP tool handler.
  *
@@ -299,22 +318,7 @@ export async function performVerification(deps, captureId) {
   }
 
   // Step 2: Resolve public key for verification
-  // SECURITY: keyId is read from the KV record (server-controlled), NEVER from the
-  // WACZ's signedData. The WACZ-embedded keyId is for offline/third-party verifiers
-  // only and must not influence server-side key selection.
-  // Priority: KV record keyId → archived key → current key (legacy fallback)
-  let publicKeyBytes = null;
-  if (record.wacz.keyId) {
-    const archived = await getArchivedSigningKey(DB, record.wacz.keyId);
-    if (archived) {
-      publicKeyBytes = Uint8Array.from(atob(archived.publicKey), c => c.charCodeAt(0));
-    }
-  }
-  if (!publicKeyBytes) {
-    // Fallback: current signing key (covers legacy captures before key versioning)
-    const keys = await getSigningKeys({ SIGNING_KEY });
-    if (keys) publicKeyBytes = keys.publicKeyBytes;
-  }
+  const publicKeyBytes = await publicKeyFor(deps, record.wacz.keyId);
   if (!publicKeyBytes) {
     return { ok: false, reason: 'key_unavailable', detail: SIGNING_KEY ? 'key_invalid' : 'key_absent' };
   }

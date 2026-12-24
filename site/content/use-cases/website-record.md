@@ -22,7 +22,7 @@ All of these times are capture times. WRL doesn't know what a page showed betwee
 
 ## Set it up
 
-You need a sitemap that lists your pages, because WRL doesn't follow links. If you have none, go to step 3 and name the pages in the hook call.
+You need a sitemap that lists your pages, because a site check doesn't follow links. If you have none, go to step 3 and name the pages in the hook call.
 
 In the [dashboard](https://api.webresourceledger.com/ui#/sites), open **Sites** and choose **Add a site**. Enter your website's address. WRL reads the sitemap, tells you how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. That covers steps 1 and 2. The site's **Settings** page creates the publish hook of step 3.
 
@@ -73,7 +73,7 @@ curl -X POST https://api.webresourceledger.com/v1/sites/example.com/hook \
 
 A call that names pages captures them a minute later. A call without page URLs asks for a check. [Capture on Publish](/capture-on-publish/) describes both. The guides for [GitHub Actions](/github-actions/) and [WordPress](/wordpress/) show how to send the pages that changed.
 
-Some changes come without a publish, such as a plugin update or a colleague's edit in the database. For the few pages where that would matter, such as the terms and the pricing page, add a [schedule](/schedules/) that captures them every day.
+Some changes come without a publish, such as a plugin update or a colleague's edit in the database. For the few pages where that would matter, such as the terms and the pricing page, add a [schedule](/schedules/) that captures them every day. Turn on [change notifications](/change-notifications/) for it if you want an email about these changes.
 
 ### 4. When someone asks
 
@@ -99,7 +99,7 @@ A check never starts more captures than the site's `maxCapturesPerCheck`, unless
 ## What it doesn't do
 
 - WRL captures public pages. Anything behind a sign-in is out of reach.
-- WRL doesn't crawl. A page that is neither in the sitemap nor named in a hook call or a schedule is not recorded.
+- The daily check doesn't follow links. A page that is neither in the sitemap nor named in a hook call, a schedule or a crawl is not recorded.
 - Your own bot protection can block WRL, and the capture then fails with a message such as "The site showed a Cloudflare bot check instead of the page". WRL doesn't get around bot checks. Its browser runs on Cloudflare's Browser Run service, and Cloudflare always classes that service's requests as bot traffic. The requests have headers a firewall rule can match (`cf-brapi-devtools`, `Signature-agent`), but those headers name the service and not WRL, so a rule that lets them in lets in other Browser Run customers too. If your site is on Cloudflare, the allow rule Cloudflare documents goes by bot detection ID and needs an Enterprise plan.
 - WRL's browsers have so far all been in the United States. A page that differs by country is recorded as a visitor there sees it.
 - A capture shows the page at one moment. WRL can't tell you what the page showed between two captures.
