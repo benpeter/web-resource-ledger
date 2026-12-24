@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Say when another screenshot stands in for the last one of the whole page: only the part in the window, or the one from before the cookie banner was answered, when the page stopped answering afterwards. A note in the output and in the `--legal` report, and `capture.quality.screenshotFallback` (`window` or `earlier`) in `--json` and `--legal --json`. WRL records it since 25 December 2026
+
 ## v0.8.0 (2026-12-24)
 
 - Check case reports: the ZIP that WRL makes for a case, a named group of captures. The output names the case and says how many captures it lists. `--legal` has its own text for a case report. `--json` and `--legal --json` have `report` in place of `capture`
@@ -7,10 +11,6 @@
 - A file that WRL did not sign now fails the check in a capture and in a case report, and the output names it. 0.7.0 only counted such files. WRL has never written a bundle with one. In a file record they are still only counted, because people add files to a record
 - With `--origin`, the tool finds a key that is in use but not in the operator's list of keys yet. It compared the wrong ID before, so it stopped with "Key not found"
 - The key ID shown with `--key`, `--key-file` and `--trust-embedded` is now the ID WRL uses for the key
-
-## Unreleased
-
-- Say when another screenshot stands in for the last one of the whole page: only the part in the window, or the one from before the cookie banner was answered, when the page stopped answering afterwards. A note in the output and in the `--legal` report, and `capture.quality.screenshotFallback` (`window` or `earlier`) in `--json` and `--legal --json`. WRL records it since 25 December 2026
 
 ## v0.7.0 (2026-12-24)
 
