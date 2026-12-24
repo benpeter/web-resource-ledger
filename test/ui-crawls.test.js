@@ -626,10 +626,10 @@ describe('a run of a schedule (phase 0312)', () => {
 
   it('says what changed since the run before, and links to it', async () => {
     const page = await show(run());
-    expect(page.text()).toContain('Run of the schedule Harbour, weekly. Compared with the run of 21 Dec 2026: 3 changed, 2 new, 1 gone. All runs');
-    expect(page.link('the run of 21 Dec 2026').href).toBe(`#/crawls/${BEFORE}`);
+    expect(page.text()).toContain('Run of the schedule Harbour, weekly. Compared with the run of 21 Dec 2026, 00:00 UTC: 3 changed, 2 new, 1 gone. All runs');
+    expect(page.link('the run of 21 Dec 2026, 00:00 UTC').href).toBe(`#/crawls/${BEFORE}`);
     expect(page.link('All runs').href).toBe(`#/crawls?schedule=${SCHEDULE}`);
-    expect((await show(run({ compared: { ...COMPARED, newPages: 0, changedPages: 0, gonePages: 0 } }))).text()).toContain('Compared with the run of 21 Dec 2026: nothing changed.');
+    expect((await show(run({ compared: { ...COMPARED, newPages: 0, changedPages: 0, gonePages: 0 } }))).text()).toContain('Compared with the run of 21 Dec 2026, 00:00 UTC: nothing changed.');
   });
 
   it('says so when there is nothing to compare it with', async () => {
