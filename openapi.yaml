@@ -1323,7 +1323,7 @@ components:
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, source, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, createdAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
@@ -1332,6 +1332,9 @@ components:
           format: date-time
         source:
           $ref: '#/components/schemas/CaptureSource'
+        scheduleId:
+          type: ['string', 'null']
+          description: The schedule that made the capture, if one did.
         renderQuality:
           type: ['string', 'null']
         httpStatus:
@@ -2389,6 +2392,9 @@ components:
         Which changes of a page are reported. In a request, only the fields you
         send change; a new setting gets the defaults for the others.
       properties:
+        email:
+          $ref: '#/components/schemas/ChangeEmails'
+          default: 'off'
         minWords:
           type: integer
           minimum: 1
@@ -2417,6 +2423,36 @@ components:
             `~`, `:has()` and pseudo-elements are not supported and answer 400.
           example: ['.clock', '#latest-news']
 
+    ChangeEmails:
+      type: string
+      enum: ['off', daily, immediate]
+      description: >
+        Emails about the changes. daily is one email a day at 07:00 UTC with the
+        changes of everything set to daily. immediate is one email when the run
+        that found the changes is finished, or 10 minutes after the change for a
+        capture outside a run, and at most one email an hour per setting. off
+        sends none and also drops changes still waiting for an email. The emails go
+        to the verified address of the account.
+
+    ChangeEmailsBlocked:
+      type: ['string', 'null']
+      enum: [no_address, not_verified, unsubscribed, null]
+      description: >
+        Why no emails go out although they are turned on. no_address means the
+        account has no email address, not_verified that its address is not verified
+        yet, unsubscribed that emails about page changes are turned off for the
+        account. Null when nothing is in the way.
+
+    ScheduleChangeNotifications:
+      allOf:
+        - $ref: '#/components/schemas/ChangeRules'
+      description: What is set for the changes of the pages of a schedule.
+      type: object
+      required: [email, minWords, ignoreNumbers, ignoreSelectors, emailBlocked]
+      properties:
+        emailBlocked:
+          $ref: '#/components/schemas/ChangeEmailsBlocked'
+
     ChangeNotificationInput:
       allOf:
         - $ref: '#/components/schemas/ChangeRules'
@@ -2429,12 +2465,12 @@ components:
           default: false
           description: >
             For a page only. Nothing is reported about this page, whatever its
-            schedule or site says.
+            schedule or site says. No emails and no webhook events.
 
     ChangeNotification:
       type: object
       description: What an account set for the changes of a schedule, a site or a page.
-      required: [scope, target, minWords, ignoreNumbers, ignoreSelectors, muted, lastChangeAt, createdAt]
+      required: [scope, target, scheduleName, email, minWords, ignoreNumbers, ignoreSelectors, muted, emailBlocked, lastChangeAt, createdAt]
       properties:
         scope:
           $ref: '#/components/schemas/ChangeNotificationScope'
@@ -2442,6 +2478,11 @@ components:
           type: string
           description: The schedule ID, the host of the site or the address of the page.
           example: 'https://example.com/pricing'
+        scheduleName:
+          type: ['string', 'null']
+          description: The name of the schedule. Null for a site and a page.
+        email:
+          $ref: '#/components/schemas/ChangeEmails'
         minWords:
           type: integer
           description: The smallest change that is reported, in words.
@@ -2456,6 +2497,8 @@ components:
         muted:
           type: boolean
           description: Whether nothing is reported about this page.
+        emailBlocked:
+          $ref: '#/components/schemas/ChangeEmailsBlocked'
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -2467,10 +2510,13 @@ components:
       example:
         scope: page
         target: 'https://example.com/pricing'
+        scheduleName: null
+        email: daily
         minWords: 5
         ignoreNumbers: false
         ignoreSelectors: ['.clock']
         muted: false
+        emailBlocked: null
         lastChangeAt: null
         createdAt: '2026-12-26T09:03:11.000Z'
 
@@ -2779,9 +2825,9 @@ components:
           description: The stored choice for the captures of this schedule. Null when the schedule follows the account setting.
         changeNotifications:
           oneOf:
-            - $ref: '#/components/schemas/ChangeRules'
+            - $ref: '#/components/schemas/ScheduleChangeNotifications'
             - type: 'null'
-          description: Which changes of the pages of this schedule are reported. Null when nothing is set for it.
+          description: Emails about changes on the pages of this schedule, and which changes are reported. Null when nothing is set for it.
         nextRunAt:
           type: ['string', 'null']
           format: date-time
@@ -3055,9 +3101,9 @@ components:
             - $ref: '#/components/schemas/ChangeRules'
             - type: 'null'
           description: >
-            Which changes of the pages are reported, the same as `PUT
-            /v1/change-notifications/schedule/{id}`. Left out or null, nothing is
-            set for the schedule.
+            Emails about changes on the pages, and which changes are reported, the
+            same as `PUT /v1/change-notifications/schedule/{id}`. Left out or null,
+            nothing is set for the schedule and no emails are sent.
 
     ScheduleListResponse:
       type: object
@@ -3272,6 +3318,7 @@ components:
             - site_check_problems
             - site_ownership
             - site_first_run
+            - page_changes
           properties:
             capture_failure:
               type: boolean
@@ -3300,6 +3347,9 @@ components:
             site_first_run:
               type: boolean
               description: Tells you when the first run of a site (a check with maxCaptures, as Add a site starts it) is done, with how many pages were captured and how many failed.
+            page_changes:
+              type: boolean
+              description: Emails when a page changed. They are sent only for the schedules, sites and pages whose change notifications have email set to daily or immediate. false stops all of them and keeps the settings.
         updatedAt:
           type: ["string", "null"]
           format: date-time
@@ -3344,6 +3394,8 @@ components:
             site_ownership:
               type: boolean
             site_first_run:
+              type: boolean
+            page_changes:
               type: boolean
 
     TenantConfig:
@@ -8091,6 +8143,7 @@ paths:
                       site_check_problems: true
                       site_ownership: true
                       site_first_run: true
+                      page_changes: true
                     updatedAt: null
                 configured:
                   summary: Tenant has configured a custom email
@@ -8108,6 +8161,7 @@ paths:
                       site_check_problems: true
                       site_ownership: true
                       site_first_run: true
+                      page_changes: true
                     updatedAt: '2026-03-01T10:00:00.000Z'
         '401':
           $ref: '#/components/responses/Problem401'
@@ -8700,8 +8754,9 @@ paths:
                     - $ref: '#/components/schemas/ChangeRules'
                     - type: 'null'
                   description: >
-                    Which changes of the pages are reported. Only the fields you send
-                    change. null removes the setting, with the changes reported for it.
+                    Emails about changes on the pages, and which changes are reported.
+                    Only the fields you send change. null removes the setting, with the
+                    changes reported for it.
             examples:
               pause:
                 summary: Pause a schedule
@@ -8841,13 +8896,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required: [data, emailBlocked]
                 properties:
                   data:
                     type: array
                     description: Empty when nothing is set; never null.
                     items:
                       $ref: '#/components/schemas/ChangeNotification'
+                  emailBlocked:
+                    $ref: '#/components/schemas/ChangeEmailsBlocked'
         '401':
           $ref: '#/components/responses/Problem401'
   /v1/change-notifications/{scope}/{target}:
@@ -8871,9 +8928,10 @@ paths:
       operationId: putChangeNotification
       summary: Set up or change change notifications
       description: >
-        Says which changes of a schedule, a site or a page are reported. The
-        webhook event `capture.changed` follows it; without a setting that event
-        fires for every change of the text. A capture is compared with the version
+        Turns emails about the changes of a schedule, a site or a page on or off
+        and says which changes are reported. Emails are off until `email` is set.
+        The webhook event `capture.changed` follows the same rules; without a
+        setting that event fires for every change of the text. A capture is compared with the version
         of the page that was reported last, and the first one with the last capture
         from before the setting was made. A site needs no captures and no settings
         of its own. Only the fields you send change. An account can have 5,000 of
@@ -8888,6 +8946,10 @@ paths:
             schema:
               $ref: '#/components/schemas/ChangeNotificationInput'
             examples:
+              daily:
+                summary: One email a day about the changes
+                value:
+                  email: daily
               rules:
                 summary: Report changes of 5 words or more, without the clock on the page
                 value:

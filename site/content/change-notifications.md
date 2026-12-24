@@ -1,0 +1,135 @@
+---
+layout: layouts/doc.njk
+title: Change Notifications
+description: Get an email or a webhook event when the text of a page you capture has changed, for a schedule, a site or one page, and leave out the changes you don't need.
+---
+
+# Change Notifications
+
+WRL can email you when the text of a page you capture has changed. This is off until you turn it on for a schedule, a site or a single page. The email shows the words before and after and links to the comparison. An email about a single page also links to the proof of the new capture.
+
+WRL sees a page only when it captures it. To hear about a page, let a [schedule](/schedules/), a [site check](/capture-on-publish/) or a publish hook capture it again. The captures count against your monthly quota, the emails cost nothing.
+
+## Turn it on
+
+In the [dashboard](https://api.webresourceledger.com/ui?from=docs), look for **Email me when a page changes**:
+
+- For a schedule, in the form for a new schedule, or under **Edit** in the list.
+- For a site, on the site's page or in its settings. It covers all pages of the host, however they are captured.
+- For one page, in the page's history. Open the site and choose the page.
+
+Choose **Once a day** or **As it happens**. The **Notifications** page lists everything you turned on.
+
+The same with the API, for a schedule:
+
+```bash
+curl -X PUT "https://api.webresourceledger.com/v1/change-notifications/schedule/sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"email": "daily"}'
+```
+
+```json
+{
+  "scope": "schedule",
+  "target": "sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+  "scheduleName": "Competitor pricing",
+  "email": "daily",
+  "minWords": 1,
+  "ignoreNumbers": false,
+  "ignoreSelectors": [],
+  "muted": false,
+  "emailBlocked": null,
+  "lastChangeAt": null,
+  "createdAt": "2026-12-26T09:03:11.000Z"
+}
+```
+
+The path ends with the scope and what the setting is for:
+
+- `/v1/change-notifications/schedule/{id}` covers the captures the schedule makes. `changeNotifications` in `POST` and `PATCH /v1/schedules` sets the same.
+- `/v1/change-notifications/site/{host}` covers all captures of a host. The site needs no settings of its own.
+- `/v1/change-notifications/page/{address}` covers all captures of one URL. Encode the address, and give it exactly as the captures have it.
+
+`PUT` changes only the fields you send. `GET /v1/change-notifications` lists all settings, and `DELETE` removes one. An account can have 5,000 of them.
+
+An AI agent can do it with the MCP tool [`set_change_notifications`](/mcp/#set-change-notifications).
+
+The emails go to the address of your account, and only if it is verified. If something keeps them from going out, `emailBlocked` says so: `no_address`, `not_verified` or `unsubscribed`. The dashboard shows the same next to the choice.
+
+## What counts as a change
+
+WRL compares the text a visitor can read. A new script, another response header or another picture is not a change. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule.
+
+You also hear about it when:
+
+- The page answers with an error. 404 and 410 are reported at once. Other errors, such as 403, 429 or 503, often pass, so they are reported when two captures in a row show one.
+- The page is back after an error.
+
+The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off. The next full one is.
+
+A capture is compared with the version WRL reported last, not with the capture before it. For a new setting that is the last capture from before you turned it on. So small changes add up: if a page changes by two words a day and you asked for changes of five words, you hear about it on the third day. A page that goes back to the reported version is not reported.
+
+For a file, such as a PDF, WRL says only that it changed. The same goes for a page with more than 500 KB of text.
+
+## Ignore small changes
+
+By default each changed word counts. For a page with a clock, a counter or rotating news, open **Ignore small changes** under the choice:
+
+| In the dashboard | API field | Default | What it does |
+|---|---|---|---|
+| Report a change of at least N words | `minWords` | `1` | Report a change when at least this many words were added or removed, whichever is more. Up to 10,000. |
+| Ignore numbers | `ignoreNumbers` | `false` | Leave numbers out of the comparison. Price changes are ignored too. |
+| Ignore these parts of the page | `ignoreSelectors` | `[]` | Up to 10 CSS selectors. WRL removes the elements they match before it compares. `+`, `~`, `:has()` and pseudo-elements are not supported. |
+
+```bash
+curl -X PUT "https://api.webresourceledger.com/v1/change-notifications/page/https%3A%2F%2Fexample.com%2Fpricing" \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"minWords": 5, "ignoreSelectors": [".clock", "#latest-news"]}'
+```
+
+These settings don't touch the captures. A capture always records the whole page.
+
+When a page changed in each of its last five captures, the email says so and links to the page's history, where you can change these settings for the page. To find the part that keeps changing, compare two captures and look up its CSS selector in your browser's developer tools.
+
+## Once a day or as it happens
+
+**Once a day** sends one email at 07:00 UTC with the changes of all schedules, sites and pages you set to it. On a day without changes there is no email.
+
+**As it happens** sends an email when the run that found the changes is finished. For a capture outside a run, such as a publish hook call, WRL waits 10 minutes, so that the pages of one release come in one email. You get at most one email an hour for each schedule, site or page. Changes in between wait and come together in the next one.
+
+An email lists up to 20 pages and links to the rest. A page that changed more than once is listed once, with the comparison from its first version to its last.
+
+## A schedule, a site or one page
+
+When several settings cover a capture, one of them counts: the page's own first, then the schedule's, then the site's. So you can:
+
+- watch a whole site and use other rules for one page
+- turn emails off for one schedule while the site keeps them on for its other captures
+- mute a page, so that WRL sends neither emails nor webhook events about it, whatever its schedule or site says. The button is in the page's history, the API field is `muted`.
+
+## The webhook event
+
+The event [`capture.changed`](/webhooks/#capture-changed) tells your own code about the same changes, for each page right after its capture. Subscribing to it is enough, you don't have to turn on emails. If a schedule, a site or a page has a setting, the event follows its rules.
+
+## Stop the emails
+
+To stop all of them, open the unsubscribe link in any of these emails, use the unsubscribe button of your mail program, or turn off **Page changes** on the **Notifications** page. Your settings stay, and webhook events go on.
+
+To stop them for one schedule, site or page, choose **Off** where you turned it on. **Change or stop them** in the email leads there. The daily email leads to the **Notifications** page, which links to each setting. With the API, send `{"email": "off"}`.
+
+Changes that were waiting for an email are dropped. They are not sent when you turn the emails on again.
+
+## What WRL stores
+
+For each reported change WRL keeps the address, the time and up to 160 characters of the text before and after for 90 days. The newest change of each page stays, because the next capture is compared with it. Deleting the setting deletes them all. See [Data Retention](/security/data-retention/).
+
+Don't use this to monitor people. [The terms](https://webresourceledger.com/terms) don't allow it.
+
+## Related
+
+- [Schedules](/schedules/): capture pages again on a timetable
+- [Sites and Page History](/sites/): the versions of a page and what it said on a date
+- [Webhooks](/webhooks/): signatures and retries
+- [Email Notifications](/notifications/): the other emails WRL sends

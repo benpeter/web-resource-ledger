@@ -89,8 +89,8 @@ If you object to a planned addition, contact [hello@webresourceledger.com](mailt
 ### Resend
 
 **Entity:** Resend, Inc. (USA)
-**Purpose:** Transactional email delivery — WRL sends notifications such as capture failures, quota alerts, invoices, email verification messages and sign-in links through Resend
-**Data processed:** Recipient email addresses and email content (notification text). Email addresses are never logged by WRL; they pass directly to Resend in queue messages.
+**Purpose:** Transactional email delivery — WRL sends notifications such as capture failures, quota alerts, invoices, page changes you asked for, email verification messages and sign-in links through Resend
+**Data processed:** Recipient email addresses and email content (notification text). An email about a page change contains the address of the page and up to 160 characters of its text before and after. Email addresses are never logged by WRL; they pass directly to Resend in queue messages.
 **Data location:** USA
 **Transfer mechanism:** Standard Contractual Clauses
 **DPA / Privacy:** [resend.com/legal/dpa](https://resend.com/legal/dpa)

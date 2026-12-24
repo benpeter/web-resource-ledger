@@ -225,7 +225,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:41.000Z", "source": "check", "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "createdAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],
@@ -305,4 +305,5 @@ A site is one host. WRL doesn't group `www.example.com` with `example.com`, and 
 - [Keep a record of your own website](/use-cases/website-record/) for the setup from start to end
 - [Batch captures](/batch/) to capture all pages of a sitemap once
 - [Schedules](/schedules/) to capture pages again on a timetable
+- [Change Notifications](/change-notifications/) to get an email when a page of the site changes
 - [Webhooks](/webhooks/) to hear about each capture and whether its text changed

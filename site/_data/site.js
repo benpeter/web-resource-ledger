@@ -19,6 +19,7 @@ export default {
         { title: "Batch Captures", url: "/batch/" },
         { title: "Schedules", url: "/schedules/" },
         { title: "Sites and Page History", url: "/sites/" },
+        { title: "Change Notifications", url: "/change-notifications/" },
         { title: "Capture on Publish", url: "/capture-on-publish/" },
         { title: "GitHub Actions", url: "/github-actions/" },
         { title: "A Month of Deploys on Record", url: "/record-each-deploy/" },
