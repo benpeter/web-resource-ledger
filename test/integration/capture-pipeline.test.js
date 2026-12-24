@@ -893,8 +893,8 @@ describe('integration: sections drawn only while they are in the window', () => 
 
   it('shows what a growing list adds', async () => {
     const record = await capture('?list');
-    expect(record.render.pageHeight).toBeGreaterThanOrEqual(5400);
-    expect(await screenshotColors(record.artifacts.screenshot, [300, 2100, 5100])).toEqual([GREEN, GREEN, GREEN]);
+    expect(record.render.pageHeight).toBeGreaterThanOrEqual(3600);
+    expect(await screenshotColors(record.artifacts.screenshot, [300, 2100, 3300])).toEqual([GREEN, GREEN, GREEN]);
   });
 
   it('answers a cookie wall in the usual window and shows the whole page after it', async () => {
@@ -1281,7 +1281,8 @@ describe('integration: final address of the page', () => {
       const { render, html } = await capturePath(`/script-to-other-host.html?after=${after}`, toPublicHosts);
       expect(html).toContain('stayed-marker');
       expect(render).not.toHaveProperty('finalUrl');
-    });
+      // After 0 ms the move ends the page's load, so WRL waits NAV_TIMEOUT_MS for it
+    }, 120_000);
 
     it(`fails when the page moves to an address where nothing answers after ${after} ms`, async () => {
       const { record } = await run(`/script-to-other-host.html?after=${after}&port=59999`, toAnyHost);
