@@ -3712,11 +3712,11 @@ components:
             amount:
               type: number
               minimum: 0
-              description: For the captures, after the free ones that are left.
+              description: Captures and qualified timestamps together, after the free ones that are left.
             qualifiedTimestamps:
               type: number
               minimum: 0
-              description: For the qualified timestamps, on top of `amount`. 0 when the captures get none.
+              description: The part of `amount` for qualified timestamps. 0 when the captures get none.
         free:
           type: object
           description: The free captures of the account.
