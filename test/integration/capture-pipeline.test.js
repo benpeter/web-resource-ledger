@@ -322,6 +322,18 @@ describe('integration: consent wall autoconsent has no rule for', () => {
     expect(html).not.toContain('<div id="wall">');
   });
 
+  it('leaves no marks of its own on the buttons in the HTML', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/consent-wall.html?reopen`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent.result).toBe('success');
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    expect(html).toContain('<button>Cookie settings</button>');
+    expect(html).not.toContain('data-wrl-');
+  });
+
   it('unticks every choice in the settings and saves, without taking the subscription', async () => {
     const port = inject('testServerPort');
     const url = `http://127.0.0.1:${port}/consent-wall.html?settings`;
