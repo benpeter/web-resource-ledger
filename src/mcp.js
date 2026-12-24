@@ -101,6 +101,36 @@ async function isKeylessDiscovery(request) {
   return methods !== null && methods.length > 0 && methods.every((method) => KEYLESS_METHODS.has(method));
 }
 
+// The tenant's capture rate limit, as on the REST capture endpoints: the CF rate
+// limiter once per call, then the KV counter (respects custom overrides), charged
+// one slot per URL. Returns a tool error result, or null when the call may go ahead.
+// batchSize is the number of URLs for batch_capture; leave it out for one.
+async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
+  const refuse = (resetIn) => {
+    ctx.waitUntil(log(env, 4, 'security', {
+      event: 'security.rate_limit',
+      limiter: 'capture_per_tenant',
+      tenantId: auth.tenantId,
+      keyName: auth.keyName,
+      keyHashPrefix: auth.keyHashPrefix,
+      authMethod: auth.authMethod,
+      responseStatus: 429,
+      ...(batchSize ? { batchSize } : {}),
+      via: 'mcp',
+    }) ?? Promise.resolve());
+    return { isError: true, content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${resetIn} seconds.` }] };
+  };
+  if (env.CAPTURE_RATE_LIMITER) {
+    const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
+    if (!success) return refuse(60);
+  }
+  const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
+  const effective = getEffectiveLimit(tenantConfig, 'capture');
+  const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period, batchSize ?? 1);
+  ctx.waitUntil(counter.writePromise);
+  return counter.exceeded ? refuse(counter.resetIn) : null;
+}
+
 // Monthly quota and account state, checked as on the REST capture endpoints.
 // Returns { refusal } with a tool error result, or { refusal: null } and the
 // account's eIDAS setting when the capture may go ahead.
@@ -239,50 +269,10 @@ function createMcpServer(env, ctx, auth, origin) {
       const qualifiedRefusal = mcpQualifiedRefusal(env, qualifiedTimestamp);
       if (qualifiedRefusal) return qualifiedRefusal;
 
-      // Step 2: Rate limit check (CF ceiling + KV counter) -- before DNS resolution
+      // Step 2: Rate limit check -- before DNS resolution
       // MCP requests don't carry CF-Connecting-IP; skip IP guard
-      if (env.CAPTURE_RATE_LIMITER) {
-        const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
-        if (!success) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Rate limit exceeded. Try again in 60 seconds.' }],
-          };
-        }
-      }
-      // Per-tenant KV counter (respects custom overrides)
-      {
-        const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-        const effective = getEffectiveLimit(tenantConfig, 'capture');
-        const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period);
-        ctx.waitUntil(counter.writePromise);
-        if (counter.exceeded) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${counter.resetIn} seconds.` }],
-          };
-        }
-      }
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimitRefusal) return rateLimitRefusal;
       // Monthly quota and account state
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
@@ -775,52 +765,9 @@ function createMcpServer(env, ctx, auth, origin) {
 
       const batchSize = urls.length;
 
-      // Step 2: Tenant rate limit, as in the HTTP batch handler: the CF rate
-      // limiter once for the batch, then the KV counter charged one slot per URL
-      if (env.CAPTURE_RATE_LIMITER) {
-        const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
-        if (!success) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            batchSize,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Rate limit exceeded. Try again in 60 seconds.' }],
-          };
-        }
-      }
-      // Per-tenant KV counter: charge N slots for N URLs
-      {
-        const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-        const effective = getEffectiveLimit(tenantConfig, 'capture');
-        const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period, batchSize);
-        ctx.waitUntil(counter.writePromise);
-        if (counter.exceeded) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            batchSize,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${counter.resetIn} seconds.` }],
-          };
-        }
-      }
+      // Step 2: Tenant rate limit, as in the HTTP batch handler
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth, batchSize);
+      if (rateLimitRefusal) return rateLimitRefusal;
       // Monthly quota and account state, for the whole batch
       const quota = await mcpQuotaCheck(env, ctx, auth, batchSize);
       if (quota.refusal) return quota.refusal;
