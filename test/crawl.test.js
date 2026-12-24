@@ -310,7 +310,7 @@ describe('links', () => {
     expect(captured).toContain(`${HOST}/from-new`);
     const { data } = await pages(id);
     const old = data.find((p) => p.url === `${HOST}/old`);
-    expect(data.find((p) => p.url === `${HOST}/new`)).toMatchObject({ state: 'left_out', reason: 'duplicate', captureId: old.captureId });
+    expect(data.find((p) => p.url === `${HOST}/new`)).toMatchObject({ state: 'left_out', reason: 'duplicate', captureId: old.captureId, duplicateOf: old.url });
   });
 
   it('does not capture a page that a later link names, when a redirect already ended there', async () => {
@@ -1063,10 +1063,13 @@ describe('GET /v1/crawls/{id}/pages', () => {
     website('example.com', { '/': '' });
     const id = await start({ url: `${HOST}/` });
     await run(0, 1);
+    const wacz = JSON.stringify({ key: 'captures/x.wacz', bundleHash: `sha256:${'a'.repeat(64)}`, size: 1 });
+    await env.DB.prepare('UPDATE captures SET wacz = ? WHERE crawl_id = ?').bind(wacz, id).run();
     const [page] = (await pages(id)).data;
     expect(page).toEqual({
       n: 1, url: `${HOST}/`, state: 'captured', reason: null, error: null, depth: 0, foundOn: null, foundBy: 'start',
-      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, finalUrl: null,
+      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, finalUrl: null, duplicateOf: null,
+      capturedAt: '2026-01-01T00:00:00.000Z', bundleHash: `sha256:${'a'.repeat(64)}`,
       verifyUrl: `https://api.webresourceledger.com/v1/verify/${page.captureId}`,
     });
   });
