@@ -293,4 +293,6 @@ software development.
 | [0284-operator-weekly-report](0284-operator-weekly-report/) | A weekly mail to the operator: signups, active users, captures and problems |
 | [0285-eidas-per-capture](0285-eidas-per-capture/) | Qualified (eIDAS) timestamps can be chosen per capture, schedule and site |
 | [0286-usage-qualified-timestamps](0286-usage-qualified-timestamps/) | Usage, the Billing page and MCP get_usage count qualified timestamps |
+| [0289-verify-signed-time](0289-verify-signed-time/) | `@w-r-l/verify` takes the signing time from the signed manifest, refuses duplicate ZIP entries and mentions unlisted files |
+| [0291-final-url](0291-final-url/) | A capture records where a redirect ended: render.finalUrl, signed into the bundle |
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |

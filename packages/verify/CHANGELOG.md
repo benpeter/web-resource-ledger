@@ -5,6 +5,10 @@
 - Check file records: ZIPs with WRL's signature and timestamp over the SHA-256 hashes of files that stayed with the user, such as a chat export. The output names the app the account holder selected, lists the files, and says what a record shows and what it does not. `--legal` has its own text for file records. `--json` and `--legal --json` have `record` in place of `capture`
 - `--without-files` accepts a file record without its files: the file check is skipped and the output says that the files were not checked. Without the option a missing file fails
 - The 100 MB limit on unpacked files, which protects against ZIP bombs, no longer refuses a large ZIP whose files are stored without compression
+- The signing time in the output comes from the signed manifest. Until now it came from a field that the signature does not cover, so someone could change the date in an archive and the checks still passed. The time from the timestamp authority (`timestamp.genTime` in `--json`) was always checked
+- Say where a redirect ended: `Final` in the output, `Final address` in the `--legal` report and `capture.finalUrl` in `--json` and `--legal --json`. WRL records it since 25 December 2026
+- A ZIP with two entries of the same name fails, because programs disagree on which one they open
+- Files in a WACZ archive that its signed manifest does not list are counted in the output, and as `capture.unlistedFiles` in `--json` and `--legal --json`
 - Needs less memory for large files: the signing key is looked up without unpacking the whole ZIP
 
 ## v0.6.0 (2026-11-26)

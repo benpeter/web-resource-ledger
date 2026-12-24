@@ -331,6 +331,21 @@ describe('certificate generation -- where the capture was made from', () => {
   });
 });
 
+describe('certificate generation -- final address (phase 0291)', () => {
+  it('names the address a redirect ended at under Capture Identification', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200, finalUrl: 'https://example.org/moved/' } }), signingKeys);
+    expect(pdfContains(streams, 'Final Address:')).toBe(true);
+    expect(pdfContains(streams, 'https://example.org/moved/')).toBe(true);
+  });
+
+  it('leaves the line out when the page stayed at the requested URL', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200 } }), signingKeys);
+    expect(pdfContains(streams, 'Final Address:')).toBe(false);
+  });
+});
+
 describe('certificate generation -- fetch capture (backlog #58)', () => {
   it('describes fetching the file instead of rendering it in a browser', async () => {
     const signingKeys = await getSigningKeys(env);
