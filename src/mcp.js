@@ -32,7 +32,9 @@ import {
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
+  getFileRecord,
 } from './db.js';
+import { createFileRecord, publicRecord, MAX_NOTE_LENGTH, MAX_RECORD_FILES, RECORD_NOT_FOUND, RECORD_TOOLS } from './records.js';
 import { validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
@@ -100,6 +102,36 @@ async function isKeylessDiscovery(request) {
   if (request.headers.has('Authorization')) return false;
   const methods = await jsonRpcMethods(request);
   return methods !== null && methods.length > 0 && methods.every((method) => KEYLESS_METHODS.has(method));
+}
+
+// The tenant's capture rate limit, as on the REST capture endpoints: the CF rate
+// limiter once per call, then the KV counter (respects custom overrides), charged
+// one slot per URL. Returns a tool error result, or null when the call may go ahead.
+// batchSize is the number of URLs for batch_capture; leave it out for one.
+async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
+  const refuse = (resetIn) => {
+    ctx.waitUntil(log(env, 4, 'security', {
+      event: 'security.rate_limit',
+      limiter: 'capture_per_tenant',
+      tenantId: auth.tenantId,
+      keyName: auth.keyName,
+      keyHashPrefix: auth.keyHashPrefix,
+      authMethod: auth.authMethod,
+      responseStatus: 429,
+      ...(batchSize ? { batchSize } : {}),
+      via: 'mcp',
+    }) ?? Promise.resolve());
+    return { isError: true, content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${resetIn} seconds.` }] };
+  };
+  if (env.CAPTURE_RATE_LIMITER) {
+    const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
+    if (!success) return refuse(60);
+  }
+  const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
+  const effective = getEffectiveLimit(tenantConfig, 'capture');
+  const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period, batchSize ?? 1);
+  ctx.waitUntil(counter.writePromise);
+  return counter.exceeded ? refuse(counter.resetIn) : null;
 }
 
 // Monthly quota and account state, checked as on the REST capture endpoints.
@@ -252,50 +284,10 @@ function createMcpServer(env, ctx, auth, origin) {
       const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
       if (caseRefusal) return caseRefusal;
 
-      // Step 2: Rate limit check (CF ceiling + KV counter) -- before DNS resolution
+      // Step 2: Rate limit check -- before DNS resolution
       // MCP requests don't carry CF-Connecting-IP; skip IP guard
-      if (env.CAPTURE_RATE_LIMITER) {
-        const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
-        if (!success) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Rate limit exceeded. Try again in 60 seconds.' }],
-          };
-        }
-      }
-      // Per-tenant KV counter (respects custom overrides)
-      {
-        const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-        const effective = getEffectiveLimit(tenantConfig, 'capture');
-        const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period);
-        ctx.waitUntil(counter.writePromise);
-        if (counter.exceeded) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${counter.resetIn} seconds.` }],
-          };
-        }
-      }
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimitRefusal) return rateLimitRefusal;
       // Monthly quota and account state
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
@@ -794,52 +786,9 @@ function createMcpServer(env, ctx, auth, origin) {
       const caseRefusal = await mcpCaseRefusal(env, auth, caseId, batchSize);
       if (caseRefusal) return caseRefusal;
 
-      // Step 2: Tenant rate limit, as in the HTTP batch handler: the CF rate
-      // limiter once for the batch, then the KV counter charged one slot per URL
-      if (env.CAPTURE_RATE_LIMITER) {
-        const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
-        if (!success) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            batchSize,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Rate limit exceeded. Try again in 60 seconds.' }],
-          };
-        }
-      }
-      // Per-tenant KV counter: charge N slots for N URLs
-      {
-        const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-        const effective = getEffectiveLimit(tenantConfig, 'capture');
-        const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period, batchSize);
-        ctx.waitUntil(counter.writePromise);
-        if (counter.exceeded) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            batchSize,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${counter.resetIn} seconds.` }],
-          };
-        }
-      }
+      // Step 2: Tenant rate limit, as in the HTTP batch handler
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth, batchSize);
+      if (rateLimitRefusal) return rateLimitRefusal;
       // Monthly quota and account state, for the whole batch
       const quota = await mcpQuotaCheck(env, ctx, auth, batchSize);
       if (quota.refusal) return quota.refusal;
@@ -1928,7 +1877,89 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
+  // -------------------------------------------------------------------------
+  // Tools: create_file_record and get_file_record (phase 0298)
+  // registerTool with strict objects: server.tool drops a field it doesn't
+  // know, and a file name sent by mistake has to be refused, not ignored.
+  // -------------------------------------------------------------------------
+
+  server.registerTool(
+    'create_file_record',
+    {
+      description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export from Slack, Teams or WhatsApp. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
+      inputSchema: z.strictObject({
+        tool: z.enum(RECORD_TOOLS).describe('The app the files come from, as the user says. WRL does not check it.'),
+        files: z.array(z.strictObject({
+          sha256: z.string().describe('SHA-256 hash of the file, 64 lower-case hex characters, e.g. from `shasum -a 256`.'),
+          bytes: z.number().int().min(1).describe('Size of the file in bytes.'),
+          extension: z.string().optional().describe('File extension without the dot, e.g. zip. a-z and 0-9, up to 8 characters.'),
+        })).min(1).max(MAX_RECORD_FILES).describe(`The files, 1 to ${MAX_RECORD_FILES}, 500 MB together.`),
+        note: z.string().optional().describe(`A private note for the user's own list, up to ${MAX_NOTE_LENGTH} characters. Not part of the signed record.`),
+        qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      }),
+    },
+    async ({ qualified_timestamp: qualifiedTimestamp, ...input }) => {
+      if (!hasScope(auth.scopes, 'capture')) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }],
+        };
+      }
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimitRefusal) return rateLimitRefusal;
+      const quota = await mcpQuotaCheck(env, ctx, auth);
+      if (quota.refusal) return quota.refusal;
+
+      const result = await createFileRecord(env, ctx, { ...auth, via: 'mcp' }, { ...input, qualifiedTimestamp }, quota.eidasQualified);
+      if (result.error) return { isError: true, content: [{ type: 'text', text: result.error }] };
+      return { content: [{ type: 'text', text: fileRecordText(result.record, origin) }] };
+    },
+  );
+
+  server.registerTool(
+    'get_file_record',
+    {
+      description: 'Get one file record of the account by ID: when it was made, the app, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
+      inputSchema: { record_id: z.string().describe('The record ID (format: rec_ followed by 32 hex characters).') },
+    },
+    async ({ record_id: recordId }) => {
+      const row = await getFileRecord(env.DB, recordId, auth.tenantId);
+      if (!row) return { isError: true, content: [{ type: 'text', text: RECORD_NOT_FOUND }] };
+      return { content: [{ type: 'text', text: fileRecordText(publicRecord(row), origin) }] };
+    },
+  );
+
   return server;
+}
+
+// A file record as text, with the way to the ZIP that @w-r-l/verify checks. The
+// caller has the files; WRL has their hashes only.
+function fileRecordText(record, origin) {
+  const paths = record.files.map((file) => file.path);
+  return [
+    `File record ${record.id}`,
+    `Created: ${record.createdAt}`,
+    `App: ${record.tool} (as stated by the account holder)`,
+    ...(record.note ? [`Note: ${record.note}`] : []),
+    '',
+    'Files:',
+    ...record.files.map((file) => `  ${file.path}  ${file.sha256}  ${file.bytes} bytes`),
+    '',
+    `RFC 3161 timestamp:    ${record.timestamps.standard ? 'present' : 'none'}`,
+    `eIDAS qualified ts:    ${record.qualifiedTimestampStatus}`,
+    `Bundle hash (SHA-256): ${record.bundleHash}`,
+    `Key ID:                ${record.keyId}`,
+    '',
+    'WRL did not receive the files and has no copy. Keep them unchanged.',
+    '',
+    'Build the ZIP on the machine that has the files:',
+    `  curl -fso record.zip -H "Authorization: Bearer $WRL_API_KEY" ${origin}${record.bundleUrl}`,
+    '  mkdir -p original',
+    ...paths.map((path, i) => `  cp YOUR_FILE_${i + 1} ${path}`),
+    `  zip -0 record.zip ${paths.join(' ')}`,
+    'Check it:',
+    `  npx @w-r-l/verify@latest record.zip --origin ${origin}`,
+  ].join('\n');
 }
 
 // Words for the paywall signals of render.paywallSignals (backlog #51)

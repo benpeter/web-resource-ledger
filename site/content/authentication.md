@@ -36,7 +36,7 @@ Every API key is granted one or more scopes that control which endpoints it can 
 
 | Scope | What it allows |
 |-------|----------------|
-| `capture` | Submit new captures (`POST /v1/captures`, `POST /v1/captures/batch`), read sitemaps, create and delete file records, and manage schedules, webhooks and site settings. Implies `read`. |
+| `capture` | Submit new captures (`POST /v1/captures`, `POST /v1/captures/batch`), read sitemaps, create and delete [file records](/chat-exports/), and manage schedules, webhooks and site settings. Implies `read`. |
 | `read` | List captures (`GET /v1/captures`), compare two captures, read usage (`GET /v1/account/usage`), retrieve capture records and artifacts, read your file records, and run verifications. |
 | `admin` | Reserved for future use. Has no runtime effect today; admin endpoints use a separate credential. |
 
