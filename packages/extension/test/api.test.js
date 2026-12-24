@@ -68,13 +68,16 @@ test('a pasted key is checked with a request that captures nothing', async () =>
 
 test('disconnect revokes the key it created, never a pasted one', async () => {
   const account = { key: KEY, keyHash: 'a'.repeat(64) };
-  const { api, calls } = fake({ [`DELETE /v1/account/keys/${account.keyHash}`]: { status: 200 } });
-  assert.equal(await api.revoke(account), true);
+  const route = `DELETE /v1/account/keys/${account.keyHash}`;
+  const { api, calls } = fake({ [route]: { status: 200 } });
+  assert.equal(await api.revoke(account), 'revoked');
   assert.equal(calls[0].credentials, 'include');
-  assert.equal(await fake({ [`DELETE /v1/account/keys/${account.keyHash}`]: { status: 401 } }).api.revoke(account), false);
-  assert.equal(await fake({}).api.revoke(account), false);
+  assert.equal(await fake({ [route]: { status: 404 } }).api.revoke(account), 'revoked'); // in the dashboard already
+  assert.equal(await fake({ [route]: { status: 409 } }).api.revoke(account), 'onlyKey'); // WRL keeps the last key
+  assert.equal(await fake({ [route]: { status: 401 } }).api.revoke(account), 'failed');
+  assert.equal(await fake({}).api.revoke(account), 'failed');
   const pasted = fake({});
-  assert.equal(await pasted.api.revoke({ key: KEY, name: null }), false);
+  assert.equal(await pasted.api.revoke({ key: KEY, name: null }), 'pasted');
   assert.equal(pasted.calls.length, 0);
 });
 

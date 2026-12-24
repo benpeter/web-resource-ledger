@@ -40,6 +40,7 @@ const sentUrls = () => stub.batches.flatMap((batch) => batch.urls.map(({ url }) 
 
 test('first run: sign in on the WRL page, and the extension connects by itself', async () => {
   await start();
+  stub.keys.add('wrl_live_first'); // every new account has one
   const settings = await openedPage('options.html');
   await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Set up the WRL extension');
   await expect(settings.getByText('on its own servers, without your logins')).toBeVisible();
@@ -51,7 +52,7 @@ test('first run: sign in on the WRL page, and the extension connects by itself',
   await wrl.getByRole('button', { name: 'Sign in with GitHub' }).click();
 
   await expect(settings.getByText('Connected as ada')).toBeVisible();
-  expect(stub.keys.size).toBe(1);
+  expect(stub.keys.size).toBe(2);
   const { account } = await (await chrome.worker()).evaluate(() => chrome.storage.local.get('account'));
   expect(account.keyName).toMatch(/^Chrome extension \d{4}-\d\d-\d\d$/);
   expect(await (await chrome.worker()).evaluate(() => chrome.storage.sync.get(null))).toEqual({});
@@ -60,7 +61,27 @@ test('first run: sign in on the WRL page, and the extension connects by itself',
   await settings.getByRole('button', { name: 'Disconnect' }).click();
   await expect(settings.getByRole('button', { name: 'Connect as ada' })).toBeVisible();
   await expect(settings.getByRole('status')).toContainText('its key is revoked');
-  expect(stub.keys.size).toBe(0);
+  expect([...stub.keys]).toEqual(['wrl_live_first']);
+
+  // WRL does not revoke the only key of an account.
+  await settings.getByRole('button', { name: 'Connect as ada' }).click();
+  await expect(settings.getByText('Connected as ada')).toBeVisible();
+  stub.keys.delete('wrl_live_first');
+  await settings.getByRole('button', { name: 'Disconnect' }).click();
+  await expect(settings.getByRole('status')).toContainText('the only key of your account');
+});
+
+test('signing in goes on by itself when WRL asks to slow down', async () => {
+  await start();
+  const settings = await openedPage('options.html');
+  await settings.clock.install();
+  const opening = chrome.context.waitForEvent('page');
+  await settings.getByRole('button', { name: 'Sign in to WRL' }).click();
+  stub.busy = true;
+  await (await opening).getByRole('button', { name: 'Sign in with GitHub' }).click();
+  await expect(settings.getByRole('status')).toContainText('tries again in a minute');
+  await settings.clock.fastForward(60_000);
+  await expect(settings.getByText('Connected as ada')).toBeVisible();
 });
 
 test('a pasted key is checked before it is used', async () => {
@@ -191,6 +212,7 @@ test('tabs of the window: the number first, then sent at the pace WRL allows', a
   await open('http://example.com/12');
   await open('http://example.com/private?sid=1');
   await open('http://localhost/');
+  await open('https://api.webresourceledger.com/ui'); // the WRL dashboard is not one of the pages to capture
   const last = await open('http://no-such-site.example/');
 
   const popup = await chrome.openPopup(last);
@@ -203,6 +225,7 @@ test('tabs of the window: the number first, then sent at the pace WRL allows', a
   await expect(tabs.getByText('about 1 minute')).toBeVisible();
   await expect(tabs.getByRole('checkbox', { name: /private\?sid=1/ })).not.toBeChecked();
   await expect(tabs.getByRole('checkbox', { name: /localhost/ })).toBeDisabled();
+  await expect(tabs.getByRole('checkbox', { name: /webresourceledger/ })).toHaveCount(0);
   expect(stub.batches).toEqual([]);
 
   await tabs.getByRole('checkbox', { name: /^Page \/3 / }).uncheck();

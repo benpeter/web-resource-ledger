@@ -21,7 +21,7 @@ function certificate(host) {
 const listen = (server) => new Promise((resolve) => { server.listen(0, '127.0.0.1', () => resolve(server.address().port)); });
 
 export async function startStub() {
-  const stub = { requests: [], keys: new Set(), captures: new Map(), batches: [], doneAfter: 0, limit: 10, window: 60_000, used: 37, blocked: 'bot-check', titles: {} };
+  const stub = { requests: [], keys: new Set(), captures: new Map(), batches: [], doneAfter: 0, limit: 10, window: 60_000, used: 37, blocked: 'bot-check', titles: {}, busy: false };
   let windowStart = 0;
   let counted = 0;
 
@@ -32,6 +32,10 @@ export async function startStub() {
     const route = `${request.method} ${pathname}`;
     const problem = (status, detail, headers = {}, extra = {}) => ({ status, headers, body: { status, detail, ...extra } });
 
+    if (stub.busy && signedIn) {
+      stub.busy = false;
+      return problem(429, 'Rate limit exceeded. Try again later.', { 'Retry-After': 60 });
+    }
     if (route === 'GET /auth/session') {
       return { body: signedIn ? { authenticated: true, user: { displayName: 'ada', tosAcceptedAt: '2026-01-01T00:00:00Z' } } : { authenticated: false } };
     }
@@ -40,11 +44,13 @@ export async function startStub() {
       if (!request.headers['x-wrl-csrf']) return problem(403, 'CSRF header X-WRL-CSRF is required for mutations');
       const created = `wrl_live_${'k'.repeat(42)}${stub.keys.size}`;
       stub.keys.add(created);
+      stub.created = created;
       return { status: 201, body: { key: created, keyHash: KEY_HASH, name: body.name } };
     }
     if (route === `DELETE /v1/account/keys/${KEY_HASH}`) {
       if (!signedIn) return problem(401, 'Session cookie required');
-      stub.keys.clear();
+      if (stub.keys.size === 1) return problem(409, 'Cannot revoke your only API key. Create a replacement key first.');
+      stub.keys.delete(stub.created);
       return { body: { revoked: true } };
     }
 
