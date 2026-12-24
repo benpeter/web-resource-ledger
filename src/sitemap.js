@@ -130,14 +130,16 @@ async function fetchChecked(rawUrl, { fetchImpl, resolvers }) {
 
 /**
  * @param {string} rawUrl
- * @param {{ fetchImpl?: typeof fetch, resolvers?: { resolve4: Function, resolve6: Function }, maxUrls?: number, maxChildSitemaps?: number }} [opts]
- *   maxUrls and maxChildSitemaps raise the limits for site checks (phase 0224)
+ * @param {{ fetchImpl?: typeof fetch, resolvers?: { resolve4: Function, resolve6: Function }, maxUrls?: number, maxChildSitemaps?: number, stopAtMaxUrls?: boolean }} [opts]
+ *   maxUrls and maxChildSitemaps raise the limits for site checks (phase 0224).
+ *   stopAtMaxUrls: no more child sitemaps once there are maxUrls URLs, so a site
+ *   can't fill the memory with URLs that only count for the total (phase 0292)
  * @returns {Promise<
  *   { ok: true, urls: string[], total: number, truncated: boolean, sitemapsRead: number } |
  *   { ok: false, status: number, detail: string }
  * >}
  */
-export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrls = MAX_SITEMAP_URLS, maxChildSitemaps = MAX_CHILD_SITEMAPS } = {}) {
+export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrls = MAX_SITEMAP_URLS, maxChildSitemaps = MAX_CHILD_SITEMAPS, stopAtMaxUrls = false } = {}) {
   const opts = { fetchImpl, resolvers };
   const first = await fetchChecked(rawUrl, opts);
   if (!first.ok) return first;
@@ -171,7 +173,7 @@ export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrl
 
   if (parsed.type === 'index') {
     for (const child of parsed.locs) {
-      if (sitemapsRead - 1 >= maxChildSitemaps) { unread++; continue; }
+      if (sitemapsRead - 1 >= maxChildSitemaps || (stopAtMaxUrls && urls.length >= maxUrls)) { unread++; continue; }
       const res = await fetchChecked(child, opts);
       sitemapsRead++;
       if (!res.ok) { unread++; continue; }
