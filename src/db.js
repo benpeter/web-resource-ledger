@@ -1874,10 +1874,73 @@ function rowToSchedule(row) {
     lastRunAt: row.last_run_at ?? null,
     lastCaptureId: row.last_capture_id ?? null,
     lastCaptureStatus: row.last_capture_status ?? null,
+    lastRun: null,
     changeSummary: row.change_summary ? JSON.parse(row.change_summary) : null,
     createdAt: row.created_at,
     updatedAt: row.updated_at ?? null,
   };
+}
+
+/**
+ * Fill in lastRun, the newest run of each schedule (phase 0287). The counts of a
+ * run that has ended are stored; those of a running one are counted here.
+ *
+ * @param {D1Database} db
+ * @param {object[]} schedules  From rowToSchedule
+ * @returns {Promise<object[]>}  The same schedules
+ */
+async function withLastRuns(db, schedules) {
+  if (schedules.length === 0) return schedules;
+  const { results: runs } = await db.prepare(
+    `SELECT r.*, (SELECT COUNT(*) FROM captures WHERE crawl_id = r.id AND text_changed = 1) AS changed
+     FROM json_each(?) s
+     JOIN crawls r ON r.id = ${NEWEST_RUN.replace('?', 's.value')}`,
+  ).bind(JSON.stringify(schedules.map((s) => s.id))).all();
+
+  const going = new Map(runs.filter((r) => !r.counts).map((r) => [r.id, {}]));
+  if (going.size > 0) {
+    const { results } = await db.prepare(
+      `SELECT crawl_id, state, COUNT(*) AS n FROM crawl_pages
+       WHERE crawl_id IN (SELECT value FROM json_each(?)) GROUP BY crawl_id, state`,
+    ).bind(JSON.stringify([...going.keys()])).all();
+    for (const row of results) going.get(row.crawl_id)[row.state] = row.n;
+  }
+
+  const bySchedule = new Map(runs.map((run) => [run.schedule_id, run]));
+  for (const schedule of schedules) {
+    const run = bySchedule.get(schedule.id);
+    if (!run) continue;
+    const { queued = 0, capturing = 0, captured = 0, failed = 0, left_out: leftOut = 0 } = going.get(run.id) ?? {};
+    schedule.lastRun = {
+      crawlId: run.id,
+      status: run.status,
+      startedAt: run.created_at,
+      finishedAt: run.finished_at ?? null,
+      counts: run.counts
+        ? JSON.parse(run.counts)
+        : { found: queued + capturing + captured + failed + leftOut, queued, capturing, captured, failed, leftOut },
+      changed: run.changed,
+      skippedStarts: run.skipped_starts,
+    };
+  }
+  return schedules;
+}
+
+// The newest run of a schedule. Only this one can have pages that wait to be started.
+const NEWEST_RUN = '(SELECT id FROM crawls WHERE schedule_id = ? ORDER BY created_at DESC LIMIT 1)';
+const PAGES_WAIT = "EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')";
+
+/**
+ * Statements that cancel the run of a schedule: pages that wait are left out,
+ * pages that have started finish. src/crawls.js ends the crawl after them.
+ */
+function cancelRunStatements(db, scheduleId) {
+  return [
+    db.prepare(`UPDATE crawls SET end_reason = 'cancelled' WHERE id = ${NEWEST_RUN} AND ${PAGES_WAIT}`).bind(scheduleId),
+    db.prepare(
+      `UPDATE crawl_pages SET state = 'left_out', reason = 'cancelled' WHERE state = 'queued' AND crawl_id = ${NEWEST_RUN}`,
+    ).bind(scheduleId),
+  ];
 }
 
 /**
@@ -1923,7 +1986,7 @@ export async function getSchedule(db, id, tenantId) {
     'SELECT * FROM schedules WHERE id = ? AND tenant_id = ?',
   ).bind(id, tenantId).first();
   if (!row) return null;
-  return rowToSchedule(row);
+  return (await withLastRuns(db, [rowToSchedule(row)]))[0];
 }
 
 /**
@@ -1941,13 +2004,13 @@ export async function listSchedules(db, tenantId) {
      WHERE s.tenant_id = ?
      ORDER BY s.created_at DESC`,
   ).bind(tenantId).all();
-  return (rows.results ?? []).map(rowToSchedule);
+  return withLastRuns(db, (rows.results ?? []).map(rowToSchedule));
 }
 
 /**
  * Delete a schedule by ID, scoped to tenantId for authorization.
- * Nulls out schedule_id on any captures referencing this schedule before deleting,
- * both operations in a single db.batch() round-trip.
+ * Cancels its run and nulls out schedule_id on the captures and runs that reference
+ * this schedule before deleting, all in a single db.batch() round-trip.
  * Returns { deleted: true } on success, null if not found or wrong tenant.
  *
  * @param {D1Database} db
@@ -1963,6 +2026,8 @@ export async function deleteSchedule(db, id, tenantId) {
   if (!existing) return null;
 
   await db.batch([
+    ...cancelRunStatements(db, id),
+    db.prepare('UPDATE crawls SET schedule_id = NULL WHERE schedule_id = ?').bind(id),
     db.prepare(
       'UPDATE captures SET schedule_id = NULL WHERE schedule_id = ?',
     ).bind(id),
@@ -1977,7 +2042,8 @@ export async function deleteSchedule(db, id, tenantId) {
 /**
  * Update a schedule's name, url, urls, cron, paused flag, qualified timestamp choice
  * and/or next run time, scoped to tenantId (IDOR protection). Only the fields present
- * in `fields` change.
+ * in `fields` change. Pausing also cancels the run that is going: with a long list,
+ * pages could go on starting for hours.
  * Returns the updated record, or null if not found or wrong tenant.
  *
  * @param {D1Database} db
@@ -2004,6 +2070,7 @@ export async function updateSchedule(db, id, tenantId, fields) {
     `UPDATE schedules SET ${sets.join(', ')} WHERE id = ? AND tenant_id = ?`,
   ).bind(...params, id, tenantId).run();
   if ((result.meta.changes ?? 0) === 0) return null;
+  if (fields.paused) await db.batch(cancelRunStatements(db, id));
 
   return getSchedule(db, id, tenantId);
 }
@@ -2024,46 +2091,67 @@ export async function countSchedules(db, tenantId) {
 }
 
 /**
- * Fetch all unpaused schedules whose next_run_at is at or before the given timestamp.
- * Used by the Cron Trigger handler to find work due for execution.
- * Results are ordered by tenant_id for deterministic processing.
+ * Fetch the unpaused schedules whose next_run_at is at or before the given timestamp,
+ * the longest overdue first. Used by the Cron Trigger handler to find work due for
+ * execution; what is over the limit comes in the next tick.
  *
  * @param {D1Database} db
  * @param {string} asOf  ISO 8601 timestamp (e.g. new Date().toISOString())
+ * @param {number} [limit]
  * @returns {Promise<object[]>}
  */
-export async function getDueSchedules(db, asOf) {
+export async function getDueSchedules(db, asOf, limit = 500) {
   const rows = await db.prepare(
-    `SELECT * FROM schedules WHERE paused = 0 AND next_run_at <= ? ORDER BY tenant_id`,
-  ).bind(asOf).all();
+    `SELECT * FROM schedules WHERE paused = 0 AND next_run_at <= ? ORDER BY next_run_at, id LIMIT ?`,
+  ).bind(asOf, limit).all();
   return (rows.results ?? []).map(rowToSchedule);
 }
 
 /**
- * Advance a schedule after a successful run. CAS-style: only updates if the
- * schedule is still unpaused (guards against a race where the schedule was
- * paused between getDueSchedules and the worker completing).
- *
- * Updates next_run_at, last_run_at, last_capture_id, last_capture_status, and updated_at.
+ * Move a due schedule to its next run, before its run starts. Only one caller gets
+ * true: a second tick, or a schedule paused or changed in between, finds another
+ * next_run_at. So an error after this can't start the run again each minute.
  *
  * @param {D1Database} db
- * @param {string} id               Schedule ID
- * @param {string} nextRunAt        ISO 8601 timestamp of the next run
- * @param {string} lastCaptureId    Capture ID that was just dispatched
- * @param {string} lastCaptureStatus  Status at dispatch time (typically 'pending')
- * @returns {Promise<number>}  Rows affected -- 0 means the schedule was paused or deleted
+ * @param {{ id: string, nextRunAt: string }} schedule  As read by getDueSchedules
+ * @param {string} nextRunAt  ISO 8601 timestamp of the next run
+ * @returns {Promise<boolean>}
  */
-export async function advanceSchedule(db, id, nextRunAt, lastCaptureId, lastCaptureStatus) {
+export async function claimDueSchedule(db, schedule, nextRunAt) {
   const result = await db.prepare(
     `UPDATE schedules
-     SET next_run_at = ?,
-         last_run_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-         last_capture_id = ?,
-         last_capture_status = ?,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-     WHERE id = ? AND paused = 0`,
-  ).bind(nextRunAt, lastCaptureId, lastCaptureStatus, id).run();
-  return result.meta.changes ?? 0;
+     SET next_run_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+     WHERE id = ? AND paused = 0 AND next_run_at = ?`,
+  ).bind(nextRunAt, schedule.id, schedule.nextRunAt).run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * Count a skipped start on the run of a schedule that still has pages waiting to
+ * be started.
+ *
+ * @param {D1Database} db
+ * @param {string} id  Schedule ID
+ * @returns {Promise<boolean>}  false when no page waits, so the next run may start
+ */
+export async function skipStartIfWaiting(db, id) {
+  const result = await db.prepare(
+    `UPDATE crawls SET skipped_starts = skipped_starts + 1 WHERE id = ${NEWEST_RUN} AND ${PAGES_WAIT}`,
+  ).bind(id).run();
+  return result.meta.changes > 0;
+}
+
+/**
+ * Record a run that captured nothing, because the account can't capture.
+ *
+ * @param {D1Database} db
+ * @param {string} id  Schedule ID
+ * @param {string} at  ISO 8601 timestamp of the run
+ */
+export async function markScheduleSkipped(db, id, at) {
+  await db.prepare(
+    "UPDATE schedules SET last_run_at = ?, last_capture_id = NULL, last_capture_status = 'skipped' WHERE id = ?",
+  ).bind(at, id).run();
 }
 
 /**
@@ -2620,6 +2708,8 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM login_tokens WHERE email IN (SELECT email FROM email_users WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM sessions WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM captures WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM crawl_pages WHERE crawl_id IN (SELECT id FROM crawls WHERE tenant_id = ?)').bind(tenantId),
+    db.prepare('DELETE FROM crawls WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM schedules WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM webhooks WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM api_keys WHERE tenant_id = ?').bind(tenantId),

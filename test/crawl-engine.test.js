@@ -10,7 +10,7 @@
 import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import worker from '../src/index.js';
-import { createCrawl, choosePages } from '../src/crawls.js';
+import { createCrawl, advanceCrawls, choosePages } from '../src/crawls.js';
 import { quotaRoom, checkQuota, FREE_CAPTURE_LIMIT } from '../src/quotas.js';
 import { computePeriod, deleteSchedule, updateSchedule } from '../src/db.js';
 import {
@@ -179,10 +179,12 @@ describe('a run that is still going when the next is due', () => {
 });
 
 describe('the quota', () => {
+  const verifyEmail = () => env.DB.prepare(
+    "INSERT INTO notification_preferences (tenant_id, email, email_verified, email_source) VALUES ('default', 'user@example.com', 1, 'manual')",
+  ).run();
+
   it('captures the first pages that fit, leaves the rest out and sends one email', async () => {
-    await env.DB.prepare(
-      "INSERT INTO notification_preferences (tenant_id, email, email_verified, email_source) VALUES ('default', 'user@example.com', 1, 'manual')",
-    ).run();
+    await verifyEmail();
     await useCaptures('default', FREE_CAPTURE_LIMIT - 5);
     await seedDue(TEST_SCHEDULE_ID, { urls: urlsOn('example.com', 8), cron: '0 * * * *' });
     await tick(0);
@@ -192,7 +194,7 @@ describe('the quota', () => {
     expect(emails.filter((m) => m.notificationType === 'limit_reached').length).toBe(1);
 
     await finish();
-    await useCaptures('default', FREE_CAPTURE_LIMIT);
+    await env.DB.prepare('UPDATE usage_counters SET capture_count = ?').bind(FREE_CAPTURE_LIMIT).run();
     await tick(1);
     expect(await crawls()).toMatchObject([{ status: 'stopped', end_reason: 'quota' }]);
     expect(JSON.parse((await crawls())[0].counts)).toEqual({ found: 8, queued: 0, capturing: 0, captured: 5, failed: 0, leftOut: 3 });
@@ -210,6 +212,15 @@ describe('the quota', () => {
     expect(schedule.last_capture_status).toBe('skipped');
     expect(schedule.last_capture_id).toBeNull();
     expect(Date.parse(schedule.next_run_at)).toBeGreaterThan(T0);
+  });
+
+  it('sends one email when several schedules find no quota in the same tick', async () => {
+    await verifyEmail();
+    await useCaptures('default', FREE_CAPTURE_LIMIT);
+    await seedDue(TEST_SCHEDULE_ID, { cron: '0 * * * *' });
+    await seedDue(SECOND_SCHEDULE_ID, { cron: '0 * * * *' });
+    await tick();
+    expect(emails.length).toBe(1);
   });
 
   it('counts pending captures as used', async () => {
@@ -371,8 +382,31 @@ describe('when things go wrong', () => {
     expect(sent.length).toBe(8);
   });
 
+  it('starts each page once when two ticks have read the same waiting pages', async () => {
+    await createCrawl(env.DB, { tenantId: 'default', scope: 'list', urls: urlsOn('example.com', 8), now: new Date(T0) });
+    // Both ticks have chosen their pages before the first one claims any
+    let arrived = 0;
+    let open;
+    const both = new Promise((resolve) => { open = resolve; });
+    testEnv = makeEnv({ GOOGLE_WEB_RISK_API_KEY: 'test-key' });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      if (++arrived === 2) open();
+      await both;
+      return Response.json({});
+    });
+    const ctx = createExecutionContext();
+    await Promise.all([advanceCrawls(testEnv, ctx, new Date(T0)), advanceCrawls(testEnv, ctx, new Date(T0))]);
+    await waitOnExecutionContext(ctx);
+    expect((await captures()).length).toBe(8);
+    expect(sent.map((m) => m.body.url).sort()).toEqual(urlsOn('example.com', 8).sort());
+    // Every message belongs to the capture its page points to
+    const byPage = new Map((await pages()).map((p) => [p.url, p.capture_id]));
+    for (const { body } of sent) expect(body.captureId).toBe(byPage.get(body.url));
+  });
+
   it('does not go over the pace when the same tick runs twice', async () => {
-    await seedDue(TEST_SCHEDULE_ID, { urls: urlsOn('example.com', 30), cron: '0 * * * *' });
+    // Each page on its own host, so that only the pace of the account limits the starts
+    await seedDue(TEST_SCHEDULE_ID, { urls: Array.from({ length: 30 }, (_, i) => `https://h${i}.example/`), cron: '0 * * * *' });
     await tick(0);
     await tick(0);
     expect(sent.length).toBe(10);
@@ -502,6 +536,43 @@ describe('deleting and pausing', () => {
     await finish();
     await tick(1);
     expect(sent.length).toBe(15);
+  });
+});
+
+describe('the cost of a tick', () => {
+  it('never reads all runs or all pages', async () => {
+    // A schedule that runs every minute adds 43,200 rows a month to each table
+    const seen = new Map();
+    const db = new Proxy(env.DB, {
+      get(target, key) {
+        if (key !== 'prepare') return typeof target[key] === 'function' ? target[key].bind(target) : target[key];
+        return (sql) => {
+          const statement = target.prepare(sql);
+          const bind = statement.bind.bind(statement);
+          seen.set(sql, []);
+          statement.bind = (...args) => { seen.set(sql, args); return bind(...args); };
+          return statement;
+        };
+      },
+    });
+    testEnv = makeEnv({ DB: db, RUN_SLOTS: '4' });
+    await useCaptures('default', FREE_CAPTURE_LIMIT - 5);
+    await seedDue(TEST_SCHEDULE_ID, { urls: urlsOn('example.com', 9) });
+    await tick(0);
+    await tick(1);
+    await finish();
+    await tick(2);
+    await finish();
+    await tick(3);
+
+    const scans = [];
+    for (const [sql, args] of seen) {
+      if (!/\bcrawls\b|\bcrawl_pages\b/.test(sql)) continue;
+      const plan = (await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).bind(...args).all()).results.map((r) => r.detail);
+      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|schedules|[cpr])\b/.test(step) && !step.includes('idx_crawls_active')));
+    }
+    expect(seen.size).toBeGreaterThan(15);
+    expect(scans).toEqual([]);
   });
 });
 

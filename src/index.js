@@ -24,6 +24,7 @@ import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
 import { failStaleCaptures } from './stale-captures.js';
 import { reportFailedCapture } from './capture-failure.js';
+import { advanceCrawls } from './crawls.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
@@ -512,6 +513,11 @@ export default {
       return;
     }
     await handleScheduledTick(controller, env, ctx);
+    // Starts the pages of the runs, also of those the line above just created
+    await advanceCrawls(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'crawl', {
+      event: 'crawl.tick_fail',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    }));
     // Site checks that are due: requested by a publish hook, or daily (phase 0224)
     ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.checks_error',
