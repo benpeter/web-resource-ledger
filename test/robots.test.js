@@ -86,6 +86,16 @@ describe('robotsAllows', () => {
     expect(Date.now() - start).toBeLessThan(3000);
   });
 
+  it('shares its steps between addresses when asked to, and says when they ran out', () => {
+    const robots = rules('User-agent: *', 'Disallow: /a', 'Disallow: /*z');
+    const shared = { steps: 60 };
+    expect(robotsAllows(robots, 'https://example.com/a', shared)).toBe(false);
+    expect(shared.steps).toBeLessThan(60);
+    expect(robotsAllows(robots, `https://example.com/${'b'.repeat(200)}`, shared)).toBe(null);
+    expect(shared.steps).toBe(0);
+    expect(robotsAllows(robots, 'https://example.com/b')).toBe(true);
+  });
+
   it('matches a pattern with many stars without trying every combination', () => {
     const stars = rules('User-agent: *', `Disallow: /${'*a'.repeat(900)}b`);
     expect(allows(stars, `/${'a'.repeat(1900)}`)).toBe(true);

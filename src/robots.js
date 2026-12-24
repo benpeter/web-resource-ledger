@@ -13,7 +13,7 @@
  * Tests: test/robots.test.js
  */
 
-import { validateUrl } from './url-validation.js';
+import { validateUrl, UNRESOLVED_HOST } from './url-validation.js';
 
 /** The name a group in robots.txt has to have for WRL, also in the User-Agent WRL sends. */
 export const CRAWLER_NAME = 'WebResourceLedger';
@@ -82,18 +82,28 @@ export function parseRobots(text) {
  *
  * @param {{ rules: Array<{ allow: boolean, pattern: string }> }} robots  from parseRobots()
  * @param {string} address
- * @returns {boolean}
+ * @param {{ steps: number }} [shared]  Steps left for many addresses together; this one is taken off
+ * @returns {boolean|null}  null when the shared steps ran out: ask again later
  */
-export function robotsAllows({ rules }, address) {
+export function robotsAllows({ rules }, address, shared = { steps: Infinity }) {
   const { pathname, search } = new URL(address);
   const path = normalize(pathname + search);
-  const budget = { steps: MAX_MATCH_STEPS };
+  const start = Math.min(MAX_MATCH_STEPS, shared.steps);
+  const budget = { steps: start };
+  let verdict = true;
   for (const { allow, pattern } of rules) {
     const matched = matches(pattern, path, budget);
-    if (budget.steps < 0) return false;
-    if (matched) return allow;
+    if (budget.steps < 0) {
+      verdict = start < MAX_MATCH_STEPS ? null : false;
+      break;
+    }
+    if (matched) {
+      verdict = allow;
+      break;
+    }
   }
-  return true;
+  shared.steps -= start - Math.max(0, budget.steps);
+  return verdict;
 }
 
 /**
@@ -147,11 +157,12 @@ function normalize(path) {
  * `ok: true` with the text to go by: the file, or '' when the site has none
  * (4xx, or more than five redirects). `ok: false` when the site gave no answer
  * to go by (5xx, network error, a redirect WRL doesn't follow): nothing on the
- * host may be crawled, and the caller tries again.
+ * host may be crawled, and the caller tries again. `refused` says that WRL
+ * doesn't go to this host at all, because its address is not public.
  *
  * @param {string} origin  e.g. https://example.com
  * @param {{ fetchImpl?: typeof fetch, resolvers?: { resolve4: Function, resolve6: Function } }} [deps]
- * @returns {Promise<{ ok: true, status: number, text: string, sha256: string|null } | { ok: false, status: number|null, detail: string }>}
+ * @returns {Promise<{ ok: true, status: number, text: string, sha256: string|null } | { ok: false, status: number|null, detail: string, refused?: boolean }>}
  */
 export async function fetchRobots(origin, { fetchImpl = fetch, resolvers } = {}) {
   const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
@@ -161,7 +172,7 @@ export async function fetchRobots(origin, { fetchImpl = fetch, resolvers } = {})
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       // SECURITY: each hop, so a redirect can't lead WRL to a private address
       const check = resolvers ? await validateUrl(address, resolvers) : await validateUrl(address);
-      if (!check.ok) return { ok: false, status: null, detail: check.detail };
+      if (!check.ok) return { ok: false, status: null, detail: check.detail, refused: hop === 0 && check.detail !== UNRESOLVED_HOST };
       const res = await fetchImpl(check.url, {
         redirect: 'manual',
         headers: { 'User-Agent': USER_AGENT, Accept: 'text/plain, */*;q=0.5' },
