@@ -271,7 +271,7 @@ X refuses every request with the `Signature-Agent` header, which Cloudflare's br
 
 The dashboard says so when you type an address of X or of a single Telegram post. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
 
-WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. Open the screenshot before you rely on a capture.
+WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. When WRL recognizes a login dialog or a login page, the capture says so: `render.loginWall` in the API, a "Login" row on the verification page and in the dashboard. It doesn't recognize all of them, so open the screenshot before you rely on a capture.
 
 ## Custom Quotas (Operators)
 

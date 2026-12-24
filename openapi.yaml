@@ -189,7 +189,7 @@ components:
             to decline (`result: accepted`).
         result:
           type: string
-          enum: [success, notDetected, failed, accepted]
+          enum: [success, notDetected, failed, accepted, paywall]
           description: >
             Outcome of the consent action. `success`: a banner was found and
             declined. `notDetected`: no banner that autoconsent knows was
@@ -199,8 +199,11 @@ components:
             not make it go away; or WRL could not start looking for a banner
             within 15 seconds. `accepted`: a wall offered no way to decline,
             so WRL accepted it; the capture shows what a visitor who accepts
-            cookies sees. Until 15 November 2026 a consent tool that showed
-            no banner was reported as `failed`.
+            cookies sees. `paywall`: the banner was declined, and the site then
+            covered half of the window or more with an offer to subscribe.
+            Captures made before 25 December 2026 say `success` there. Until 15
+            November 2026 a consent tool that showed no banner was reported as
+            `failed`.
         failureReason:
           type: string
           enum: [timeout, optOutFailed, error]
@@ -738,12 +741,14 @@ components:
           maximum: 1
           description: >
             Share of the browser window that elements fixed to it covered when
-            the screenshot was taken: popups and their backdrops, fixed headers,
-            banners. Measured at a 10 by 10 grid of points; a fixed element that
-            holds the page's main content is not counted. WRL notes it and closes
-            nothing; the verify page mentions it from 0.3. Signed into the WACZ
-            bundle's captureQuality. Absent on captures made before 26 November
-            2026 and on file captures.
+            the screenshot was taken: popups and their backdrops, open dialogs,
+            fixed headers, banners. Measured at a 10 by 10 grid of points; a
+            fixed element that holds the page's main content is not counted. WRL
+            notes it and closes nothing; the verify page mentions it from 0.3.
+            Signed into the WACZ bundle's captureQuality. Absent on captures
+            made before 26 November 2026 and on file captures. Until 25 December
+            2026 some dialogs were missed, among them those of Facebook and
+            Threads.
           examples: [0.58]
         paywallSignals:
           type: array
@@ -760,6 +765,20 @@ components:
             captureQuality. Absent on captures made before 26 November 2026 and
             on file captures.
           examples: [[isAccessibleForFree, paywall-element]]
+        loginWall:
+          type: string
+          enum: [none, dialog, form]
+          description: >
+            Whether the page asked the visitor to log in when the screenshot was
+            taken. `dialog`: an open dialog over at least a tenth of the window
+            offered to log in. `form`: the page is a login form with little else.
+            `none`: neither was found. A login field in the header of a page with
+            content is `none`, and so is a login page without a visible password
+            field. WRL does not sign in and does not close the dialog, so the
+            capture shows what a visitor without an account sees. Signed into the
+            WACZ bundle's captureQuality. Absent on captures made before 25
+            December 2026 and on file captures.
+          examples: [dialog]
         httpStatus:
           type: integer
           minimum: 100
