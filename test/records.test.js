@@ -58,11 +58,12 @@ const stubStandard = () => stubTsa(fetchMock, env.TSA_URL);
 const stubQualified = () => stubTsa(fetchMock, env.QUALIFIED_TSA_URL);
 const events = () => logged.flatMap(body => JSON.parse(body)).map(entry => JSON.parse(entry.text));
 
-async function rest(method, path, { body, raw, key = KEY, cookie, contentType = 'application/json' } = {}) {
+async function rest(method, path, { body, raw, key = KEY, cookie, contentType = 'application/json', accept } = {}) {
   const ctx = createExecutionContext();
   // An IP per test: 50 requests a minute per IP is a limit of its own
   const headers = { 'CF-Connecting-IP': `198.51.100.${tests}` };
   if (body !== undefined || raw !== undefined) headers['Content-Type'] = contentType;
+  if (accept) headers.Accept = accept;
   if (cookie) headers.Cookie = cookie;
   else if (key) headers.Authorization = `Bearer ${key}`;
   const res = await worker.fetch(new Request(`https://worker.test${path}`, {
@@ -78,6 +79,16 @@ const create = async (body = BODY, options) => {
   expect(res.status).toBe(201);
   return res.json();
 };
+// One tool call; the result, or the protocol error of a call that is not valid
+async function tool(name, args, options) {
+  const res = await rest('POST', '/mcp', {
+    body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+    accept: 'application/json, text/event-stream', ...options,
+  });
+  expect(res.status).toBe(200);
+  const { result, error } = await res.json();
+  return result ? { isError: result.isError ?? false, text: result.content[0].text } : { isError: true, text: error.message };
+}
 const rowCount = async () => (await env.DB.prepare('SELECT COUNT(*) AS n FROM file_records').first()).n;
 const usage = async (tenantId = TENANT) => await env.DB.prepare(
   'SELECT capture_count AS captures, eidas_capture_count AS qualified, storage_bytes AS storage FROM usage_counters WHERE tenant_id = ? AND period = ?',
@@ -492,6 +503,108 @@ describe('GET and DELETE /v1/records/{id}', () => {
   });
 });
 
+describe('MCP tool create_file_record', () => {
+  it('records the hashes and says how to build the ZIP and check it', async () => {
+    stubStandard();
+    const { isError, text } = await tool('create_file_record', { ...BODY, files: [FILE, { sha256: 'a'.repeat(64), bytes: 5 }], note: NOTE });
+
+    expect(isError).toBe(false);
+    const id = text.match(/rec_[a-f0-9]{32}/)[0];
+    const row = await env.DB.prepare('SELECT * FROM file_records').first();
+    expect(row).toMatchObject({ id, tenant_id: TENANT, tool: 'whatsapp', note: NOTE, file_count: 2 });
+    expect(await usage()).toEqual({ captures: 1, qualified: 0, storage: 0 });
+    expect(text).toContain(row.created_at);
+    expect(text).toContain(`original/file-1.zip  ${SHA256}  ${CONTENT.length} bytes`);
+    expect(text).toContain(`original/file-2  ${'a'.repeat(64)}  5 bytes`);
+    expect(text).toContain('WRL did not receive the files');
+    expect(text).toContain(`https://worker.test/v1/records/${id}/bundle`);
+    expect(text).toContain('zip -0 record.zip original/file-1.zip original/file-2');
+    expect(text).toContain('npx @w-r-l/verify@latest record.zip --origin https://worker.test');
+    expect(events().find(e => e.event === 'record.created')).toMatchObject({ recordId: id, via: 'mcp' });
+  });
+
+  it('takes the choice of a qualified timestamp and says when there is none', async () => {
+    stubStandard();
+    stubQualified();
+    expect((await tool('create_file_record', { ...BODY, qualified_timestamp: true })).text).toMatch(/eIDAS qualified ts: +present/);
+    expect((await usage()).qualified).toBe(1);
+
+    testEnv = { ...testEnv, QUALIFIED_TSA_URL: '' };
+    expect(await tool('create_file_record', { ...BODY, qualified_timestamp: true }))
+      .toEqual({ isError: true, text: 'Qualified timestamps are not configured' });
+    expect(await rowCount()).toBe(1);
+  });
+
+  it.each([
+    ['a file name', { ...BODY, files: [{ ...FILE, name: 'Anna.zip' }] }],
+    ['file content', { ...BODY, content: 'WWVz' }],
+    ['another app', { ...BODY, tool: 'signal' }],
+    ['a hash that is none', { ...BODY, files: [{ ...FILE, sha256: 'Anna.zip' }] }],
+    ['no files', { ...BODY, files: [] }],
+    ['a long note', { ...BODY, note: 'x'.repeat(201) }],
+  ])('refuses %s', async (_what, args) => {
+    stubStandard();
+    const { isError, text } = await tool('create_file_record', args);
+    expect(isError).toBe(true);
+    expect(text).not.toMatch(/Anna|not found/);
+    expect(await rowCount()).toBe(0);
+    expect((await usage()).captures).toBe(0);
+  });
+
+  it('needs the capture scope', async () => {
+    const readKey = 'wrl_live_' + 'm'.repeat(43);
+    await seedApiKey(env.DB, readKey, { tenantId: TENANT, scopes: ['read'] });
+    const { isError, text } = await tool('create_file_record', BODY, { key: readKey });
+    expect([isError, text]).toEqual([true, "Insufficient scope: API key does not grant 'capture' scope."]);
+  });
+
+  it('says that nothing was recorded when the timestamp service is down', async () => {
+    expect(await tool('create_file_record', BODY)).toEqual({ isError: true, text: TSA_DOWN });
+    expect(await rowCount()).toBe(0);
+  });
+
+  it('refuses when the free captures are used up', async () => {
+    stubStandard();
+    await seedUsageCounter(env.DB, { tenantId: TENANT, period: computePeriod(), captureCount: 100000 });
+    const { isError, text } = await tool('create_file_record', BODY);
+    expect(isError).toBe(true);
+    expect(text).toContain('limit reached');
+    expect(await rowCount()).toBe(0);
+  });
+
+  it('shares the 10 a minute with captures', async () => {
+    stubStandard();
+    for (let i = 0; i < 10; i++) await create();
+    const { isError, text } = await tool('create_file_record', BODY);
+    expect(isError).toBe(true);
+    expect(text).toMatch(/^Rate limit exceeded\. Try again in \d+ seconds\.$/);
+    expect(await rowCount()).toBe(10);
+  });
+});
+
+describe('MCP tool get_file_record', () => {
+  it('returns the record with the read scope', async () => {
+    stubStandard();
+    const { id, createdAt } = await create({ ...BODY, note: NOTE });
+    const readKey = 'wrl_live_' + 'm'.repeat(43);
+    await seedApiKey(env.DB, readKey, { tenantId: TENANT, scopes: ['read'] });
+    const { isError, text } = await tool('get_file_record', { record_id: id }, { key: readKey });
+    expect(isError).toBe(false);
+    for (const part of [id, createdAt, 'whatsapp', NOTE, SHA256, `/v1/records/${id}/bundle`]) expect(text).toContain(part);
+    expect(text).toMatch(/RFC 3161 timestamp: +present/);
+    expect(text).toMatch(/eIDAS qualified ts: +skipped/);
+  });
+
+  it('answers a foreign id like an unknown one', async () => {
+    stubStandard();
+    const { id } = await create();
+    const foreign = await tool('get_file_record', { record_id: id }, { key: OTHER_KEY });
+    expect(foreign).toEqual({ isError: true, text: 'File record not found.' });
+    expect(await tool('get_file_record', { record_id: 'rec_' + '0'.repeat(32) })).toEqual(foreign);
+    expect(await tool('get_file_record', { record_id: 'no-id' })).toEqual(foreign);
+  });
+});
+
 describe('logs', () => {
   it('never hold a note, a hash, a file name or the app', async () => {
     const consoleLines = [];
@@ -506,6 +619,10 @@ describe('logs', () => {
     await rest('GET', '/v1/records');
     await rest('GET', `/v1/records/${record.id}`);
     await rest('GET', record.bundleUrl);
+    await tool('create_file_record', { ...BODY, note: NOTE });
+    await tool('create_file_record', { ...BODY, note: NOTE, fileName: 'WhatsApp Chat with Anna Schmidt.zip' });
+    await tool('get_file_record', { record_id: record.id });
+    await tool('get_file_record', { record_id: 'WhatsApp Chat with Anna Schmidt.zip' });
     await rest('DELETE', `/v1/records/${record.id}`);
     testEnv = { ...testEnv, DB: brokenInsert(env.DB) };
     expect((await post({ ...BODY, note: NOTE })).status).toBe(500);
