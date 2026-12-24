@@ -13,7 +13,7 @@ Web Resource Ledger is a web capture API that produces cryptographically signed 
 - Cases: named groups of captures about one subject, with notes, one signed report, a link to share and a download of all bundles
 - WACZ open archive format
 - REST API, MCP server, CLI verification tool
-- Batch captures (up to 20 URLs per request), captures of the URLs in a sitemap, and crawls that follow links (up to 10,000 pages, robots.txt respected) and end with a signed list of their captures
+- Batch captures (up to 20 URLs per request), captures of the URLs in a sitemap, and crawls that follow links (up to 10,000 pages, robots.txt respected, once or on a schedule) and end with a signed list of their captures
 - Scheduled captures (up to every minute, lists of up to 10,000 URLs), each with a summary of what changed since the previous one
 - Change notifications (off by default): an email or a webhook event when the text of a captured page changes
 - Sites: your captures grouped by website and page, each page's history of versions, a daily sitemap check for new pages, and a publish hook that captures pages when you deploy or publish

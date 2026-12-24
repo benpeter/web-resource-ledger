@@ -291,7 +291,7 @@
         "name": "How do I save a website before it goes offline?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show how to preserve a website before it goes offline."
+          "text": "Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. On a schedule, WRL captures the whole site again each time and tells you which pages are new, changed or gone. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show how to preserve a website before it goes offline."
         }
       },
       {
@@ -565,7 +565,7 @@
               </tr>
               <tr>
                 <th scope="row">Scheduled Bulk Monitoring</th>
-                <td class="comparison-highlight-col" data-tool="WRL"><span class="badge badge--pass">Up to every minute (lists of 10,000 URLs)</span></td>
+                <td class="comparison-highlight-col" data-tool="WRL"><span class="badge badge--pass">Up to every minute (lists and site crawls)</span></td>
                 <td data-tool="Manual + Notary"><span class="badge badge--fail">No</span></td>
                 <td data-tool="Webrecorder"><span class="badge badge--pass">Browsertrix</span></td>
                 <td data-tool="Wayback Machine"><span class="badge badge--skip">Automated crawls</span></td>
@@ -766,7 +766,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I save a website before it goes offline?</summary>
-            <p class="faq__answer">Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show <a href="https://docs.webresourceledger.com/use-cases/preserve-a-site/">how to preserve a website before it goes offline</a>.</p>
+            <p class="faq__answer">Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. On a schedule, WRL captures the whole site again each time and tells you which pages are new, changed or gone. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show <a href="https://docs.webresourceledger.com/use-cases/preserve-a-site/">how to preserve a website before it goes offline</a>.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">Can WRL tell me when a page changes?</summary>

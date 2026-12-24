@@ -47,7 +47,7 @@ The answer is `202 Accepted` with the crawl and an estimate. These are its main 
 }
 ```
 
-The first pages start within a minute. To see the estimate before you start, send the same body to `POST /v1/crawls/estimate`. It captures nothing.
+The first pages start within a minute. AI agents can use the MCP tool [`start_crawl`](/mcp/#start_crawl). To see the estimate before you start, send the same body to `POST /v1/crawls/estimate`. It captures nothing.
 
 Don't use this to monitor people. The [terms](https://webresourceledger.com/terms) don't allow it.
 
@@ -130,6 +130,10 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 To stop a crawl, choose **Cancel crawl** or call `POST /v1/crawls/{crawlId}/cancel`. Captures in progress finish, and everything captured so far stays.
 
 If the page limit was too low, the page of the crawl has a button that captures the pages WRL found and didn't get to.
+
+## Crawl a website again and again
+
+To capture the whole website every week, for example, choose **Put on a schedule** on the page of a finished crawl, or send `crawl` when you [create a schedule](/schedules/#crawl-a-website). Each run captures all pages again. After the run, WRL says which pages are new, changed or gone since the run before.
 
 ## The signed list
 

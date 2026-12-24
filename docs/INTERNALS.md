@@ -217,6 +217,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `next_run_at` | TEXT | NOT NULL | ISO 8601. Updated after each run |
 | `paused` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | |
 | `qualified_timestamp` | INTEGER | nullable, CHECK IN `(0,1)` | Added in 0030. NULL follows `tenants.eidas_qualified`; `1` always requests an eIDAS qualified timestamp, `0` never |
+| `crawl` | TEXT | nullable | Added in 0034. JSON: `scope`, `pathPrefix`, `maxDepth`, `maxPages`, `sitemap` and `robots` of a schedule that crawls a website; `url` or `urls` are its start addresses. NULL: it captures its URLs |
 | `last_run_at` | TEXT | nullable | ISO 8601 |
 | `last_capture_id` | TEXT | nullable | Most recent capture from this schedule |
 | `last_capture_status` | TEXT | nullable | Status of most recent capture |
@@ -225,7 +226,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 
 #### `crawls`
 
-One run over a set of pages (added in 0031, phase 0287). Each run of a schedule is one, with scope `list`. Since phase 0292 `POST /v1/crawls` makes them too, for a website whose links are followed or for a list.
+One run over a set of pages (added in 0031, phase 0287). Each run of a schedule is one, with scope `list`, or since phase 0312 with the scope of the schedule's `crawl`. Since phase 0292 `POST /v1/crawls` makes them too, for a website whose links are followed or for a list.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
@@ -242,17 +243,17 @@ One run over a set of pages (added in 0031, phase 0287). Each run of a schedule 
 | `status` | TEXT | NOT NULL, CHECK IN `('running','waiting','complete','cancelled','stopped')` | Stays `running` until the last capture in progress is done, also when the run was cancelled. The API shows the final status before that (`SHOWN_STATUS` in `src/crawl-store.js`). `waiting`: a crawl that isn't the run of a schedule has no captures left and waits up to 7 days |
 | `end_reason` | TEXT | nullable | `all_pages_done`, `page_limit`, `quota`, `account`, `site_refused`, `time_limit` or `cancelled`. Set as soon as pages are left out |
 | `waiting_since` | TEXT | nullable | ISO 8601, start of the last wait. Kept when the crawl goes on, because a crawl that waited may take 14 days in all, and others 7 |
+| `compared` | TEXT | nullable | JSON written by `compareRuns` one tick after a run of a schedule that crawls has ended: `previousCrawlId`, `previousStartedAt`, `newPages`, `changedPages`, `gonePages` and `at`. Without a run to compare with, `previousCrawlId` is null. NULL for all other crawls and lists |
+| `pages_notified_at` | TEXT | nullable | Added in 0034. NULL after the comparison while an email about new and gone pages has to go out, else the time it went out, or of the comparison when there was nothing to tell |
 | `hosts` | TEXT | nullable | JSON by host, see [Crawls that follow links](#crawls-that-follow-links). Changed only with `json_patch` (`mergeHosts`), because ticks can overlap |
 | `outside_links`, `not_listed` | INTEGER | NOT NULL, default `0` | Links outside the scope, and pages over the limit of stored pages (`max_pages` + 10,000) |
 | `skipped_starts` | INTEGER | NOT NULL, default `0` | Times the schedule was due while pages of this run waited |
 | `counts` | TEXT | nullable | JSON: pages by state, written when the run ends. Not for runs of schedules: the pages left out by reason, in `reasons` |
-| `manifest_state` | TEXT | nullable | `due` for each crawl that isn't a run of a schedule, `done` when the [signed list](#the-signed-list-of-a-crawl) is stored, `failed` when WRL gave up. Retention deletes only runs where it is NULL |
+| `manifest_state` | TEXT | nullable | `due` for each crawl that isn't the run of a schedule with a list, `done` when the [signed list](#the-signed-list-of-a-crawl) is stored, `failed` when WRL gave up. Retention deletes only runs where it is NULL |
 | `manifest_hash` | TEXT | nullable | What WRL signed: `sha256:` + 64 hex. Part of the R2 key of the list |
 | `list_tries` | INTEGER | NOT NULL, default `0` | migration 0037. Counted before each try to make the list |
 | `notified_at` | TEXT | nullable | When a crawl that a user started had to wait for the first time. The email about it goes out only then |
 | `created_at`, `finished_at` | TEXT | | ISO 8601, the times of the ticks |
-
-Not written yet: `compared`.
 
 Active runs are found with `idx_crawls_active`, a partial index. A query for them has to name it (`INDEXED BY`) and repeat its condition `status IN ('running', 'waiting')`, else SQLite reads all runs. `test/crawl-engine.test.js` checks the query plans of a tick.
 
@@ -275,7 +276,7 @@ The pages of a run, one row each, in the order of the list or in the order they 
 | `http_status`, `final_url` | INTEGER, TEXT | nullable | From the capture |
 | `links_read` | INTEGER | NOT NULL, default `0` | `1` once the links of the page are pages of the crawl. A crawl ends only when all links are read |
 
-Not written yet: `change`.
+| `change` | TEXT | nullable | `new`, `changed` or `gone` since the run before, written by `compareRuns`. A gone page that no link leads to any more is a row of its own, `left_out` with the reason `not_linked`. The API shows it only with a filter, and it is not in `counts` or in the signed list |
 
 ### Case Tables
 
@@ -664,7 +665,7 @@ Starting a run (`startRun`):
 `getDueSchedules` takes the accounts in turns, so an account with many due schedules doesn't make the others wait. For each schedule:
 
 1. `claimDueSchedule` moves `next_run_at` to the next match, only if it still has the value that was read. So one tick wins, and an error after this can't start the run every minute.
-2. `skipStartIfWaiting`: if pages of the run before are still `queued`, this start is skipped and counted in `skipped_starts`. Pages in progress don't block.
+2. `skipStartIfWaiting`: if pages of the run before are still `queued`, this start is skipped and counted in `skipped_starts`. Pages in progress don't block a list. A crawl blocks until it has ended, because its last page can still have links.
 3. If `quotaRoom` has no room, the schedule gets `last_capture_status = 'skipped'` and the `limit_reached` email goes out, once a month.
 4. `createCrawl` writes the run and its pages in one transaction.
 
@@ -687,6 +688,16 @@ One tick of `advanceCrawls`:
 `crawls.hosts` has per host: `start` and `origin` (the crawl starts here), `robotsSince` (robots.txt can't be read since then), `robots` (its status, hash, `Crawl-delay` and the number of rules), `notPublic`, `sitemapDue`, `sitemapAt`, `sitemapTries`, `sitemapUrls`, `sitemapError`, `slowUntil` and `refused`. The rules themselves are in KV under `crawl-robots:{crawlId}:{host}` for 15 days, because a file can have 500 KB. If the key is gone, the next tick reads robots.txt again.
 
 Everything a site sends has a limit, because the site decides what it sends: 5,000 links per page, `max_pages` + 10,000 stored pages, 1,000 hosts, 500 KB of robots.txt, 5 MB per sitemap file. Rules of robots.txt are compared by a matcher with a budget of steps, not by a regular expression. A page whose comparison would exceed the budget is treated as forbidden.
+
+### Runs of a schedule that crawls
+
+A schedule with `crawl` starts crawls like those of `POST /v1/crawls`. They differ in three ways. They never wait for captures: without room in the quota they end with `quota`, and the next run starts at its time. They get a signed list and stay, unlike the runs of a list, which `purgeListRuns` deletes after 30 days. And `compareRuns` (`src/crawl-compare.js`) compares each with the run before.
+
+`compareRuns` runs in the minute cron, one tick after the end of a run, because whether the text of the last capture changed is stored a few seconds after the capture. The run before is the last one of the schedule with the same settings that captured something. All statements are one transaction that ends with `compared`, so ticks that overlap don't write twice. The signed list, `crawl.complete` and the emails about changes wait for it. After an hour of errors it gives up and stores a comparison without a run before.
+
+It is the one place that knows what changed on the site as a whole. Whoever needs that reads `crawls.compared` and `crawl_pages.change`: the API, the emails (`foundPages` in `src/change-emails.js`) and the webhook event.
+
+`new` and `gone` need proof. When a page can't be read, WRL doesn't see its links, and the pages below it would look gone. So "no link leads to it any more" needs two runs that ended with `all_pages_done`, a page that had the link and is readable now, and a sitemap and robots.txt that could be read. When the run before didn't see the whole site, a page counts as new only if no earlier capture of the schedule has it.
 
 ### The signed list of a crawl
 
