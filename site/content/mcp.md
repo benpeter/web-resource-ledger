@@ -160,6 +160,7 @@ Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendere
 |-----------|------|----------|-------------|
 | `url` | string | yes | The URL to capture (`http://` or `https://`) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `POST /v1/cases` |
 
 **Example output:**
 
@@ -183,6 +184,7 @@ Submit up to 20 URLs for capture in a single call. Returns a per-item status rep
 |-----------|------|----------|-------------|
 | `urls` | array of strings | yes | URLs to capture (`http://` or `https://`, max 20) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the batch, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `case_id` | string | no | Put the captures in this case (`case_` and 32 hex characters) |
 
 **Example output:**
 

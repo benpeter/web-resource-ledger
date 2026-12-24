@@ -120,6 +120,30 @@ There is no `Retry-After` header because waiting doesn't free a slot; deleting a
 
 ---
 
+## Case Limits
+
+A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
+
+| What | Limit |
+|---|---|
+| Cases per account | 200 |
+| Captures per case | 500 |
+| Case name | 120 characters, one line |
+| Case description, and the note of a capture | 2,000 characters each |
+| Body of a request to `/v1/cases` | 64 KB |
+
+One case or capture too many answers `409`. For a case, `limitType` is `"cases"`:
+
+- "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again."
+
+For captures it is `"case_captures"`, and none of the captures in the call is added:
+
+- "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added."
+
+`POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
+
+---
+
 ## Site Limits
 
 These apply to [sites](/sites/) that WRL keeps current through the [publish hook](/capture-on-publish/) and sitemap checks.
