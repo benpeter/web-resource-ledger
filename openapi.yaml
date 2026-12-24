@@ -875,8 +875,9 @@ components:
           description: >
             Height of the page the screenshot covers, in CSS pixels, from the top:
             the smaller of pageHeight and the cap, which is 8000 px up to a
-            1280 px wide viewport and less for a wider one. Absent on captures
-            made before November 2026.
+            1280 px wide viewport and less for a wider one. The PNG has two
+            pixels per CSS pixel, or one when it would be larger than about
+            24 MB with two. Absent on captures made before November 2026.
           examples:
             - 8000
         screenshotClipped:
