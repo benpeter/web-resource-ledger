@@ -31,8 +31,8 @@ Facebook page the new scan also reads links in sticky bars, none with a label WR
 
 - The brief had the choice between opacity, animation, `inert` and size. It was the
   position.
-- The notice for visitors from the EU has a refusal, the one for the United States only
-  "Manage" and "Accept all".
+- The notice seen from Germany has a refusal. On staging, in the United States, WRL found
+  none and opened the settings.
 
 ## Backlog changes
 
