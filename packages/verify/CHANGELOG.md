@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.0 (2026-12-24)
+
+- Check file records: ZIPs with WRL's signature and timestamp over the SHA-256 hashes of files that stayed with the user, such as a chat export. The output names the app the account holder selected, lists the files, and says what a record shows and what it does not. `--legal` has its own text for file records. `--json` and `--legal --json` have `record` in place of `capture`
+- `--without-files` accepts a file record without its files: the file check is skipped and the output says that the files were not checked. Without the option a missing file fails
+- The 100 MB limit on unpacked files, which protects against ZIP bombs, no longer refuses a large ZIP whose files are stored without compression
+- Needs less memory for large files: the signing key is looked up without unpacking the whole ZIP
+
 ## v0.6.0 (2026-11-26)
 
 - Say when the capture service held back requests the page started while it took the screenshots (mostly ads, so an ad slot that would only have filled then is empty in the screenshot): a note in the standard output and the `--legal` report, and `capture.quality.requestsHeldBack` in `--json` and `--legal --json`. WRL records it since 25 November 2026
