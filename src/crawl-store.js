@@ -341,7 +341,8 @@ function estimateEnd(row, counts, waiting, hosts, pace, perMinute, now) {
 export async function listCrawlPages(env, crawlId, { state = null, reason = null, after, limit }) {
   const { results } = await env.DB.prepare(
     `SELECT p.n, p.url, p.state, NULLIF(p.reason, '${UNCHECKED}') AS reason, p.depth, p.found_by, f.url AS found_on, p.capture_id,
-            p.http_status, p.final_url, c.status AS capture_status, c.error
+            p.http_status, p.final_url, c.status AS capture_status, c.error, c.url AS capture_url, c.completed_at,
+            json_extract(c.wacz, '$.bundleHash') AS bundle_hash
      FROM crawl_pages p
      LEFT JOIN crawl_pages f ON f.crawl_id = p.crawl_id AND f.n = p.found_on
      LEFT JOIN captures c ON c.id = p.capture_id
@@ -360,6 +361,9 @@ export async function listCrawlPages(env, crawlId, { state = null, reason = null
     captureId: row.capture_id,
     httpStatus: row.http_status,
     finalUrl: row.final_url,
+    duplicateOf: row.reason === 'duplicate' ? row.capture_url : null,
+    capturedAt: row.capture_status === 'complete' ? row.completed_at : null,
+    bundleHash: row.bundle_hash,
     verifyUrl: row.capture_status === 'complete' ? `${apiOrigin(env)}/v1/verify/${row.capture_id}` : null,
   }));
 }
