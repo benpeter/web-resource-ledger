@@ -1001,6 +1001,95 @@ function buildQuotaHeaders(quotaCheck) {
   };
 }
 
+/**
+ * Rate limit and monthly quota for one capture or one file record, which
+ * counts as one capture.
+ *
+ * @returns {Promise<{ response: Response } | { rlHeaders: object, quotaCheck: object|null }>}
+ *   quotaCheck is null for the legacy key, which has no tenant settings
+ */
+async function admitCapture(env, ctx, auth, clientIp, cip) {
+  const { tenantId, keyName, keyHashPrefix, authMethod } = auth;
+
+  // Per-tenant rate limit (dual-layer for KV auth, IP-only for legacy)
+  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture');
+  if (rl.exceeded) {
+    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'capture_per_tenant';
+    ctx.waitUntil(log(env, 4, 'security', { event: 'security.rate_limit', limiter, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 429, cip }) ?? Promise.resolve());
+    if (rl.writePromise) ctx.waitUntil(rl.writePromise);
+    const retryAfter = String(rl.resetIn || 60);
+    const headers = { 'Retry-After': retryAfter };
+    if (rl.limit !== undefined) {
+      headers['X-RateLimit-Limit'] = String(rl.limit);
+      headers['X-RateLimit-Remaining'] = '0';
+      headers['X-RateLimit-Reset'] = retryAfter;
+    }
+    if (rl.type === 'tenant') {
+      return { response: problemResponse(429, 'Per-tenant rate limit exceeded.', headers, { limitType: 'tenant' }) };
+    }
+    return { response: problemResponse(429, 'Rate limit exceeded. Try again later.', headers) };
+  }
+  if (rl.writePromise) ctx.waitUntil(rl.writePromise);
+  const rlHeaders = {};
+  if (rl.limit !== undefined) {
+    rlHeaders['X-RateLimit-Limit'] = String(rl.limit);
+    rlHeaders['X-RateLimit-Remaining'] = String(rl.remaining);
+    rlHeaders['X-RateLimit-Reset'] = String(rl.resetIn);
+  }
+
+  // Monthly quota check (KV auth only -- legacy auth has no D1 tenant record)
+  let quotaCheck = null;
+  if (authMethod !== 'legacy') {
+    quotaCheck = await checkQuota(env.DB, tenantId);
+    const refusal = quotaCheck.allowed ? null : accountRefusalDetail(quotaCheck);
+    if (refusal) {
+      ctx.waitUntil(log(env, 4, 'security', {
+        event: 'security.account_refused', tenantId, keyName, keyHashPrefix, authMethod,
+        reason: quotaCheck.reason, responseStatus: 403, cip,
+      }) ?? Promise.resolve());
+      return { response: problemResponse(403, refusal, rlHeaders) };
+    }
+    if (!quotaCheck.allowed) {
+      ctx.waitUntil(log(env, 4, 'security', {
+        event: 'security.quota_exceeded',
+        tenantId, keyName, keyHashPrefix, authMethod,
+        reason: quotaCheck.reason,
+        limit: quotaCheck.limit,
+        used: quotaCheck.used,
+        responseStatus: 429,
+        cip,
+      }) ?? Promise.resolve());
+
+      const retryAfterDate = new Date(quotaCheck.resetsAt).toUTCString();
+      const quotaHeaders = {
+        'Retry-After': retryAfterDate,
+        ...rlHeaders,
+      };
+      const isCaptureLimit = quotaCheck.reason === 'capture_limit' || quotaCheck.reason === 'payment_required';
+      const detail = quotaLimitDetail(quotaCheck);
+
+      // Notify tenant when free tier limit is reached
+      const limitEmail = limitReachedEmailData(env, quotaCheck);
+      if (limitEmail) {
+        ctx.waitUntil(dispatchNotification(env, tenantId, 'limit_reached', limitEmail)
+          .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId })));
+      }
+
+      return { response: problemResponse(429, detail, quotaHeaders, {
+        limitType: 'quota',
+        quota: {
+          limit: quotaCheck.limit,
+          used: quotaCheck.used,
+          resource: isCaptureLimit ? 'captures' : 'storage',
+          resetsAt: quotaCheck.resetsAt,
+        },
+      }) };
+    }
+  }
+
+  return { rlHeaders, quotaCheck };
+}
+
 async function handleCreateCapture(request, env, ctx) {
   const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
   const cip = await computeCip(env, clientIp);
@@ -1026,81 +1115,10 @@ async function handleCreateCapture(request, env, ctx) {
       })
   );
 
-  // Step 3: Per-tenant rate limit (dual-layer for KV auth, IP-only for legacy)
-  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture');
-  if (rl.exceeded) {
-    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'capture_per_tenant';
-    ctx.waitUntil(log(env, 4, 'security', { event: 'security.rate_limit', limiter, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 429, cip }) ?? Promise.resolve());
-    if (rl.writePromise) ctx.waitUntil(rl.writePromise);
-    const retryAfter = String(rl.resetIn || 60);
-    const headers = { 'Retry-After': retryAfter };
-    if (rl.limit !== undefined) {
-      headers['X-RateLimit-Limit'] = String(rl.limit);
-      headers['X-RateLimit-Remaining'] = '0';
-      headers['X-RateLimit-Reset'] = retryAfter;
-    }
-    if (rl.type === 'tenant') {
-      return problemResponse(429, 'Per-tenant rate limit exceeded.', headers, { limitType: 'tenant' });
-    }
-    return problemResponse(429, 'Rate limit exceeded. Try again later.', headers);
-  }
-  if (rl.writePromise) ctx.waitUntil(rl.writePromise);
-  const rlHeaders = {};
-  if (rl.limit !== undefined) {
-    rlHeaders['X-RateLimit-Limit'] = String(rl.limit);
-    rlHeaders['X-RateLimit-Remaining'] = String(rl.remaining);
-    rlHeaders['X-RateLimit-Reset'] = String(rl.resetIn);
-  }
-
-  // Step 3b: Monthly quota check (KV auth only -- legacy auth has no D1 tenant record)
-  let quotaCheck = null;
-  if (authMethod !== 'legacy') {
-    quotaCheck = await checkQuota(env.DB, tenantId);
-    const refusal = quotaCheck.allowed ? null : accountRefusalDetail(quotaCheck);
-    if (refusal) {
-      ctx.waitUntil(log(env, 4, 'security', {
-        event: 'security.account_refused', tenantId, keyName, keyHashPrefix, authMethod,
-        reason: quotaCheck.reason, responseStatus: 403, cip,
-      }) ?? Promise.resolve());
-      return problemResponse(403, refusal, rlHeaders);
-    }
-    if (!quotaCheck.allowed) {
-      ctx.waitUntil(log(env, 4, 'security', {
-        event: 'security.quota_exceeded',
-        tenantId, keyName, keyHashPrefix, authMethod,
-        reason: quotaCheck.reason,
-        limit: quotaCheck.limit,
-        used: quotaCheck.used,
-        responseStatus: 429,
-        cip,
-      }) ?? Promise.resolve());
-
-      const retryAfterDate = new Date(quotaCheck.resetsAt).toUTCString();
-      const quotaHeaders = {
-        'Retry-After': retryAfterDate,
-        ...rlHeaders,
-      };
-      const isCaptureLimit = quotaCheck.reason === 'capture_limit' || quotaCheck.reason === 'payment_required';
-      const detail = quotaLimitDetail(quotaCheck);
-
-      // 3c: Notify tenant when free tier limit is reached
-      const limitEmail = limitReachedEmailData(env, quotaCheck);
-      if (limitEmail) {
-        ctx.waitUntil(dispatchNotification(env, tenantId, 'limit_reached', limitEmail)
-          .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId })));
-      }
-
-      return problemResponse(429, detail, quotaHeaders, {
-        limitType: 'quota',
-        quota: {
-          limit: quotaCheck.limit,
-          used: quotaCheck.used,
-          resource: isCaptureLimit ? 'captures' : 'storage',
-          resetsAt: quotaCheck.resetsAt,
-        },
-      });
-    }
-  }
+  // Steps 3 and 3b: Per-tenant rate limit and monthly quota
+  const admission = await admitCapture(env, ctx, auth, clientIp, cip);
+  if (admission.response) return admission.response;
+  const { rlHeaders, quotaCheck } = admission;
 
   // Global rate limit check (service capacity protection)
   if (env.GLOBAL_CAPTURE_LIMITER) {
