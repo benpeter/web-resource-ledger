@@ -85,11 +85,18 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `PATCH /v1/cases/{caseId}/captures/{captureId}` | `capture` |
 | `DELETE /v1/cases/{caseId}/captures/{captureId}` | `capture` |
 | `POST /v1/cases/{caseId}/report` | `capture` |
+| `GET /v1/cases/{caseId}/export` | `read` |
+| `PUT /v1/cases/{caseId}/share` | `capture` |
+| `DELETE /v1/cases/{caseId}/share` | `capture` |
+| `GET /v1/shared-cases/{token}` | None (the address is the key) |
 | `POST /v1/records` | `capture` |
 | `GET /v1/records` | `read` |
 | `GET /v1/records/{id}` | `read` |
 | `GET /v1/records/{id}/bundle` | `read` |
 | `DELETE /v1/records/{id}` | `capture` |
+| `GET /v1/change-notifications` | `read` |
+| `PUT /v1/change-notifications/{scope}/{target}` | `capture` |
+| `DELETE /v1/change-notifications/{scope}/{target}` | `capture` |
 | `GET /v1/sites` | `read` |
 | `GET /v1/sites/{host}` | `read` |
 | `GET /v1/sites/{host}/pages` | `read` |

@@ -146,6 +146,21 @@ The change applies from the next run. The schedule's record has the stored value
 
 ---
 
+## Get an email when a page changes
+
+Each capture of a schedule is compared with the page as it was before. To get an email about the changes, choose **Once a day** or **As it happens** under **Email me when a page changes**, in the form for a new schedule or under **Edit**. With the API, send `changeNotifications` when you create or change the schedule:
+
+```bash
+curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4 \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"changeNotifications": {"email": "daily", "minWords": 5}}'
+```
+
+[Change Notifications](/change-notifications/) describes the fields and what counts as a change. `null` removes the setting. A setting for a single page goes before that of the schedule. The webhook event [`capture.changed`](/webhooks/#capture-changed) tells your own code about the same changes.
+
+---
+
 ## List schedules
 
 ```bash

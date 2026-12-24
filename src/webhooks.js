@@ -26,7 +26,7 @@ import { signWebhookPayload, SIGNATURE_HEADER, TIMESTAMP_HEADER } from './webhoo
 import { classifyDeliveryError, buildWebhookPayload } from './webhook-dispatch.js';
 
 const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
-const VALID_EVENTS = ['capture.complete', 'capture.failed', 'capture.quarantined', 'crawl.complete', 'site.check_complete'];
+const VALID_EVENTS = ['capture.complete', 'capture.failed', 'capture.quarantined', 'capture.changed', 'crawl.complete', 'site.check_complete'];
 const ALLOWED_CREATE_FIELDS = new Set(['url', 'events', 'name']);
 const ALLOWED_PATCH_FIELDS = new Set(['url', 'events', 'name', 'active']);
 const CAPTURE_ID_RE = /^cap_[a-f0-9]{32}$/;

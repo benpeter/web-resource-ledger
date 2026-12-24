@@ -40,7 +40,7 @@ Paste the URL into the [web UI](https://api.webresourceledger.com/ui?from=docs) 
 
 ## What WRL can't capture
 
-WRL captures what a visitor who isn't signed in sees. Many social networks show such a visitor a sign-in page or only part of a post, and some put a bot check in front of their pages. Open the screenshot of every capture before you rely on it. Feeds, direct messages and anything else that needs an account are for your social media archiving tool.
+WRL captures what a visitor who isn't signed in sees. Many social networks show such a visitor a sign-in page or only part of a post: Instagram, Facebook and TikTok ask for a login, and X refuses WRL's browser. [The list of sites](/limits/#sites-that-refuse-wrl-or-ask-for-a-login) says what a capture of each one shows. Open the screenshot of every capture before you rely on it. Feeds, direct messages and anything else that needs an account are for your social media archiving tool.
 
 ## Related
 

@@ -389,6 +389,30 @@ describe('integration: consent wall autoconsent has no rule for', () => {
     expect(html).toContain('<p id="outcome">wall-outcome:accepted</p>');
     expect(html).not.toContain('<p id="outcome">wall-outcome:subscribed</p>');
   });
+
+  // corriere.it: WRL declined, and the site answered with an offer to subscribe
+  // over the whole window. That was recorded as a success.
+  it('records a pay wall that follows the refusal', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/consent-wall.html?piano`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent).toMatchObject({ library: 'wrl-consent-wall', action: 'optOut', route: 'decline', result: 'paywall', button: 'Reject all' });
+    expect(record.render.overlayCoverage).toBe(1);
+  });
+
+  it('keeps the success when something else covers the page then', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/consent-wall.html?popup`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent.result).toBe('success');
+    expect(record.render).toMatchObject({ overlayCoverage: 1, paywallSignals: ['paywall-element'] });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -629,6 +653,77 @@ describe('integration: status of the page response', () => {
     expect(record.status).toBe('failed');
     expect(record.error).toBe('The site answered HTTP 403 and the page showed nothing (blank page)');
   });
+
+  // With nothing at all in the answer Chromium shows its own error page. The
+  // record named that page and not the site's refusal (x.com, phase 0306).
+  it('says that the site refused when it answered 403 with nothing in it', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/refused.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    const result = await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    expect(result).toMatchObject({ ok: false, retryable: false });
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('failed');
+    expect(record.error).toBe("The site refused WRL's browser (HTTP 403)");
+  });
+
+  it('names any other status of an empty answer, and tries a 503 again', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/refused.html?status=503`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    const result = await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    expect(result).toMatchObject({ ok: false, retryable: true, error: 'The site answered HTTP 503 with an empty page' });
+  });
+
+  it("does not sign Cloudflare's block page", async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/cloudflare-blocked.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    const started = Date.now();
+    const result = await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    expect(result).toMatchObject({ ok: false, retryable: false });
+    expect((await getCapture(env.DB, captureId)).error).toMatch(/^The site showed a Cloudflare block page instead of the page/);
+    // Nothing to wait for, unlike a challenge that may finish by itself
+    expect(Date.now() - started).toBeLessThan(8000);
+  });
+
+  it("still captures Cloudflare's page for a server that doesn't answer", async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/cloudflare-522.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.render.httpStatus).toBe(522);
+    expect(await (await env.BUCKET.get(record.artifacts.html)).text()).toContain('<h1 id="cf-marker">Connection timed out</h1>');
+  });
+});
+
+describe('integration: what the browser says about itself', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b1';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => {
+    await cleanupCapture(captureId);
+  });
+
+  // The browser library names Chrome 119 whatever browser runs (phase 0306)
+  it('the user agent has the version and the platform of the client hints', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/request-echo.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    const shown = (id) => html.match(new RegExp(`<p id="${id}">([^<]*)</p>`))[1];
+    const hintVersion = shown('hints').match(/Chromium";v="(\d+)"/)[1];
+    expect(Number(hintVersion)).toBeGreaterThan(119);
+    expect(shown('ua')).toBe(`Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${hintVersion}.0.0.0 Safari/537.36`);
+    expect(shown('platform')).toBe('"Windows"');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -791,6 +886,58 @@ describe('integration: overlays and paywall signals', () => {
 // ---------------------------------------------------------------------------
 // Caps: subresource count and page size (backlog #98)
 // ---------------------------------------------------------------------------
+
+describe('integration: pages that ask the visitor to log in', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b2';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function render(path) {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/${path}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    return record;
+  }
+
+  // Facebook, 2026-12-24: overlayCoverage was 0, because nothing there is
+  // position: fixed. The dialog's layer covers the window all the same.
+  it('notes a login dialog and what its layer covers', async () => {
+    const { render: r, artifacts } = await render('login-wall.html?dialog');
+    expect(r.loginWall).toBe('dialog');
+    expect(r.overlayCoverage).toBe(1);
+    // WRL closed nothing
+    expect(await (await env.BUCKET.get(artifacts.html)).text()).toContain('<h2>See more from Example</h2>');
+  });
+
+  it('notes a dialog that offers another account for the login', async () => {
+    expect((await render('login-wall.html?provider')).render.loginWall).toBe('dialog');
+  });
+
+  it('notes a page that is a login form, also inside a shadow root', async () => {
+    expect((await render('login-wall.html?form')).render.loginWall).toBe('form');
+    await cleanupCapture(captureId);
+    expect((await render('login-wall.html?shadow')).render.loginWall).toBe('form');
+  });
+
+  it('notes nothing when the page has a login form beside its content', async () => {
+    expect((await render('login-wall.html?header')).render.loginWall).toBe('none');
+    await cleanupCapture(captureId);
+    expect((await render('login-wall.html?sidebar')).render.loginWall).toBe('none');
+  });
+
+  // algemeiner.com: 15,000 characters of styles made the popup count as the page
+  it('counts a popup whose styles are long, and takes no newsletter for a login', async () => {
+    const { render: r } = await render('login-wall.html?newsletter');
+    expect(r.overlayCoverage).toBe(1);
+    expect(r.loginWall).toBe('none');
+  });
+});
 
 describe('integration: page over the subresource cap', () => {
   const captureId = 'cap_0000000000000000000000000000e5a9';

@@ -1,12 +1,12 @@
 ---
 layout: layouts/doc.njk
 title: Webhooks
-description: Receive signed events when a capture completes or fails and when a site check has run. Register an HTTPS endpoint and WRL posts to it.
+description: Signed events when a capture completes or fails, a page changed or a site check has run. Register an HTTPS endpoint and WRL posts to it.
 ---
 
 # Webhooks
 
-WRL can push event notifications to your HTTPS endpoint whenever a capture completes or fails, and after each check of one of your sites. You don't have to poll `/v1/captures`: your server receives a signed POST request when the state changes.
+WRL can push event notifications to your HTTPS endpoint whenever a capture completes or fails, when a page changed, and after each check of one of your sites. You don't have to poll `/v1/captures`: your server receives a signed POST request when the state changes.
 
 To receive these events in Zapier, Make or n8n, see [Zapier, Make and n8n](/automation/).
 
@@ -155,6 +155,50 @@ Fired when the nightly re-scan finds the URL of a complete capture on one of Goo
 }
 ```
 
+### `capture.changed`
+
+Fired when a new capture shows that the page changed. You don't have to set anything else up: subscribing to the event is enough. The capture also sends its `capture.complete`, and the two can arrive in either order.
+
+`kind` says what happened:
+
+| `kind` | When |
+|---|---|
+| `text` | The text of the page differs. A new script, another response header or another picture is not a change. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule. |
+| `error` | The page answered below 400 before and answers with an error now. 404 and 410 are reported at once. Other errors, such as 403, 429 or 503, often pass, so they are reported when two captures in a row show one. |
+| `back` | The page answers below 400 again after an error. |
+
+The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off; the next full one is.
+
+```json
+{
+  "id": "evt_e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0",
+  "type": "capture.changed",
+  "createdAt": "2026-12-26T09:00:48.000Z",
+  "data": {
+    "url": "https://example.com/pricing",
+    "kind": "text",
+    "captureId": "cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
+    "previousCaptureId": "cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3",
+    "httpStatus": 200,
+    "previousHttpStatus": 200,
+    "addedWords": 1,
+    "removedWords": 1,
+    "before": "Team plan $49 per month, billed yearly",
+    "after": "Team plan $59 per month, billed yearly",
+    "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3/diff/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
+    "verificationUrl": "https://api.webresourceledger.com/v1/verify/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
+    "scheduleId": "sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
+    "crawlId": "crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
+  }
+}
+```
+
+`before` and `after` show the first place that differs, up to 160 characters. Web addresses in them are replaced with `[link]`. `diffUrl` has the whole comparison; open it with your API key. The words and the two texts are `null` for an error, for a file such as a PDF, and for a page with more than 500 KB of text. For `back` they compare the page with the last version before the error. `crawlId` is the run of the schedule that made the capture.
+
+#### Choose which changes count
+
+By default each changed word counts. To leave out small changes, numbers or parts of the page, or to mute a page, set [change notifications](/change-notifications/#ignore-small-changes) for a schedule, a site or one page. The event then follows the same rules as the emails, and a capture is compared with the version that was reported last. The emails can stay off.
+
 ### `site.check_complete`
 
 Fired after each check of one of your [sites](/capture-on-publish/), whether a hook call, the daily check, the dashboard, `POST /v1/sites/{host}/check` or the MCP tool `check_site` asked for it. It says what the check read from the sitemap, how many pages had no capture (`newPages`) or a later `<lastmod>` than their latest capture (`changedPages`), how many captures it started and how many pages it left for the next check. Each capture it started sends its own `capture.complete` or `capture.failed` later. When the sitemap could not be read, `error` says why and the counts are 0.
@@ -179,7 +223,7 @@ Fired after each check of one of your [sites](/capture-on-publish/), whether a h
 }
 ```
 
-`POST /v1/webhooks/{id}/redeliver` resends capture events only.
+`POST /v1/webhooks/{id}/redeliver` resends `capture.complete`, `capture.failed` and `capture.quarantined` only.
 
 ---
 

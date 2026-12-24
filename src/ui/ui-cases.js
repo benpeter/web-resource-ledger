@@ -141,7 +141,7 @@ function cases_fields(form, record) {
   field('case-name', 'Name', name, record ? '' : 'For example: Northwind Ltd, website and job ads');
   var description = document.createElement('textarea');
   description.rows = 4;
-  field('case-description', 'Description (optional)', description, 'Only you see it, unless you put it in a report.');
+  field('case-description', 'Description (optional)', description, 'Only you see it, unless you put it in a report or show it on a shared page.');
   if (record) {
     name.value = record.name;
     description.value = record.description;
@@ -176,7 +176,7 @@ function renderCases() {
   var view = cases_view('Cases');
   var h1 = cases_heading('Cases');
   view.appendChild(h1);
-  view.appendChild(cases_el('p', 'sites-intro', 'A case keeps the captures about one subject together, with your notes and one report.'));
+  view.appendChild(cases_el('p', 'sites-intro', 'A case keeps the captures about one subject together, with your notes, one report and one link to share.'));
   var list = cases_el('div');
   list.id = 'cases-list';
   view.appendChild(list);
@@ -339,6 +339,8 @@ function mountCase(caseId) {
 // element it gets and returns the control that gets the focus.
 var CASES_PANELS = [
   { label: 'Make report', build: cases_reportPanel },
+  { label: 'Download bundles', build: cases_downloadPanel },
+  { label: 'Share', build: cases_sharePanel },
   { label: 'Edit', build: cases_editPanel },
   { label: 'Delete', build: cases_deletePanel },
 ];
@@ -717,6 +719,167 @@ function cases_reportPanel(page, panel) {
   return notes;
 }
 
+// The bundles as ZIP files. Plain links, so the browser writes them to disk: a
+// file has up to 500 MB. A link carries the session, but not an API key.
+function cases_downloadPanel(page, panel) {
+  panel.appendChild(cases_el('h2', 'sites-group-heading', 'Download bundles'));
+  var box = cases_el('div');
+  panel.appendChild(box);
+  var shown = null;
+
+  page.onUpdate = function() {
+    var all = page.record.export;
+    if (JSON.stringify(all) === shown) return;
+    shown = JSON.stringify(all);
+    box.textContent = '';
+    if (all.parts.length === 0) {
+      box.appendChild(cases_el('p', 'sites-hint', 'This case has no finished captures, so there is nothing to download yet.'));
+      return;
+    }
+    box.appendChild(cases_el('p', 'sites-intro', 'The signed bundles (WACZ) of this case, ' + formatBytes(all.bytes) +
+      (all.parts.length > 1 ? ' in ' + all.parts.length + ' files.' : '.')));
+    if (_authMethod !== 'session') {
+      box.appendChild(cases_el('p', 'sites-hint', 'A browser download needs a sign-in with GitHub or email. With your API key, use:'));
+      all.parts.forEach(function(part) {
+        var pre = cases_el('pre', 'cases-command');
+        pre.appendChild(cases_el('code', '', 'curl -OJ -H "Authorization: Bearer YOUR_API_KEY" "' + part.url + '"'));
+        box.appendChild(pre);
+      });
+      return;
+    }
+    var list = cases_el('ul', 'cases-files');
+    all.parts.forEach(function(part) {
+      var row = cases_el('li');
+      var link = cases_link(part.url, (part.from === part.to ? 'Item ' + part.from : 'Items ' + part.from + ' to ' + part.to) +
+        ' (' + formatBytes(part.bytes) + ')');
+      link.setAttribute('download', '');
+      row.appendChild(link);
+      list.appendChild(row);
+    });
+    box.appendChild(list);
+    box.appendChild(cases_el('p', 'sites-hint', 'If a download stops, start that file again.'));
+  };
+  page.onUpdate();
+  return box.querySelector('a');
+}
+
+function cases_sharePanel(page, panel) {
+  var path = '/v1/cases/' + page.id + '/share';
+  panel.appendChild(cases_el('h2', 'sites-group-heading', 'Share'));
+  var box = cases_el('div');
+  panel.appendChild(box);
+  var result = cases_el('p', 'cases-result');
+  panel.appendChild(result);
+
+  function say(text) {
+    result.textContent = text;
+    cases_announce(text);
+  }
+  function setShare(share) {
+    page.record = Object.assign({}, page.record, { share: share });
+  }
+  function notesBox() {
+    var row = cases_el('div', 'sites-field sites-field--check');
+    var notes = document.createElement('input');
+    notes.type = 'checkbox';
+    notes.id = 'case-share-notes';
+    row.appendChild(notes);
+    var label = cases_el('label', '', 'Show my description and notes');
+    label.htmlFor = notes.id;
+    row.appendChild(label);
+    box.appendChild(row);
+    return notes;
+  }
+
+  function showOff() {
+    box.textContent = '';
+    box.appendChild(cases_el('p', 'sites-intro', 'Sharing is off. A link opens a read-only page with the case name and its captures. No account is needed to open it.'));
+    var notes = notesBox();
+    var create = cases_button('Create link', 'btn--primary', function() {
+      create.disabled = true;
+      create.textContent = 'Creating link...';
+      result.textContent = '';
+      cases_send('PUT', path, { notes: notes.checked }).then(function(answer) {
+        if (answer.ok) {
+          setShare(answer.data);
+          showOn().focus();
+          cases_announce('The link is ready.');
+          return;
+        }
+        create.disabled = false;
+        create.textContent = 'Create link';
+        say(cases_detailOf(answer, 'The link was not created. Try again.'));
+      });
+    });
+    box.appendChild(create);
+    return notes;
+  }
+
+  function showOn() {
+    var share = page.record.share;
+    box.textContent = '';
+    var field = cases_el('div', 'sites-field');
+    var label = cases_el('label', '', 'Link to this case');
+    field.appendChild(label);
+    var line = cases_el('div', 'cases-link');
+    var input = cases_el('input', 'input');
+    input.type = 'text';
+    input.id = 'case-share-link';
+    input.readOnly = true;
+    input.value = share.url;
+    label.htmlFor = input.id;
+    line.appendChild(input);
+    var copy = cases_button('Copy link', 'btn--primary', function() {
+      input.select();
+      navigator.clipboard.writeText(share.url).then(function() {
+        copy.textContent = 'Copied';
+        cases_announce('Link copied.');
+      }, function() { say('The browser did not copy the link. It is selected, so you can copy it yourself.'); });
+    });
+    line.appendChild(copy);
+    field.appendChild(line);
+    box.appendChild(field);
+    box.appendChild(cases_el('p', 'sites-hint', 'Anyone with this link can open the page. It always shows the case as it is now, so captures you add later appear too. Search engines are told not to list it.'));
+
+    var notes = notesBox();
+    notes.checked = share.notes;
+    notes.addEventListener('change', function() {
+      var wanted = notes.checked;
+      notes.disabled = true;
+      cases_send('PUT', path, { notes: wanted }).then(function(answer) {
+        notes.disabled = false;
+        if (answer.ok) setShare(answer.data);
+        else notes.checked = !wanted;
+        say(!answer.ok ? 'The change was not saved. Try again.'
+          : wanted ? 'The page now shows your description and notes.' : 'The page no longer shows your description and notes.');
+      });
+    });
+
+    var off = cases_button('Turn off link', 'btn--ghost', function() {
+      off.hidden = true;
+      var question = cases_question({
+        label: 'Turn off this link',
+        text: 'Turn off this link? The page closes at once. Each capture keeps its own link, so someone who saved one can still open that capture.',
+        yes: 'Turn off', working: 'Turning off...', yesClass: '',
+        send: function() { return cases_send('DELETE', path); },
+        failed: 'The link is still on. Try again.',
+        done: function() {
+          setShare(null);
+          showOff().focus();
+          say('The link is off. A new link will have a new address.');
+        },
+        keep: function() { question.el.remove(); off.hidden = false; off.focus(); },
+      });
+      box.appendChild(question.el);
+      question.keepButton.focus();
+    });
+    box.appendChild(off);
+    return input;
+  }
+
+  return page.record.share ? showOn() : showOff();
+}
+
 // Asks for a file and saves it under the name the API gives it. Resolves with
 // { name }, or { detail } with the text of the API or null when there is no file.
 function cases_saveFile(path, body, fallbackName) {
@@ -771,15 +934,15 @@ function cases_editPanel(page, panel) {
   return fields.name;
 }
 
-function cases_deleteText(captures) {
-  return 'Delete this case? Your notes are deleted.' + (captures === 0 ? ''
+function cases_deleteText(captures, shared) {
+  return 'Delete this case? ' + (shared ? 'Your notes and the share link are deleted.' : 'Your notes are deleted.') + (captures === 0 ? ''
     : captures === 1 ? ' The capture stays in your account.' : ' The ' + captures + ' captures stay in your account.');
 }
 
 function cases_deletePanel(page, panel) {
   var question = cases_question({
     label: 'Delete this case',
-    text: cases_deleteText(page.record.counts.captures),
+    text: cases_deleteText(page.record.counts.captures, page.record.share),
     yes: 'Delete case', working: 'Deleting...', yesClass: '',
     send: function() { return cases_send('DELETE', '/v1/cases/' + page.id); },
     failed: 'The case was not deleted. Try again.',
@@ -894,7 +1057,7 @@ function cases_maybePrompt() {
   if (_casesPromptDone || _scheduleFilter || !_listEl || !cases_wantsPrompt(_captures, _casesChoices)) return;
   if (document.querySelector('.schedule-nudge')) return;
   _casesPromptDone = true;
-  var prompt = cases_el('p', 'schedule-nudge', 'Working on one subject? A case keeps these captures together, with your notes and one report. ');
+  var prompt = cases_el('p', 'schedule-nudge', 'Working on one subject? A case keeps these captures together, with your notes, one report and one link to share. ');
   prompt.setAttribute('role', 'status');
   prompt.appendChild(cases_link('#/cases/new', 'New case'));
   prompt.appendChild(document.createTextNode(' '));

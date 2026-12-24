@@ -181,7 +181,7 @@ describe('schedule nudge -- a link that opens the schedule form with the URL fil
   const URL_WITH_QUERY = 'https://example.com/a?b=1&c=2';
 
   it('links to the schedules view with the URL encoded', () => {
-    expect(scheduleNudgeHref(URL_WITH_QUERY)).toBe('#/schedules?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2');
+    expect(scheduleNudgeHref(URL_WITH_QUERY)).toBe('#/schedules?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&notify=daily');
   });
 
   it('gives no link for a URL that is not http or https', () => {
@@ -204,6 +204,27 @@ describe('schedule nudge -- a link that opens the schedule form with the URL fil
 
   it('fills in nothing for broken percent-encoding', () => {
     expect(schedulePrefillUrl('?url=%E0%A4%A')).toBe('');
+  });
+});
+
+describe('the link of the nudge turns on the daily email about changes (phase 0311)', () => {
+  const schedulePrefillEmail = evalFromSource(SCHEDULES_JS, 'schedulePrefillEmail');
+
+  it('selects Once a day', () => {
+    expect(schedulePrefillEmail('?url=https%3A%2F%2Fexample.com%2F&notify=daily')).toBe('daily');
+    expect(schedulePrefillEmail('?notify=immediate')).toBe('immediate');
+  });
+
+  it('leaves it off without a choice or with another one', () => {
+    expect(schedulePrefillEmail('')).toBe('off');
+    expect(schedulePrefillEmail('?url=https%3A%2F%2Fexample.com%2F%3Fnotify%3Ddaily')).toBe('off');
+    expect(schedulePrefillEmail('?notify=hourly')).toBe('off');
+  });
+
+  it('says what the link does, on the capture page and in the captures list', () => {
+    expect(DETAIL_VIEW_JS).toContain("'To hear about it when this page changes, '");
+    expect(SUBMIT_VIEW_JS).toContain("'To hear about it when ' + truncate(capture.url, 60) + ' changes, '");
+    for (const source of [DETAIL_VIEW_JS, SUBMIT_VIEW_JS]) expect(source).toContain("'watch this page'");
   });
 });
 

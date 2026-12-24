@@ -6,6 +6,7 @@ import { LOGIN_JS } from './ui-login.js';
 import { WELCOME_JS } from './ui-welcome.js';
 import { TOS_JS } from './ui-tos.js';
 import { QUALIFIED_JS } from './ui-qualified.js';
+import { CHANGES_JS } from './ui-changes.js';
 import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
@@ -59,6 +60,9 @@ ${TOS_JS}
 
 // === QUALIFIED TIMESTAMPS ===
 ${QUALIFIED_JS}
+
+// === CHANGE NOTIFICATIONS ===
+${CHANGES_JS}
 
 // === SETTINGS ===
 ${SETTINGS_JS}
@@ -170,7 +174,8 @@ function route() {
     return;
   }
 
-  // /schedules, optionally ?url=... to fill in the create form (schedule nudge)
+  // /schedules, optionally ?url=... to fill in the create form (schedule nudge) or
+  // ?edit=sch_... to open the form of a schedule
   if (path === '/schedules' || path.indexOf('/schedules?') === 0) {
     if (_authMethod === 'session') {
       updateNavCurrent('/schedules');
@@ -233,7 +238,8 @@ function route() {
       return;
     }
   }
-  var siteSettingsMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/settings$/);
+  // ?section=changes goes to the change notifications (phase 0311)
+  var siteSettingsMatch = path.match(/^\\/sites\\/([^/?#]{1,260})\\/settings(?:\\?section=changes)?$/);
   if (siteSettingsMatch) {
     var settingsHost = '';
     try { settingsHost = decodeURIComponent(siteSettingsMatch[1]); } catch (e) { settingsHost = ''; }

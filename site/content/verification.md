@@ -58,6 +58,18 @@ For machine-readable output, add `--json`. For a legal report, add `--legal` (se
 
 The CLI also checks file records: ZIPs with files of your own, such as a chat export, whose hashes WRL signed and timestamped. See [Record a Chat Export](/chat-exports/#check-a-record).
 
+### Case reports
+
+A [case](/cases/) is a named group of captures. Its report is a ZIP with a PDF, a list of the captures, and WRL's signature and timestamp over both. The CLI checks it like a capture:
+
+```bash
+npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceledger.com
+```
+
+The bundles of the captures are separate files. Add `--captures` and a folder that has them, and the CLI finds each bundle by the hash in the report and checks it too. The exit code is `1` when a bundle fails or is missing.
+
+[Check a report](/cases/#check-a-report) shows the output, and [What a report shows](/cases/#what-a-report-shows) says what a report does not prove. This needs `@w-r-l/verify` 0.8.0 or later.
+
 ### Legal report
 
 Add `--legal` to produce a structured plain-text report formatted for use in legal proceedings or formal documentation:
@@ -117,7 +129,7 @@ Pasted into Slack, Teams, LinkedIn, X, WhatsApp, Discord, Telegram, Mastodon or 
 
 | Check | What it confirms |
 |-------|-----------------|
-| **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. |
+| **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. From version 0.8.0 on, the CLI also fails when the archive has a file that WRL did not sign, and names it. |
 | **Bundle integrity** (`bundleHash`) | The archive manifest (`datapackage.json`) has not been altered. The hash covers the canonical form of the manifest. |
 | **Digital signature** (`signature`) | The bundle was signed by the operator's Ed25519 private key. The signature is over the bundle hash. |
 | **Time verification** (`timeVerification`) | An independent timestamp authority recorded the time of capture. Shows the strongest available tier: qualified electronic timestamp (eIDAS Art. 41) when present, otherwise standard RFC 3161 timestamp. |
@@ -157,7 +169,9 @@ A page that hit the request cap records `"subresourceLimitReached": true`; when 
 
 `requestsHeldBack` counts the requests the page started while WRL took its screenshots, which WRL held back so the screenshot doesn't wait for them; they are mostly ads, and an ad slot that would only have filled then is empty in the screenshot. It doesn't make a capture partial. When it is above 0, the verification page says so under the screenshot, MCP `get_capture` mentions it, and `@w-r-l/verify` 0.6.0 and later show a note. Captures made before 25 November 2026 don't have it.
 
-`overlayCoverage` is the share of the browser window that elements fixed to it covered when the screenshot was taken: a newsletter popup and its backdrop, a fixed header, a banner. WRL reads the topmost element at 100 points spread over the window and counts the points that fall in a fixed element; a fixed element that holds the page's main content is the page itself and doesn't count. WRL closes nothing except the cookie banner, so a popup over the page is in the screenshot, and from 0.3 (30%) the verification page and MCP `get_capture` say so. `paywallSignals` lists what on the page says it is behind a paywall: `isAccessibleForFree` when its schema.org data marks the content as not free (paywalled news sites do this for search engines), `piano` for a visible Piano paywall, `paywall-element` for a visible element with "paywall" in its id or class. The capture shows what a visitor without a subscription saw, and the verification page lists the signals under the checks. Both fields are signed into the bundle with the rest of `captureQuality`. Captures made before 26 November 2026 don't have them.
+`overlayCoverage` is the share of the browser window that elements fixed to it covered when the screenshot was taken: a newsletter popup and its backdrop, an open dialog, a fixed header, a banner. WRL reads the topmost element at 100 points spread over the window and counts the points that fall in a fixed element; a fixed element that holds the page's main content is the page itself and doesn't count. WRL closes nothing except the cookie banner, so a popup over the page is in the screenshot, and from 0.3 (30%) the verification page and MCP `get_capture` say so. `paywallSignals` lists what on the page says it is behind a paywall: `isAccessibleForFree` when its schema.org data marks the content as not free (paywalled news sites do this for search engines), `piano` for a visible Piano paywall, `paywall-element` for a visible element with "paywall" in its id or class. The capture shows what a visitor without a subscription saw, and the verification page lists the signals under the checks. Both fields are signed into the bundle with the rest of `captureQuality`. Captures made before 26 November 2026 don't have them.
+
+`loginWall` says whether the page asked the visitor to log in. It is `dialog` when an open dialog offered to log in and covered at least a tenth of the window, `form` when the page is a login form with little else on it, and `none` otherwise. WRL doesn't sign in and doesn't close the dialog, so the capture shows what a visitor without an account sees first. For `dialog` and `form` the verification page has a "Login" row under the checks, and the dashboard and MCP `get_capture` say the same. The field is signed into the bundle with the rest of `captureQuality`. WRL stays silent when it isn't sure: a login page that asks for the email address first and shows no password field is `none`, and so is a page with content that has a login field in its header. Captures made before 25 December 2026 don't have the field.
 
 A full capture records `"renderQuality": "full"`, `"waitUntilReached": "load"` and `"timedOut": false`. Captures made since November 2026 also record `pageHeight`, `screenshotHeight` and `screenshotClipped`, which say whether the screenshot shows the whole page or only its top 8,000 pixels (see [Screenshot Size](/limits/#screenshot-size)). `GET /v1/verify/{id}` returns `capture.renderQuality`, and the verification page shows a partial capture with a "Page load" row under the checks.
 
@@ -173,6 +187,7 @@ After the page has loaded and been scrolled, WRL takes a screenshot. Then it run
 | `success` | A banner was found and declined; `cmpDetected` names the rule that matched, for example `Onetrust` or `cookiehub`. | Two: `artifacts.screenshot` is the page without the banner, `artifacts.screenshotBefore` is the page with it. |
 | `failed` | A banner was found but could not be declined. `failureReason` says why: `timeout` when declining took longer than 10 seconds, `optOutFailed` when the banner or wall stayed after WRL declined, `error` when the consent step failed in the browser, for example because WRL could not start looking for a banner within 15 seconds, which can happen on a page with hundreds of ad frames. Captures made before 26 November 2026 have no `failureReason`. | One. A banner that was showing is in it. |
 | `accepted` | A wall offered no way to decline, only "Accept" or "Reject and subscribe", so WRL accepted it. The page shows what a visitor who accepts cookies sees. The verification page says so under the checks. | Two, as for `success`. |
+| `paywall` | The banner was declined, and the site then covered half of the window or more with an offer to subscribe. `render.paywallSignals` says how WRL recognized it. Captures made before 25 December 2026 say `success` there. | Two: `artifacts.screenshot` shows the offer, `artifacts.screenshotBefore` the page with the banner. |
 
 Some sites build their own wall, which autoconsent has no rule for (lemonde.fr, corriere.it, nu.nl and kleinanzeigen.de do). When a wall is still on screen after autoconsent, WRL reads its buttons itself. It counts only buttons inside an overlay (a fixed or sticky element, or a dialog) whose text is about cookies, consent, privacy or partners, so a "Subscribe" link in the page is never read. Then it tries, in this order: a decline button ("Reject all", "Tout refuser", "Rifiuta"); the banner's settings, where it unticks every choice and saves; and only when the wall has neither, its accept button. It never clicks a button that declines by taking out a subscription or costs money, such as "Rifiuta e abbonati", "S'abonner" or "Acquista". Some sites answer a refusal with a pay wall ("read with a subscription, or accept"); WRL then accepts, and the capture says so. When a banner's settings are a page of their own (kleinanzeigen.de/gdpr), WRL declines there and, if that page doesn't send it back, opens the captured URL again, so the capture is of the page that was asked for. WRL clicks for up to 15 seconds. `captureSettings.consent` then has `"library": "wrl-consent-wall"`, a `route` (`decline`, `settings` or `accept`) and the `button` WRL clicked last:
 
@@ -194,7 +209,9 @@ WRL captures what the site answers, also when that is an error. A page that answ
 
 The headers artifact can show a different status. WRL fetches the headers in a request of its own, without a browser and without following redirects, so a site may answer that request with a redirect and the browser with a block page.
 
-An error answer with an empty page fails instead, with a reason such as "The site answered HTTP 403 and the page showed nothing (blank page)".
+The captures list of the dashboard shows an error status as a badge. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
+
+An error answer with an empty page fails instead, with a reason such as "The site refused WRL's browser (HTTP 403)". So does Cloudflare's block page ("Sorry, you have been blocked"), like its bot check. [Why captures fail](/limits/#why-captures-fail) lists the reasons.
 
 Partial captures made before November 2026 have no WACZ bundle, because partial captures were not signed then. They cannot be verified, and `GET /v1/verify/{id}` returns `404` for them.
 

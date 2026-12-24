@@ -569,3 +569,42 @@ export async function enqueueWebhooks(env, tenantId, webhooks, eventType, payloa
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Page changes (phase 0310)
+// ---------------------------------------------------------------------------
+
+/**
+ * The capture.changed payload.
+ *
+ * @param {object} capture  Row of the capture that shows the change
+ * @param {object} change   From reportChange (src/change-notifications.js)
+ * @param {object} env
+ * @returns {string}
+ */
+export function buildChangePayload(capture, { kind, previousCaptureId, previousHttpStatus, addedWords, removedWords, before, after }, env) {
+  const base = env?.VERIFICATION_BASE_URL
+    ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
+    : 'https://api.webresourceledger.com';
+  return JSON.stringify({
+    id: 'evt_' + crypto.randomUUID().replace(/-/g, ''),
+    type: 'capture.changed',
+    createdAt: new Date().toISOString(),
+    data: {
+      url: capture.url,
+      kind,
+      captureId: capture.id,
+      previousCaptureId,
+      httpStatus: capture.http_status,
+      previousHttpStatus,
+      addedWords,
+      removedWords,
+      before,
+      after,
+      diffUrl: `${base}/v1/captures/${previousCaptureId}/diff/${capture.id}`,
+      verificationUrl: `${base}/v1/verify/${capture.id}`,
+      scheduleId: capture.schedule_id,
+      crawlId: capture.crawl_id,
+    },
+  });
+}

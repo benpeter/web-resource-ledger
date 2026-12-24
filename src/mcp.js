@@ -2,11 +2,14 @@
 /*
  * mcp.js -- MCP server adapter for the Web Resource Ledger Worker
  *
- * Exposes sixteen tools via the MCP Streamable HTTP transport, stateless mode:
+ * Exposes these tools via the MCP Streamable HTTP transport, stateless mode:
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
- *   list_schedules, create_schedule, delete_schedule, get_certificate,
- *   list_sites, list_site_pages, check_site, get_page_history, list_site_changes
+ *   list_schedules, create_schedule, update_schedule, delete_schedule,
+ *   set_change_notifications, get_certificate,
+ *   list_sites, list_site_pages, check_site, get_page_history, list_site_changes,
+ *   create_file_record, get_file_record,
+ *   create_case, list_cases, get_case, add_to_case
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
  * All tool handlers call existing business logic directly -- no HTTP self-calls.
@@ -25,6 +28,7 @@ import { readRequestBody } from '@modelcontextprotocol/sdk/server/requestBody.js
 import { z } from 'zod';
 import { verifyApiKey, hasScope } from './auth.js';
 import { validateUrl } from './url-validation.js';
+import { siteNote } from './site-note.js';
 import { parseHost, parsePagesQuery, publicPage, siteRequest, pageHistory, siteChanges } from './sites.js';
 import { hostOf } from './host.js';
 import {
@@ -32,10 +36,11 @@ import {
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
-  getFileRecord,
+  getFileRecord, getCase, listCases, listCaseItems,
 } from './db.js';
 import { createFileRecord, publicRecord, MAX_NOTE_LENGTH, MAX_RECORD_FILES, RECORD_NOT_FOUND, RECORD_TOOLS } from './records.js';
-import { estimateUpdate, validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { estimateUpdate, updateChangeNotifications, validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
 import { estimateSchedule } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
@@ -55,7 +60,10 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { viewportText } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
-import { checkCaptureCase } from './cases.js';
+import {
+  checkCaptureCase, parseCaseFields, parseCaseCaptures, makeCase, addCaptures, publicCaseItem, logCase,
+  MAX_CASE_CAPTURES, MAX_CASE_NAME_LENGTH, MAX_CASE_TEXT_LENGTH,
+} from './cases.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
 // The largest real input is the URL list of a schedule: 256 KB hold about 2,500 URLs
@@ -268,6 +276,23 @@ function scheduleCostText({ cost, captures, hasPaymentMethod, allSchedules, free
   return `free, but ${needs} about ${count(allSchedules.captures)} captures a month and only ${count(free.perMonth)} are free. Without a payment method it captures nothing more once they are used.`;
 }
 
+const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
+const EMAIL_TEXTS = { off: 'off', daily: 'once a day', immediate: 'as it happens, at most one email an hour' };
+const changeEmailsParam = z.enum(EMAIL_CHOICES).optional().describe('Emails when a page of the schedule changed: "daily" is one email a day with all changes, "immediate" one email per run and at most one an hour, "off" none. Off by default. They go to the verified address of the account only. For a smallest change or parts to ignore use set_change_notifications.');
+
+const changeEmailsText = (watch) => EMAIL_TEXTS[watch?.email ?? 'off'];
+
+/** Why no email comes although a setting asks for one, as lines for the answer of a tool. */
+function noEmailLines(watch, blocked, origin) {
+  if (!watch || watch.email === 'off' || !blocked) return [];
+  const page = `${origin}/ui#/notifications`;
+  return ['', {
+    no_address: `No emails are sent yet: the account has no email address. The user can add one at ${page}`,
+    not_verified: `No emails are sent yet: the email address of the account is not verified. The user can verify it at ${page}`,
+    unsubscribed: `No emails are sent: emails about page changes are turned off for this account. The user can turn them on at ${page}`,
+  }[blocked]];
+}
+
 function lastRunText({ startedAt, status, endReason, counts }) {
   const parts = [`${count(counts.captured)} captured`, `${count(counts.failed)} failed`];
   const waiting = counts.queued + counts.capturing;
@@ -437,6 +462,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
       // URL sanitization: strip fragment, truncate to 200 chars
       const displayUrl = result.url.replace(/#.*$/, '').slice(0, 200);
+      const knownOutcome = siteNote(result.url);
 
       return {
         content: [{
@@ -444,6 +470,7 @@ function createMcpServer(env, ctx, auth, origin) {
           text: [
             `Capture submitted for: ${displayUrl}`,
             `Capture ID: ${captureId}`,
+            ...(knownOutcome ? [`Note: ${knownOutcome}`] : []),
             ...(caseId ? [`Case: ${caseId}`] : []),
             '',
             'Use get_capture to check status. Captures typically complete in 20-60 seconds.',
@@ -536,6 +563,15 @@ function createMcpServer(env, ctx, auth, origin) {
           : []),
         ...(record.render?.paywallSignals?.length > 0
           ? [`Paywall signs: ${record.render.paywallSignals.map(paywallSignalText).join(', ')}.`]
+          : []),
+        ...(record.render?.loginWall === 'dialog'
+          ? ['A login dialog was open over the page; WRL does not sign in and did not close it.']
+          : []),
+        ...(record.render?.loginWall === 'form'
+          ? ['The page is a login form; WRL does not sign in.']
+          : []),
+        ...(record.captureSettings?.consent?.result === 'paywall'
+          ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
           : []),
         ...(record.render?.screenshotClipped
           ? [`Screenshot covers the top ${record.render.screenshotHeight} px of a ${record.render.pageHeight} px page; the HTML has the whole page.`]
@@ -647,6 +683,7 @@ function createMcpServer(env, ctx, auth, origin) {
         if (r.status === 'complete') {
           lines.push(`  Completed: ${r.completedAt}`);
           lines.push(`  Render quality: ${r.renderQuality ?? 'full'}`);
+          if (r.render?.httpStatus) lines.push(`  HTTP status: ${r.render.httpStatus}`);
         } else if (r.status === 'failed') {
           lines.push(`  Failed: ${r.failedAt}`);
           lines.push(`  Error: ${r.error}`);
@@ -1492,7 +1529,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_schedules',
-    'List all scheduled captures registered for this account, including their URL, cron expression, next scheduled run time and how the last run went. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
+    'List all scheduled captures registered for this account, including their URL, cron expression, next scheduled run time, how the last run went and whether change emails are on. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
     {},
     async () => {
       if (!hasScope(auth.scopes, 'capture')) {
@@ -1522,6 +1559,7 @@ function createMcpServer(env, ctx, auth, origin) {
         };
       }
 
+      const watches = new Map((await listWatches(env.DB, auth.tenantId, 'schedule')).map((watch) => [watch.target, watch]));
       const limit = getEffectiveScheduleLimit(await getTenantConfig(env.DB, auth.tenantId));
       if (records.length === 0) {
         return {
@@ -1546,6 +1584,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  Status:   ${r.paused ? 'paused' : 'active'}`);
         lines.push(`  Next run: ${r.paused ? '(paused)' : (r.nextRunAt ?? 'unknown')}`);
         if (r.lastRun) lines.push(`  Last run: ${lastRunText(r.lastRun)}`);
+        lines.push(`  Change emails: ${changeEmailsText(watches.get(r.id))}`);
         lines.push(`  Created:  ${r.createdAt}`);
         lines.push(`  eIDAS qualified ts: ${qualifiedChoiceText(r.qualifiedTimestamp)}`);
       }
@@ -1569,9 +1608,10 @@ function createMcpServer(env, ctx, auth, origin) {
       name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
       cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      change_emails: changeEmailsParam,
       max_cost_eur: maxCostParam,
     },
-    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur }) => {
+    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
       // Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -1644,7 +1684,13 @@ function createMcpServer(env, ctx, auth, origin) {
       const nextRunAt = nextRun(cronCheck.cron);
 
       let record;
+      let watch = null;
       try {
+        // Before the insert, as in the REST API: an account with too many settings gets no schedule
+        if (changeEmails && changeEmails !== 'off') {
+          watch = await saveWatch(env.DB, auth.tenantId, 'schedule', id, { email: changeEmails });
+          if (!watch) return { isError: true, content: [{ type: 'text', text: WATCHES_FULL }] };
+        }
         record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'schedule', {
@@ -1694,6 +1740,8 @@ function createMcpServer(env, ctx, auth, origin) {
             `Cost:     ${scheduleCostText(estimate)}`,
             ...estimate.notes,
             `eIDAS qualified ts: ${qualifiedChoiceText(record.qualifiedTimestamp)}`,
+            `Change emails: ${changeEmailsText(watch)}`,
+            ...noEmailLines(watch, watch && await emailBlocked(env.DB, auth.tenantId), origin),
             '',
             'Use list_schedules to view all schedules or delete_schedule to remove this one.',
           ].join('\n'),
@@ -1787,7 +1835,7 @@ function createMcpServer(env, ctx, auth, origin) {
   // -------------------------------------------------------------------------
   server.tool(
     'update_schedule',
-    'Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
+    'Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, turn emails about page changes on or off, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
     {
       schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
       name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
@@ -1796,9 +1844,10 @@ function createMcpServer(env, ctx, auth, origin) {
       cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
       paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
       qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
+      change_emails: changeEmailsParam,
       max_cost_eur: maxCostParam,
     },
-    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur, ...rest }) => {
+    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: 'Your API key does not have the capture scope required to change schedules.' }] };
       }
@@ -1811,7 +1860,8 @@ function createMcpServer(env, ctx, auth, origin) {
         return { isError: true, content: [{ type: 'text', text: `Schedule not found: ${scheduleId}` }] };
       }
 
-      const body = Object.fromEntries(Object.entries({ ...rest, qualifiedTimestamp }).filter(([, v]) => v !== undefined));
+      const changeNotifications = changeEmails && { email: changeEmails };
+      const body = Object.fromEntries(Object.entries({ ...rest, qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
       const checked = await validateScheduleUpdate(body, env);
       if (!checked.ok) {
         return { isError: true, content: [{ type: 'text', text: checked.detail }] };
@@ -1826,6 +1876,8 @@ function createMcpServer(env, ctx, auth, origin) {
         if (costRefusal) return costRefusal;
       }
 
+      const change = await updateChangeNotifications(env.DB, auth.tenantId, scheduleId, checked.fields.changeNotifications);
+      if (!change.ok) return { isError: true, content: [{ type: 'text', text: change.detail }] };
       const fields = withNextRun(checked.fields, existing);
       const updated = await updateSchedule(env.DB, scheduleId, auth.tenantId, fields);
       ctx.waitUntil(log(env, 3, 'schedule', {
@@ -1846,8 +1898,55 @@ function createMcpServer(env, ctx, auth, origin) {
         `Next run: ${updated.paused ? '(paused)' : updated.nextRunAt}`,
         ...(updated.paused ? [] : [`Cost: ${scheduleCostText(estimate)}`, ...estimate.notes]),
         `eIDAS qualified ts: ${qualifiedChoiceText(updated.qualifiedTimestamp)}`,
+        `Change emails: ${changeEmailsText(change.watch)}`,
+        ...noEmailLines(change.watch, change.watch && await emailBlocked(env.DB, auth.tenantId), origin),
       ];
       return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Tool: set_change_notifications (phase 0311)
+  // -------------------------------------------------------------------------
+  server.tool(
+    'set_change_notifications',
+    "Turn emails about page changes on or off for a schedule, a site or one page. Emails go to the account's verified address only. Pass only the fields to change. For one capture the most specific setting applies: page, then schedule, then site. A page is compared when it is captured again, so it needs a schedule or a site check. The same rules apply to the webhook event capture.changed. Requires capture scope.",
+    {
+      scope: z.enum(['schedule', 'site', 'page']).describe('What the setting is for: the captures of a schedule, all pages of a site, or one page.'),
+      target: z.string().describe('The schedule ID (sch_ followed by 32 hex characters), the host (example.com), or the address of the page exactly as it is captured.'),
+      email: z.enum(EMAIL_CHOICES).optional().describe('"daily": one email a day at 07:00 UTC with all changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
+      min_words: z.number().int().optional().describe('Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1.'),
+      ignore_numbers: z.boolean().optional().describe('true: numbers do not count, for counters, clocks and dates. Price changes are then ignored too.'),
+      ignore_selectors: z.array(z.string()).optional().describe('Up to 10 CSS selectors of parts of the page to leave out, such as ".cookie-banner". Replaces the list there is.'),
+      muted: z.boolean().optional().describe('For a page only. true: no emails and no webhook events about this page, whatever its schedule or site says.'),
+    },
+    async ({ scope, target: rawTarget, email, min_words: minWords, ignore_numbers: ignoreNumbers, ignore_selectors: ignoreSelectors, muted }) => {
+      const fail = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+      if (!hasScope(auth.scopes, 'capture')) return fail("Insufficient scope: API key does not grant 'capture' scope.");
+      const { target, detail } = normalizeTarget(scope, rawTarget);
+      if (detail) return fail(detail);
+      const body = Object.fromEntries(Object.entries({ email, minWords, ignoreNumbers, ignoreSelectors, muted }).filter(([, v]) => v !== undefined));
+      const saved = await putWatch(env.DB, auth.tenantId, scope, target, body);
+      if (!saved.ok) return fail(saved.detail);
+      const { watch, blocked } = saved;
+      ctx.waitUntil(log(env, 3, 'change', {
+        event: 'change.settings_saved', tenantId: auth.tenantId, keyName: auth.keyName, authMethod: auth.authMethod, scope, fields: saved.fields, via: 'mcp',
+      }) ?? Promise.resolve());
+
+      const rows = [
+        [{ schedule: 'Schedule', site: 'Site', page: 'Page' }[scope], watch.scheduleName ? `${watch.scheduleName} (${target})` : target],
+        ['Emails', changeEmailsText(watch)],
+        ['Smallest change', `${count(watch.minWords)} word${watch.minWords === 1 ? '' : 's'}`],
+        ['Ignore numbers', watch.ignoreNumbers ? 'yes' : 'no'],
+        ['Ignored parts', watch.ignoreSelectors.join(', ') || 'none'],
+        ...(watch.muted ? [['Muted', 'yes, no emails and no webhook events about this page']] : []),
+      ];
+      return {
+        content: [{
+          type: 'text',
+          text: ['Change notifications saved.', '', ...rows.map(([label, value]) => `${`${label}:`.padEnd(17)}${value}`), ...noEmailLines(watch, blocked, origin)].join('\n'),
+        }],
+      };
     },
   );
 
@@ -1990,7 +2089,147 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
+  // -------------------------------------------------------------------------
+  // Tools: create_case, list_cases, get_case, add_to_case (phase 0303)
+  // Sharing and deleting are for a person; the report and the download are files.
+  // -------------------------------------------------------------------------
+
+  const caseIdInput = z.string().describe('The case ID (case_ and 32 hex characters).');
+  const caseCaptureIds = z.array(z.string().regex(/^cap_[a-f0-9]{32}$/, 'must be a capture ID (cap_ and 32 hex characters)')).min(1).max(MAX_CASE_CAPTURES);
+
+  server.registerTool(
+    'create_case',
+    {
+      description: 'Make a case: a named group of captures about one subject. Returns the case ID. Use it before capturing several pages for one task.',
+      inputSchema: {
+        name: z.string().describe(`The subject in one line, up to ${MAX_CASE_NAME_LENGTH} characters.`),
+        description: z.string().optional().describe(`What the case is about, up to ${MAX_CASE_TEXT_LENGTH} characters.`),
+        capture_ids: caseCaptureIds.optional().describe(`Captures you already made, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order.`),
+      },
+    },
+    async ({ name, description, capture_ids: captureIds }) => {
+      if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
+      const { fields, error } = parseCaseFields({ name, description });
+      if (error) return toolError(error);
+      const made = await makeCase(env, auth.tenantId, fields);
+      if (!made.record) return toolError(made.detail);
+      const { id } = made.record;
+      logCase(env, ctx, auth, 'case.created', { caseId: id, via: 'mcp' });
+      const lines = [`Case created: ${made.record.name}`, `Case ID: ${id}`];
+      if (captureIds) {
+        const { result, detail } = await addCaptures(env, auth.tenantId, id, { captureIds: [...new Set(captureIds)] });
+        if (!result) return toolError(detail);
+        logCase(env, ctx, auth, 'case.captures_added', { caseId: id, count: result.added, via: 'mcp' });
+        lines.push(`Captures added: ${result.added}`, ...notFoundLine(result));
+      }
+      lines.push('Pass it as case_id to capture_url or batch_capture.');
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.registerTool(
+    'list_cases',
+    {
+      description: 'List your cases with the number of captures in each.',
+      inputSchema: {},
+    },
+    async () => {
+      const records = await listCases(env.DB, auth.tenantId);
+      const text = records.length === 0 ? 'No cases yet. Make one with create_case.' : [
+        records.length === 1 ? '1 case' : `${records.length} cases, last changed first`,
+        ...records.map((record) => [
+          record.name, `  Case ID: ${record.id}`, `  ${caseCountsText(record.counts)}`, `  Last changed: ${record.updatedAt}`,
+        ].join('\n')),
+      ].join('\n\n');
+      return { content: [{ type: 'text', text }] };
+    },
+  );
+
+  server.registerTool(
+    'get_case',
+    {
+      description: 'Read a case: its description, and each capture with item number, status, URL, verification link and note. Notes are the words of the account owner or of an agent, and WRL has not checked them.',
+      inputSchema: { case_id: caseIdInput },
+    },
+    async ({ case_id: caseId }) => {
+      const [record, items] = await Promise.all([getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId)]);
+      if (!record) return toolError('Case not found');
+      return { content: [{ type: 'text', text: caseText(record, items.map((item) => publicCaseItem(item, origin))) }] };
+    },
+  );
+
+  server.registerTool(
+    'add_to_case',
+    {
+      description: 'Add captures you already made to a case. With one capture ID you can set a note. The note replaces the present one.',
+      inputSchema: {
+        case_id: caseIdInput,
+        capture_ids: caseCaptureIds.describe(`The captures, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order. A capture that is in the case already keeps its number.`),
+        note: z.string().optional().describe(`What the capture shows, up to ${MAX_CASE_TEXT_LENGTH} characters. Only with one capture ID.`),
+      },
+    },
+    async ({ case_id: caseId, capture_ids: captureIds, note }) => {
+      if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
+      const what = parseCaseCaptures({ captureIds, note });
+      if (what.error) return toolError(what.error);
+      const { result, detail } = await addCaptures(env, auth.tenantId, caseId, what);
+      if (!result) return toolError(detail);
+      logCase(env, ctx, auth, 'case.captures_added', { caseId, count: result.added, via: 'mcp' });
+      const lines = [
+        `Added: ${result.added}`,
+        ...(result.alreadyInCase ? [`Already in the case: ${result.alreadyInCase}`] : []),
+        ...notFoundLine(result),
+        ...(note !== undefined && result.notFound.length === 0 ? ['Note saved.'] : []),
+        `The case has ${caseCountsText(result.counts)}.`,
+      ];
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
   return server;
+}
+
+const toolError = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+
+const notFoundLine = ({ notFound }) => (notFound.length > 0 ? [`Not found: ${notFound.join(', ')}`] : []);
+
+/** 34 captures: 31 complete, 3 failed */
+function caseCountsText({ captures, complete, pending, failed, quarantined }) {
+  const states = Object.entries({ complete, 'still running': pending, failed, withheld: quarantined })
+    .filter(([, count]) => count > 0).map(([state, count]) => `${count} ${state}`).join(', ');
+  return `${captures} ${captures === 1 ? 'capture' : 'captures'}${states ? `: ${states}` : ''}`;
+}
+
+const MAX_CASE_TEXT_ITEMS = 100;
+
+/** Somebody's words, with every line indented so that none passes for the text around it. */
+const quoted = (words) => words.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `    ${line}`);
+
+// A case as text. The items are as the API shows them (publicCaseItem).
+function caseText(record, items) {
+  const state = (item) => ({
+    complete: `complete, ${item.completedAt}`,
+    pending: 'still running',
+    failed: `failed (${item.error})`,
+    quarantined: 'withheld (a security check flagged this page, so its files are closed)',
+  })[item.status];
+  return [
+    `Case: ${record.name}`,
+    `Case ID: ${record.id}`,
+    caseCountsText(record.counts),
+    ...(record.description ? ['Description:', ...quoted(record.description)] : []),
+    ...items.slice(0, MAX_CASE_TEXT_ITEMS).flatMap((item) => [
+      '',
+      `${item.itemNo}. ${item.url}`,
+      `  Capture ID: ${item.id}`,
+      `  Status: ${state(item)}`,
+      ...(item.verifyUrl ? [`  Verification: ${item.verifyUrl}`] : []),
+      ...(item.note ? ['  Note:', ...quoted(item.note)] : []),
+    ]),
+    ...(items.length > MAX_CASE_TEXT_ITEMS ? ['', `… and ${items.length - MAX_CASE_TEXT_ITEMS} more. Use GET /v1/cases/${record.id} for all of them.`] : []),
+    '',
+    `Report: POST /v1/cases/${record.id}/report. Share link: in the dashboard.`,
+  ].join('\n');
 }
 
 // A file record as text, with the way to the ZIP that @w-r-l/verify checks. The

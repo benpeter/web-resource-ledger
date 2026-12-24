@@ -82,7 +82,7 @@
           <li><strong>From GitHub OAuth</strong> &mdash; when you sign in, we receive your primary verified email address from GitHub (via the <code>user:email</code> scope) and store it in your notification preferences as the default delivery address for transactional notifications.</li>
           <li><strong>Manual entry</strong> &mdash; you may update your notification email address directly in the web interface. Only the verified address is stored; any pending (unverified) address is held temporarily until the verification link is clicked.</li>
         </ul>
-        <p>Email addresses are used solely to deliver transactional notifications: capture failures, quota alerts, invoices, the result of a crawl you started, summaries of your captures and sites, and email verification messages. They are not used for marketing. You can turn each kind off, except sign-in links and verification messages.</p>
+        <p>Email addresses are used solely to deliver transactional messages: capture failures, quota alerts, invoices and payment problems, results of site checks, the result of a crawl you started, changes on pages you asked WRL to watch, summaries of your captures, sign-in links, and address verification. They are not used for marketing. You can turn off each kind except sign-in links and address verification.</p>
 
         <h3>Session Data</h3>
         <p>When you log in, we create a server-side session:</p>
@@ -115,7 +115,7 @@
         <p>Capture data is attributed to your tenant ID, not to your personal identity directly.</p>
 
         <h3>Cases</h3>
-        <p>You can group captures in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures are in it, and when it was changed. Only your account can read them. You can delete a case at any time; its captures stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
+        <p>You can group captures in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures are in it, and when it was changed. Only your account can read them, unless you turn on a link to share the case. Whoever has that link can then see the name of the case and its captures, and your description and notes if you choose to show them, until you turn the link off. We don't show who you are on that page. You can delete a case at any time; its captures stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
 
         <h3>File Records</h3>
         <p>You can have WRL sign and timestamp the SHA-256 hashes of files you have, such as a chat export. The files and their names stay on your device. For each file record we store:</p>

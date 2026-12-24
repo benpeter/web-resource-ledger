@@ -65,7 +65,7 @@ curl -X POST https://api.webresourceledger.com/v1/schedules \
   }'
 ```
 
-Three pages a day are about 90 captures a month, and 200 a month are free. The daily capture also catches a change that nobody published on purpose, such as a plugin update or a colleague's fix in the database. The [weekly digest](/notifications/) email says on how many pages of the site the text changed in the past week and names the five most recent, so you hear about such a change.
+Three pages a day are about 90 captures a month, and 200 a month are free. The daily capture also catches a change that nobody published on purpose, such as a plugin update or a colleague's fix in the database. The [weekly digest](/notifications/) email says on how many pages of the site the text changed in the past week and names the five most recent, so you hear about such a change. To get an email on the same day, with the words before and after, turn on [change notifications](/change-notifications/) for the schedule.
 
 WRL compares the text of each capture with the one before it. A day without a change adds a capture to the current version. A new wording starts the next version. After a year with two changes, the refund policy has about 365 captures in three versions.
 

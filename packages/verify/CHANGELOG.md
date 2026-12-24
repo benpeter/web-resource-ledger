@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.0 (2026-12-24)
+
+- Check case reports: the ZIP that WRL makes for a case, a named group of captures. The output names the case and says how many captures it lists. `--legal` has its own text for a case report. `--json` and `--legal --json` have `report` in place of `capture`
+- `--captures <folder>` also checks the bundles a case report lists. The tool looks for them among the `.wacz` files in the folder and its subfolders, by their hash and not by their name, and prints one line for each capture: `pass`, `FAIL`, `missing`, or `skip` when WRL has no bundle of it. A failed or missing bundle makes the exit code 1
+- A file that WRL did not sign now fails the check in a capture and in a case report, and the output names it. 0.7.0 only counted such files. WRL has never written a bundle with one. In a file record they are still only counted, because people add files to a record
+- With `--origin`, the tool finds a key that is in use but not in the operator's list of keys yet. It compared the wrong ID before, so it stopped with "Key not found"
+- The key ID shown with `--key`, `--key-file` and `--trust-embedded` is now the ID WRL uses for the key
+
 ## v0.7.0 (2026-12-24)
 
 - Check file records: ZIPs with WRL's signature and timestamp over the SHA-256 hashes of files that stayed with the user, such as a chat export. The output names the app the account holder selected, lists the files, and says what a record shows and what it does not. `--legal` has its own text for file records. `--json` and `--legal --json` have `record` in place of `capture`

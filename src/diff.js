@@ -274,7 +274,7 @@ const countWords = (t) => (t.match(/\S+/g) || []).length;
  * so a changed number shows as the whole old and new word. Falls back to a
  * character diff when the texts have more distinct words than symbols allow.
  */
-function diffWords(a, b) {
+function diffWords(a, b, diffTimeout) {
   const tokens = new Map();
   const list = [];
   const encode = (text) => {
@@ -294,11 +294,11 @@ function diffWords(a, b) {
   const ea = encode(a);
   const eb = ea === null ? null : encode(b);
   if (ea === null || eb === null) {
-    const diffs = diffMain(a, b, { diffTimeout: 5 });
+    const diffs = diffMain(a, b, { diffTimeout });
     diffCleanupSemantic(diffs);
     return diffs;
   }
-  const diffs = diffMain(ea, eb, { diffTimeout: 5, checkLines: false });
+  const diffs = diffMain(ea, eb, { diffTimeout, checkLines: false });
   return diffs.map(([type, enc]) => [type, Array.from(enc, (ch) => list[ch.charCodeAt(0)]).join('')]);
 }
 
@@ -309,9 +309,10 @@ function diffWords(a, b) {
  *
  * @param {string} baseText
  * @param {string} targetText
+ * @param {{ seconds?: number }} [options]  After this time the rest counts as replaced
  * @returns {{ changed: boolean, stats: { addedWords: number, removedWords: number }, segments: Array, truncated: boolean }}
  */
-export function diffText(baseText, targetText) {
+export function diffText(baseText, targetText, { seconds = 5 } = {}) {
   if (baseText === targetText) {
     const segments = baseText.length > 2 * TEXT_CONTEXT
       ? [{ op: 'equal', text: baseText.slice(0, TEXT_CONTEXT) }, { op: 'skip', chars: baseText.length - TEXT_CONTEXT }]
@@ -321,7 +322,7 @@ export function diffText(baseText, targetText) {
   if (baseText.length > TEXT_SIZE_LIMIT || targetText.length > TEXT_SIZE_LIMIT) {
     return { changed: true, stats: { addedWords: 0, removedWords: 0 }, segments: [], truncated: true };
   }
-  const diffs = diffWords(baseText, targetText);
+  const diffs = diffWords(baseText, targetText, seconds);
 
   const segments = [];
   const stats = { addedWords: 0, removedWords: 0 };

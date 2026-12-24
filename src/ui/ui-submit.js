@@ -1,6 +1,7 @@
 // tva
 // Combined capture submission form + capture list view.
 // Exports a JS string constant for inline use in the HTML shell.
+import { siteNote } from '../site-note.js';
 
 export const SUBMIT_VIEW_JS = `
 // ---------------------------------------------------------------------------
@@ -20,6 +21,14 @@ function safeUrl(urlStr) {
     }
   }
   return null;
+}
+
+// The rule the API uses too, from src/site-note.js
+var submit_siteNote = ${siteNote.toString()};
+
+// What to know about the address in the URL field. '' when there is nothing.
+function submit_siteNoteFor(raw) {
+  return submit_siteNote(safeUrl(raw.trim()) || '') || '';
 }
 
 function submit_formatDate(isoStr) {
@@ -181,6 +190,8 @@ function buildCaptureItem(capture) {
 
   item.appendChild(badgeCell);
 
+  submit_showErrorAnswer(badgeCell, capture);
+
   var failReason = submit_failReason(capture);
   if (failReason) item.appendChild(submit_failReasonEl(failReason));
 
@@ -193,6 +204,24 @@ function buildCaptureItem(capture) {
 function pageChanged(cs) {
   if (!cs) return null;
   return cs.text ? cs.text.changed : cs.changed;
+}
+
+// The status of an error answer the site gave, for the capture list: the
+// capture is complete, but it shows a "not found" or a block page. null when
+// there is nothing to say.
+function submit_errorAnswer(capture) {
+  if (!capture || capture.status !== 'complete' || !(capture.httpStatus >= 400)) return null;
+  return 'HTTP ' + capture.httpStatus;
+}
+
+function submit_showErrorAnswer(badgeCell, capture) {
+  var text = submit_errorAnswer(capture);
+  if (!text) return;
+  var badge = document.createElement('span');
+  badge.className = 'badge badge--fail';
+  badge.title = 'The site answered this capture with an error status, so it may show an error page.';
+  badge.textContent = text;
+  badgeCell.appendChild(badge);
 }
 
 function submit_failReason(capture) {
@@ -229,7 +258,9 @@ function updateCaptureItem(captureId, statusData) {
       timeCell.textContent = relativeTime(new Date().toISOString());
       timeCell.title = new Date().toISOString();
     }
-    announce('Capture complete.');
+    submit_showErrorAnswer(badge.parentNode, statusData);
+    var errorAnswer = submit_errorAnswer(statusData);
+    announce(errorAnswer ? 'Capture complete. The site answered ' + errorAnswer + '.' : 'Capture complete.');
     submit_maybeShowScheduleNudge(captureId);
   } else if (statusData.status === 'failed') {
     badge.className = 'badge badge--fail';
@@ -437,10 +468,10 @@ function submit_maybeShowScheduleNudge(captureId) {
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
     nudge.setAttribute('role', 'status');
-    nudge.appendChild(document.createTextNode('To capture ' + truncate(capture.url, 60) + ' again automatically, '));
+    nudge.appendChild(document.createTextNode('To hear about it when ' + truncate(capture.url, 60) + ' changes, '));
     var link = document.createElement('a');
     link.href = href;
-    link.textContent = 'put it on a schedule';
+    link.textContent = 'watch this page';
     nudge.appendChild(link);
     nudge.appendChild(document.createTextNode('. '));
     var dismiss = document.createElement('button');
@@ -585,6 +616,7 @@ function handleSubmit(urlInput, submitBtn, formErrorEl, qualified, caseId) {
 
         // Clear input; keep focus for rapid multi-submission
         urlInput.value = '';
+        urlInput.dispatchEvent(new Event('input'));
         urlInput.focus();
         formErrorEl.style.display = 'none';
 
@@ -819,6 +851,18 @@ function renderCaptures() {
   inputRow.appendChild(submitBtn);
 
   form.appendChild(inputRow);
+
+  // Known before the capture runs, so said before it (phase 0306)
+  var siteNoteEl = document.createElement('p');
+  siteNoteEl.id = 'capture-site-note';
+  siteNoteEl.className = 'capture-site-note';
+  siteNoteEl.setAttribute('role', 'status');
+  form.appendChild(siteNoteEl);
+  urlInput.setAttribute('aria-describedby', siteNoteEl.id);
+  urlInput.addEventListener('input', function() {
+    var note = submit_siteNoteFor(urlInput.value);
+    if (siteNoteEl.textContent !== note) siteNoteEl.textContent = note;
+  });
 
   var qualifiedSelect = qualified_select('capture-qualified', null);
   form.appendChild(qualified_row(qualifiedSelect));

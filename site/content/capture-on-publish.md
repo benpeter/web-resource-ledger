@@ -134,3 +134,4 @@ Someone who has the hook URL can start captures of pages on your site, on your a
 - [Webhooks](/webhooks/): hear about each capture and whether the page's text changed
 - [Schedules](/schedules/): capture pages on a timetable instead
 - [Crawl a Website](/crawls/): capture a site once by following its links, also without a sitemap
+- [Change Notifications](/change-notifications/): get an email when the text of a page changed

@@ -9,6 +9,8 @@ import {
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
 import { detectChange, pageText, backfillTextHashes } from './change-detection.js';
+import { reportChange } from './change-notifications.js';
+import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
@@ -17,8 +19,9 @@ import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
-  handleCaseReport,
+  handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
+import { sharedCaseResponse } from './shared-case.js';
 import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
 import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
@@ -32,12 +35,14 @@ import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './r
 import { failStaleCaptures } from './stale-captures.js';
 import { reportFailedCapture } from './capture-failure.js';
 import { advanceCrawls } from './crawls.js';
+import { sendChangeEmails } from './change-emails.js';
 import { readLinks } from './crawl-discovery.js';
 import { handleCreateCrawl, handleEstimateCrawl, handleListCrawls, handleGetCrawl, handleListCrawlPages, handleCancelCrawl } from './crawl-routes.js';
 import { crawlListResponse, crawlVerifyResponse } from './crawl-public.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
+import { siteNote } from './site-note.js';
 import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
@@ -177,6 +182,11 @@ const routes = [
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
+  ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/export$/, handleCaseExport],
+  ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleUnshareCase],
+  // Any address under it, so a cut off link gets a page that says so
+  ['GET',    /^\/v1\/shared-cases\/([^/]+)$/, handleSharedCase],
   // File records (phase 0296): hashes of files the account has. No public route.
   ['POST',   /^\/v1\/records$/, handleCreateFileRecord],
   ['GET',    /^\/v1\/records$/, handleListFileRecords],
@@ -190,6 +200,10 @@ const routes = [
   ['GET',    /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleGetSchedule],
   ['PATCH',  /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleUpdateSchedule],
   ['DELETE', /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleDeleteSchedule],
+  // Change notifications (phase 0310): the target is a schedule ID, a host or a URL-encoded page address
+  ['GET',    /^\/v1\/change-notifications$/, handleListWatches],
+  ['PUT',    /^\/v1\/change-notifications\/(schedule|site|page)\/(.+)$/, handlePutWatch],
+  ['DELETE', /^\/v1\/change-notifications\/(schedule|site|page)\/(.+)$/, handleDeleteWatch],
   ['POST',   /^\/v1\/crawls$/, handleCreateCrawl],
   ['GET',    /^\/v1\/crawls$/, handleListCrawls],
   ['POST',   /^\/v1\/crawls\/estimate$/, handleEstimateCrawl],
@@ -243,6 +257,7 @@ const HEAD_PATHS = [
   /^\/tools\/link-rot-checker$/,
   /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
   /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
+  /^\/v1\/shared-cases\/[^/]+$/,
   /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
@@ -266,7 +281,7 @@ function getRateLimitGroup(method, pathname) {
   if (pathname === '/v1/records' || pathname.startsWith('/v1/records/')) return 'capture';
   if (/^\/v1\/crawls\/[^/]+\/manifest$/.test(pathname)) return 'verify';
   if (pathname.startsWith('/v1/crawls')) return 'capture';
-  if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
+  if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/v1/shared-cases/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
   // Account and billing routes share AUTH_RATE_LIMITER with sign-in
   if (pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/')) return 'auth';
   if (pathname.startsWith('/auth/')) return 'auth';
@@ -424,6 +439,12 @@ async function handleCaptureMessage(msg, env, ctx) {
         }
       }
       try {
+        await reportChange(env, captureId);
+      } catch (err) {
+        // With a setting for the page, the next capture is compared with the same version and reports it
+        log(env, 4, 'change', { event: 'change.report_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+      }
+      try {
         const captureRecord = await getCapture(env.DB, captureId);
         if (captureRecord) {
           await dispatchWebhooks(env, tenantId, 'capture.complete', captureRecord);
@@ -566,6 +587,11 @@ export default {
       event: 'crawl.tick_fail',
       errorMessage: String(err?.message ?? '').slice(0, 128),
     }));
+    // Emails about page changes, also of the runs that were done a minute ago (phase 0311)
+    ctx.waitUntil(sendChangeEmails(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'change', {
+      event: 'change.emails_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
     // Site checks that are due: requested by a publish hook, or daily (phase 0224)
     ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.checks_error',
@@ -645,6 +671,7 @@ export default {
       const VERIFY_ALLOWLIST = [
         /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
         /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
+        /^\/v1\/shared-cases\/[^/]+$/,
         // The verification page loads the keyless capture record from its own origin.
         /^\/v1\/captures\/cap_[a-f0-9]{32}$/,
         /^\/\.well-known\/signing-keys?$/,
@@ -1231,10 +1258,12 @@ async function handleCreateCapture(request, env, ctx) {
   const statusUrl = new URL(`/v1/captures/${captureId}/status`, request.url).href;
 
   // Step 11: Return 202
+  const knownOutcome = siteNote(result.url);
   return jsonResponse({
     id: captureId,
     statusUrl,
     note: 'Use GET /v1/captures to list and search your captures.',
+    ...(knownOutcome ? { siteNote: knownOutcome } : {}),
     ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
   }, 202, { 'Retry-After': '10', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
@@ -1914,6 +1943,7 @@ async function handleListCaptures(request, env, ctx) {
     if (r.status === 'complete') {
       summary.completedAt = r.completedAt;
       summary.renderQuality = r.renderQuality ?? 'full';
+      if (r.render?.httpStatus) summary.httpStatus = r.render.httpStatus;
       if (r.scheduleId) summary.scheduleId = r.scheduleId;
       if (r.wacz) {
         summary.timestamps = {
@@ -2260,6 +2290,12 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
       'Access-Control-Allow-Origin': '*',
     },
   });
+}
+
+// GET /v1/shared-cases/{token} -- the page of a shared case, for anyone who has
+// the link (phase 0302). Never log the path: it holds the token.
+async function handleSharedCase(request, env, ctx, match) {
+  return await limitPublicCaptureRequest(request, env, ctx, null, 'shared_case') ?? sharedCaseResponse(request, env, match[1]);
 }
 
 // Public endpoint -- no authentication required (#169).
@@ -2918,7 +2954,8 @@ async function handleCaptureStatus(request, env, ctx, match) {
 
   if (record.status === 'complete') {
     const captureUrl = new URL(`/v1/captures/${captureId}`, request.url).href;
-    return jsonResponse({ id: captureId, status: 'complete', captureUrl }, 200, headers);
+    const httpStatus = record.render?.httpStatus;
+    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}) }, 200, headers);
   }
 
   // failed

@@ -150,7 +150,7 @@ describe('POST /v1/cases/{caseId}/report', () => {
           itemNo: 5, captureId: cap(5), url: 'https://example.com/5',
           requestedAt: '2026-12-23T09:01:02.120Z', completedAt: '2026-12-23T09:01:38.544Z', addedToCaseAt: expect.any(String),
           httpStatus: null, renderQuality: 'full', bundleHash: null, waczSha256: null, waczBytes: null, keyId: null,
-          timestamps: { standard: 'skipped', qualified: 'skipped' }, verifyUrl: `https://api.wrl.test/v1/verify/${cap(5)}`,
+          timestamps: { standard: 'skipped', qualified: 'skipped' }, verifyUrl: null,
         },
       ],
       notCaptured: [
@@ -172,7 +172,8 @@ describe('POST /v1/cases/{caseId}/report', () => {
       'Reason: The site refused the connection.', 'Reason: Still running when the report was made.',
     ]) expect(plain(html)).toContain(shown);
     expect(html).toContain(`href="https://api.wrl.test/v1/verify/${cap(1)}"`);
-    expect(html).not.toContain(`/v1/verify/${cap(4)}`);
+    // Neither the withheld capture nor the one without a bundle has a page that checks it
+    for (const n of [4, 5]) expect(html).not.toContain(`/v1/verify/${cap(n)}`);
     expect(plain(footer)).toMatch(new RegExp(`^Case report ${id}, made \\d+ [A-Z][a-z]+ \\d{4}, [\\d:]{8} UTC\\. Page of$`));
   });
 
@@ -231,9 +232,11 @@ describe('POST /v1/cases/{caseId}/report', () => {
     const res = await report(id);
     const fileName = res.headers.get('Content-Disposition').match(/"(.*)"/)[1];
     const readme = text((await filesOf(res))['README.txt']);
-    const command = `npx @w-r-l/verify ${fileName} --origin https://api.wrl.test`;
+    const command = `npx @w-r-l/verify@latest ${fileName} --origin https://api.wrl.test`;
     expect(readme).toContain(command);
-    expect(readme).toContain('Any other file in this ZIP was\nadded by someone else.');
+    expect(readme).toContain('It fails when a file in this ZIP was changed or added.');
+    expect(readme).toContain(`${command} --captures FOLDER`);
+    expect(plain(pages[0].html)).toContain('add --captures FOLDER to the command.');
     expect(plain(pages[0].html)).toContain(command);
   });
 

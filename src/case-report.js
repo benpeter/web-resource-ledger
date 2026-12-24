@@ -119,7 +119,7 @@ export function buildReportRecord(caseRecord, items, { origin, generatedAt, note
       standard: item.wacz?.timestampStatus ?? 'skipped',
       qualified: item.wacz?.qualifiedTimestampStatus ?? 'skipped',
     },
-    verifyUrl: `${origin}/v1/verify/${item.captureId}`,
+    verifyUrl: item.wacz ? `${origin}/v1/verify/${item.captureId}` : null,
   }));
   const notCaptured = items.filter((item) => item.status === 'failed' || item.status === 'pending').map((item) => ({
     ...common(item),
@@ -171,13 +171,18 @@ To check that nothing was changed, install Node.js and run:
 
   ${checkCommand(fileName, origin)}
 
-The check covers the files named in datapackage.json. Any other file in this ZIP was
-added by someone else. The captures the report lists are separate files. To check
-one, run the same command with its verifyUrl from record.json, or with its .wacz file.
+It fails when a file in this ZIP was changed or added.
+
+The captures the report lists are separate files. To check them too, put their
+.wacz files into a folder, such as the unpacked download of the case, and run:
+
+  ${checkCommand(fileName, origin)} --captures FOLDER
+
+To check a single capture, open its verifyUrl from record.json.
 `;
 }
 
-const checkCommand = (fileName, origin) => `npx @w-r-l/verify ${fileName} --origin ${origin}`;
+const checkCommand = (fileName, origin) => `npx @w-r-l/verify@latest ${fileName} --origin ${origin}`;
 
 // ---------------------------------------------------------------------------
 // The PDF, as HTML. Everything that isn't written here goes through escapeHtml,
@@ -232,7 +237,7 @@ function captureHtml(capture, note) {
     ['Timestamps', timestampsText(capture.timestamps)],
     ['Bundle hash', capture.bundleHash ? code(capture.bundleHash) : 'None. WRL could not make a signed bundle of this capture.'],
     ['Capture ID', code(capture.captureId)],
-    ['Check this capture', { html: `<a href="${escapeHtml(capture.verifyUrl)}">${escapeHtml(capture.verifyUrl)}</a>` }],
+    ...(capture.verifyUrl ? [['Check this capture', { html: `<a href="${escapeHtml(capture.verifyUrl)}">${escapeHtml(capture.verifyUrl)}</a>` }]] : []),
   ])}${capture.renderQuality === 'full' ? '' : '<p>This capture is partial. Some parts of the page did not load.</p>'
   }${capture.httpStatus >= 400 ? '<p>The page answered with an error or a block page.</p>' : ''
   }${note ? ownerBox('note', note) : ''}</div>`;
@@ -294,7 +299,8 @@ ${withheld.map((item) => itemHtml({ ...item, reason: null }, noteOf.get(item.ite
 <ol>
 <li>Install Node.js.</li>
 <li>Run: <code>${escapeHtml(checkCommand(fileName, record.issuer.origin))}</code></li>
-<li>To check one capture, open its link above, or run the same command with the link instead of the file.</li>
+<li>To check one capture, open its link above.</li>
+<li>To check all captures, download their bundles, unpack them into a folder and add <code>--captures FOLDER</code> to the command.</li>
 </ol>
 </body></html>`;
 }
