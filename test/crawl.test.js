@@ -930,6 +930,14 @@ describe('POST /v1/crawls/estimate', () => {
     expect(requests).toEqual([]);
   });
 
+  it('counts from the free captures that the account has, and those in progress as used', async () => {
+    await env.DB.prepare("UPDATE tenants SET config = ? WHERE id = 'default'").bind(JSON.stringify({ quotas: { capturesPerMonth: 500 } })).run();
+    const { id } = (await call(handleCreateCrawl, { method: 'POST', body: { urls: [`${HOST}/1`, `${HOST}/2`], scope: 'list' } })).json;
+    await tick();
+    expect((await pages(id)).data.map((page) => page.state)).toEqual(['capturing', 'capturing']);
+    expect((await estimate({ url: `${HOST}/` })).json.free).toEqual({ perMonth: 500, leftThisMonth: 498 });
+  });
+
   it('works without captures left, and has its own rate limit', async () => {
     await useCaptures('default', 200);
     expect((await estimate({ url: `${HOST}/`, maxPages: 100 })).json).toMatchObject({ cost: { amount: 5 }, free: { leftThisMonth: 0 } });

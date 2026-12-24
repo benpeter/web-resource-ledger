@@ -77,6 +77,18 @@ describe('validateCrawlSettings', () => {
     expect(lookups).toBe(2);
   });
 
+  it('looks up at most 100 hosts of a list, and still checks the form of every address', async () => {
+    let lookups = 0;
+    const resolvers = { resolve4: async () => { lookups++; return ['93.184.216.34']; }, resolve6: async () => [] };
+    const urls = Array.from({ length: 1000 }, (_, i) => `https://host${i}.example/`);
+    expect((await check({ urls, scope: 'list' }, resolvers)).settings.maxPages).toBe(1000);
+    expect(lookups).toBe(100);
+    // Nothing is looked up for a list that is refused anyway
+    expect(await check({ urls: [...urls, 'http://127.0.0.1/'], scope: 'list' }, resolvers))
+      .toEqual({ ok: false, status: 422, detail: 'urls[1000]: Host resolves to a private IP address' });
+    expect(lookups).toBe(100);
+  });
+
   it('names what is wrong', async () => {
     expect(await detail(null)).toEqual([400, 'Request body must be a JSON object']);
     expect(await detail([])).toEqual([400, 'Request body must be a JSON object']);
