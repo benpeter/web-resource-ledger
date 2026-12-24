@@ -130,6 +130,10 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `capture_url` | Capture a web page as evidence | `capture` |
 | `batch_capture` | Capture multiple URLs at once | `capture` |
 | `read_sitemap` | List the page URLs in a sitemap | `capture` |
+| `start_crawl` | Capture a website by following its links | `capture` |
+| `get_crawl` | See how far a crawl is, and its pages | `read` |
+| `list_crawls` | List crawls, or the runs of a schedule | `read` |
+| `cancel_crawl` | Stop a crawl | `capture` |
 | `get_capture` | Get capture status and details | `read` |
 | `list_captures` | List captures with filters | `read` |
 | `verify_capture` | Verify capture integrity | `read` |
@@ -281,6 +285,8 @@ List recent captures with optional filters. Returns summaries in reverse chronol
 | `created_before` | string | no | ISO 8601 datetime; only captures before this time |
 | `sort` | string | no | Sort order: `-created_at` (default, newest first) or `created_at` |
 | `schedule_id` | string | no | Only captures made by this schedule (`sch_` followed by 32 hex characters); `list_schedules` shows the IDs |
+| `crawl_id` | string | no | Only captures of this crawl (`crl_` followed by 32 hex characters); `list_crawls` shows the IDs |
+| `changed` | boolean | no | `true`: only captures whose text differs from the previous capture of the same page |
 | `host` | string | no | Only captures of this host, `http` and `https` together, such as `example.com` |
 
 **Example output (with `limit` 2):**
@@ -307,6 +313,137 @@ Next page: pass offset=2 to list_captures for the next page.
 ```
 
 A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`.
+
+---
+
+### Crawls
+
+#### `start_crawl`
+
+Capture a whole website, or a part of it. WRL starts at a page, follows the links, reads the sitemap, and signs and timestamps each page. It follows `robots.txt` and starts about 10 pages a minute. The tool answers at once with the crawl ID, how long the crawl takes and what it costs. For a few pages you know, use `batch_capture`. [Crawl a Website](/crawls/) explains what a crawl captures and leaves out.
+
+**Requires:** `capture` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `url` | string | one of `url` and `urls` | Where to start (`http://` or `https://`) |
+| `urls` | string[] | one of `url` and `urls` | Up to 100 pages to start at. With the scope `list`, the pages to capture, up to 10,000. A call can have 256 KB, about 2,500 addresses |
+| `scope` | string | no | `host` (default): the pages of the same host. `subdomains`: also those of its subdomains. `list`: only the given `urls`, without following links |
+| `path_prefix` | string | no | Only follow links to addresses that start with this path, such as `/blog/` |
+| `max_depth` | integer | no | How many links deep to go from the start address. No limit if left out |
+| `max_pages` | integer | no | At most this many pages, 1 to 10,000 (default 100). Each page counts as one capture |
+| `sitemap` | boolean | no | `false`: don't use the sitemap of the site |
+| `name` | string | no | A name for your own list (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture, `false` for none. Leave out to use the account setting |
+| `max_cost_eur` | number | only if the crawl can cost something | The highest cost in euros that the user has agreed to |
+
+**Example output:**
+
+```
+Crawl started.
+
+ID:      crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+Start:   https://old.example.edu/
+Scope:   this host, at most 150 pages
+Time:    about 15 minutes at most
+Cost:    free (at most 150 captures, 200 free captures left this month)
+
+Use get_crawl to see the progress, or cancel_crawl to stop it.
+```
+
+When the account has a payment method and the crawl can cost something, the tool starts nothing at first and names the cost:
+
+```
+This crawl can cost up to €15.00 (500 pages, 200 of them free). Ask the user. Then call start_crawl again with max_cost_eur set to at least 15.
+```
+
+An agent can't ignore `robots.txt`. For a site whose ownership you have verified, you can do that in the dashboard or with the REST API.
+
+---
+
+#### `get_crawl`
+
+How far a crawl is, how it ended, and its pages. Without `state` and `change` it shows the numbers only.
+
+**Requires:** `read` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `crawl_id` | string | yes | The crawl (`crl_` followed by 32 hex characters) |
+| `state` | string | no | List the pages in this state: `queued`, `capturing`, `captured`, `failed` or `left_out` |
+| `change` | string | no | For the run of a schedule: list the pages that are `new`, `changed` or `gone` since the run before |
+| `limit` | integer | no | Pages to list (1-500, default 100) |
+| `after` | integer | no | The value the answer before gave, for the next pages |
+
+**Example output (with `change` `gone`):**
+
+```
+Crawl: old.example.edu weekly
+ID: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+Status: complete
+Start: https://old.example.edu/
+Scope: this host, at most 500 pages
+Pages: 104 captured, 2 failed, 45 left out
+Left out: 12 robots.txt does not allow it; 33 An image, video, archive or other file
+Started: 2026-12-28T00:00:03.000Z
+Ended: 2026-12-28T00:12:00.000Z
+Schedule: sch_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+Compared with crl_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7 of 2026-12-21T00:00:04.000Z: 2 new, 3 changed, 1 gone
+Signed list: https://api.webresourceledger.com/v1/verify/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+Dashboard: https://api.webresourceledger.com/ui#/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+
+Pages, gone:
+  https://old.example.edu/lost (No link leads to it any more)
+```
+
+The page behind `Signed list` checks the [list of all captures](/crawls/#the-signed-list) and needs no account.
+
+---
+
+#### `list_crawls`
+
+List your crawls, newest first, each with its status and the number of pages. With `schedule_id`, the runs of that schedule.
+
+**Requires:** `read` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `limit` | integer | no | Crawls to list (1-100, default 20) |
+| `before` | string | no | The value the answer before gave, for older crawls |
+| `schedule_id` | string | no | Only the runs of this schedule (`sch_` followed by 32 hex characters) |
+
+**Example output:**
+
+```
+1 crawl:
+
+  ID: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+  Name: old.example.edu weekly
+  Start: https://old.example.edu/
+  Status: complete
+  Pages: 104 captured, 2 failed, 45 left out
+  Since the run before: 2 new, 3 changed, 1 gone
+  Started: 2026-12-28T00:00:03.000Z
+```
+
+---
+
+#### `cancel_crawl`
+
+Stop a crawl. Pages that wait are left out, captures that have started finish, and the captures made so far stay. A cancelled crawl can't go on later.
+
+**Requires:** `capture` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `crawl_id` | string | yes | The crawl (`crl_` followed by 32 hex characters) |
+
+**Example output:**
+
+```
+Crawl cancelled: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+Captures made so far stay. Pages that are being captured finish: 8.
+```
 
 ---
 
@@ -768,13 +905,13 @@ List all scheduled captures registered for this account, including their URL, cr
   eIDAS qualified ts: account setting
 ```
 
-A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its first 10 URLs, one per line. `Last run` is missing until the first run. If the operator has set a limit for the account, the first line reads "2 of 5 schedules". The `eIDAS qualified ts` line reads `account setting`, `always` or `never`.
+A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its first 10 URLs, one per line. A schedule that crawls a website has the lines `Start` and `Crawl` instead, and `Last run` says how many pages are new, changed and gone. `Last run` is missing until the first run. If the operator has set a limit for the account, the first line reads "2 of 5 schedules". The `eIDAS qualified ts` line reads `account setting`, `always` or `never`.
 
 ---
 
 #### `create_schedule`
 
-Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs, using a cron expression. A schedule can run every minute. WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. Returns the new schedule ID, the next scheduled run time and the cost.
+Register a recurring capture schedule for a URL, for a watch list of up to 10,000 URLs, or for a website that WRL crawls, using a cron expression. A schedule can run every minute. WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. Returns the new schedule ID, the next scheduled run time and the cost.
 
 **Requires:** `capture` scope
 
@@ -784,6 +921,7 @@ Register a recurring capture schedule for a URL, or for a watch list of up to 10
 | `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 10,000 URLs, each captured on every run and counted against the monthly capture limit. A call can have 256 KB, about 2,500 URLs; for longer lists use `POST /v1/schedules` |
 | `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
 | `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
+| `crawl` | object | no | [Crawl a website](/schedules/#crawl-a-website) on each run, starting at `url` or at up to 100 `urls`. Fields, all optional: `scope` (`host` or `subdomains`), `path_prefix`, `max_depth`, `max_pages` (default 100) and `sitemap`, as in `start_crawl`. `{}` takes the defaults |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 | `change_emails` | string | no | Emails when a page of the schedule changed: `daily` (one a day), `immediate` (one per run, at most one an hour) or `off`. Off if left out. See [Change Notifications](/change-notifications/) |
 | `max_cost_eur` | number | only if the schedule costs something | The highest cost in euros a month that the user has agreed to. It is checked in this call and is not a spending limit |
@@ -810,13 +948,13 @@ When the account has a payment method and the schedule costs something, the tool
 This schedule costs about €140.00 a month (3,000 captures). Ask the user. Then call create_schedule again with max_cost_eur set to at least 140.
 ```
 
-The [examples in Scheduled Captures](/schedules/#what-a-schedule-costs) show what common schedules cost.
+For a schedule that crawls, the cost is the most it can be, with `max_pages` captures in every run. The [examples in Scheduled Captures](/schedules/#what-a-schedule-costs) show what common schedules cost.
 
 ---
 
 #### `update_schedule`
 
-Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, or pause and resume it. Pass only the fields to change. Resuming, or changing the cron expression, sets the next run to the next matching time from now; runs missed while paused are not caught up. A new URL starts a new baseline for change detection.
+Change a schedule: rename it, point it at a different URL or list of URLs, let it crawl a website or stop that, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, or pause and resume it. Pass only the fields to change. Resuming, or changing the cron expression, sets the next run to the next matching time from now; runs missed while paused are not caught up. A new URL starts a new baseline for change detection.
 
 **Requires:** `capture` scope
 
@@ -827,6 +965,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, chang
 | `url` | string | no | New URL to capture (`http://` or `https://`, public address); replaces a watch list with this one URL |
 | `urls` | string[] | no | New watch list of 1 to 10,000 URLs, replacing the current URL or list; not together with `url` |
 | `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |
+| `crawl` | object or null | no | New settings of the crawl, with the fields of `create_schedule`. They replace all there are. `null` captures only the URL or the list again |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
 | `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
 | `change_emails` | string | no | Emails when a page of the schedule changed: `daily`, `immediate` or `off` |
@@ -975,13 +1114,19 @@ All four checks passing confirms: the screenshot, HTML, and HTTP headers match w
 **Capture multiple pages before a deadline:**
 > "Capture all three of these URLs as evidence before the site goes offline."
 
+**Capture a whole website:**
+> "Crawl https://old.example.edu/, at most 300 pages, and tell me which ones failed."
+
+**Watch a whole website:**
+> "Crawl our competitor's website every Monday and tell me which pages are new, changed or gone."
+
 ---
 
 ## Troubleshooting
 
 ### "Insufficient scope: API key does not grant 'capture' scope"
 
-Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, `list_site_changes`, `get_file_record`, `list_cases`, and `get_case` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `create_file_record`, `create_case`, `add_to_case`, `list_schedules`, `create_schedule`, `update_schedule`, `delete_schedule`, and `set_change_notifications` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
+Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, `list_site_changes`, `get_file_record`, `list_cases`, `get_case`, `get_crawl`, and `list_crawls` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `start_crawl`, `cancel_crawl`, `check_site`, `create_file_record`, `create_case`, `add_to_case`, `list_schedules`, `create_schedule`, `update_schedule`, `delete_schedule`, and `set_change_notifications` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
 
 ### The tools are listed, but every call answers 401
 

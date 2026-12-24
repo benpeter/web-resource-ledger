@@ -54,6 +54,7 @@ export function miniDocument() {
     }
     removeChild(node) { this.childNodes = this.childNodes.filter((n) => n !== node); node.parentNode = null; }
     remove() { this.parentNode?.removeChild(this); }
+    replaceWith(node) { this.parentNode.insertBefore(node, this); this.remove(); }
     setAttribute(name, value) { if (name === 'id') this.id = String(value); else if (name === 'href') this.href = String(value); else this.attributes[name] = String(value); }
     getAttribute(name) {
       if (name === 'id') return this.id || null;

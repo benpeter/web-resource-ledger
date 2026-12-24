@@ -197,8 +197,8 @@ describe('the texts, by the way a crawl ended', () => {
   });
 
   it('has a text for each reason a page can be left out for', () => {
-    // The first two belong to failed pages, and a cancelled crawl sends no email
-    for (const reason of PAGE_REASONS.filter((r) => !['no_result', 'not_started', 'cancelled'].includes(r))) {
+    // The first two belong to failed pages, a cancelled crawl sends no email, and only runs of schedules have pages that are gone
+    for (const reason of PAGE_REASONS.filter((r) => !['no_result', 'not_started', 'cancelled', 'not_linked'].includes(r))) {
       expect(mail(left({ [reason]: 1 }, 3)).text).toMatch(/1 was left out: 1 (is|was|has) /);
       expect(mail(left({ [reason]: 2 }, 3)).text).toMatch(/2 were left out: 2 (are|were|have) /);
     }

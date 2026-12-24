@@ -6,7 +6,7 @@
  *   POST   /v1/schedules/estimate               -- captures and cost of a schedule, before saving it
  *   GET    /v1/schedules                        -- list schedules for tenant
  *   GET    /v1/schedules/:scheduleId            -- get a single schedule
- *   PATCH  /v1/schedules/:scheduleId            -- edit name/url/urls/cron/qualifiedTimestamp, pause or resume
+ *   PATCH  /v1/schedules/:scheduleId            -- edit name/url/urls/cron/qualifiedTimestamp/crawl, pause or resume
  *   DELETE /v1/schedules/:scheduleId            -- delete a schedule
  *
  * Auth: all routes support dual auth (session cookie or API key with 'capture' scope;
@@ -27,6 +27,8 @@ import { checkUrlForm, checkHost } from './url-validation.js';
 import { validateCron, nextRun } from './cron.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { estimateSchedule } from './estimate.js';
+import { parseScheduleCrawl, MAX_START_URLS } from './crawl-settings.js';
+import { unverifiedHost } from './crawl-store.js';
 import { rateLimitCounter } from './kv.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { readBodyCapped } from './sites.js';
@@ -47,9 +49,9 @@ import { trackServerEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
 
 export const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
-const ALLOWED_CREATE_FIELDS = ['url', 'urls', 'cron', 'name', 'qualifiedTimestamp', 'changeNotifications'];
-const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp', 'changeNotifications'];
-const ALLOWED_ESTIMATE_FIELDS = ['url', 'urls', 'urlCount', 'cron', 'name', 'qualifiedTimestamp', 'changeNotifications', 'scheduleId'];
+const ALLOWED_CREATE_FIELDS = ['url', 'urls', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'changeNotifications'];
+const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp', 'crawl', 'changeNotifications'];
+const ALLOWED_ESTIMATE_FIELDS = ['url', 'urls', 'urlCount', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'changeNotifications', 'scheduleId'];
 
 /** Most URLs one schedule (a watch list) captures per run. */
 export const MAX_SCHEDULE_URLS = 10_000;
@@ -144,6 +146,28 @@ export async function validateScheduleUrls(body, { lookup = true, resolvers } = 
   }
   return { ok: true, given: true, url: urls[0], urls };
 }
+
+/**
+ * Checks the crawl of a schedule together with the addresses it starts at. A list can be
+ * longer, so this looks at both, whichever of them changes.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {object|null} crawl  From parseScheduleCrawl
+ * @param {string[]} urls
+ * @returns {Promise<{ ok: true } | { ok: false, status: number, detail: string }>}
+ */
+export async function checkScheduleCrawl(db, tenantId, crawl, urls) {
+  if (!crawl) return { ok: true };
+  const tooMany = tooManyStarts(crawl, urls.length);
+  if (tooMany) return { ok: false, status: 400, detail: tooMany };
+  const foreign = crawl.robots === 'ignore' ? await unverifiedHost(db, tenantId, urls) : undefined;
+  return foreign
+    ? { ok: false, status: 403, detail: `Field 'crawl.robots' can be 'ignore' only for hosts you have verified. ${foreign} is not verified.` }
+    : { ok: true };
+}
+
+const tooManyStarts = (crawl, count) => (crawl && count > MAX_START_URLS ? `A crawl can start at 1 to ${MAX_START_URLS} addresses. This list has ${count}.` : null);
 
 // A schedule as the API returns it: without the tenant_id the scheduler reads, with
 // its change notifications.
@@ -251,6 +275,13 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
     return problemResponse(changeCheck.status, changeCheck.detail);
   }
 
+  // Optional crawl (phase 0312): the URLs are where it starts
+  const crawlCheck = parseScheduleCrawl(body.crawl);
+  if (!crawlCheck.ok) return problemResponse(crawlCheck.status, crawlCheck.detail);
+  const crawl = crawlCheck.value ?? null;
+  const startCheck = await checkScheduleCrawl(env.DB, auth.tenantId, crawl, urlCheck.urls);
+  if (!startCheck.ok) return problemResponse(startCheck.status, startCheck.detail);
+
   // Only when the operator has set a limit for this account
   const scheduleLimit = getEffectiveScheduleLimit(await getTenantConfig(env.DB, auth.tenantId));
   if (scheduleLimit !== null && await countSchedules(env.DB, auth.tenantId) >= scheduleLimit) {
@@ -259,7 +290,7 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
 
   // Before the insert: if it fails, there is no schedule whose cost nobody was told
   const estimate = await estimateSchedule(env.DB, auth.tenantId, {
-    cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedCheck.value,
+    cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedCheck.value, crawl,
   });
 
   // Generate ID and compute first run time
@@ -270,7 +301,7 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   const watch = changeCheck.value ? await saveWatch(env.DB, auth.tenantId, 'schedule', id, changeCheck.value) : null;
   if (changeCheck.value && !watch) return problemResponse(409, WATCHES_FULL);
 
-  const record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, body.name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedCheck.value);
+  const record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, body.name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedCheck.value, crawl);
 
   ctx.waitUntil(log(env, 3, 'schedule', {
     event: 'schedule.created',
@@ -278,6 +309,7 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
     tenantId: auth.tenantId,
     url: urlCheck.url,
     urlCount: urlCheck.urls.length,
+    maxPages: crawl?.maxPages ?? null,
     cron: cronCheck.cron,
     keyHashPrefix: auth.keyHashPrefix,
     authMethod: auth.authMethod,
@@ -352,11 +384,15 @@ export async function handleEstimateSchedule(request, env, ctx, _match) {
   if (!cron) return problemResponse(400, "Field 'cron' is required");
   const pages = urlCount ?? fields.urls?.length ?? existing?.urlCount;
   if (!pages) return problemResponse(400, "Field 'url', 'urls' or 'urlCount' is required");
+  const crawl = fields.crawl !== undefined ? fields.crawl : (existing?.crawl ?? null);
+  const tooMany = tooManyStarts(crawl, pages);
+  if (tooMany) return problemResponse(400, tooMany);
 
   return jsonResponse(await estimateSchedule(env.DB, auth.tenantId, {
     cron,
     urlCount: pages,
     qualifiedTimestamp: fields.qualifiedTimestamp !== undefined ? fields.qualifiedTimestamp : (existing?.qualifiedTimestamp ?? null),
+    crawl,
     scheduleId,
   }));
 }
@@ -439,7 +475,7 @@ export async function handleGetSchedule(request, env, ctx, match) {
  *
  * @param {unknown} body
  * @param {object} env
- * @returns {Promise<{ ok: true, fields: { name?: string, url?: string, urls?: string[], cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, changeNotifications?: object|null } } | { ok: false, status: number, detail: string }>}
+ * @returns {Promise<{ ok: true, fields: { name?: string, url?: string, urls?: string[], cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, crawl?: object|null, changeNotifications?: object|null } } | { ok: false, status: number, detail: string }>}
  */
 export async function validateScheduleUpdate(body, env) {
   const fail = (status, detail) => ({ ok: false, status, detail });
@@ -494,6 +530,10 @@ async function validateScheduleFields(body, env, { lookup = true } = {}) {
     fields.qualifiedTimestamp = qualifiedCheck.value;
   }
 
+  const crawlCheck = parseScheduleCrawl(body.crawl);
+  if (!crawlCheck.ok) return crawlCheck;
+  if (crawlCheck.value !== undefined) fields.crawl = crawlCheck.value;
+
   const changeCheck = parseChangeNotifications(body.changeNotifications);
   if (!changeCheck.ok) return changeCheck;
   if (changeCheck.value !== undefined) fields.changeNotifications = changeCheck.value;
@@ -536,6 +576,21 @@ export function withNextRun(fields, existing) {
 }
 
 /**
+ * checkScheduleCrawl() for an update. A new name must not fail because the account no
+ * longer owns a site, so only a change of the crawl or of its start is checked.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {object} existing  The current schedule record
+ * @param {object} fields    From validateScheduleUpdate
+ */
+export async function checkCrawlUpdate(db, tenantId, existing, fields) {
+  if (fields.crawl === undefined && !fields.urls) return { ok: true };
+  const { crawl, urls } = { ...existing, ...fields };
+  return checkScheduleCrawl(db, tenantId, crawl, urls);
+}
+
+/**
  * The estimate of a schedule after an update.
  *
  * @param {D1Database} db
@@ -544,9 +599,9 @@ export function withNextRun(fields, existing) {
  * @param {object} [fields]  From validateScheduleUpdate; none for the schedule as it is
  */
 export function estimateUpdate(db, tenantId, existing, fields = {}) {
-  const { cron, paused, qualifiedTimestamp } = { ...existing, ...fields };
+  const { cron, paused, qualifiedTimestamp, crawl } = { ...existing, ...fields };
   return estimateSchedule(db, tenantId, {
-    cron, paused, qualifiedTimestamp, urlCount: fields.urls?.length ?? existing.urlCount, scheduleId: existing.id,
+    cron, paused, qualifiedTimestamp, crawl, urlCount: fields.urls?.length ?? existing.urlCount, scheduleId: existing.id,
   });
 }
 
@@ -555,7 +610,7 @@ export function estimateUpdate(db, tenantId, existing, fields = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * Change any of name, url, urls, cron, paused, qualifiedTimestamp and changeNotifications. A new cron, or resuming a paused
+ * Change any of name, url, urls, cron, paused, qualifiedTimestamp, crawl and changeNotifications. A new cron, or resuming a paused
  * schedule, sets the next run to the next cron time from now, so resuming
  * never fires a backlog of missed runs at once. Pausing keeps next_run_at;
  * the scheduler skips paused schedules.
@@ -581,6 +636,9 @@ export async function handleUpdateSchedule(request, env, ctx, match) {
   if (!existing) {
     return problemResponse(404, `Schedule '${scheduleId}' not found.`);
   }
+
+  const crawlCheck = await checkCrawlUpdate(env.DB, auth.tenantId, existing, fields);
+  if (!crawlCheck.ok) return problemResponse(crawlCheck.status, crawlCheck.detail);
 
   const estimate = await estimateUpdate(env.DB, auth.tenantId, existing, fields);
   const change = await updateChangeNotifications(env.DB, auth.tenantId, scheduleId, fields.changeNotifications);

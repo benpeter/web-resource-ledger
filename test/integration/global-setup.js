@@ -21,6 +21,7 @@ const FIXTURES_DIR = join(__dirname, 'fixtures');
 export async function setup({ provide }) {
   let price = '$49';
   const hits = []; // requests to /hit/..., in order
+  let edition = 1; // of the site under /weekly/
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
 
@@ -167,6 +168,22 @@ export async function setup({ provide }) {
       const [type, content] = crawlSite[url.pathname];
       res.writeHead(200, { 'Content-Type': `${type}; charset=utf-8` });
       res.end(type === 'text/html' ? `<!DOCTYPE html><html><head><title>Site</title></head><body><h1>${url.pathname}</h1>${content}</body></html>` : content);
+      return;
+    }
+    // A site that a schedule crawls twice (phase 0312). ?edition=2 on any address
+    // publishes the second edition: a page has other text, one is new, one answers
+    // 404 and one has no link any more
+    if (url.pathname.startsWith('/weekly/')) {
+      edition = Number(url.searchParams.get('edition') ?? edition);
+      const pages = {
+        '/weekly/': '<ul><li><a href="news">News</a><li><a href="staff">Staff</a><li><a href="old">Old</a></ul>',
+        '/weekly/news': edition === 1 ? 'The harbour opens in May. <a href="lost">Tickets</a>' : 'The harbour opened yesterday. <a href="launch">Photos</a>',
+        '/weekly/staff': 'Reception 100',
+        ...(edition === 1 ? { '/weekly/old': 'An old page', '/weekly/lost': 'Tickets' } : { '/weekly/lost': 'Tickets', '/weekly/launch': 'Photos' }),
+      };
+      const content = pages[url.pathname];
+      res.writeHead(content ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(`<!DOCTYPE html><html><head><title>Weekly</title></head><body><h1>Harbour</h1><p>${content ?? 'Page not found'}</p></body></html>`);
       return;
     }
     // An error answer with nothing in it, as x.com gives WRL's browser (phase 0306)

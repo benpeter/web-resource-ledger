@@ -12,6 +12,10 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- A schedule can crawl a website: send `crawl` with `POST` or `PATCH /v1/schedules`, or choose **A website, by following its links** in the dashboard form. Each run captures all pages again and ends with its own signed list. The estimate says "at most", because nobody knows before a run how many pages it finds. **Put on a schedule** on the page of a crawl fills in the form. Self-hosters apply migration 0034 first.
+- After each of these runs WRL says which pages are new, changed or gone since the run before: `compared` in crawls, in `lastRun` and in the webhook event `crawl.complete`, `change` for each page with a filter in `GET /v1/crawls/{crawlId}/pages`, filters on the page of the run, and a link from each schedule to its runs. The emails about page changes list new and gone pages too.
+- MCP tools `start_crawl`, `get_crawl`, `list_crawls` and `cancel_crawl`, `crawl` in `create_schedule` and `update_schedule`, and `crawl_id` and `changed` in `list_captures`. A crawl or schedule that can cost something starts only after the user has agreed to the highest cost.
+- `allSchedules.atMost` in the estimate of a schedule says when the numbers of all schedules are upper limits.
 - Each crawl ends with a signed list: every capture with its hash, how the pages were chosen, and what failed or was left out. `GET /v1/verify/{crawlId}` checks the list and all its captures on a page anyone can open, and `GET /v1/crawls/{crawlId}/manifest` has it as a ZIP for `npx @w-r-l/verify`. Crawls have `manifestUrl` and `verifyUrl`, and the email and the dashboard link the page. Self-hosters apply migration 0037 first.
 - Webhook event `crawl.complete`, once when a crawl has ended and its list is signed.
 - **Crawls** in the dashboard: enter an address, see how long the crawl takes and what it costs at most, and start it. The page of a crawl shows its progress and lists each page with its result, names why pages were left out, captures the pages beyond the page limit and saves the list as CSV. Captures and Sites link to it, for example when a site has no sitemap.

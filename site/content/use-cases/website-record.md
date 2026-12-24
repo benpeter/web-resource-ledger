@@ -22,7 +22,7 @@ All of these times are capture times. WRL doesn't know what a page showed betwee
 
 ## Set it up
 
-You need a sitemap that lists your pages, because a site check doesn't follow links. If you have none, go to step 3 and name the pages in the hook call.
+You need a sitemap that lists your pages, because a site check doesn't follow links. If you have none, let WRL [crawl your website every week](/schedules/#crawl-a-website) instead.
 
 In the [dashboard](https://api.webresourceledger.com/ui#/sites), open **Sites** and choose **Add a site**. Enter your website's address. WRL reads the sitemap, tells you how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. That covers steps 1 and 2. The site's **Settings** page creates the publish hook of step 3.
 

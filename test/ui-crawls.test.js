@@ -1,14 +1,16 @@
 // tva
 /**
  * Crawls in the dashboard (phase 0293): the form with its cost, the list, the
- * page of a crawl, and the ways to it from Captures and Sites. The views run on
- * a small DOM (test/mini-dom.js).
+ * page of a crawl, and the ways to it from Captures and Sites. Crawls on a
+ * schedule (phase 0312): the schedule form, the runs and their comparison. The
+ * views run on a small DOM (test/mini-dom.js).
  */
 
 import { describe, it, expect } from 'vitest';
 import * as auth from '../src/ui/ui-auth.js';
 import * as billing from '../src/ui/ui-billing.js';
 import * as cases from '../src/ui/ui-cases.js';
+import * as changes from '../src/ui/ui-changes.js';
 import * as detail from '../src/ui/ui-detail.js';
 import * as diff from '../src/ui/ui-diff.js';
 import * as login from '../src/ui/ui-login.js';
@@ -31,8 +33,8 @@ const ID = 'crl_' + 'a'.repeat(32);
 const CAP = 'cap_' + '1'.repeat(32);
 const NOW = Date.parse('2026-12-28T09:22:10.000Z');
 
-const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, sites.SITES_JS, cases.CASES_JS, poll.POLL_JS, submit.SUBMIT_VIEW_JS, CRAWLS_JS].join('\n');
-const EXPOSED = [...CRAWLS_JS.matchAll(/^function ([\w$]+)/gm)].map((m) => m[1]).concat('renderCaptures', 'sites_addSiteForm');
+const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, changes.CHANGES_JS, schedules.SCHEDULES_JS, sites.SITES_JS, cases.CASES_JS, poll.POLL_JS, submit.SUBMIT_VIEW_JS, CRAWLS_JS].join('\n');
+const EXPOSED = [...CRAWLS_JS.matchAll(/^function ([\w$]+)/gm)].map((m) => m[1]).concat('renderCaptures', 'sites_addSiteForm', 'renderSchedules', 'mountSchedules');
 
 /** The views with a document and an API that answers from `answers`, as in ui-cases.test.js. */
 function open(answers = {}, { method = 'session' } = {}) {
@@ -106,6 +108,9 @@ const done = (over = {}) => crawl({
   verifyUrl: `https://api.webresourceledger.com/v1/verify/${ID}`, ...over,
   counts: { found: 151, queued: 0, capturing: 0, captured: 104, failed: 2, leftOut: 45, ...over.counts },
 });
+const SCHEDULE = 'sch_' + 'd'.repeat(32);
+const BEFORE = 'crl_' + 'e'.repeat(32);
+const COMPARED = { previousCrawlId: BEFORE, previousStartedAt: '2026-12-21T00:00:04.000Z', newPages: 2, changedPages: 3, gonePages: 1 };
 const item = (n, path, over = {}) => ({
   n, url: `https://old.example.edu${path}`, state: 'captured', reason: null, error: null, depth: 1, foundOn: 'https://old.example.edu/', foundBy: 'link',
   captureId: CAP, httpStatus: 200, finalUrl: null, duplicateOf: null, capturedAt: '2026-12-28T09:16:40.000Z', bundleHash: 'sha256:ab',
@@ -116,7 +121,7 @@ describe('the source', () => {
   it('has no innerHTML, and no name another view has too', () => {
     expect(CRAWLS_JS).not.toContain('innerHTML');
     const names = (source) => [...source.matchAll(/^(?:function|var) ([\w$]+)/gm)].map((m) => m[1]);
-    const others = new Set([auth, billing, cases, detail, diff, login, notifications, poll, qualified, records, schedules, settings, sites, submit, tos, welcome]
+    const others = new Set([auth, billing, cases, changes, detail, diff, login, notifications, poll, qualified, records, schedules, settings, sites, submit, tos, welcome]
       .flatMap((module) => Object.values(module)).filter((v) => typeof v === 'string').flatMap(names));
     expect(names(CRAWLS_JS).filter((name) => others.has(name))).toEqual([]);
   });
@@ -207,6 +212,7 @@ describe('the state of a crawl', () => {
     expect(ui.crawls_rowText(crawl({ scope: 'list', maxPages: 68 }))).toBe('84 of 68 pages');
     expect(ui.crawls_rowText(done())).toBe('104 captured');
     expect(ui.crawls_rowText(crawl({ status: 'waiting', counts: { capturing: 0, captured: 200, failed: 0, queued: 112 } }))).toBe('200 captured, at least 100 left');
+    expect(ui.crawls_rowText(done({ scheduleId: SCHEDULE, compared: COMPARED }))).toBe('104 captured. 3 changed, 2 new, 1 gone');
     expect(ui.crawls_rowText(crawl({ status: 'waiting', maxPages: 1000, counts: { capturing: 0, captured: 200, failed: 0, queued: 112 } }))).toBe('200 captured, at least 112 left');
   });
 
@@ -289,6 +295,11 @@ describe('a page of a crawl', () => {
     [{ state: 'failed', error: 'Page did not finish loading within 20 seconds' }, 'Failed: Page did not finish loading within 20 seconds'],
     [{ state: 'failed', reason: 'no_result' }, 'Failed: No result after 90 minutes'],
     [{ state: 'left_out', reason: 'robots' }, 'Left out: robots.txt does not allow it'],
+    [{ change: 'new' }, 'Captured, new'],
+    [{ change: 'changed' }, 'Captured, changed'],
+    [{ change: 'changed', finalUrl: 'https://other.example/x' }, 'Captured, redirected to other.example, changed'],
+    [{ change: 'gone', httpStatus: 404 }, 'Answers HTTP 404 now'],
+    [{ change: 'gone', state: 'left_out', reason: 'not_linked' }, 'No link leads to it any more'],
   ])('%j', (over, expected) => {
     expect(ui.crawls_pageText(item(1, '/x', over))).toBe(expected);
   });
@@ -599,6 +610,245 @@ describe('#/crawls/{id}', () => {
   it('says so when there is no such crawl or no connection', async () => {
     expect((await show(null, { [`GET /v1/crawls/${ID}`]: [404, {}] })).text()).toContain('Crawl not found.');
     expect((await show(null, { [`GET /v1/crawls/${ID}`]: undefined })).button('Try again')).toBeDefined();
+  });
+});
+
+describe('a run of a schedule (phase 0312)', () => {
+  const PAGES = `GET /v1/crawls/${ID}/pages`;
+  async function show(record, answers = {}, options) {
+    const page = open({ [`GET /v1/crawls/${ID}`]: [200, record], [PAGES]: [200, { data: [item(1, '/')], next: null }], ...answers }, options);
+    page.ui.renderCrawl();
+    page.ui.mountCrawl(ID);
+    await page.settle();
+    return page;
+  }
+  const run = (over = {}) => done({ name: 'Harbour, weekly', scheduleId: SCHEDULE, compared: COMPARED, ...over });
+
+  it('says what changed since the run before, and links to it', async () => {
+    const page = await show(run());
+    expect(page.text()).toContain('Run of the schedule Harbour, weekly. Compared with the run of 21 Dec 2026: 3 changed, 2 new, 1 gone. All runs');
+    expect(page.link('the run of 21 Dec 2026').href).toBe(`#/crawls/${BEFORE}`);
+    expect(page.link('All runs').href).toBe(`#/crawls?schedule=${SCHEDULE}`);
+    expect((await show(run({ compared: { ...COMPARED, newPages: 0, changedPages: 0, gonePages: 0 } }))).text()).toContain('Compared with the run of 21 Dec 2026: nothing changed.');
+  });
+
+  it('says so when there is nothing to compare it with', async () => {
+    expect((await show(run({ compared: null, name: null }))).text()).toContain('Run of a schedule. There is no earlier run with the same settings to compare it with. All runs');
+    // Not yet compared, and a list, which is not compared page by page
+    for (const over of [{ verifyUrl: null }, { verifyUrl: null, scope: 'list' }]) {
+      const page = await show(run({ compared: null, ...over }));
+      expect(page.text()).toContain('Run of the schedule Harbour, weekly. All runs');
+    }
+    expect((await show(done())).text()).not.toContain('schedule Harbour');
+  });
+
+  it('filters by what changed', async () => {
+    const gone = [item(1, '/old', { change: 'gone', httpStatus: 404 }), item(9, '/lost', { change: 'gone', state: 'left_out', reason: 'not_linked', captureId: null })];
+    const page = await show(run(), { [PAGES]: (path) => [200, { data: path.includes('change=gone') ? gone : [item(1, '/')], next: null }] });
+    expect(page.button('Changed (3)')).toBeDefined();
+    expect(page.button('New (2)')).toBeDefined();
+    page.button('Gone (1)').click();
+    await page.settle();
+    expect(page.sent.at(-1)[1]).toBe(`/v1/crawls/${ID}/pages?limit=200&change=gone`);
+    expect(page.view.querySelectorAll('li').map((li) => li.textContent)).toEqual(['/oldAnswers HTTP 404 nowView capture', '/lostNo link leads to it any more']);
+  });
+
+  it('has no such filters without a comparison, or for nothing', async () => {
+    for (const record of [done(), run({ compared: { ...COMPARED, newPages: 0, changedPages: 0, gonePages: 0 } })]) {
+      const page = await show(record);
+      expect(page.view.querySelectorAll('button').filter((b) => /^(New|Changed|Gone)/.test(b.textContent) && !b.hidden)).toEqual([]);
+    }
+  });
+
+  it('lists the runs of one schedule', async () => {
+    const page = open({ 'GET /v1/crawls': [200, { data: [run(), run({ id: BEFORE, createdAt: '2026-12-21T00:00:04.000Z', compared: null })], next: 'x' }] });
+    page.ui.renderCrawls(null, SCHEDULE);
+    page.ui.mountCrawls();
+    await page.settle();
+    expect(page.sent.at(-1)[1]).toBe(`/v1/crawls?limit=50&schedule_id=${SCHEDULE}`);
+    expect(page.text()).toContain('Runs of the schedule Harbour, weekly. Show all crawls');
+    expect(page.link('Show all crawls').href).toBe('#/crawls');
+    expect(page.view.querySelector('form')).toBeNull();
+    page.button('Load more').click();
+    await page.settle();
+    expect(page.sent.at(-1)[1]).toBe(`/v1/crawls?limit=50&schedule_id=${SCHEDULE}&before=x`);
+
+    const none = open({ 'GET /v1/crawls': [200, { data: [], next: null }] });
+    none.ui.renderCrawls(null, SCHEDULE);
+    none.ui.mountCrawls();
+    await none.settle();
+    expect(none.text()).toContain('This schedule has not run yet.');
+  });
+
+  it('reads the schedule from the address', async () => {
+    expect(ui.crawls_scheduleOf(`/crawls?schedule=${SCHEDULE}`)).toBe(SCHEDULE);
+    expect(ui.crawls_scheduleOf('/crawls?schedule=sch_x')).toBeNull();
+    expect(ui.crawls_scheduleOf('/crawls?url=https%3A%2F%2Fexample.com%2F%3Fschedule%3D1')).toBeNull();
+    expect(await htmlDashboard().text()).toContain('crawls_scheduleOf(path)');
+  });
+});
+
+describe('#/schedules with a crawl (phase 0312)', () => {
+  const planned = (over = {}) => ({
+    days: 30, runs: 30, capturesPerRun: 100, captures: 3000, atMost: true, minutesPerRun: 10, cost: { currency: 'EUR', amount: 140, qualifiedTimestamps: 0 },
+    allSchedules: { captures: 3000, amount: 140, atMost: true }, free: { perMonth: 200, leftThisMonth: 200 }, hasPaymentMethod: true,
+    freeCapturesLastUntil: null, nextRuns: ['2026-12-29T00:00:00.000Z'], notes: [], ...over,
+  });
+  const CRAWL = { scope: 'host', pathPrefix: null, maxDepth: null, maxPages: 500, sitemap: true, robots: 'respect' };
+  const schedule = (over = {}) => ({
+    id: SCHEDULE, name: 'Harbour, weekly', url: 'https://old.example.edu/', urls: ['https://old.example.edu/'], urlCount: 1, cron: '0 0 * * 1', paused: false,
+    nextRunAt: '2027-01-04T00:00:00.000Z', lastRunAt: null, lastRun: null, lastCaptureId: null, lastCaptureStatus: null, changeSummary: null,
+    qualifiedTimestamp: null, changeNotifications: { email: 'off', minWords: 1, ignoreNumbers: false, ignoreSelectors: [] }, crawl: CRAWL, ...over,
+  });
+  async function show(rows = [], answers = {}) {
+    const page = open({ 'GET /v1/schedules': [200, { data: rows, limit: null }], 'POST /v1/schedules/estimate': [200, planned()], ...answers });
+    page.ui.renderSchedules();
+    page.ui.mountSchedules();
+    await page.settle();
+    return page;
+  }
+  const choose = (page, on, off) => {
+    page.byLabel(off).checked = false;
+    page.byLabel(on).checked = true;
+    page.byLabel(on).dispatch('change');
+  };
+  const shown = (el) => { for (let e = el; e; e = e.parentNode) if (e.hidden) return false; return true; };
+  const form = (page) => page.document.getElementById('schedule-create-form');
+
+  it('captures a list unless the user picks the crawl', async () => {
+    const page = await show();
+    expect(page.byLabel('Pages I list').checked).toBe(true);
+    expect(page.byLabel('Pages, one address per line')).not.toBeNull();
+    expect(shown(page.byLabel('Page limit'))).toBe(false);
+    expect(page.sent.find(([, path]) => path.endsWith('/estimate'))[2]).toEqual({ cron: '0 0 * * *', urlCount: 1, qualifiedTimestamp: null });
+  });
+
+  it('with the crawl, shows its settings, its cost and creates it', async () => {
+    const page = await show([], { 'POST /v1/schedules': [201, schedule()] });
+    choose(page, 'A website, by following its links', 'Pages I list');
+    form(page).dispatch('input');
+    await page.tick(400);
+    expect(shown(page.byLabel('Page limit'))).toBe(true);
+    expect(page.sent.at(-1)).toEqual(['POST', '/v1/schedules/estimate', { cron: '0 0 * * *', urlCount: 1, qualifiedTimestamp: null, crawl: { scope: 'host', maxPages: 100, sitemap: true } }]);
+    expect(page.text()).toContain('At most 3,000 captures a month (up to 100 pages, 30 runs). 200 a month are free, the others cost at most \u20ac140.00.');
+    expect(page.button('Create schedule, at most \u20ac140.00 a month')).toBeDefined();
+
+    page.byLabel('Start at (one address per line)').value = 'https://old.example.edu/';
+    page.byLabel('This website: pages on the same host').checked = false;
+    page.byLabel('This website and its subdomains').checked = true;
+    page.byLabel('Page limit').value = '500';
+    page.byLabel('Only pages below this path').value = 'news';
+    page.document.getElementById('schedule-name').value = 'Harbour, weekly';
+    form(page).dispatch('input');
+    await page.tick(400);
+    form(page).dispatch('submit');
+    await page.settle();
+    expect(page.sent.findLast(([verb, path]) => verb === 'POST' && path === '/v1/schedules')).toEqual(['POST', '/v1/schedules', {
+      url: 'https://old.example.edu/', cron: '0 0 * * *', name: 'Harbour, weekly',
+      crawl: { scope: 'subdomains', maxPages: 500, pathPrefix: '/news', sitemap: true },
+    }]);
+    // The form starts over with a list
+    expect(page.byLabel('Pages I list').checked).toBe(true);
+    expect(shown(page.byLabel('Page limit'))).toBe(false);
+  });
+
+  it('a crawl starts at up to 100 addresses', async () => {
+    const page = await show();
+    choose(page, 'A website, by following its links', 'Pages I list');
+    page.byLabel('Start at (one address per line)').value = Array.from({ length: 101 }, (_, i) => `https://example.com/${i}`).join('\n');
+    form(page).dispatch('submit');
+    await page.settle();
+    expect(page.text()).toContain('A crawl can start at up to 100 addresses. This list has 101.');
+    expect(page.sent.some(([verb, path]) => verb === 'POST' && path === '/v1/schedules')).toBe(false);
+  });
+
+  it('a row says what it crawls and links to the runs', async () => {
+    const page = await show([schedule(), schedule({ id: 'sch_' + 'f'.repeat(32), crawl: null }), schedule({ id: 'sch_' + '0'.repeat(32), crawl: { ...CRAWL, scope: 'subdomains', maxPages: 1 } })]);
+    const [crawls, list, wide] = page.view.querySelectorAll('.schedule-item');
+    expect(crawls.textContent).toContain('Crawls this website, up to 500 pages');
+    expect(crawls.querySelectorAll('a').map((a) => [a.textContent, a.href])).toEqual([['Runs', `#/crawls?schedule=${SCHEDULE}`]]);
+    expect(list.textContent).not.toContain('Crawls');
+    expect(list.querySelectorAll('a').map((a) => a.textContent)).toEqual(['Captures']);
+    expect(wide.textContent).toContain('Crawls this website and its subdomains, up to 1 page');
+  });
+
+  it('does not call the last page of a crawl the change of the schedule', async () => {
+    const last = { lastCaptureId: CAP, changeSummary: { changed: false, previousCaptureId: 'cap_' + '2'.repeat(32) } };
+    const page = await show([schedule(last), schedule({ ...last, id: 'sch_' + 'f'.repeat(32), crawl: null })]);
+    const [crawls, list] = page.view.querySelectorAll('.schedule-item');
+    expect(crawls.textContent).not.toContain('Unchanged');
+    expect(list.textContent).toContain('Unchanged');
+  });
+
+  it('changes the settings of a crawl, and turns it into a list', async () => {
+    const page = await show([schedule({ crawl: { ...CRAWL, scope: 'subdomains', pathPrefix: '/news', maxDepth: 2 } })], { [`PATCH /v1/schedules/${SCHEDULE}`]: [200, schedule()] });
+    const edit = () => page.view.querySelector('.schedule-edit-form');
+    const field = (label) => page.document.getElementById(edit().querySelectorAll('label').find((l) => l.textContent === label).htmlFor);
+    expect(field('A website, by following its links').checked).toBe(true);
+    expect(field('This website and its subdomains').checked).toBe(true);
+    expect([field('Page limit').value, field('Only pages below this path').value, field('Links to follow from the start page, at most').value]).toEqual(['500', '/news', '2']);
+    field('Page limit').value = '200';
+    edit().dispatch('input');
+    await page.tick(400);
+    const crawl = { scope: 'subdomains', maxPages: 200, pathPrefix: '/news', maxDepth: 2, sitemap: true };
+    expect(page.sent.at(-1)[2]).toEqual({ scheduleId: SCHEDULE, cron: '0 0 * * 1', crawl });
+    field('A website, by following its links').checked = false;
+    field('Pages I list').checked = true;
+    field('Pages I list').dispatch('change');
+    edit().dispatch('input');
+    await page.tick(400);
+    expect(page.sent.at(-1)[2]).toEqual({ scheduleId: SCHEDULE, cron: '0 0 * * 1', crawl: null });
+    edit().dispatch('submit');
+    await page.settle();
+    expect(page.sent.at(-1)).toEqual(['PATCH', `/v1/schedules/${SCHEDULE}`, { crawl: null }]);
+  });
+
+  describe('Put on a schedule, on the page of a crawl', () => {
+    async function crawlPage(record, options, pages = [item(1, '/')]) {
+      const page = open({
+        [`GET /v1/crawls/${ID}`]: [200, record], [`GET /v1/crawls/${ID}/pages`]: [200, { data: pages, next: null }],
+        'GET /v1/schedules': [200, { data: [], limit: null }], 'POST /v1/schedules/estimate': [200, planned()],
+      }, options);
+      page.ui.renderCrawl();
+      page.ui.mountCrawl(ID);
+      await page.settle();
+      return page;
+    }
+
+    it('fills in the form with the settings of the crawl', async () => {
+      const page = await crawlPage(done({ name: 'Harbour', scope: 'subdomains', maxDepth: 3, qualifiedTimestamp: true }));
+      page.button('Put on a schedule').click();
+      await page.settle();
+      expect(page.location.hash).toBe('#/schedules');
+      page.ui.renderSchedules();
+      page.ui.mountSchedules();
+      await page.settle();
+      expect(page.byLabel('A website, by following its links').checked).toBe(true);
+      expect(page.byLabel('Start at (one address per line)').value).toBe('https://old.example.edu/');
+      expect(page.byLabel('This website and its subdomains').checked).toBe(true);
+      expect(page.byLabel('Page limit').value).toBe('300');
+      expect(page.byLabel('Links to follow from the start page, at most').value).toBe('3');
+      expect(page.document.getElementById('schedule-name').value).toBe('Harbour');
+      expect(page.document.getElementById('schedule-qualified').value).toBe('always');
+      // Only once
+      page.ui.renderSchedules();
+      expect(page.byLabel('Pages I list').checked).toBe(true);
+    });
+
+    it('fills in the pages of a list', async () => {
+      const page = await crawlPage(done({ scope: 'list', maxPages: 2 }), undefined, [item(1, '/a'), item(2, '/b')]);
+      page.button('Put on a schedule').click();
+      await page.settle();
+      page.ui.renderSchedules();
+      expect(page.byLabel('Pages I list').checked).toBe(true);
+      expect(page.byLabel('Pages, one address per line').value).toBe('https://old.example.edu/a\nhttps://old.example.edu/b');
+    });
+
+    it('is not there while the crawl runs, for a run of a schedule, or with an API key', async () => {
+      expect((await crawlPage(crawl())).button('Put on a schedule')).toBeUndefined();
+      expect((await crawlPage(done({ scheduleId: SCHEDULE }))).button('Put on a schedule')).toBeUndefined();
+      expect((await crawlPage(done(), { method: 'apikey' })).button('Put on a schedule')).toBeUndefined();
+    });
   });
 });
 

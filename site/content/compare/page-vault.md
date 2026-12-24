@@ -23,7 +23,7 @@ WRL (Web Resource Ledger) is an API. Software, a script or an AI agent sends it 
 | Court track record | New | More than ten documented federal cases |
 | Format | WACZ (WARC inside), an open web archive format | Proprietary, PDF |
 | Social media | [Public pages only](/limits/#sites-that-refuse-wrl-or-ask-for-a-login), not X, Instagram, Facebook or TikTok | Six platforms |
-| Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs | Recurring captures (since 2025) |
+| Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs or a crawl of a whole site | Recurring captures (since 2025) |
 | API | REST API and MCP server | None |
 
 Facts about Page Vault were checked against its public pages in November 2026, those about grouping in December 2026; see [How WRL compares](/compare/) for the full table.

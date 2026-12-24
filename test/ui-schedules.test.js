@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { SCHEDULES_JS } from '../src/ui/ui-schedules.js';
+import { CRAWLS_JS } from '../src/ui/ui-crawls.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 
@@ -71,6 +72,29 @@ describe('scheduleUpdateBody -- watch lists, one URL per line (#59)', () => {
   it('sends urls when a second line is added to a single-URL schedule', () => {
     expect(scheduleUpdateBody({ ...SCHED, urls: ['https://example.com/'] }, { name: 'Homepage', url: 'https://example.com/\nhttps://example.com/b', cron: '0 * * * *' }))
       .toEqual({ urls: ['https://example.com/', 'https://example.com/b'] });
+  });
+});
+
+describe('scheduleUpdateBody -- a schedule that crawls a website (phase 0312)', () => {
+  const scheduleUpdateBody = evalFromSource(SCHEDULES_JS, 'scheduleUpdateBody');
+  const CRAWL = { scope: 'host', pathPrefix: null, maxDepth: null, maxPages: 500, sitemap: true, robots: 'respect' };
+  const same = { name: SCHED.name, url: SCHED.url, cron: SCHED.cron };
+
+  it('leaves the same settings out, however they are written', () => {
+    expect(scheduleUpdateBody({ ...SCHED, crawl: CRAWL }, { ...same, crawl: { scope: 'host', maxPages: 500, sitemap: true } })).toEqual({});
+    expect(scheduleUpdateBody({ ...SCHED, crawl: null }, { ...same, crawl: null })).toEqual({});
+    expect(scheduleUpdateBody(SCHED, { ...same, crawl: null })).toEqual({});
+  });
+
+  it('sends all settings of the crawl when one changed', () => {
+    const crawl = { scope: 'subdomains', maxPages: 500, pathPrefix: '/blog/', maxDepth: 2, sitemap: false, robots: 'ignore' };
+    expect(scheduleUpdateBody({ ...SCHED, crawl: CRAWL }, { ...same, crawl })).toEqual({ crawl });
+    expect(scheduleUpdateBody({ ...SCHED, crawl: null }, { ...same, crawl: { scope: 'host', maxPages: 100, sitemap: true } }))
+      .toEqual({ crawl: { scope: 'host', maxPages: 100, sitemap: true } });
+  });
+
+  it('sends null to capture the list instead', () => {
+    expect(scheduleUpdateBody({ ...SCHED, crawl: CRAWL }, { ...same, crawl: null })).toEqual({ crawl: null });
   });
 });
 
@@ -341,6 +365,42 @@ describe('schedules_costLines -- what a schedule costs, in words', () => {
     expect(costLines(estimateOf(estimate), '0 0 * * *')[1]).toBe('Qualified timestamps: 50 a month are free. With a payment method the others cost about \u20ac295.00.');
   });
 
+  describe('for a crawl, whose number of pages nobody knows (phase 0312)', () => {
+    const weekly = { captures: 2000, amount: 90, with: { runs: 4, capturesPerRun: 500, atMost: true, allSchedules: { captures: 2000, amount: 90, atMost: true } } };
+    const lines = (over = {}, all = {}) => costLines({ ...estimateOf(weekly), ...over, allSchedules: { captures: 2000, amount: 90, atMost: true, ...all } }, '0 0 * * 1');
+
+    it('with a payment method', () => {
+      expect(lines({ hasPaymentMethod: true })).toEqual([
+        'At most 2,000 captures a month (up to 500 pages, 4 runs). 200 a month are free, the others cost at most \u20ac90.00.',
+      ]);
+    });
+
+    it('fits into the free captures', () => {
+      expect(lines({ captures: 160, capturesPerRun: 40, cost: { amount: 0, qualifiedTimestamps: 0 } }, { captures: 160, amount: 0 })).toEqual([
+        'At most 160 captures a month (up to 40 pages, 4 runs). They fit into the 200 free captures a month.',
+      ]);
+    });
+
+    it('without a payment method, too many', () => {
+      expect(lines()).toEqual([
+        'At most 2,000 captures a month (up to 500 pages, 4 runs). Only 200 a month are free. When they are used up, the schedule stops capturing until the next month. With a payment method a month costs at most \u20ac90.00.',
+      ]);
+    });
+
+    it('with qualified timestamps and other schedules', () => {
+      expect(lines({ hasPaymentMethod: true, cost: { amount: 285, qualifiedTimestamps: 195 } }, { captures: 2720, amount: 120 }).slice(1)).toEqual([
+        'Qualified timestamps: 50 a month are free, the others cost at most \u20ac195.00.',
+        'With your other schedules: at most 2,720 captures and \u20ac120.00 a month.',
+      ]);
+    });
+
+    it('a list next to a crawl', () => {
+      const all = { captures: 3000, amount: 140, atMost: true };
+      expect(costLines(estimateOf({ with: { hasPaymentMethod: true, allSchedules: all } }), '0 0 * * *')[1])
+        .toBe('With your other schedules: at most 3,000 captures and \u20ac140.00 a month.');
+    });
+  });
+
   it('says the number of runs for a cron expression that is not in the list', () => {
     expect(costLines(estimateOf({ captures: 22, with: { runs: 22 } }), '0 8 * * 1-5')[0]).toContain('(1 page, 22 runs)');
   });
@@ -352,6 +412,11 @@ describe('schedules_buttonText -- the amount in the button is the confirmation',
   it('has the amount with a payment method and a cost', () => {
     expect(buttonText('Create schedule', estimateOf({ ...HUNDRED_DAILY, with: { hasPaymentMethod: true } })))
       .toBe('Create schedule, about \u20ac140.00 a month');
+  });
+
+  it('says at most for a crawl', () => {
+    expect(buttonText('Create schedule', estimateOf({ captures: 2000, amount: 90, with: { hasPaymentMethod: true, atMost: true } })))
+      .toBe('Create schedule, at most \u20ac90.00 a month');
   });
 
   it('has no amount when it is free, without a payment method, or before the estimate is there', () => {
@@ -374,7 +439,7 @@ describe('schedules_costBox -- nothing is saved before its cost was shown', () =
     const el = () => ({ textContent: '', hidden: false });
     const parts = { lines: el(), nextRuns: el(), button: el(), verb: 'Create schedule', values: () => values.now };
     // eslint-disable-next-line no-new-func
-    const make = new Function('apiFetch', SCHEDULES_JS + '\nreturn schedules_costBox;')(apiFetch);
+    const make = new Function('apiFetch', SCHEDULES_JS + CRAWLS_JS + '\nreturn schedules_costBox;')(apiFetch);
     return { ...parts, requests, costBox: make(parts) };
   }
   const DAILY = { cron: '0 0 * * *', urlCount: 100 };
@@ -433,6 +498,12 @@ describe('schedules_costBox -- nothing is saved before its cost was shown', () =
     expect(t.lines.textContent).toBe('');
   });
 
+  it('names the fields of a crawl as the form does', async () => {
+    const t = box([{ status: 400, detail: "Field 'crawl.maxPages' must be a whole number from 1 to 10000" }], { now: { ...DAILY, crawl: { maxPages: 0 } } });
+    await t.costBox.load();
+    expect(t.nextRuns.textContent).toBe('Page limit must be a whole number from 1 to 10000');
+  });
+
   it('shows nothing while there is nothing to estimate', async () => {
     const values = { now: DAILY };
     const t = box([PAID], values);
@@ -486,6 +557,35 @@ describe('schedules_lastRunText -- the second line of a row', () => {
     expect(lastRunText(run({ queued: 60, capturing: 40 }, { ...going, skippedStarts: 1 }))).toContain('1 start was skipped.');
   });
 
+  describe('of a schedule that crawls (phase 0312)', () => {
+    const crawled = (counts, fields) => lastRunText({ ...run({ found: 151, captured: 104, leftOut: 47, ...counts }, fields), crawl: { scope: 'host', maxPages: 300 } });
+    const compared = { previousCrawlId: 'crl_y', previousStartedAt: '2026-12-25T00:00:00.000Z', newPages: 2, changedPages: 3, gonePages: 1 };
+
+    it('with the comparison, and without the pages that every crawl leaves out', () => {
+      expect(crawled({ failed: 2 }, { changed: 3, compared })).toBe('Last run 26 Dec, 00:00: 104 captured, 2 failed. 3 changed, 2 new, 1 gone.');
+      expect(crawled({}, { compared: { ...compared, changedPages: 0, gonePages: 0 } })).toBe('Last run 26 Dec, 00:00: 104 captured. 2 new.');
+      expect(crawled({}, { compared: { ...compared, newPages: 0, changedPages: 0, gonePages: 0 } })).toBe('Last run 26 Dec, 00:00: 104 captured. Nothing changed.');
+      expect(crawled({}, { compared: null })).toBe('Last run 26 Dec, 00:00: 104 captured.');
+    });
+
+    it.each([
+      ['page_limit', 'It reached its page limit.'],
+      ['quota', 'It stopped because no captures were left this month.'],
+      ['cancelled', 'It was cancelled.'],
+      ['time_limit', 'It stopped after 7 days.'],
+      ['account', 'It stopped because the account could not capture.'],
+      ['site_refused', 'It stopped because the site refused WRL.'],
+    ])('says why it ended early: %s', (endReason, text) => {
+      expect(crawled({}, { endReason })).toBe(`Last run 26 Dec, 00:00: 104 captured. ${text}`);
+    });
+
+    it('while it runs, the number of its pages is not known', () => {
+      const going = { status: 'running', endReason: null, finishedAt: null };
+      expect(crawled({ queued: 60 }, going)).toBe('Running: 104 captured so far.');
+      expect(crawled({ queued: 60 }, { ...going, skippedStarts: 3 })).toBe('The run before is still going: 104 captured so far. 3 starts were skipped.');
+    });
+  });
+
   it('a skipped run', () => {
     const skipped = { ...run({ captured: 100 }), lastRunAt: '2026-12-27T00:00:00.000Z', lastCaptureStatus: 'skipped' };
     expect(lastRunText(skipped)).toBe('Skipped 27 Dec, 00:00: no captures left this month.');
@@ -511,6 +611,8 @@ describe('the schedule form', () => {
     const tooLong = evalFromSource(SCHEDULES_JS, 'schedules_tooLongText');
     expect(tooLong(10000)).toBe('');
     expect(tooLong(10412)).toBe('A schedule can capture up to 10,000 pages. This list has 10,412.');
+    expect(tooLong(100, true)).toBe('');
+    expect(tooLong(101, true)).toBe('A crawl can start at up to 100 addresses. This list has 101.');
   });
 
   it('shows the number of schedules only when there is a limit', () => {
