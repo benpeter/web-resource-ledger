@@ -1,7 +1,7 @@
 # Decisions
 
 - **25 MB, and the copies had to go first.** With the old code a file of 24 MB needed
-  115 MB of the Worker's 128 MB, and two at once 236 MB. Raising the number alone would
+  115 MB of the Worker's 128 MB, and two at once up to 236 MB. Raising the number alone would
   have made captures fail that nobody could explain.
 - **A bundle is a list of byte arrays.** `buildWarc()` and `buildWacz()` made a new array
   at each step: the WARC record, the WARC, the ZIP. Now the file's own array is in the
@@ -11,7 +11,7 @@
 - **An own writer for the ZIP, `src/stored-zip.js`.** fflate's `zipSync` returns one new
   array. Its streaming `Zip` keeps the parts, but writes the sizes behind each file,
   and some programs don't read that for files without compression. The new module
-  has 80 lines and writes what `zipSync` wrote: no compression, sizes and CRC-32 in
+  has about 70 lines and writes what `zipSync` wrote: no compression, sizes and CRC-32 in
   front. fflate stays, WRL reads bundles with it.
 - **Hashes with `createHash` from `node:crypto`**, because `crypto.subtle.digest` takes
   only one array.
@@ -39,9 +39,9 @@ Without that the peaks are higher, but the runtime can free the difference.
 | 9 MB, fetched | 64 MB | 29 MB |
 | 9 MB PDF through the browser | 84 MB | 51 MB |
 | 24 MB, fetched | 115 MB | 45 MB |
-| 24 MB, two at once | 236 MB | 68 MB |
+| 24 MB, two at once | up to 236 MB | 68 MB |
 | 24 MB, four at once | | 116 MB |
-| 24 MB PDF through the browser | did not finish | 66 MB |
+| 24 MB PDF through the browser | no result in 60 seconds | 66 MB |
 | 25 MB, fetched | | 45 MB |
 | 25 MB, four at once | | 120 MB |
 
