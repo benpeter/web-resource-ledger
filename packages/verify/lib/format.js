@@ -281,6 +281,7 @@ export function recordVerdict(checks, record) {
  *     publicKey?: string,
  *     signedAt?: string,
  *     quality?: object|null,
+ *     finalUrl?: string|null,
  *     browserLocation?: { colo: string, country: string }|null,
  *     timestamp?: { genTime: string, tsa: string },
  *     qualifiedTimestamp?: { genTime: string, tsa: string }
@@ -360,6 +361,9 @@ export function formatHuman(result, opts = {}) {
   const pageUrl = result.capture?.url;
   if (pageUrl) {
     process.stdout.write(`  Page      ${pageUrl}\n`);
+  }
+  if (result.capture?.finalUrl) {
+    process.stdout.write(`  Final     ${result.capture.finalUrl}\n`);
   }
 
   const from = browserLocationText(result.capture?.browserLocation);

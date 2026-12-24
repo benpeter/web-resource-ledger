@@ -413,6 +413,9 @@ export function formatLegal(result, opts = {}) {
   if (capture.url) {
     out.push(`Captured page: ${capture.url}`);
   }
+  if (capture.finalUrl) {
+    out.push(`Final address: ${capture.finalUrl}`);
+  }
   const from = browserLocationText(capture.browserLocation);
   if (from) {
     out.push(`Captured from: ${from}`);
@@ -861,6 +864,7 @@ export function formatLegalJson(result, opts = {}) {
           }
         : {
             url: capture.url ?? null,
+            finalUrl: capture.finalUrl ?? null,
             capturedAt: capture.capturedAt ?? null,
             quality: capture.quality ?? null,
             browserLocation: capture.browserLocation ?? null,

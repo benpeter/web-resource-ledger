@@ -22,8 +22,8 @@
   and "Viewport". The address is written with `textContent`, like the captured
   URL. The dashboard, the certification PDF and MCP `verify_capture` show it as
   well, because they already show the other facts of this kind.
-- **`@w-r-l/verify` is unchanged.** It accepts a bundle with the field and leaves
-  the field out of `capture.quality`, as it does with all fields it doesn't know.
-  A test now checks both, and that a changed address fails the bundle hash.
-  Showing the address in the CLI needs a release of the package.
+- **`@w-r-l/verify` shows the address.** The first version of this phase only
+  accepted it. Version 0.7.0 was not published yet, so the coordinator added
+  `Final` to the output, `Final address` to the legal report and
+  `capture.finalUrl` to the JSON during the review.
 - **No migration.** The field is part of the `render` JSON.

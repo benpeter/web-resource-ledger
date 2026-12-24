@@ -82,6 +82,20 @@ function readCaptureQuality(raw) {
 }
 
 /**
+ * Reads captureQuality.finalUrl: the address of the page the capture shows,
+ * recorded when a redirect or a script led away from the captured URL.
+ *
+ * @param {*} raw  datapackage.captureQuality
+ * @returns {string|null}  null when the archive records none or it is no web address
+ */
+function readFinalUrl(raw) {
+  const value = raw?.finalUrl;
+  if (typeof value !== 'string' || value.length > 2048 || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+}
+
+/**
  * Reads a file record from datapackage.json: WRL's signature over the hashes
  * of files that stayed with the user, such as a chat export. Keeps only the
  * fields this tool knows, without control characters.
@@ -429,6 +443,7 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
       ...signed,
       // The captured page, from datapackage.json: covered by the bundle hash
       url:        typeof datapackage.mainPageUrl === 'string' ? datapackage.mainPageUrl : null,
+      finalUrl:   readFinalUrl(datapackage.captureQuality),
       capturedAt: typeof datapackage.mainPageDate === 'string' ? datapackage.mainPageDate : null,
       // How the page loaded, as the capture service recorded it: also in datapackage.json
       quality:    readCaptureQuality(datapackage.captureQuality),

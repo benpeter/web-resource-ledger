@@ -130,6 +130,8 @@ Outputs a single JSON object to stdout. All human messages go to stderr in JSON 
     "embeddedPublicKey": "...",
     "signedAt": "2026-03-16T14:22:07Z",
     "url": "https://example.com/terms",
+    "finalUrl": null,
+    "unlistedFiles": 0,
     "capturedAt": "2026-03-16T14:22:05Z",
     "quality": { "renderQuality": "full", "waitUntilReached": "load", "timedOut": false, "httpStatus": 200 },
     "browserLocation": { "colo": "LAX", "country": "US" },
@@ -147,6 +149,10 @@ Outputs a single JSON object to stdout. All human messages go to stderr in JSON 
 ```
 
 `capture.quality` is the capture service's record of how the page loaded, read from `datapackage.json` and so covered by the signature: whether the render was `full` or `partial` and why (`timedOut`, `subresourceLimitReached`, `sizeLimitReached`), whether the screenshot shows the whole page (`screenshotClipped`, `pageHeight`, `screenshotHeight`), the HTTP status the site answered with (`httpStatus`), and how many requests the capture service held back while it took the screenshots (`requestsHeldBack`). It is `null` for archives that record none; older captures have only some of the fields. The standard output and the legal report turn it into a note when the capture is partial, the screenshot is cut off, requests were held back, or the status is 400 or higher, for example `Note      The site answered with HTTP 403; the capture shows that answer, which can be an error page or a block page`.
+
+`capture.finalUrl` is the address of the page the capture shows, when a redirect or the page's own script led away from `capture.url`. It is covered by the signature, and `null` when the page was at the captured address. WRL captures have it since 25 December 2026.
+
+`capture.unlistedFiles` is the number of files in the archive that its signed manifest does not list. They were not checked. WRL writes none.
 
 `capture.browserLocation` is where the capture service's browser went out to the web: the Cloudflare data center (`colo`, its three-letter airport code) and the country (`country`), from `captureSettings` in `datapackage.json`, so also covered by the signature. A site can show visitors in one place something it doesn't show elsewhere, a cookie banner for example. The standard output shows it as `From      LAX, US (Cloudflare data center)` and the legal report as `Captured from:`. It is `null` for archives that record none; WRL captures have it since 25 November 2026.
 
