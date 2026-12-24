@@ -36,6 +36,8 @@ tags:
     description: Scheduled recurring captures (cron-style)
   - name: sites
     description: Your captures grouped by website (host) and page
+  - name: crawls
+    description: Capture a website by following its links, or a long list of pages
 
 components:
   securitySchemes:
@@ -1350,11 +1352,11 @@ components:
           description: Present and true when the capture is quarantined.
     CaptureSource:
       type: string
-      enum: [publish, check, schedule, request]
+      enum: [publish, check, schedule, crawl, request]
       description: >
         How the capture was started. publish is a hook call or a check request
-        naming pages, check is a site check, schedule is a schedule, request is
-        any other request (dashboard, API, MCP).
+        naming pages, check is a site check, schedule is a schedule, crawl is a
+        crawl, request is any other request (dashboard, API, MCP).
     SiteSettings:
       type: object
       properties:
@@ -2763,6 +2765,576 @@ components:
           const: true
           description: Always true in this response.
 
+    CrawlScope:
+      type: string
+      enum: [host, subdomains, list]
+      description: >
+        Which addresses belong to the crawl. `host` is each host you start from,
+        with and without `www.`. `subdomains` adds all hosts below them:
+        a crawl of `example.com` also captures `shop.example.com`, but a crawl of
+        `shop.example.com` doesn't capture `example.com`. `list` captures exactly
+        the addresses you give and follows no links.
+
+    CrawlStatus:
+      type: string
+      enum: [running, waiting, complete, cancelled, stopped]
+      description: >
+        `running` while pages wait or are being captured. `waiting` when no capture
+        is left this month: the crawl goes on by itself when there are captures
+        again, and ends after 7 days without. `complete` when all pages have been
+        tried or the page limit is reached. `cancelled` when you cancelled it.
+        `stopped` when WRL ended it early, `endReason` says why. A crawl that ends
+        early lets captures that have started finish, so `finishedAt` can still be
+        null then.
+
+    CrawlPageState:
+      type: string
+      enum: [queued, capturing, captured, failed, left_out]
+      description: >
+        `queued` waits to be started. `capturing` is being captured. `captured` has
+        a complete capture. `failed` was tried, and no capture came out of it.
+        `left_out` was found and not captured, `reason` says why.
+
+    CrawlPageReason:
+      type: string
+      enum:
+        - robots
+        - file_type
+        - query_limit
+        - trap
+        - action_link
+        - duplicate
+        - not_public
+        - unsafe
+        - host_limit
+        - page_limit
+        - quota
+        - account
+        - site_refused
+        - cancelled
+        - time_limit
+        - no_result
+        - not_started
+      description: |
+        Why a page was left out or failed.
+
+        - `robots`: robots.txt of the site forbids the page, or WRL couldn't read robots.txt for 10 minutes.
+        - `file_type`: not a web page by its ending, for example a ZIP file, a video or an image.
+        - `query_limit`: more than 50 variants of the same path with different query strings.
+        - `trap`: the address looks endless, for example with the same folder repeated or with more than 2,048 characters.
+        - `action_link`: opening the address could change something, for example a logout link or one that adds to a cart.
+        - `duplicate`: the same page is captured under another address that redirects to it. `captureId` names that capture.
+        - `not_public`: the host has a private address.
+        - `unsafe`: Google Web Risk lists the address as unsafe.
+        - `host_limit`: the crawl already has pages on 1,000 hosts.
+        - `page_limit`: the crawl reached `maxPages`.
+        - `quota`: no capture was left.
+        - `account`: the account can't capture, for example because it is being deleted.
+        - `site_refused`: the site refused five pages in a row.
+        - `cancelled`: you cancelled the crawl before the page was started.
+        - `time_limit`: the crawl had run for 7 days.
+        - `no_result` (failed): the capture never reported a result.
+        - `not_started` (failed): the capture couldn't be started, for example because the host has no address.
+
+    CrawlCounts:
+      type: object
+      description: The pages of the crawl by state.
+      required: [found, queued, capturing, captured, failed, leftOut]
+      properties:
+        found:
+          type: integer
+          minimum: 0
+          description: All pages of the crawl, the sum of the other counts.
+        queued:
+          type: integer
+          minimum: 0
+          description: Pages that wait to be started.
+        capturing:
+          type: integer
+          minimum: 0
+          description: Pages being captured.
+        captured:
+          type: integer
+          minimum: 0
+          description: Pages with a complete capture.
+        failed:
+          type: integer
+          minimum: 0
+          description: Pages whose capture failed.
+        leftOut:
+          type: integer
+          minimum: 0
+          description: Pages that were found and not captured. `leftOutReasons` has them by reason.
+
+    CrawlHost:
+      type: object
+      description: A host of the crawl whose robots.txt has been read.
+      required: [host, robots, sitemapUrls, sitemapError, refused, startsPerMinute]
+      properties:
+        host:
+          type: string
+          description: Host name, with a port only when it isn't the default.
+          example: old.example.edu
+        robots:
+          type: object
+          description: What WRL found in robots.txt of the host.
+          required: [status, startAllowed, crawlDelay]
+          properties:
+            status:
+              type: ['integer', 'null']
+              description: >
+                HTTP status of robots.txt. A 4xx means that the site has no rules.
+                With a 5xx, or null for no answer, WRL tries again for 10 minutes
+                and then leaves the pages of the host out.
+              example: 200
+            startAllowed:
+              type: ['boolean', 'null']
+              description: >
+                Whether robots.txt allows the start addresses on this host. WRL
+                captures them either way, because you named them. Null for a host
+                that the crawl doesn't start from.
+            crawlDelay:
+              type: ['number', 'null']
+              description: The `Crawl-delay` of the site in seconds, or null without one. WRL keeps to it.
+        sitemapUrls:
+          type: ['integer', 'null']
+          description: Pages in scope that the sitemap lists. Null when no sitemap was read.
+        sitemapError:
+          type: ['string', 'null']
+          description: Why the sitemap couldn't be read. Null without a problem.
+        refused:
+          oneOf:
+            - type: object
+              required: [httpStatus]
+              properties:
+                httpStatus:
+                  type: ['integer', 'null']
+                  description: HTTP status of the last refused page. Null when the page showed a bot check without an error status.
+            - type: 'null'
+          description: >
+            Present when the host refused five pages in a row (HTTP 401, 403, 429 or
+            503, or a bot check). WRL doesn't ask it for more pages in this crawl.
+        startsPerMinute:
+          type: number
+          description: >
+            How many pages of this host WRL starts in a minute at most: 10 over all
+            accounts together, fewer when the site asks for it with `Crawl-delay` or
+            answers 429 or 503. On hosts you have verified only the pace of your
+            account counts.
+          example: 10
+
+    Crawl:
+      type: object
+      description: >
+        A crawl of a website, of a list of pages, or a run of a schedule. The list
+        of its pages is at `GET /v1/crawls/{crawlId}/pages`.
+      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt]
+      properties:
+        id:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+          description: Unique crawl identifier.
+          example: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        name:
+          type: ['string', 'null']
+          maxLength: 128
+          description: Your label for the crawl.
+        scheduleId:
+          type: ['string', 'null']
+          pattern: '^sch_[a-f0-9]{32}$'
+          description: The schedule this run belongs to. Null for a crawl that was started by hand or over the API.
+        startUrls:
+          type: array
+          items:
+            type: string
+            format: uri
+          maxItems: 100
+          description: Where the crawl starts. For a list, its first 100 pages.
+        scope:
+          $ref: '#/components/schemas/CrawlScope'
+        pathPrefix:
+          type: ['string', 'null']
+          description: Only pages below this path are captured, for example `/docs/`. The start addresses are captured even if they are outside. Null for the whole host.
+        maxDepth:
+          type: ['integer', 'null']
+          minimum: 1
+          description: How many links away from the start a page can be. Null without a limit.
+        maxPages:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          description: The page limit. For a list, the number of its pages.
+        sitemap:
+          type: boolean
+          description: Whether the crawl also captures pages that the sitemap lists.
+        robots:
+          type: ['string', 'null']
+          enum: [respect, ignore, null]
+          description: Whether the crawl keeps to robots.txt. Null for a list, which follows no links.
+        qualifiedTimestamp:
+          $ref: '#/components/schemas/QualifiedTimestampChoice'
+          description: The stored choice for the captures of this crawl. Null when the crawl follows the account setting.
+        status:
+          $ref: '#/components/schemas/CrawlStatus'
+        endReason:
+          type: ['string', 'null']
+          enum: [all_pages_done, page_limit, quota, account, site_refused, cancelled, time_limit, null]
+          description: >
+            Why the crawl ended. `all_pages_done` when each page has been tried,
+            `page_limit` when `maxPages` pages have, `quota` after 7 days without a
+            capture left, `account` when the account can't capture, `site_refused`
+            when the site refused five pages in a row, `cancelled` when you
+            cancelled it, `time_limit` after 7 days of running. Null while the
+            crawl goes on.
+        waitingUntil:
+          type: ['string', 'null']
+          format: date-time
+          description: When a crawl with the status `waiting` ends if no capture becomes available. Null with any other status.
+        counts:
+          $ref: '#/components/schemas/CrawlCounts'
+        leftOutReasons:
+          type: object
+          propertyNames:
+            $ref: '#/components/schemas/CrawlPageReason'
+          additionalProperties:
+            type: integer
+            minimum: 1
+          description: The pages that were left out, by reason. Reasons without a page are missing.
+          example: {robots: 12, file_type: 31}
+        linksOutsideScope:
+          type: integer
+          minimum: 0
+          description: Links to other websites or outside the path. They are counted, not listed.
+        notListed:
+          type: integer
+          minimum: 0
+          description: >
+            Pages that were found and are not in the list of pages, because WRL
+            stores at most `maxPages` + 10,000 pages for a crawl. The count can
+            include the same page more than once.
+        hosts:
+          type: array
+          items:
+            $ref: '#/components/schemas/CrawlHost'
+          description: The hosts of the crawl. Empty for a list, and until robots.txt has been read.
+        createdAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp of the start of the crawl.
+        finishedAt:
+          type: ['string', 'null']
+          format: date-time
+          description: ISO 8601 timestamp when the last page was done. Null before that.
+        estimatedEndAt:
+          type: ['string', 'null']
+          format: date-time
+          description: >
+            When the pages found so far will have been started, at the pace of your
+            account and of each host. It moves while new pages are found. Null when
+            the crawl isn't running.
+      example:
+        id: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        name: old.example.edu before shutdown
+        scheduleId: null
+        startUrls: ['https://old.example.edu/']
+        scope: host
+        pathPrefix: null
+        maxDepth: null
+        maxPages: 300
+        sitemap: true
+        robots: respect
+        qualifiedTimestamp: null
+        status: running
+        endReason: null
+        waitingUntil: null
+        counts: {found: 257, queued: 120, capturing: 8, captured: 84, failed: 2, leftOut: 43}
+        leftOutReasons: {robots: 12, file_type: 31}
+        linksOutsideScope: 402
+        notListed: 0
+        hosts:
+          - host: old.example.edu
+            robots: {status: 200, startAllowed: true, crawlDelay: null}
+            sitemapUrls: 96
+            sitemapError: null
+            refused: null
+            startsPerMinute: 10
+        createdAt: '2026-12-28T09:14:02.000Z'
+        finishedAt: null
+        estimatedEndAt: '2026-12-28T09:35:10.000Z'
+
+    CrawlCreate:
+      type: object
+      description: >
+        Settings of a crawl. Give `url` for one start address or `urls` for
+        several, not both. With the scope `list`, `pathPrefix`, `maxDepth`,
+        `maxPages`, `sitemap` and `robots` don't apply and are refused.
+      oneOf:
+        - required: [url]
+        - required: [urls]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Where the crawl starts. A public http or https address.
+        urls:
+          type: array
+          items:
+            type: string
+            format: uri
+            maxLength: 2048
+          minItems: 1
+          maxItems: 10000
+          description: >
+            Several start addresses, up to 100, or with the scope `list` the pages
+            to capture, up to 10,000. Each is checked like `url`. The same address
+            twice is one page.
+        scope:
+          $ref: '#/components/schemas/CrawlScope'
+          default: host
+        pathPrefix:
+          type: ['string', 'null']
+          maxLength: 1024
+          pattern: '^/'
+          default: null
+          description: >
+            Capture only pages below this path. `/docs` stands for `/docs` and
+            everything below `/docs/`, not for `/docs-old`.
+        maxDepth:
+          type: ['integer', 'null']
+          minimum: 1
+          default: null
+          description: >
+            How many links away from the start a page can be. 1 captures the start
+            and the pages it links to. Pages from the sitemap have the depth 1.
+        maxPages:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 100
+          description: Most pages the crawl captures. Failed pages count too.
+        sitemap:
+          type: boolean
+          default: true
+          description: Also capture the pages that the sitemap of the site lists.
+        robots:
+          type: string
+          enum: [respect, ignore]
+          default: respect
+          description: >
+            `respect` leaves out pages that robots.txt forbids. `ignore` captures
+            them too, and works only when you have verified every host you start
+            from (see [Site Ownership](https://docs.webresourceledger.com/site-ownership/)).
+        qualifiedTimestamp:
+          $ref: '#/components/schemas/QualifiedTimestampChoice'
+          description: >
+            Whether the captures of this crawl get an eIDAS qualified timestamp.
+            Left out or null, the crawl follows the account setting.
+        name:
+          type: ['string', 'null']
+          maxLength: 128
+          pattern: '^[A-Za-z0-9 _.:\-]{1,128}$'
+          default: null
+          description: Your label for the crawl. Letters, digits, spaces, and `_`, `.`, `:` or `-`.
+
+    CrawlEstimate:
+      type: object
+      description: >
+        What a crawl costs and how long it takes. For a crawl that follows links,
+        all numbers are for `maxPages` pages, because nobody knows before how many
+        there are.
+      required: [captures, atMost, minutes, cost, free, hasPaymentMethod]
+      properties:
+        captures:
+          type: integer
+          minimum: 1
+          description: Captures the crawl makes at most. For a list, the number of its pages.
+        atMost:
+          type: boolean
+          description: True when the crawl may make fewer captures. False for a list.
+        minutes:
+          type: integer
+          minimum: 1
+          description: Minutes until all pages have been started, at the pace of your account and of the hosts.
+        cost:
+          type: object
+          description: What the captures add to the bill of this month, before VAT.
+          required: [currency, amount, qualifiedTimestamps]
+          properties:
+            currency:
+              type: string
+              const: EUR
+              description: Always EUR.
+            amount:
+              type: number
+              minimum: 0
+              description: For the captures, after the free ones that are left.
+            qualifiedTimestamps:
+              type: number
+              minimum: 0
+              description: For the qualified timestamps, on top of `amount`. 0 when the captures get none.
+        free:
+          type: object
+          description: The free captures of the account.
+          required: [perMonth, leftThisMonth]
+          properties:
+            perMonth:
+              type: integer
+              description: Free captures each month.
+            leftThisMonth:
+              type: integer
+              minimum: 0
+              description: Free captures left this month. Captures in progress count as used.
+        hasPaymentMethod:
+          type: boolean
+          description: >
+            Whether the account has a payment method. Without one the crawl waits
+            when the free captures are used up.
+      example:
+        captures: 300
+        atMost: true
+        minutes: 30
+        cost: {currency: EUR, amount: 5.0, qualifiedTimestamps: 0}
+        free: {perMonth: 200, leftThisMonth: 200}
+        hasPaymentMethod: false
+
+    CrawlEstimateResponse:
+      description: An estimate with what robots.txt and the sitemap say.
+      allOf:
+        - $ref: '#/components/schemas/CrawlEstimate'
+        - type: object
+          required: [sitemapPages, robots]
+          properties:
+            sitemapPages:
+              type: ['integer', 'null']
+              minimum: 0
+              description: >
+                Pages in scope that the sitemaps list, as far as WRL could read them
+                in 15 seconds. Null when there is no sitemap, for a list, and with
+                `sitemap: false`.
+            robots:
+              type: array
+              description: robots.txt of the first five hosts the crawl starts from. Empty for a list.
+              items:
+                type: object
+                required: [host, status, startAllowed, crawlDelay]
+                properties:
+                  host:
+                    type: string
+                    description: Host name, with a port only when it isn't the default.
+                  status:
+                    type: ['integer', 'null']
+                    description: HTTP status of robots.txt. Null when the host didn't answer.
+                  startAllowed:
+                    type: ['boolean', 'null']
+                    description: Whether robots.txt allows the start addresses on this host. Null when it couldn't be read.
+                  crawlDelay:
+                    type: ['number', 'null']
+                    description: The `Crawl-delay` of the site in seconds, or null without one.
+
+    CrawlCreated:
+      description: The new crawl with its estimate.
+      allOf:
+        - $ref: '#/components/schemas/Crawl'
+        - type: object
+          required: [estimate]
+          properties:
+            estimate:
+              $ref: '#/components/schemas/CrawlEstimate'
+
+    CrawlListResponse:
+      type: object
+      description: One page of the crawls of the account, newest first.
+      required: [data, next]
+      properties:
+        data:
+          type: array
+          description: Crawls. Empty array when there are none.
+          items:
+            $ref: '#/components/schemas/Crawl'
+        next:
+          type: ['string', 'null']
+          description: The value of `before` for the next page. Null on the last page.
+
+    CrawlPage:
+      type: object
+      description: One page of a crawl.
+      required: [n, url, state, reason, error, depth, foundOn, foundBy, captureId, httpStatus, finalUrl, verifyUrl]
+      properties:
+        n:
+          type: integer
+          minimum: 1
+          description: Number of the page in the crawl, in the order pages were found.
+        url:
+          type: string
+          format: uri
+          description: Address of the page.
+        state:
+          $ref: '#/components/schemas/CrawlPageState'
+        reason:
+          oneOf:
+            - $ref: '#/components/schemas/CrawlPageReason'
+            - type: 'null'
+          description: Why the page was left out or failed. Null for the other states, and when `error` says why the capture failed.
+        error:
+          type: ['string', 'null']
+          description: The error of a failed capture, as in `GET /v1/captures/{captureId}`.
+        depth:
+          type: integer
+          minimum: 0
+          description: How many links the page is away from the start. 0 for the start.
+        foundOn:
+          type: ['string', 'null']
+          format: uri
+          description: The first page that linked here. Null for start pages and pages from the sitemap.
+        foundBy:
+          type: string
+          enum: [start, link, sitemap]
+          description: Whether you gave the address, or a link or the sitemap led to it.
+        captureId:
+          type: ['string', 'null']
+          pattern: '^cap_[a-f0-9]{32}$'
+          description: The capture of the page. For a `duplicate`, the capture of the address that redirected here.
+        httpStatus:
+          type: ['integer', 'null']
+          description: HTTP status the page answered with. Null without a complete capture.
+        finalUrl:
+          type: ['string', 'null']
+          format: uri
+          description: Where the page redirected to. Null without a redirect.
+        verifyUrl:
+          type: ['string', 'null']
+          format: uri
+          description: Public verification page of the capture. Null without a complete capture.
+      example:
+        n: 14
+        url: https://old.example.edu/staff/
+        state: captured
+        reason: null
+        error: null
+        depth: 1
+        foundOn: https://old.example.edu/
+        foundBy: link
+        captureId: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
+        httpStatus: 200
+        finalUrl: null
+        verifyUrl: https://api.webresourceledger.com/v1/verify/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
+
+    CrawlPageListResponse:
+      type: object
+      description: Pages of a crawl in the order they were found.
+      required: [data, next]
+      properties:
+        data:
+          type: array
+          description: Pages. Empty array when none match.
+          items:
+            $ref: '#/components/schemas/CrawlPage'
+        next:
+          type: ['integer', 'null']
+          description: The value of `after` for the next page. Null on the last page.
+
     VerificationCheck:
       type: object
       description: Result of a single cryptographic check within a WACZ verification.
@@ -3543,6 +4115,25 @@ paths:
           description: >
             Filter results to captures triggered by this schedule. Omit to return
             captures from all sources (manual and scheduled).
+        - name: crawl_id
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^crl_[a-f0-9]{32}$'
+          description: >
+            Filter results to captures of this crawl, or of this run of a schedule
+            (`lastRun.crawlId`). `GET /v1/crawls/{crawlId}/pages` also lists the
+            pages that were not captured.
+        - name: changed
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: ['true']
+          description: >
+            `true` returns only captures whose page text differs from the previous
+            capture of the same URL. Omit to return all captures.
         - name: host
           in: query
           required: false
@@ -7881,6 +8472,827 @@ paths:
             text/html:
               schema:
                 type: string
+        '429':
+          $ref: '#/components/responses/Problem429'
+
+  /v1/crawls:
+    post:
+      operationId: createCrawl
+      summary: Start a crawl
+      description: >
+        Captures a website by following its links from one or more start addresses,
+        or captures a list of up to 10,000 pages. Answers at once. The first pages
+        start within a minute.
+
+
+        A crawl reads robots.txt and keeps to it, reads the sitemap, and starts at
+        most 10 pages a minute on a host. Pages come in the order of their distance
+        from the start. Each captured page is a normal capture and counts against
+        the monthly quota. When the free captures run out, the crawl waits up to 7
+        days for new ones. `estimate` says what it costs at most. To see that
+        before, use `POST /v1/crawls/estimate`.
+
+
+        This counts against the rate limit for captures once, whatever the number of
+        pages. The pages start at the pace of the account, 10 a minute.
+      tags: [crawls]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        description: At most 1 MB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrawlCreate'
+            examples:
+              website:
+                summary: Up to 300 pages of one website
+                value:
+                  url: 'https://old.example.edu/'
+                  maxPages: 300
+                  name: 'old.example.edu before shutdown'
+              section:
+                summary: One part of a website
+                value:
+                  url: 'https://example.com/docs/'
+                  pathPrefix: /docs/
+                  maxDepth: 3
+              list:
+                summary: A list of pages, without following links
+                value:
+                  urls:
+                    - 'https://example.com/a'
+                    - 'https://example.org/b'
+                  scope: list
+                  name: 'Sources for the harbour story'
+      responses:
+        '202':
+          description: The crawl was started.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Prevents caching of tenant-scoped crawl responses.
+              schema:
+                type: string
+                enum: [no-store]
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlCreated'
+        '400':
+          description: The body has a wrong or unknown field, or an address isn't a valid http or https URL.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                badField:
+                  value:
+                    type: about:blank
+                    status: 400
+                    title: Bad Request
+                    detail: "Field 'maxPages' must be a whole number from 1 to 10000"
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          description: The key lacks the `capture` scope, the account can't capture, or `robots` is `ignore` and a start host isn't verified.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                robotsIgnore:
+                  value:
+                    type: about:blank
+                    status: 403
+                    title: Forbidden
+                    detail: "Field 'robots' can be 'ignore' only for hosts you have verified. example.com is not verified."
+        '413':
+          description: The body is larger than 1 MB.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                tooLarge:
+                  value:
+                    type: about:blank
+                    status: 413
+                    title: Content Too Large
+                    detail: "Request body is larger than 1 MB"
+        '415':
+          description: Content-Type is not application/json.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                wrongContentType:
+                  value:
+                    type: about:blank
+                    status: 415
+                    title: Unsupported Media Type
+                    detail: "Content-Type must be application/json"
+        '422':
+          description: An address isn't public, for example because its host has a private address or none.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notPublic:
+                  value:
+                    type: about:blank
+                    status: 422
+                    title: Unprocessable Content
+                    detail: "urls[3]: Host resolves to a private IP address"
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '503':
+          $ref: '#/components/responses/QualifiedNotConfigured'
+    get:
+      operationId: listCrawls
+      summary: List crawls
+      description: >
+        The crawls of the account, newest first. Runs of schedules that capture a
+        list of URLs are included only with `schedule_id`.
+      tags: [crawls]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+          description: How many crawls to return.
+        - name: before
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Return crawls started before this ISO 8601 timestamp, or continue a list with `next` of the page before.
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CrawlStatus'
+          description: Return only crawls with this status.
+        - name: schedule_id
+          in: query
+          required: false
+          schema:
+            type: string
+            pattern: '^sch_[a-f0-9]{32}$'
+          description: Return only runs of this schedule. Runs are kept for 30 days after they end.
+      responses:
+        '200':
+          description: Crawls of the account.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Prevents caching of tenant-scoped crawl responses.
+              schema:
+                type: string
+                enum: [no-store]
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlListResponse'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '429':
+          $ref: '#/components/responses/Problem429'
+
+  /v1/crawls/estimate:
+    post:
+      operationId: estimateCrawl
+      summary: Estimate a crawl
+      description: >
+        Takes the same settings as `POST /v1/crawls` and says what the crawl costs
+        at most and how long it takes. It reads robots.txt and the sitemap of the
+        first five hosts, captures nothing and starts nothing. An answer can take
+        up to 30 seconds. Limited to 10 requests a minute per account.
+      tags: [crawls]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        description: At most 1 MB.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrawlCreate'
+            examples:
+              website:
+                summary: Up to 300 pages of one website
+                value:
+                  url: 'https://old.example.edu/'
+                  maxPages: 300
+                  name: 'old.example.edu before shutdown'
+              section:
+                summary: One part of a website
+                value:
+                  url: 'https://example.com/docs/'
+                  pathPrefix: /docs/
+                  maxDepth: 3
+              list:
+                summary: A list of pages, without following links
+                value:
+                  urls:
+                    - 'https://example.com/a'
+                    - 'https://example.org/b'
+                  scope: list
+                  name: 'Sources for the harbour story'
+      responses:
+        '200':
+          description: The estimate.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Prevents caching of tenant-scoped crawl responses.
+              schema:
+                type: string
+                enum: [no-store]
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlEstimateResponse'
+              examples:
+                website:
+                  summary: Estimate for 300 pages of a website with a sitemap
+                  value:
+                    captures: 300
+                    atMost: true
+                    minutes: 30
+                    cost: {currency: EUR, amount: 5.0, qualifiedTimestamps: 0}
+                    free: {perMonth: 200, leftThisMonth: 200}
+                    hasPaymentMethod: false
+                    sitemapPages: 312
+                    robots:
+                      - {host: old.example.edu, status: 200, startAllowed: true, crawlDelay: null}
+        '400':
+          description: The body has a wrong or unknown field, or an address isn't a valid http or https URL.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                badField:
+                  value:
+                    type: about:blank
+                    status: 400
+                    title: Bad Request
+                    detail: "Field 'maxPages' must be a whole number from 1 to 10000"
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          description: The key lacks the `capture` scope, or `robots` is `ignore` and a start host isn't verified.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                robotsIgnore:
+                  value:
+                    type: about:blank
+                    status: 403
+                    title: Forbidden
+                    detail: "Field 'robots' can be 'ignore' only for hosts you have verified. example.com is not verified."
+        '413':
+          description: The body is larger than 1 MB.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                tooLarge:
+                  value:
+                    type: about:blank
+                    status: 413
+                    title: Content Too Large
+                    detail: "Request body is larger than 1 MB"
+        '415':
+          description: Content-Type is not application/json.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                wrongContentType:
+                  value:
+                    type: about:blank
+                    status: 415
+                    title: Unsupported Media Type
+                    detail: "Content-Type must be application/json"
+        '422':
+          description: An address isn't public, for example because its host has a private address or none.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notPublic:
+                  value:
+                    type: about:blank
+                    status: 422
+                    title: Unprocessable Content
+                    detail: "urls[3]: Host resolves to a private IP address"
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '503':
+          $ref: '#/components/responses/QualifiedNotConfigured'
+
+  /v1/crawls/{crawlId}:
+    parameters:
+      - name: crawlId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+        description: Crawl identifier, from the answer that started the crawl or from `lastRun.crawlId` of a schedule.
+    get:
+      operationId: getCrawl
+      summary: Get a crawl
+      description: >
+        The settings, progress and result of a crawl. Counts change about once a
+        minute while it runs.
+      tags: [crawls]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The crawl.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Prevents caching of tenant-scoped crawl responses.
+              schema:
+                type: string
+                enum: [no-store]
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Crawl'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '404':
+          description: No crawl of your account has this ID.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  value:
+                    type: about:blank
+                    status: 404
+                    title: Not Found
+                    detail: "Crawl not found"
+        '429':
+          $ref: '#/components/responses/Problem429'
+
+  /v1/crawls/{crawlId}/pages:
+    parameters:
+      - name: crawlId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+        description: Crawl identifier, from the answer that started the crawl or from `lastRun.crawlId` of a schedule.
+    get:
+      operationId: listCrawlPages
+      summary: List the pages of a crawl
+      description: >
+        Every page the crawl found, with its capture or the reason why there is
+        none, in the order the pages were found.
+      tags: [crawls]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CrawlPageState'
+          description: Return only pages in this state.
+        - name: reason
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CrawlPageReason'
+          description: Return only pages with this reason.
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 1000
+          description: How many pages to return.
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+          description: Return pages with a higher number `n`. Use `next` of the page before.
+      responses:
+        '200':
+          description: Pages of the crawl.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Prevents caching of tenant-scoped crawl responses.
+              schema:
+                type: string
+                enum: [no-store]
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CrawlPageListResponse'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '404':
+          description: No crawl of your account has this ID.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  value:
+                    type: about:blank
+                    status: 404
+                    title: Not Found
+                    detail: "Crawl not found"
+        '429':
+          $ref: '#/components/responses/Problem429'
+
+  /v1/crawls/{crawlId}/cancel:
+    parameters:
+      - name: crawlId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+        description: Crawl identifier, from the answer that started the crawl or from `lastRun.crawlId` of a schedule.
+    post:
+      operationId: cancelCrawl
+      summary: Cancel a crawl
+      description: >
+        Pages that wait are left out with the reason `cancelled`. Captures that have
+        started finish, so `finishedAt` can still be null in the answer. The
+        captures made so far stay. This also works for the run of a schedule: only
+        this run ends, and the schedule goes on.
+      tags: [crawls]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The cancelled crawl.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Prevents caching of tenant-scoped crawl responses.
+              schema:
+                type: string
+                enum: [no-store]
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Crawl'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          description: No crawl of your account has this ID.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  value:
+                    type: about:blank
+                    status: 404
+                    title: Not Found
+                    detail: "Crawl not found"
+        '409':
+          description: The crawl has already ended.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                ended:
+                  value:
+                    type: about:blank
+                    status: 409
+                    title: Conflict
+                    detail: "This crawl has already ended (complete)."
         '429':
           $ref: '#/components/responses/Problem429'
 
