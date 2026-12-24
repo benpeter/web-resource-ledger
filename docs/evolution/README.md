@@ -295,5 +295,6 @@ software development.
 | [0286-usage-qualified-timestamps](0286-usage-qualified-timestamps/) | Usage, the Billing page and MCP get_usage count qualified timestamps |
 | [0289-verify-signed-time](0289-verify-signed-time/) | `@w-r-l/verify` takes the signing time from the signed manifest, refuses duplicate ZIP entries and mentions unlisted files |
 | [0291-final-url](0291-final-url/) | A capture records where a redirect ended: render.finalUrl, signed into the bundle |
+| [0287-run-engine](0287-run-engine/) | Runs of schedules wait in D1 and start their pages a few at a time |
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |
 | [0305-follow-page-moves](0305-follow-page-moves/) | A page that moves to another host by script or meta refresh is followed after a check; an error page is never signed as complete |

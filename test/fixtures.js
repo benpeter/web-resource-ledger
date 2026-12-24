@@ -363,6 +363,9 @@ export async function cleanDb(db) {
     db.prepare('DELETE FROM webhooks'),
     db.prepare('DELETE FROM usage_counters'),
     db.prepare('DELETE FROM captures'),
+    // captures reference crawls, and crawls reference schedules
+    db.prepare('DELETE FROM crawl_pages'),
+    db.prepare('DELETE FROM crawls'),
     db.prepare('DELETE FROM schedules'),
     db.prepare('DELETE FROM sites'),
     db.prepare('DELETE FROM site_ownership'),

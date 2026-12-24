@@ -202,7 +202,7 @@ WRL's browser follows redirects, also to another host. The capture keeps the add
 
 Another host has to pass the checks of a URL you submit: no private address, and no address on Google's list of dangerous sites (Web Risk). When a redirect ends at a refused address, the capture fails with "The URL redirects to an address WRL does not capture". When the page's own script wants to go to one, WRL keeps the page where it is and captures it there.
 
-WRL leaves the field out when only the part after `#` differs and when the final address is longer than 2,048 characters. Captures made before 25 December 2026 don't have it.
+WRL leaves the field out when only the part after `#` differs and when the final address is longer than 2,048 characters. Captures made before 24 December 2026 don't have it.
 
 ---
 

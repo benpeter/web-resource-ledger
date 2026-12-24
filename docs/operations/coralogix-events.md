@@ -244,15 +244,28 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `schedule.get` | Single schedule fetched |
 | 3 | `schedule.tick_start` | Cron tick started (evaluating due schedules) |
 | 3 | `schedule.tick_empty` | Cron tick found no due schedules |
-| 3 | `schedule.tick_complete` | Cron tick finished |
-| 3 | `schedule.execute` | Scheduled capture enqueued |
-| 4 | `schedule.execute_skip` | Scheduled capture skipped; `skipReason` is `quota_exhausted` (also when billing-blocked) or `deletion_requested` |
+| 3 | `schedule.tick_complete` | Cron tick finished; `executed` counts the runs created, `skipped` the schedules that were due and didn't run |
+| 3 | `schedule.execute` | A page of a run started: its capture is created and goes to the queue (`captureId`, `crawlId`) |
+| 4 | `schedule.execute_skip` | Run skipped; `skipReason` is `quota_exhausted` (also when billing-blocked), `deletion_requested`, or `previous_run_waiting` when pages of the run before still wait to be started |
 | 4 | `schedule.blocked_threat` | Scheduled URL blocked by threat check |
-| 5 | `schedule.execute_fail` | Scheduled capture execution failed |
+| 5 | `schedule.execute_fail` | A due schedule could not start its run |
 | 5 | `schedule.create_fail` | Schedule creation failed |
 | 5 | `schedule.delete_fail` | Schedule deletion failed |
 | 5 | `schedule.list_fail` | Schedule list query failed |
-| 5 | `schedule.batch_enqueue_fail` | Schedule batch enqueue failed |
+
+## Crawl (`crawl`)
+
+A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287).
+
+| Sev | Event | Meaning |
+|-----|-------|---------|
+| 3 | `crawl.started` | Run created (`crawlId`, `scheduleId`, `pages`) |
+| 3 | `crawl.finished` | Run ended: `status`, `endReason` (`all_pages_done`, `quota`, `account`, `time_limit`, `cancelled`), `pages`, `captured`, `failed`, `leftOut`, `durationMs` |
+| 4 | `crawl.backlog` | A page has waited more than 30 minutes only because all slots were taken (`waitedMinutes`, `crawls`). If this shows up often, raise `RUN_SLOTS` and `max_concurrency` of the capture queue |
+| 5 | `crawl.page_error` | One page could not be started (`reason: start`), or its failure could not be recorded (`reason: record`); the other pages go on |
+| 5 | `crawl.account_error` | The quota or configuration of one account could not be read; the other accounts go on |
+| 5 | `crawl.enqueue_fail` | The capture queue refused a batch; its captures are failed with "Queue dispatch failed" |
+| 5 | `crawl.tick_fail` | A tick of the run engine failed as a whole; the next one tries again |
 
 ## Sitemap (`sitemap`)
 
@@ -302,11 +315,12 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `retention.quarantine_purged` | Weekly purge of captures quarantined more than 90 days ago (`purged`, `failed`, `before`) |
 | 4 | `retention.quarantine_purge_fail` | One quarantined capture could not be deleted (`captureId`, `errorMessage`) |
 | 3 | `retention.usage_trimmed` | Weekly trim of usage counters older than 12 periods (`cutoff`, `deleted`) |
+| 3 | `retention.list_runs_purged` | Weekly purge of schedule runs that ended more than 30 days ago, with their page lists (`runs`, `before`) |
 | 3 | `retention.sign_ins_purged` | Hourly purge of expired sessions and sign-in links, only when it deleted something (`sessions`, `loginTokens`) |
 | 3 | `retention.expired_purged` | Hourly purge of captures created more than `CAPTURE_RETENTION_DAYS` ago, only when it deleted something (`purged`, `failed`, `r2Objects`, `before`, `days`); staging only |
 | 4 | `retention.expired_purge_fail` | One expired capture could not be deleted (`captureId`, `errorMessage`) |
 | 4 | `retention.tenant_capture_purge_fail` | One capture could not be deleted by `DELETE /v1/admin/tenants/{tenantId}/captures` (`captureId`, `errorMessage`) |
-| 4 | `retention.job_fail` | A retention job failed as a whole (`job`: `quarantine`, `usage`, `sign_ins`, `expired_captures`; `errorMessage`) |
+| 4 | `retention.job_fail` | A retention job failed as a whole (`job`: `quarantine`, `usage`, `list_runs`, `sign_ins`, `expired_captures`; `errorMessage`) |
 
 ## Pirsch (`pirsch`)
 
