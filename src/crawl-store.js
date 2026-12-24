@@ -7,9 +7,10 @@
  * Tests: test/crawl.test.js
  */
 
-import { getTenantConfig } from './db.js';
+import { getTenantConfig, readComparison } from './db.js';
 import { getEffectiveLimit } from './rate-limits.js';
 import { MAX_QUERIES_PER_PATH } from './crawl-urls.js';
+import { hostOf } from './host.js';
 
 const MINUTE_MS = 60 * 1000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -23,6 +24,8 @@ export const PAGES_BY_STATE = 'crawl_pages INDEXED BY idx_crawl_pages_state';
 export const UNCHECKED = 'unchecked';
 
 export const PAGE_STATES = ['queued', 'capturing', 'captured', 'failed', 'left_out'];
+/** What a page of a scheduled run can be, compared with the run before (crawl-compare.js). */
+export const PAGE_CHANGES = ['new', 'changed', 'gone'];
 export const CRAWL_STATUSES = ['running', 'waiting', 'complete', 'cancelled', 'stopped'];
 
 /** How long a crawl can take, not counting the time it waits. */
@@ -183,6 +186,12 @@ export async function accountPace(db, tenantId) {
   return { perMinute: Math.max(1, Math.floor((pace.limit * 60) / pace.period)), ownHosts: new Set(results.map((r) => r.host)) };
 }
 
+/** The first start address on a host that the account has not verified, or undefined. Only an owner may ignore robots.txt. */
+export async function unverifiedHost(db, tenantId, startUrls) {
+  const { ownHosts } = await accountPace(db, tenantId);
+  return startUrls.map(hostOf).find((host) => !ownHosts.has(host));
+}
+
 /**
  * @param {D1Database} db
  * @param {string} tenantId
@@ -296,6 +305,7 @@ export async function describeCrawls(env, tenantId, rows, now) {
       createdAt: row.created_at,
       finishedAt: row.finished_at ?? null,
       estimatedEndAt: row.shown_status === 'running' ? estimateEnd(row, counts, of(waiting, row), hosts, pace, account.perMinute, now) : null,
+      compared: readComparison(row.compared),
       dashboardUrl: `${apiOrigin(env)}/ui#/crawls/${row.id}`,
       ...listLinks(env, row.id, row.manifest_state === 'done'),
     };
@@ -356,7 +366,7 @@ function estimateEnd(row, counts, waiting, hosts, pace, perMinute, now) {
  *
  * @param {object} env
  * @param {string} crawlId
- * @param {{ state?: string|null, reason?: string|null, after: number, limit: number }} filter
+ * @param {{ state?: string|null, reason?: string|null, change?: string|null, after: number, limit: number }} filter
  * @returns {Promise<object[]>}
  */
 export async function listCrawlPages(env, crawlId, filter) {
@@ -366,6 +376,7 @@ export async function listCrawlPages(env, crawlId, filter) {
     url: row.url,
     state: row.state,
     reason: row.reason,
+    change: row.change,
     error: row.state === 'failed' ? (row.error ?? null) : null,
     depth: row.depth,
     foundOn: row.found_on,
@@ -380,17 +391,21 @@ export async function listCrawlPages(env, crawlId, filter) {
   }));
 }
 
-/** The rows behind listCrawlPages() and the signed list, each with its capture. */
-export async function readCrawlPages(db, crawlId, { state = null, reason = null, after, limit }) {
+/**
+ * The rows behind listCrawlPages() and the signed list, each with its capture. A page that
+ * no link leads to any more was not found by the run, so only those who ask for it get it.
+ */
+export async function readCrawlPages(db, crawlId, { state = null, reason = null, change = null, after, limit }) {
   const { results } = await db.prepare(
-    `SELECT p.n, p.url, p.state, NULLIF(p.reason, '${UNCHECKED}') AS reason, p.depth, p.found_by, f.url AS found_on, p.capture_id,
+    `SELECT p.n, p.url, p.state, NULLIF(p.reason, '${UNCHECKED}') AS reason, p.change, p.depth, p.found_by, f.url AS found_on, p.capture_id,
             p.http_status, p.final_url, c.status AS capture_status, c.error, c.url AS capture_url, c.completed_at,
             json_extract(c.wacz, '$.bundleHash') AS bundle_hash, json_extract(c.wacz, '$.key') AS wacz_key
      FROM crawl_pages p
      LEFT JOIN crawl_pages f ON f.crawl_id = p.crawl_id AND f.n = p.found_on
      LEFT JOIN captures c ON c.id = p.capture_id
-     WHERE p.crawl_id = ?1 AND p.n > ?2 AND (?3 IS NULL OR p.state = ?3) AND (?4 IS NULL OR p.reason = ?4)
-     ORDER BY p.n LIMIT ?5`,
-  ).bind(crawlId, after, state, reason, limit).all();
+     WHERE p.crawl_id = ?1 AND p.n > ?2 AND (?3 IS NULL OR p.state = ?3) AND (?4 IS NULL OR p.reason = ?4) AND (?5 IS NULL OR p.change = ?5)
+       AND (p.reason IS NOT 'not_linked' OR ?4 IS NOT NULL OR ?5 IS NOT NULL)
+     ORDER BY p.n LIMIT ?6`,
+  ).bind(crawlId, after, state, reason, change, limit).all();
   return results;
 }

@@ -2912,7 +2912,8 @@ components:
             CaptureChangedData. crawl.complete includes
             crawlId, scheduleId, status, endReason, startUrls (at most 100), counts
             (found, captured, failed, leftOut), crawlUrl, manifestUrl and
-            verificationUrl (both null when WRL could not make the signed list).
+            verificationUrl (both null when WRL could not make the signed list) and
+            compared (a CrawlComparison for the run of a schedule, else null).
             site.check_complete includes host, sitemapUrl,
             checkedAt, pagesRead, newPages, changedPages, captured,
             leftOutCount, error (null unless the sitemap could not be read) and
@@ -2983,6 +2984,7 @@ components:
             endReason: all_pages_done
             startUrls: ['https://old.example.edu/']
             counts: {found: 151, captured: 104, failed: 2, leftOut: 45}
+            compared: null
             crawlUrl: https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
             manifestUrl: https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/manifest
             verificationUrl: https://api.webresourceledger.com/v1/verify/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
@@ -3456,7 +3458,9 @@ components:
 
     Schedule:
       type: object
-      description: A scheduled recurring capture. Runs automatically at the cadence defined by the cron expression.
+      description: >
+        A schedule that captures a page, a list of pages or a website again and
+        again, at the times its cron expression matches.
       required: [id, url, name, cron, paused, nextRunAt, createdAt]
       properties:
         id:
@@ -3467,7 +3471,7 @@ components:
         url:
           type: string
           format: uri
-          description: URL to capture on each scheduled run. For a watch list, the first of `urls`.
+          description: URL to capture on each scheduled run. For a watch list, the first of `urls`. With `crawl`, where the crawl starts.
           example: 'https://example.com'
         urls:
           type: array
@@ -3481,14 +3485,22 @@ components:
             single-URL schedule, up to 10,000 for a watch list. `GET /v1/schedules`
             has only the first 100 of each schedule; `urlCount` is the number of all.
             Each URL gets its own capture, and change detection compares each with
-            earlier captures of the same URL.
+            earlier captures of the same URL. With `crawl`, the addresses the crawl
+            starts at, up to 100.
           example: ['https://example.com', 'https://example.com/pricing']
         urlCount:
           type: integer
           minimum: 1
           maximum: 10000
-          description: Number of URLs the schedule captures on each run.
+          description: Number of URLs the schedule captures on each run. With `crawl`, the number of start addresses.
           example: 2
+        crawl:
+          oneOf:
+            - $ref: '#/components/schemas/ScheduleCrawl'
+            - type: 'null'
+          description: >
+            The settings of the crawl when each run crawls a website. Null when the
+            schedule captures exactly the pages in `urls`.
         name:
           type: string
           maxLength: 128
@@ -3525,8 +3537,9 @@ components:
           type: ['string', 'null']
           description: >
             Capture ID from the most recent run; for a watch list, the capture of
-            its last URL (`GET /v1/captures?schedule_id=` lists them all). Null when
-            the schedule has not run yet.
+            its last URL, and for a crawl, the one started last
+            (`GET /v1/captures?schedule_id=` lists them all). Null when the schedule
+            has not run yet.
         lastCaptureStatus:
           type: ['string', 'null']
           description: >
@@ -3538,7 +3551,9 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ScheduleRun'
             - type: 'null'
-          description: The newest run with its pages. Null when the schedule has not run yet, and for runs that ended more than 30 days ago.
+          description: >
+            The newest run with its pages. Null when the schedule has not run yet, and
+            for runs of a list that ended more than 30 days ago.
         estimate:
           $ref: '#/components/schemas/ScheduleEstimate'
           description: What the schedule captures and costs in the next 30 days. Only in the answers to creating and changing a schedule.
@@ -3565,22 +3580,23 @@ components:
         One run of a schedule. WRL starts at most 10 captures a minute for an
         account and at most 10 a minute on one host, so a long list is captured over
         several minutes. The next run starts only when all pages of this one
-        have been started.
-      required: [crawlId, status, startedAt, finishedAt, counts, endReason, changed, skippedStarts]
+        have been started, and with `crawl` only when this one has ended.
+      required: [crawlId, status, startedAt, finishedAt, counts, endReason, changed, compared, skippedStarts]
       properties:
         crawlId:
           type: string
           pattern: '^crl_[a-f0-9]{32}$'
-          description: ID of the run.
+          description: ID of the run. `GET /v1/crawls/{crawlId}` has more about it.
           example: 'crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
         status:
           type: string
           enum: [running, complete, cancelled, stopped]
           description: >
             running while pages wait or are being captured. complete when all pages
-            have been tried. cancelled when the schedule was paused before all pages
-            were started. stopped when WRL left pages out because the quota was
-            used up, the account can't capture, or the run took 7 days.
+            have been tried, or a crawl has reached its page limit. cancelled when the
+            schedule was paused before all pages were started, or you cancelled the
+            crawl. stopped when WRL left pages out because the quota was used up, the
+            account can't capture, the site refused WRL, or the run took 7 days.
         startedAt:
           type: string
           format: date-time
@@ -3611,17 +3627,29 @@ components:
               description: Pages whose capture failed.
             leftOut:
               type: integer
-              description: Pages that were not captured, for example because the monthly quota was used up.
+              description: >
+                Pages that were not captured, for example because the monthly quota was
+                used up. In a crawl also those that robots.txt forbids, and files such
+                as images.
         endReason:
           type: ['string', 'null']
-          enum: [all_pages_done, cancelled, quota, account, time_limit, null]
+          enum: [all_pages_done, page_limit, cancelled, quota, account, site_refused, time_limit, null]
           description: >
-            Why the run ended. quota: the monthly quota was used up. account: the
-            account can't capture. time_limit: the run took 7 days. cancelled: the
-            schedule was paused. Null while the run is going.
+            Why the run ended. page_limit: a crawl reached `maxPages`. quota: the
+            monthly quota was used up. account: the account can't capture.
+            site_refused: the site refused five pages of a crawl in a row.
+            time_limit: the run took 7 days. cancelled: the schedule was paused, or
+            you cancelled the crawl. Null while the run is going.
         changed:
           type: integer
           description: Captures of this run whose page text differs from the previous capture of the same URL.
+        compared:
+          oneOf:
+            - $ref: '#/components/schemas/CrawlComparison'
+            - type: 'null'
+          description: >
+            What changed on the website since the run before. Null for a list, for the
+            first run, and until about a minute after the end of a run.
         skippedStarts:
           type: integer
           description: How often the schedule was due while pages of this run were still waiting to be started. Those starts are not made up for.
@@ -3633,7 +3661,87 @@ components:
         counts: {found: 40, queued: 20, capturing: 8, captured: 11, failed: 1, leftOut: 0}
         endReason: null
         changed: 2
+        compared: null
         skippedStarts: 0
+
+    ScheduleCrawl:
+      type: object
+      additionalProperties: false
+      description: >
+        Settings of a schedule that crawls a website. WRL starts at `url` or `urls`
+        (at most 100), follows the links and captures each page it finds, as
+        `POST /v1/crawls` does. Every run captures all pages again and ends with its
+        own signed list. Fields you leave out get their default, also when you change a
+        schedule.
+      properties:
+        scope:
+          type: string
+          enum: [host, subdomains]
+          default: host
+          description: >
+            Which addresses belong to the website. `host` is each host you start from,
+            with and without `www.`. `subdomains` adds all hosts below them.
+        pathPrefix:
+          type: ['string', 'null']
+          maxLength: 1024
+          pattern: '^/'
+          default: null
+          description: Capture only pages below this path, for example `/docs/`. The start addresses are captured even if they are outside.
+        maxDepth:
+          type: ['integer', 'null']
+          minimum: 1
+          default: null
+          description: How many links away from the start a page can be. Null without a limit.
+        maxPages:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 100
+          description: The most pages a run captures. The estimate of the cost counts them for every run.
+        sitemap:
+          type: boolean
+          default: true
+          description: Whether to capture the pages in the sitemap too.
+        robots:
+          type: string
+          enum: [respect, ignore]
+          default: respect
+          description: >
+            `ignore` captures pages that robots.txt forbids. Only for hosts whose
+            ownership you have verified, otherwise the answer is 403.
+      example:
+        scope: host
+        maxPages: 500
+
+    CrawlComparison:
+      type: object
+      description: >
+        A run of a schedule that crawls, compared with the last run before it that had
+        the same settings and captured something. The pages are at
+        `GET /v1/crawls/{crawlId}/pages?change=new`, `changed` or `gone`.
+      required: [previousCrawlId, previousStartedAt, newPages, changedPages, gonePages]
+      properties:
+        previousCrawlId:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+          description: The run it was compared with.
+        previousStartedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp of the start of that run.
+        newPages:
+          type: integer
+          description: Pages the run before didn't find. A page that answers with an error is not counted.
+        changedPages:
+          type: integer
+          description: Pages in both runs whose text differs.
+        gonePages:
+          type: integer
+          description: >
+            Pages that answered in the run before, and now answer HTTP 404 or 410, or no
+            link and no sitemap leads to them any more. The second kind is counted only
+            when both runs captured the whole website.
+      example: {previousCrawlId: crl_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7, previousStartedAt: '2026-12-21T00:00:04.000Z', newPages: 2, changedPages: 3, gonePages: 1}
 
     ScheduleEstimate:
       type: object
@@ -3651,19 +3759,20 @@ components:
           type: integer
           description: >
             Runs in that time. Starts that will be skipped because the run before
-            still has pages waiting are not counted.
+            still has pages waiting are not counted. For a crawl every start counts,
+            because a run can be shorter than its page limit.
         capturesPerRun:
           type: integer
-          description: Captures of one run, one for each URL.
+          description: Captures of one run, one for each URL, or `maxPages` of a crawl.
         captures:
           type: integer
-          description: Captures of all runs.
+          description: Captures of all runs. For a crawl at most what the account can capture in that time at its captures per minute.
         atMost:
           type: boolean
-          description: True when `captures` is an upper limit. Always false for a schedule with a fixed list of URLs.
+          description: True when `captures` and the cost are upper limits, because the schedule crawls a website. False for a list of URLs.
         minutesPerRun:
           type: integer
-          description: About how long a run takes to start all its pages, at the account's captures per minute.
+          description: About how long a run takes to start all its pages, at the account's captures per minute. For a crawl at most.
         cost:
           type: object
           required: [currency, amount, qualifiedTimestamps]
@@ -3682,7 +3791,7 @@ components:
               description: The part of `amount` for eIDAS qualified timestamps (EUR 0.10 each after 50 a month).
         allSchedules:
           type: object
-          required: [captures, amount]
+          required: [captures, amount, atMost]
           description: All active schedules of the account, this one included. Captures made in other ways are not counted.
           properties:
             captures:
@@ -3690,6 +3799,9 @@ components:
             amount:
               type: number
               description: Price in EUR.
+            atMost:
+              type: boolean
+              description: True when one of the schedules crawls a website, so that both numbers are upper limits.
         free:
           type: object
           required: [perMonth, leftThisMonth]
@@ -3730,7 +3842,7 @@ components:
         atMost: false
         minutesPerRun: 1
         cost: {currency: EUR, amount: 278.00, qualifiedTimestamps: 0}
-        allSchedules: {captures: 5760, amount: 278.00}
+        allSchedules: {captures: 5760, amount: 278.00, atMost: false}
         free: {perMonth: 200, leftThisMonth: 140}
         hasPaymentMethod: false
         freeCapturesLastUntil: '2026-12-27T02:30:00.000Z'
@@ -3741,7 +3853,8 @@ components:
       type: object
       description: >
         Request body for creating a new scheduled capture. Give `url` for one
-        page or `urls` for a watch list, not both.
+        page or `urls` for a watch list, not both. With `crawl` they are the
+        addresses where the crawl of a website starts.
       required: [name, cron]
       oneOf:
         - required: [url]
@@ -3764,7 +3877,15 @@ components:
             every run. A URL listed twice is refused. Every URL counts against the
             monthly capture limit on each run. The hosts of a list are looked up when
             it is saved, up to 100 of them; WRL checks every URL again before its
-            capture. The request body can have up to 1 MB.
+            capture. The request body can have up to 1 MB. With `crawl`, up to 100
+            start addresses.
+        crawl:
+          oneOf:
+            - $ref: '#/components/schemas/ScheduleCrawl'
+            - type: 'null'
+          description: >
+            Send this to crawl a website on each run, `{}` for the default settings.
+            Left out or null, the schedule captures exactly the pages in `url` or `urls`.
         name:
           type: string
           maxLength: 128
@@ -3869,6 +3990,7 @@ components:
         - time_limit
         - no_result
         - not_started
+        - not_linked
       description: |
         Why a page was left out or failed.
 
@@ -3889,6 +4011,7 @@ components:
         - `time_limit`: the crawl took 7 days, or 14 days with the time it waited for captures.
         - `no_result` (failed): the capture never reported a result.
         - `not_started` (failed): the capture couldn't be started, for example because the host has no address.
+        - `not_linked`: the run of the schedule before had this page, and now no link and no sitemap leads to it. Listed only with `change=gone` or this reason, and not in the counts.
 
     CrawlCounts:
       type: object
@@ -3983,7 +4106,7 @@ components:
       description: >
         A crawl of a website, of a list of pages, or a run of a schedule. The list
         of its pages is at `GET /v1/crawls/{crawlId}/pages`.
-      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, dashboardUrl, manifestUrl, verifyUrl]
+      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, compared, dashboardUrl, manifestUrl, verifyUrl]
       properties:
         id:
           type: string
@@ -4087,6 +4210,14 @@ components:
             When the pages found so far will have been started, at the pace of your
             account and of each host. It moves while new pages are found. Null when
             the crawl isn't running.
+        compared:
+          oneOf:
+            - $ref: '#/components/schemas/CrawlComparison'
+            - type: 'null'
+          description: >
+            For a run of a schedule that crawls a website, what changed since the run
+            before. Null for all other crawls, for the first run, and until about a
+            minute after the end.
         dashboardUrl:
           type: string
           format: uri
@@ -4131,6 +4262,7 @@ components:
         createdAt: '2026-12-28T09:14:02.000Z'
         finishedAt: null
         estimatedEndAt: '2026-12-28T09:35:10.000Z'
+        compared: null
         dashboardUrl: https://api.webresourceledger.com/ui#/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         manifestUrl: null
         verifyUrl: null
@@ -4333,7 +4465,7 @@ components:
     CrawlPage:
       type: object
       description: One page of a crawl.
-      required: [n, url, state, reason, error, depth, foundOn, foundBy, captureId, httpStatus, finalUrl, duplicateOf, capturedAt, bundleHash, verifyUrl]
+      required: [n, url, state, reason, change, error, depth, foundOn, foundBy, captureId, httpStatus, finalUrl, duplicateOf, capturedAt, bundleHash, verifyUrl]
       properties:
         n:
           type: integer
@@ -4350,6 +4482,15 @@ components:
             - $ref: '#/components/schemas/CrawlPageReason'
             - type: 'null'
           description: Why the page was left out or failed. Null for the other states, and when `error` says why the capture failed.
+        change:
+          type: ['string', 'null']
+          enum: [new, changed, gone, null]
+          description: >
+            In a run of a schedule that crawls a website, how the page differs from the
+            run before. `new`: that run didn't find it. `changed`: its text differs.
+            `gone`: it answered then, and now it answers HTTP 404 or 410, or no link leads
+            to it any more (`reason` is `not_linked`). Null when nothing changed and for
+            all other crawls.
         error:
           type: ['string', 'null']
           description: The error of a failed capture, as in `GET /v1/captures/{captureId}`.
@@ -4397,6 +4538,7 @@ components:
         url: https://old.example.edu/staff/
         state: captured
         reason: null
+        change: null
         error: null
         depth: 1
         foundOn: https://old.example.edu/
@@ -10340,7 +10482,7 @@ paths:
           schema:
             type: string
             pattern: '^sch_[a-f0-9]{32}$'
-          description: Return only runs of this schedule. Runs are kept for 30 days after they end.
+          description: Return only runs of this schedule. Runs of a list are kept for 30 days after they end, crawls stay.
       responses:
         '200':
           description: Crawls of the account.
@@ -10711,6 +10853,16 @@ paths:
           schema:
             $ref: '#/components/schemas/CrawlPageReason'
           description: Return only pages with this reason.
+        - name: change
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [new, changed, gone]
+          description: >
+            In a run of a schedule that crawls a website, return only pages that are new,
+            changed or gone compared with the run before. `gone` includes pages that no
+            link leads to any more; without this filter they are not listed.
         - name: limit
           in: query
           required: false
@@ -11042,6 +11194,11 @@ paths:
         can't cover every URL of the run, WRL captures the first ones of the list
         and leaves the rest out.
 
+        With `crawl`, each run crawls a website: it starts at the given addresses,
+        follows the links, and captures every page again, up to `maxPages`. The run
+        ends with its own signed list, and WRL says which pages are new, changed or
+        gone since the run before.
+
         A schedule can run up to every minute. WRL starts about 10 captures a minute
         per account, so a run of 100 pages takes about 10 minutes; a run that is due
         while pages of the one before still wait is skipped. The answer has the
@@ -11086,6 +11243,14 @@ paths:
                     - 'https://example.com/pricing'
                   name: 'Policy pages daily'
                   cron: '0 6 * * *'
+              crawl:
+                summary: Crawl a website every Monday, up to 500 pages
+                value:
+                  url: 'https://old.example.edu/'
+                  name: 'old.example.edu weekly'
+                  cron: '0 0 * * 1'
+                  crawl:
+                    maxPages: 500
       responses:
         '201':
           description: Schedule created.
@@ -11132,7 +11297,7 @@ paths:
                       atMost: false
                       minutesPerRun: 1
                       cost: {currency: EUR, amount: 0, qualifiedTimestamps: 0}
-                      allSchedules: {captures: 30, amount: 0}
+                      allSchedules: {captures: 30, amount: 0, atMost: false}
                       free: {perMonth: 200, leftThisMonth: 200}
                       hasPaymentMethod: false
                       freeCapturesLastUntil: null
@@ -11142,6 +11307,8 @@ paths:
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
         '409':
           $ref: '#/components/responses/ChangeNotificationsFull'
         '413':
@@ -11255,6 +11422,7 @@ paths:
                           counts: {found: 1, queued: 0, capturing: 0, captured: 1, failed: 0, leftOut: 0}
                           endReason: all_pages_done
                           changed: 0
+                          compared: null
                           skippedStarts: 0
                         createdAt: '2026-03-15T08:30:00.000Z'
                     limit: null
@@ -11301,6 +11469,11 @@ paths:
                   minimum: 1
                   maximum: 10000
                   description: Number of URLs, instead of the URLs themselves.
+                crawl:
+                  oneOf:
+                    - $ref: '#/components/schemas/ScheduleCrawl'
+                    - type: 'null'
+                  description: Estimate a schedule that crawls a website. Each run counts with `maxPages`, whatever the number of URLs.
                 cron:
                   type: string
                   maxLength: 128
@@ -11320,6 +11493,13 @@ paths:
                 value:
                   urlCount: 2
                   cron: '*/15 * * * *'
+              crawl:
+                summary: A website of up to 500 pages every Monday
+                value:
+                  urlCount: 1
+                  cron: '0 0 * * 1'
+                  crawl:
+                    maxPages: 500
               change:
                 summary: Run an existing schedule every hour
                 value:
@@ -11424,14 +11604,16 @@ paths:
       operationId: updateSchedule
       summary: Update a schedule
       description: >
-        Changes a schedule's name, URL or URLs, cron expression, or paused state.
-        Send only the fields to change; at least one is required. `url`, `urls`
-        and `cron` are checked the same way as on create (public http(s)
+        Changes a schedule's name, URL or URLs, crawl settings, cron expression, or
+        paused state. Send only the fields to change; at least one is required. `url`,
+        `urls` and `cron` are checked the same way as on create (public http(s)
         addresses, at most once a minute). `url` makes the schedule capture that
-        one page; `urls` replaces the list. Resuming a paused schedule, or changing
+        one page; `urls` replaces the list. `crawl` replaces all settings of the crawl;
+        null makes the schedule capture its URLs without following links. Resuming a paused schedule, or changing
         its cron, sets `nextRunAt` to the next matching time from now, so missed
         runs are not caught up. Pausing also stops the run that is going: captures
-        in progress finish, and pages that have not been started are left out.
+        in progress finish, and pages that have not been started are left out. A crawl
+        that is going is cancelled.
         Changing the URL starts change detection afresh: the next capture is
         compared only with earlier captures of the new URL. The answer has the
         number of captures and the cost of the next 30 days in `estimate`.
@@ -11462,7 +11644,16 @@ paths:
                     format: uri
                   minItems: 1
                   maxItems: 10000
-                  description: New watch list, replacing the current URL or list. Not together with `url`.
+                  description: New watch list, replacing the current URL or list. Not together with `url`. With `crawl`, up to 100 start addresses.
+                crawl:
+                  oneOf:
+                    - $ref: '#/components/schemas/ScheduleCrawl'
+                    - type: 'null'
+                  description: >
+                    New settings of the crawl, from the next run. They replace all settings:
+                    a field you leave out gets its default. null captures the URLs of the
+                    schedule without following links. The next run after a change is not
+                    compared with those before.
                 cron:
                   type: string
                   description: 5-field cron expression in UTC, at most once a minute.

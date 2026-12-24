@@ -92,7 +92,7 @@ describe('estimateSchedule: price', () => {
     const result = await estimate({ urlCount: 1, cron: '0 0 * * *' });
     expect(result.captures).toBe(30);
     expect(result.cost.amount).toBe(1.5);
-    expect(result.allSchedules).toEqual({ captures: 750, amount: 27.5 });
+    expect(result.allSchedules).toEqual({ captures: 750, amount: 27.5, atMost: false });
   });
 
   it('counts the pages of a list, leaves out paused schedules, other accounts and the schedule that is changed', async () => {

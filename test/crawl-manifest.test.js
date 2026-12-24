@@ -611,11 +611,37 @@ describe('the webhook event crawl.complete', () => {
         endReason: 'all_pages_done',
         startUrls: [`${HOST}/`],
         counts: { found: 6, captured: 3, failed: 1, leftOut: 2 },
+        compared: null,
         crawlUrl: `${ORIGIN}/v1/crawls/${id}`,
         manifestUrl: `${ORIGIN}/v1/crawls/${id}/manifest`,
         verificationUrl: `${ORIGIN}/v1/verify/${id}`,
       },
     });
+  });
+
+  it('waits for the comparison of a scheduled run, and has its numbers', async () => {
+    await seedWebhook(env.DB, 'whk_' + 'a'.repeat(32), { tenantId: 'default', events: ['crawl.complete'] });
+    await createSchedule(env.DB, SCHEDULE, 'default', `${HOST}/`, 'Weekly', '0 0 * * 1', iso(9999));
+    const first = await seedCrawl({ scheduleId: SCHEDULE, now: new Date(T0 - 60 * MINUTE) });
+    await tick();
+    expect(await row(first)).toMatchObject({ manifest_state: 'due' });
+    await tick(1);
+    expect(await row(first)).toMatchObject({ manifest_state: 'done' });
+    expect(JSON.parse(hooks[0].payload).data).toMatchObject({ crawlId: first, scheduleId: SCHEDULE, compared: null });
+
+    await env.DB.prepare('UPDATE captures SET id = \'cap_\' || lower(hex(randomblob(16)))').run();
+    const pages = [...PAGES.slice(0, 1), { path: '/launch', state: 'captured', on: 1, depth: 1 }];
+    const second = await seedCrawl({ scheduleId: SCHEDULE, pages });
+    await tick(2);
+    await tick(3);
+    expect(JSON.parse(hooks[1].payload).data).toMatchObject({
+      crawlId: second, compared: { previousCrawlId: first, previousStartedAt: iso(-60), newPages: 1, changedPages: 0, gonePages: 2 },
+    });
+    // The pages no link leads to are not pages of this run
+    const record = recordOf(await getList(second));
+    expect(record.counts).toEqual({ found: 2, captured: 2, failed: 0, leftOut: 0 });
+    expect(record.leftOut).toEqual([]);
+    expect(emails).toEqual([]);
   });
 
   it('goes out for a cancelled crawl, without links when there is no list', async () => {

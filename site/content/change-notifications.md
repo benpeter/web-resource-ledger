@@ -72,6 +72,12 @@ A capture is compared with the version WRL reported last, not with the capture b
 
 For a file, such as a PDF, WRL says only that it changed. The same goes for a page with more than 500 KB of text.
 
+### New and gone pages of a website
+
+When a schedule [crawls a website](/schedules/#crawl-a-website), its emails also list the pages that are new and those that are gone since the run before, with the reason: the page answers HTTP 404, or no link leads to it any more. An email goes out even if no other page changed. The subject has the numbers, for example "old.example.edu weekly: 4 changed, 2 new, 1 gone". The first run has nothing to compare with and sends none.
+
+The rules for small changes don't apply to new and gone pages. A page with its own setting is not in these lists.
+
 ## Ignore small changes
 
 By default each changed word counts. For a page with a clock, a counter or rotating news, open **Ignore small changes** under the choice:
@@ -99,7 +105,7 @@ When a page changed in each of its last five captures, the email says so and lin
 
 **As it happens** sends an email when the run that found the changes is finished. WRL captures about 10 pages a minute, so with a schedule of 1,000 pages the email comes about 100 minutes after the start. For a capture outside a run, such as a publish hook call, WRL waits 10 minutes, so that the pages of one release come in one email. You get at most one email an hour for each schedule, site or page. Changes in between wait and come together in the next one.
 
-An email lists up to 20 pages and links to the rest. A page that changed more than once is listed once, with the comparison from its first version to its last.
+An email lists up to 20 pages that changed, 20 new and 20 gone ones, and links to the rest. A page that changed more than once is listed once, with the comparison from its first version to its last.
 
 ## A schedule, a site or one page
 
@@ -111,7 +117,7 @@ When several settings cover a capture, one of them counts: the page's own first,
 
 ## The webhook event
 
-The event [`capture.changed`](/webhooks/#capture-changed) tells your own code about the same changes, for each page right after its capture. Subscribing to it is enough, you don't have to turn on emails. If a schedule, a site or a page has a setting, the event follows its rules.
+The event [`capture.changed`](/webhooks/#capture-changed) tells your own code about the same changes, for each page right after its capture. Subscribing to it is enough, you don't have to turn on emails. If a schedule, a site or a page has a setting, the event follows its rules. For new and gone pages of a website, use `compared` in the event [`crawl.complete`](/webhooks/#crawl-complete).
 
 ## Stop the emails
 

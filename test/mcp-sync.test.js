@@ -50,6 +50,10 @@ const TOOL_TO_OPERATION = {
   list_cases: 'listCases',
   get_case: 'getCase',
   add_to_case: 'addCaseCaptures',
+  start_crawl: 'createCrawl',
+  get_crawl: 'getCrawl',
+  list_crawls: 'listCrawls',
+  cancel_crawl: 'cancelCrawl',
 };
 
 // OperationIds intentionally not exposed as MCP tools, with the reason why.
@@ -141,13 +145,9 @@ const EXCLUDED_OPERATIONS = {
   unshareCase: 'sharing concern (a person turns the link off)',
   getSharedCase: 'public page behind a link; agents of the owner read the case itself',
 
-  // Crawls -- REST only in phase 0292
-  createCrawl: 'MCP tools follow in a later PR',
-  estimateCrawl: 'MCP tools follow in a later PR',
-  listCrawls: 'MCP tools follow in a later PR',
-  getCrawl: 'MCP tools follow in a later PR',
-  listCrawlPages: 'MCP tools follow in a later PR',
-  cancelCrawl: 'MCP tools follow in a later PR',
+  // Crawls
+  estimateCrawl: 'redundant (start_crawl names the cost before it starts)',
+  listCrawlPages: 'redundant (get_crawl lists the pages of a state or a change)',
   getCrawlManifest: 'binary content (not suitable for MCP text response)',
 };
 

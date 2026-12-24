@@ -121,12 +121,14 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 | [Schedules](/schedules/) per account | No limit |
 | Shortest interval | 1 minute |
 | URLs per schedule | 10,000 |
+| Pages per run when a schedule [crawls a website](/schedules/#crawl-a-website) | 100 unless you set `maxPages`, at most 10,000 |
+| Start addresses of that crawl | 100 |
 | Request body with a list of URLs | 1 MB (256 KB in MCP) |
 | Captures a run starts | 10 a minute for an account, over all its schedules |
 | Captures started on one host | 10 a minute, over all accounts |
 | Longest run | 7 days, then the remaining pages are left out |
 
-Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
+Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. A run that crawls a website uses one capture per page it finds, up to `maxPages`. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
 
 An operator can limit the number of schedules of one account. If yours has a limit, `GET /v1/schedules` returns it as `limit`, which is `null` otherwise. Creating one schedule too many answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
 
@@ -154,8 +156,9 @@ A [crawl](/crawls/) captures a website by following its links, or a list of page
 | Hosts in one crawl | 1,000 |
 | Sitemap | 5,000 URLs from up to 50 files, each at most 5 MB |
 | Longest crawl | 7 days, or 14 days when it had to wait for captures |
+| Crawls on a [schedule](/schedules/#crawl-a-website) | No limit. The next run starts when the one before has ended |
 
-Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`.
+Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`. The run of a schedule doesn't wait. It ends when the captures run out.
 
 If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, or no answer), the crawl captures nothing more there.
 

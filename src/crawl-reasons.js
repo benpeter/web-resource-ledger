@@ -23,6 +23,7 @@ export const PAGE_REASON_TEXT = {
   time_limit: 'The crawl ran out of time',
   no_result: 'No result after 90 minutes',
   not_started: 'The capture could not be started',
+  not_linked: 'No link leads to it any more',
 };
 
 export const PAGE_REASONS = Object.keys(PAGE_REASON_TEXT);

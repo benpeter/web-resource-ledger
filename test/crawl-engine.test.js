@@ -591,11 +591,12 @@ describe('the cost of a tick', () => {
     await finish();
     await tick(3);
 
+    // These three hold only what waits: for its pages, its signed list, its email
     const scans = [];
     for (const [sql, args] of seen) {
       if (!/\bcrawls\b|\bcrawl_pages\b/.test(sql)) continue;
       const plan = (await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).bind(...args).all()).results.map((r) => r.detail);
-      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|schedules|[cpr])\b/.test(step) && !/idx_crawls_active|idx_crawls_list/.test(step)));
+      scans.push(...plan.filter((step) => /^SCAN (crawls|crawl_pages|captures|schedules|[cpr])\b/.test(step) && !/idx_crawls_active|idx_crawls_list|idx_crawls_untold/.test(step)));
     }
     expect(seen.size).toBeGreaterThan(15);
     expect(scans).toEqual([]);
@@ -656,6 +657,7 @@ describe('lastRun in the schedule', () => {
       counts: { found: 15, queued: 0, capturing: 15, captured: 0, failed: 0, leftOut: 0 },
       endReason: null,
       changed: 0,
+      compared: null,
       skippedStarts: 1,
     });
 
