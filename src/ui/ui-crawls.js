@@ -18,12 +18,14 @@ var CRAWLS_MAX_PAGES = 10000;
 var CRAWLS_ROWS = 200;        // pages shown at a time
 var CRAWLS_ALL_ROWS = 5000;   // the most one request answers with
 var CRAWLS_LIST = 50;
+var CRAWLS_SCOPES = [['host', 'This website: pages on the same host'], ['subdomains', 'This website and its subdomains']];
 // The signed list comes with the end, or up to 10 minutes later when the timestamp service is down
 var CRAWLS_SIGNING_MS = 15 * 60000;
 
 var _crawlsLiveEl = null;
 // Settings for the form, when another view or another crawl opens it
 var _crawlsPrefill = null;
+var _crawlsSchedule = null; // the list shows only the runs of this schedule
 
 // ---------------------------------------------------------------------------
 // Texts
@@ -85,7 +87,7 @@ function crawls_rowText(crawl) {
   var captured = schedules_number(crawl.counts.captured);
   if (crawl.status === 'running') return captured + ' of ' + (crawl.scope === 'list' ? '' : 'up to ') + schedules_count(crawl.maxPages, 'page');
   if (crawl.status === 'waiting') return captured + ' captured, at least ' + schedules_number(crawls_progress(crawl).left) + ' left';
-  return captured + ' captured';
+  return captured + ' captured' + (crawl.compared ? '. ' + schedules_comparedText(crawl.compared) : '');
 }
 
 // The line under the heading of a crawl. account: what GET /v1/account/usage says, for a crawl that waits.
@@ -182,13 +184,14 @@ function crawls_reasonText(page) {
 }
 
 function crawls_pageText(page) {
+  if (page.change === 'gone') return page.reason === 'not_linked' ? CRAWLS_REASONS.not_linked : 'Answers HTTP ' + page.httpStatus + ' now';
   if (page.state === 'queued') return 'Waiting';
   if (page.state === 'capturing') return 'Being captured';
   if (page.state === 'failed') return 'Failed: ' + (page.error || crawls_reasonText(page));
   if (page.state === 'left_out') return 'Left out: ' + crawls_reasonText(page);
   if (page.httpStatus >= 400) return 'HTTP ' + page.httpStatus;
   var host = page.finalUrl ? new URL(page.finalUrl).host : '';
-  return host && host !== new URL(page.url).host ? 'Captured, redirected to ' + host : 'Captured';
+  return 'Captured' + (host && host !== new URL(page.url).host ? ', redirected to ' + host : '') + (page.change ? ', ' + page.change : '');
 }
 
 function crawls_csv(pages) {
@@ -258,6 +261,7 @@ function crawls_robotsNotes(estimate) {
 // The fields as the form names them
 function crawls_errorText(detail) {
   return String(detail)
+    .replace(/^Field 'crawl\\./, "Field '")
     .replace(/^urls\\[(\\d+)\\]: /, function(all, i) { return 'Address ' + (Number(i) + 1) + ': '; })
     .replace(/^Field 'maxPages'/, 'Page limit')
     .replace(/^Field 'pathPrefix'/, 'The path')
@@ -292,17 +296,28 @@ function crawls_openForm(settings) {
   location.hash = '#/crawls';
 }
 
-function renderCrawls(settings) {
+// The schedule in '/crawls?schedule=sch_...', whose runs the list shows, or null
+function crawls_scheduleOf(path) {
+  var m = /[?&]schedule=(sch_[a-f0-9]{32})(&|$)/.exec(path);
+  return m ? m[1] : null;
+}
+
+function renderCrawls(settings, scheduleId) {
   var prefill = settings || _crawlsPrefill;
   _crawlsPrefill = null;
+  _crawlsSchedule = scheduleId || null;
   var view = crawls_view('Crawls');
   var h1 = cases_heading('Crawls');
   view.appendChild(h1);
-  view.appendChild(cases_el('p', 'sites-intro', 'A crawl captures a whole website: it starts at one page and follows the links.'));
-  var form = cases_el('div');
-  form.id = 'crawls-new';
-  form.appendChild(crawls_form(prefill));
-  view.appendChild(form);
+  var intro = cases_el('p', 'sites-intro', scheduleId ? '' : 'A crawl captures a whole website: it starts at one page and follows the links.');
+  intro.id = 'crawls-intro';
+  view.appendChild(intro);
+  if (!scheduleId) {
+    var form = cases_el('div');
+    form.id = 'crawls-new';
+    form.appendChild(crawls_form(prefill));
+    view.appendChild(form);
+  }
   var list = cases_el('div');
   list.id = 'crawls-list';
   list.appendChild(cases_el('p', 'sites-empty', 'Loading crawls...'));
@@ -311,8 +326,9 @@ function renderCrawls(settings) {
 }
 
 function mountCrawls() {
-  qualified_loadAccount();
   crawls_loadList();
+  if (_crawlsSchedule) return; // without the form
+  qualified_loadAccount();
   if (_authMethod === 'session') {
     cases_send('GET', '/v1/account/notifications').then(function(result) {
       var prefs = result.ok ? result.data : {};
@@ -344,7 +360,9 @@ function crawls_row(crawl) {
 
 function crawls_loadList() {
   var box = document.getElementById('crawls-list');
-  cases_send('GET', '/v1/crawls?limit=' + CRAWLS_LIST).then(function(result) {
+  var path = '/v1/crawls?limit=' + CRAWLS_LIST + (_crawlsSchedule ? '&schedule_id=' + _crawlsSchedule : '');
+  var ofSchedule = Boolean(_crawlsSchedule);
+  cases_send('GET', path).then(function(result) {
     if (!box || !box.isConnected) return;
     box.textContent = '';
     if (!result.ok) {
@@ -353,6 +371,12 @@ function crawls_loadList() {
       return;
     }
     var crawls = result.data.data;
+    if (ofSchedule) {
+      var intro = document.getElementById('crawls-intro');
+      intro.textContent = crawls[0] && crawls[0].name ? 'Runs of the schedule ' + crawls[0].name + '. ' : 'Runs of one schedule. ';
+      intro.appendChild(cases_link('#/crawls', 'Show all crawls'));
+      if (crawls.length === 0) { box.appendChild(cases_el('p', 'sites-empty', 'This schedule has not run yet.')); return; }
+    }
     if (crawls.length === 0) {
       box.appendChild(cases_el('p', 'sites-empty', 'No crawls yet. A crawl starts at one page, follows its links and captures each page it finds.'));
       var details = document.querySelector('.crawls-add');
@@ -365,7 +389,7 @@ function crawls_loadList() {
     var next = result.data.next;
     var more = cases_button('Load more', 'btn--ghost btn--sm sites-more', function() {
       more.disabled = true;
-      cases_send('GET', '/v1/crawls?limit=' + CRAWLS_LIST + '&before=' + encodeURIComponent(next)).then(function(older) {
+      cases_send('GET', path + '&before=' + encodeURIComponent(next)).then(function(older) {
         more.disabled = false;
         if (!older.ok) { crawls_announce('Could not load more crawls.'); return; }
         older.data.data.forEach(function(crawl) { ul.appendChild(crawls_row(crawl)); });
@@ -387,6 +411,99 @@ function crawls_addresses(text) {
   });
 }
 
+function crawls_fieldRow(parent, control, id, label, check) {
+  var el = cases_el('div', 'sites-field' + (check ? ' sites-field--check' : ''));
+  var labelEl = cases_el('label', '', label);
+  control.id = id;
+  labelEl.htmlFor = id;
+  el.appendChild(check ? control : labelEl);
+  el.appendChild(check ? labelEl : control);
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
+function crawls_input(type, className) {
+  var el = cases_el('input', className || '');
+  el.type = type;
+  el.autocomplete = 'off';
+  return el;
+}
+
+// Radio buttons under one question. options: [value, label] each
+function crawls_choice(id, question, options, chosen) {
+  var el = cases_el('fieldset', 'crawls-scope');
+  el.appendChild(cases_el('legend', '', question));
+  var radios = options.map(function(option) {
+    var radio = crawls_input('radio');
+    radio.name = id;
+    radio.value = option[0];
+    radio.checked = option[0] === chosen;
+    crawls_fieldRow(el, radio, id + '-' + option[0], option[1], true);
+    return radio;
+  });
+  return {
+    el: el,
+    radios: radios,
+    value: function() { return radios.filter(function(radio) { return radio.checked; })[0].value; },
+    set: function(value) { radios.forEach(function(radio) { radio.checked = radio.value === value; }); },
+  };
+}
+
+// The settings of a crawl that follows links, for the crawl form and the schedule form
+function crawls_linkFields(id) {
+  var maxPages = crawls_input('number', 'input input--short');
+  maxPages.min = 1;
+  maxPages.max = CRAWLS_MAX_PAGES;
+  var limit = crawls_fieldRow(null, maxPages, id + '-max-pages', 'Page limit');
+  var hint = cases_el('p', 'sites-hint', 'WRL stops after this many pages. The highest value is ' + schedules_number(CRAWLS_MAX_PAGES) + '.');
+  hint.id = id + '-max-pages-hint';
+  maxPages.setAttribute('aria-describedby', hint.id);
+  limit.appendChild(hint);
+
+  var options = cases_el('div');
+  var pathPrefix = crawls_input('text', 'input');
+  pathPrefix.placeholder = '/blog/';
+  crawls_fieldRow(options, pathPrefix, id + '-path', 'Only pages below this path');
+  var maxDepth = crawls_input('number', 'input input--short');
+  maxDepth.min = 1;
+  maxDepth.placeholder = 'no limit';
+  crawls_fieldRow(options, maxDepth, id + '-depth', 'Links to follow from the start page, at most');
+  var sitemap = crawls_input('checkbox');
+  crawls_fieldRow(options, sitemap, id + '-sitemap', 'Also capture the pages in the sitemap', true);
+  var ignore = crawls_input('checkbox');
+  crawls_fieldRow(options, ignore, id + '-robots', 'Ignore robots.txt (only for sites whose ownership you verified)', true);
+
+  var fields = {
+    limit: limit,
+    options: options,
+    maxPages: maxPages,
+    ignore: ignore,
+    texts: [maxPages, pathPrefix, maxDepth],
+    checks: [sitemap, ignore],
+    // As the API takes them
+    read: function() {
+      var values = { maxPages: Number(maxPages.value) };
+      var path = pathPrefix.value.trim();
+      if (path) values.pathPrefix = path.charAt(0) === '/' ? path : '/' + path;
+      if (maxDepth.value) values.maxDepth = Number(maxDepth.value);
+      values.sitemap = sitemap.checked;
+      if (ignore.checked) values.robots = 'ignore';
+      return values;
+    },
+    set: function(values) {
+      maxPages.value = values.maxPages || 100;
+      pathPrefix.value = values.pathPrefix || '';
+      maxDepth.value = values.maxDepth || '';
+      sitemap.checked = values.sitemap !== false;
+      ignore.checked = values.robots === 'ignore';
+    },
+    // Whether something under More options is not as usual
+    hasOptions: function() { return Boolean(pathPrefix.value || maxDepth.value || !sitemap.checked || ignore.checked); },
+  };
+  fields.set({});
+  return fields;
+}
+
 function crawls_form(prefill) {
   var details = cases_el('details', 'sites-add crawls-add');
   var summary = cases_el('summary', 'btn btn--primary btn--sm sites-add__toggle', 'New crawl');
@@ -397,70 +514,22 @@ function crawls_form(prefill) {
   form.noValidate = true;
   details.appendChild(form);
 
-  function row(parent, control, id, label, check) {
-    var el = cases_el('div', 'sites-field' + (check ? ' sites-field--check' : ''));
-    var labelEl = cases_el('label', '', label);
-    control.id = id;
-    labelEl.htmlFor = id;
-    el.appendChild(check ? control : labelEl);
-    el.appendChild(check ? labelEl : control);
-    parent.appendChild(el);
-    return el;
-  }
-  function input(type, className) {
-    var el = cases_el('input', className || '');
-    el.type = type;
-    el.autocomplete = 'off';
-    return el;
-  }
-
   var addresses = cases_el('textarea', 'input');
   addresses.rows = 2;
   addresses.placeholder = 'https://example.com/';
-  row(form, addresses, 'crawl-urls', 'Start at (one address per line)');
+  crawls_fieldRow(form, addresses, 'crawl-urls', 'Start at (one address per line)');
 
-  var scopes = cases_el('fieldset', 'crawls-scope');
-  scopes.appendChild(cases_el('legend', '', 'What to capture'));
-  var radios = {};
-  [['host', 'This website: pages on the same host'], ['subdomains', 'This website and its subdomains'], ['list', 'Only the pages I list']].forEach(function(entry) {
-    var radio = input('radio');
-    radio.name = 'crawl-scope';
-    radio.value = entry[0];
-    radio.checked = entry[0] === ((prefill && prefill.scope) || 'host');
-    radios[entry[0]] = radio;
-    row(scopes, radio, 'crawl-scope-' + entry[0], entry[1], true);
-  });
-  form.appendChild(scopes);
-
-  var maxPages = input('number', 'input input--short');
-  maxPages.min = 1;
-  maxPages.max = CRAWLS_MAX_PAGES;
-  maxPages.value = 100;
-  var limitRow = row(form, maxPages, 'crawl-max-pages', 'Page limit');
-  var limitHint = cases_el('p', 'sites-hint', 'WRL stops after this many pages. The highest value is ' + schedules_number(CRAWLS_MAX_PAGES) + '.');
-  limitHint.id = 'crawl-max-pages-hint';
-  maxPages.setAttribute('aria-describedby', limitHint.id);
-  limitRow.appendChild(limitHint);
+  var scopes = crawls_choice('crawl-scope', 'What to capture', CRAWLS_SCOPES.concat([['list', 'Only the pages I list']]), (prefill && prefill.scope) || 'host');
+  form.appendChild(scopes.el);
+  var links = crawls_linkFields('crawl');
+  form.appendChild(links.limit);
 
   var more = cases_el('details', 'crawls-more');
   more.appendChild(cases_el('summary', '', 'More options'));
-  var links = cases_el('div');
-  more.appendChild(links);
-  var pathPrefix = input('text', 'input');
-  pathPrefix.placeholder = '/blog/';
-  row(links, pathPrefix, 'crawl-path', 'Only pages below this path');
-  var maxDepth = input('number', 'input input--short');
-  maxDepth.min = 1;
-  maxDepth.placeholder = 'no limit';
-  row(links, maxDepth, 'crawl-depth', 'Links to follow from the start page, at most');
-  var sitemap = input('checkbox');
-  sitemap.checked = true;
-  row(links, sitemap, 'crawl-sitemap', 'Also capture the pages in the sitemap', true);
-  var ignore = input('checkbox');
-  row(links, ignore, 'crawl-robots', 'Ignore robots.txt (only for sites whose ownership you verified)', true);
-  var name = input('text', 'input');
+  more.appendChild(links.options);
+  var name = crawls_input('text', 'input');
   name.maxLength = 128;
-  row(more, name, 'crawl-name', 'Name');
+  crawls_fieldRow(more, name, 'crawl-name', 'Name');
   var qualified = qualified_select('crawl-qualified', prefill && prefill.qualifiedTimestamp !== undefined ? prefill.qualifiedTimestamp : null);
   more.appendChild(qualified_row(qualified));
   form.appendChild(more);
@@ -478,26 +547,16 @@ function crawls_form(prefill) {
   mail.id = 'crawls-mail';
   form.appendChild(mail);
 
-  function scope() {
-    return radios.list.checked ? 'list' : radios.subdomains.checked ? 'subdomains' : 'host';
-  }
   // The body of POST /v1/crawls. The estimate needs no name.
   function body(withName) {
     var urls = crawls_addresses(addresses.value);
     if (urls.length === 0) return null;
     var fields = urls.length === 1 ? { url: urls[0] } : { urls: urls };
-    fields.scope = scope();
+    fields.scope = scopes.value();
     if (withName && name.value.trim()) fields.name = name.value.trim();
     var stamps = qualified_fromValue(qualified.value);
     if (stamps !== null) fields.qualifiedTimestamp = stamps;
-    if (fields.scope === 'list') return fields;
-    fields.maxPages = Number(maxPages.value);
-    var path = pathPrefix.value.trim();
-    if (path) fields.pathPrefix = path.charAt(0) === '/' ? path : '/' + path;
-    if (maxDepth.value) fields.maxDepth = Number(maxDepth.value);
-    fields.sitemap = sitemap.checked;
-    if (ignore.checked) fields.robots = 'ignore';
-    return fields;
+    return fields.scope === 'list' ? fields : Object.assign(fields, links.read());
   }
   function say(lines) {
     answer.textContent = '';
@@ -514,7 +573,7 @@ function crawls_form(prefill) {
       start.textContent = 'Start crawl';
       start.disabled = false;
       errorEl.textContent = '';
-      say([scope() === 'list' ? 'Calculating the cost...' : 'Reading robots.txt and the sitemap...']);
+      say([scopes.value() === 'list' ? 'Calculating the cost...' : 'Reading robots.txt and the sitemap...']);
     },
     show: function(state) {
       var estimate = state.estimate;
@@ -525,14 +584,14 @@ function crawls_form(prefill) {
         say(state.failed ? ['The cost could not be calculated. Press the button again to start without it.'] : []);
         return;
       }
-      say((ignore.checked ? [] : crawls_robotsNotes(estimate)).concat(estimate.sitemapPages ? ['The sitemap lists ' + schedules_count(estimate.sitemapPages, 'page') + '. '] : [], crawls_costText(estimate)));
+      say((links.ignore.checked ? [] : crawls_robotsNotes(estimate)).concat(estimate.sitemapPages ? ['The sitemap lists ' + schedules_count(estimate.sitemapPages, 'page') + '. '] : [], crawls_costText(estimate)));
       var paragraphs = answer.querySelectorAll('p');
       if (estimate.sitemapPages > state.values.maxPages) {
         var pages = Math.min(estimate.sitemapPages, CRAWLS_MAX_PAGES);
         paragraphs[paragraphs.length - 2].appendChild(cases_button('Use ' + schedules_number(pages) + ' as the page limit', 'btn--ghost btn--sm', function() {
-          maxPages.value = pages;
+          links.maxPages.value = pages;
           cost.changed();
-          maxPages.focus();
+          links.maxPages.focus();
         }));
       }
       if (_authMethod === 'session' && !estimate.hasPaymentMethod && estimate.captures > estimate.free.leftThisMonth) {
@@ -544,13 +603,11 @@ function crawls_form(prefill) {
   });
 
   function changed() {
-    var isList = scope() === 'list';
-    limitRow.hidden = isList;
-    links.hidden = isList;
+    links.limit.hidden = links.options.hidden = scopes.value() === 'list';
     cost.changed();
   }
-  [addresses, maxPages, pathPrefix, maxDepth].forEach(function(el) { el.addEventListener('input', changed); });
-  [radios.host, radios.subdomains, radios.list, sitemap, ignore, qualified].forEach(function(el) { el.addEventListener('change', changed); });
+  [addresses].concat(links.texts).forEach(function(el) { el.addEventListener('input', changed); });
+  scopes.radios.concat(links.checks, qualified).forEach(function(el) { el.addEventListener('change', changed); });
 
   form.addEventListener('submit', function(e) {
     e.preventDefault();
@@ -572,13 +629,9 @@ function crawls_form(prefill) {
   if (prefill) {
     addresses.value = prefill.urls.join('\\n');
     addresses.rows = Math.min(8, Math.max(2, prefill.urls.length));
-    if (prefill.maxPages && prefill.scope !== 'list') maxPages.value = prefill.maxPages;
-    if (prefill.pathPrefix) pathPrefix.value = prefill.pathPrefix;
-    if (prefill.maxDepth) maxDepth.value = prefill.maxDepth;
-    if (prefill.sitemap === false) sitemap.checked = false;
-    if (prefill.robots === 'ignore') ignore.checked = true;
+    if (prefill.scope !== 'list') links.set(prefill);
     if (prefill.name) name.value = prefill.name;
-    more.open = Boolean(prefill.pathPrefix || prefill.maxDepth || prefill.sitemap === false || prefill.robots === 'ignore' || prefill.name);
+    more.open = links.hasOptions() || Boolean(prefill.name);
     details.open = true;
     changed();
   }
@@ -657,6 +710,9 @@ function crawls_buildPage(box, first) {
   var progressText = cases_el('span', 'sites-meta');
   progressRow.appendChild(progressText);
   box.appendChild(progressRow);
+  var runEl = cases_el('p', 'sites-hint');
+  runEl.hidden = !first.scheduleId;
+  box.appendChild(runEl);
   var countsEl = cases_el('p', 'crawls-counts');
   box.appendChild(countsEl);
   var aboutEl = cases_el('p', 'sites-hint', crawls_aboutText(first));
@@ -712,6 +768,27 @@ function crawls_buildPage(box, first) {
     });
   });
 
+  var schedule = action('Put on a schedule', 'btn--ghost', function(button) {
+    if (crawl.scope !== 'list') { schedules_openForm({ urls: crawl.startUrls, name: crawl.name, qualifiedTimestamp: crawl.qualifiedTimestamp, crawl: crawl }); return; }
+    withPages(button, '', function(pages) {
+      schedules_openForm({ urls: pages.map(function(p) { return p.url; }), name: crawl.name, qualifiedTimestamp: crawl.qualifiedTimestamp, crawl: null });
+    });
+  });
+
+  // The line of a schedule's run: what changed since the run before
+  function showRun(record) {
+    var compared = record.compared;
+    runEl.textContent = record.name ? 'Run of the schedule ' + record.name + '. ' : 'Run of a schedule. ';
+    if (compared) {
+      runEl.appendChild(document.createTextNode('Compared with '));
+      runEl.appendChild(cases_link('#/crawls/' + compared.previousCrawlId, 'the run of ' + crawls_date(compared.previousStartedAt, 'day')));
+      runEl.appendChild(document.createTextNode(': ' + schedules_comparedText(compared).toLowerCase() + '. '));
+    } else if (record.verifyUrl) {
+      runEl.appendChild(document.createTextNode('There is no earlier run with the same settings to compare it with. '));
+    }
+    runEl.appendChild(cases_link('#/crawls?schedule=' + record.scheduleId, 'All runs'));
+  }
+
   function showQuestion() {
     var c = crawl.counts;
     var left = crawls_progress(crawl).left;
@@ -757,10 +834,10 @@ function crawls_buildPage(box, first) {
   filters.setAttribute('role', 'group');
   filters.setAttribute('aria-label', 'Pages to show');
   controls.appendChild(filters);
-  var state = '';
-  var buttons = [['', 'All'], ['captured', 'Captured'], ['failed', 'Failed'], ['queued', 'Waiting'], ['left_out', 'Left out']].map(function(entry) {
+  var filter = '';
+  var buttons = [['', 'All'], ['state=captured', 'Captured'], ['change=changed', 'Changed'], ['change=new', 'New'], ['change=gone', 'Gone'], ['state=failed', 'Failed'], ['state=queued', 'Waiting'], ['state=left_out', 'Left out']].map(function(entry) {
     var button = cases_button(entry[1], 'btn--ghost btn--sm sites-filter', function() {
-      state = entry[0];
+      filter = entry[0];
       shown = CRAWLS_ROWS;
       found = null;
       buttons.forEach(function(b) { b.el.setAttribute('aria-pressed', String(b.el === button)); });
@@ -768,7 +845,7 @@ function crawls_buildPage(box, first) {
     });
     button.setAttribute('aria-pressed', String(entry[0] === ''));
     filters.appendChild(button);
-    return { el: button, state: entry[0], label: entry[1] };
+    return { el: button, filter: entry[0], label: entry[1] };
   });
   var searchLabel = cases_el('label', 'sr-only', 'Find a page');
   searchLabel.htmlFor = 'crawl-find';
@@ -822,7 +899,7 @@ function crawls_buildPage(box, first) {
 
   function loadPages() {
     var request = ++latest;
-    var query = state ? '&state=' + state : '';
+    var query = filter ? '&' + filter : '';
     var text = search.value.trim().toLowerCase().replace(/^https?:\\/\\//, '');
     var loading;
     if (text) {
@@ -884,11 +961,17 @@ function crawls_buildPage(box, first) {
     others.hidden = rest === 0;
     others.textContent = rest === 1 ? 'Capture the other page' : 'Capture the other ' + schedules_number(rest) + ' pages';
     csv.hidden = again.hidden = !record.finishedAt;
+    schedule.hidden = !record.finishedAt || Boolean(record.scheduleId) || _authMethod !== 'session';
     signedList.hidden = !record.verifyUrl;
-    var numbers = { failed: c.failed, left_out: c.leftOut };
+    if (record.scheduleId) showRun(record);
+    var compared = record.compared || {};
+    var changes = { 'change=changed': compared.changedPages || 0, 'change=new': compared.newPages || 0, 'change=gone': compared.gonePages || 0 };
+    var numbers = Object.assign({ 'state=failed': c.failed, 'state=left_out': c.leftOut }, changes);
+    // These filters are there only when they have a page
+    var optional = Object.assign({ 'state=queued': c.queued }, changes);
     buttons.forEach(function(b) {
-      b.el.textContent = b.label + (numbers[b.state] ? ' (' + schedules_number(numbers[b.state]) + ')' : '');
-      if (b.state === 'queued') b.el.hidden = c.queued === 0 && state !== 'queued';
+      b.el.textContent = b.label + (numbers[b.filter] ? ' (' + schedules_number(numbers[b.filter]) + ')' : '');
+      b.el.hidden = optional[b.filter] === 0 && filter !== b.filter;
     });
     if (record.status === 'waiting' && !account) {
       cases_send('GET', '/v1/account/usage').then(function(result) {

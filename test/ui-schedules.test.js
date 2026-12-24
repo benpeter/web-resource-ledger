@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { SCHEDULES_JS } from '../src/ui/ui-schedules.js';
+import { CRAWLS_JS } from '../src/ui/ui-crawls.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 
@@ -438,7 +439,7 @@ describe('schedules_costBox -- nothing is saved before its cost was shown', () =
     const el = () => ({ textContent: '', hidden: false });
     const parts = { lines: el(), nextRuns: el(), button: el(), verb: 'Create schedule', values: () => values.now };
     // eslint-disable-next-line no-new-func
-    const make = new Function('apiFetch', SCHEDULES_JS + '\nreturn schedules_costBox;')(apiFetch);
+    const make = new Function('apiFetch', SCHEDULES_JS + CRAWLS_JS + '\nreturn schedules_costBox;')(apiFetch);
     return { ...parts, requests, costBox: make(parts) };
   }
   const DAILY = { cron: '0 0 * * *', urlCount: 100 };
@@ -495,6 +496,12 @@ describe('schedules_costBox -- nothing is saved before its cost was shown', () =
     await t.costBox.load();
     expect(t.nextRuns.textContent).toBe('Cron expression must have exactly 5 fields; got 1');
     expect(t.lines.textContent).toBe('');
+  });
+
+  it('names the fields of a crawl as the form does', async () => {
+    const t = box([{ status: 400, detail: "Field 'crawl.maxPages' must be a whole number from 1 to 10000" }], { now: { ...DAILY, crawl: { maxPages: 0 } } });
+    await t.costBox.load();
+    expect(t.nextRuns.textContent).toBe('Page limit must be a whole number from 1 to 10000');
   });
 
   it('shows nothing while there is nothing to estimate', async () => {

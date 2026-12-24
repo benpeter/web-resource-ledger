@@ -3224,9 +3224,44 @@ span.sites-page-link:hover {
   margin-bottom: var(--space-1);
 }
 
-.crawls-form .sites-field--check {
+.crawls-form .sites-field--check,
+.schedule-form .sites-field--check,
+.schedule-edit-form .sites-field--check {
   display: flex;
   align-items: baseline;
+}
+
+.schedule-form .crawls-scope,
+.schedule-form .crawls-more {
+  margin-bottom: 0;
+}
+
+.schedule-edit-form .crawls-scope,
+.schedule-edit-form .schedule-crawl {
+  grid-column: 1 / -1;
+}
+
+/* As the other fields of the schedule forms */
+.schedule-form .crawls-scope,
+.schedule-edit-form .crawls-scope,
+.schedule-crawl {
+  font-size: var(--text-sm);
+}
+
+.schedule-form .crawls-scope legend,
+.schedule-edit-form .crawls-scope legend,
+.schedule-crawl .sites-field:not(.sites-field--check) > label {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.schedule-crawl .crawls-scope {
+  margin-bottom: var(--space-3);
+}
+
+.schedule-crawl-text {
+  white-space: normal;
 }
 
 .crawls-more {
@@ -3316,6 +3351,7 @@ span.sites-page-link:hover {
 
 .crawls-page a,
 .crawls-estimate a,
+.sites-intro a,
 .sites-hint a,
 .sites-add__intro a,
 .bulk-capture__hint a {

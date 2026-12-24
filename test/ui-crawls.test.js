@@ -743,7 +743,7 @@ describe('#/schedules with a crawl (phase 0312)', () => {
     await page.tick(400);
     form(page).dispatch('submit');
     await page.settle();
-    expect(page.sent.at(-1)).toEqual(['POST', '/v1/schedules', {
+    expect(page.sent.findLast(([verb, path]) => verb === 'POST' && path === '/v1/schedules')).toEqual(['POST', '/v1/schedules', {
       url: 'https://old.example.edu/', cron: '0 0 * * *', name: 'Harbour, weekly',
       crawl: { scope: 'subdomains', maxPages: 500, pathPrefix: '/news', sitemap: true },
     }]);
