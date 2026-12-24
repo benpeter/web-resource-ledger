@@ -236,7 +236,7 @@ describe('POST /v1/cases/{caseId}/report', () => {
     expect(readme).toContain(command);
     expect(readme).toContain('It fails when a file in this ZIP was changed or added.');
     expect(readme).toContain(`${command} --captures FOLDER`);
-    expect(plain(pages[0].html)).toContain(`${command} --captures FOLDER`);
+    expect(plain(pages[0].html)).toContain('add --captures FOLDER to the command.');
     expect(plain(pages[0].html)).toContain(command);
   });
 

@@ -300,7 +300,7 @@ ${withheld.map((item) => itemHtml({ ...item, reason: null }, noteOf.get(item.ite
 <li>Install Node.js.</li>
 <li>Run: <code>${escapeHtml(checkCommand(fileName, record.issuer.origin))}</code></li>
 <li>To check one capture, open its link above.</li>
-<li>To check all captures, download their bundles, unpack them into a folder and run: <code>${escapeHtml(checkCommand(fileName, record.issuer.origin))} --captures FOLDER</code></li>
+<li>To check all captures, download their bundles, unpack them into a folder and add <code>--captures FOLDER</code> to the command.</li>
 </ol>
 </body></html>`;
 }

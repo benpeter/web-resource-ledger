@@ -33,7 +33,7 @@ captures.csv lists the captures of this part. One without a file failed, was
 still running, was withheld after a security check, or has no bundle.
 
 For a signed list of the case, make a report. With it you can check all bundles
-at once: unpack the downloads of the case into one folder and run:
+at once. Unpack the downloads of the case into one folder and run:
 
   npx @w-r-l/verify@latest REPORT.zip --origin ${origin} --captures FOLDER
 `;
