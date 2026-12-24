@@ -305,3 +305,4 @@ software development.
 | [0298-file-records-docs](0298-file-records-docs/) | Docs page "Record a Chat Export", comparison pages, MCP tools `create_file_record` and `get_file_record` |
 | [0301-cases-report](0301-cases-report/) | A signed and timestamped report of a case: a ZIP with a PDF, the record of the captures and the owner's notes |
 | [0302-cases-share](0302-cases-share/) | A link to a read-only page of a case, on the verify host, that the owner turns on and off |
+| [0303-cases-export-mcp](0303-cases-export-mcp/) | Download of a case: its bundles in ZIP files of up to 500 MB, and four MCP tools for cases |

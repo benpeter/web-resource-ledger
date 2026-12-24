@@ -467,6 +467,7 @@ For request/response schemas, see `openapi.yaml`.
 | PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
+| GET | `/v1/cases/{caseId}/export` | dual | — | public-api |
 | PUT | `/v1/cases/{caseId}/share` | dual | — | public-api |
 | DELETE | `/v1/cases/{caseId}/share` | dual | — | public-api |
 | GET | `/v1/shared-cases/{shareToken}` | none | verify | public-api |
