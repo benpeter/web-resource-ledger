@@ -255,7 +255,12 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
 
     const RENDER_DEADLINE_MS = 600000; // 10 min hard cap within 15-min queue consumer budget
     const renderWithDeadline = Promise.race([
-      renderer(env, url, captureId, { viewport: { width: viewport.width, height: viewport.height } }),
+      // At two pixels per CSS pixel the screenshot of a heavy page can crash the
+      // tab (merriam-webster.com), so later attempts take it at one (phase 0308)
+      renderer(env, url, captureId, {
+        viewport: { width: viewport.width, height: viewport.height },
+        ...(attempt > 1 ? { scale: 'css' } : {}),
+      }),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Render deadline exceeded')), RENDER_DEADLINE_MS)),
     ]);
     const [renderResult, headerResult] = await Promise.allSettled([
@@ -988,13 +993,14 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  * @param {string} [captureId] Capture ID for log correlation
  * @param {object} [options]
  * @param {{ width: number, height: number }} [options.viewport]
+ * @param {'css'} [options.scale] One pixel per CSS pixel in the screenshot
  * @param {typeof checkMoveTarget} [options.checkMove] Decides whether the page
  *   may go to another host (injectable, because a test server has private
  *   addresses only)
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
  *   html: string, partial: boolean, render: object, consent: object|null }>}
  */
-export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, checkMove = checkMoveTarget } = {}) {
+export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, scale, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
   // A log line is a request to the log endpoint, about 200 ms. Waiting for
   // each one cost a capture two seconds with the browser session held, and
@@ -1337,6 +1343,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const takeScreenshot = async () => {
       networkFrozen = false;
       const shot = await takePageScreenshot(page, {
+        scale,
         ready: () => { networkFrozen = true; },
         logLine: (severity, data) => logLine(severity, { ...data, url, captureId }),
       });
@@ -1709,15 +1716,16 @@ function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallb
  * @param {import('@cloudflare/playwright').Page} page
  * @param {number} [timeout] - screenshot timeout in ms
  * @param {(severity: number, data: object) => void} [logLine]
+ * @param {'css'} [scale] - one pixel per CSS pixel from the start
  * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number, capped: boolean, heightCap: number }>}
  * @throws {Error} When the page does not answer the height measurement within PAGE_READ_MAX_MS
  */
-export async function takeCappedScreenshot(page, timeout = 90000, logLine = () => {}) {
+export async function takeCappedScreenshot(page, timeout = 90000, logLine = () => {}, scale) {
   const pageHeight = await readPageHeight(page);
   const width = page.viewportSize()?.width ?? 1280;
   const heightCap = screenshotHeightCap(width);
   const capped = pageHeight > heightCap;
-  const options = { fullPage: true, type: 'png', timeout };
+  const options = { fullPage: true, type: 'png', timeout, ...(scale ? { scale } : {}) };
   if (capped) {
     options.clip = { x: 0, y: 0, width, height: heightCap };
   }
@@ -1818,20 +1826,20 @@ async function fitWindowToPage(page, usual, pageHeight) {
  * usual afterwards, so that the HTML can be read as the screenshot shows it.
  *
  * @param {import('@cloudflare/playwright').Page} page
- * @param {{ ready?: () => void, logLine?: (severity: number, data: object) => void }} [options]
- *   ready is called right before a screenshot is taken
+ * @param {{ scale?: 'css', ready?: () => void, logLine?: (severity: number, data: object) => void }} [options]
+ *   scale 'css' takes one pixel per CSS pixel; ready is called right before a screenshot is taken
  * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|null }>}
  *   pageHeight is null when the page did not say it
  * @throws {Error} Why the first screenshot failed, when the second one failed too
  */
-export async function takePageScreenshot(page, { ready = () => {}, logLine = () => {} } = {}) {
+export async function takePageScreenshot(page, { scale, ready = () => {}, logLine = () => {} } = {}) {
   const usual = page.viewportSize() ?? DEFAULT_VIEWPORT;
   let pageHeight = null;
   try {
     pageHeight = await readPageHeight(page);
     await fitWindowToPage(page, usual, pageHeight);
     ready();
-    const shot = await takeCappedScreenshot(page, undefined, logLine);
+    const shot = await takeCappedScreenshot(page, undefined, logLine, scale);
     return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null };
   } catch (err) {
     if (isNavigating(err)) throw err;

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.9.0 (2026-12-24)
 
 - Say when another screenshot stands in for the last one of the whole page: only the part in the window, or the one from before the cookie banner was answered, when the page stopped answering afterwards. A note in the output and in the `--legal` report, and `capture.quality.screenshotFallback` (`window` or `earlier`) in `--json` and `--legal --json`. WRL records it since 25 December 2026
 
