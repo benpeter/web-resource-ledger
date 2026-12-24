@@ -1,6 +1,6 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
 import { verifyApiKey, verifyAdminKey } from './auth.js';
-import { validateUrl } from './url-validation.js';
+import { validateUrl, UNRESOLVED_HOST } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteSitemap, handleSiteHook, handleSiteHookMethodNotAllowed,
@@ -23,6 +23,7 @@ import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
 import { failStaleCaptures } from './stale-captures.js';
+import { reportFailedCapture } from './capture-failure.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
@@ -257,6 +258,13 @@ async function handleCaptureMessage(msg, env, ctx) {
     return;
   }
 
+  // Idempotency guard: skip if already terminal
+  const existing = await getCapture(env.DB, captureId);
+  if (existing && (existing.status === 'complete' || existing.status === 'failed' || existing.status === 'quarantined')) {
+    msg.ack();
+    return;
+  }
+
   // SSRF check on the URL from the queue message
   const urlCheck = await validateUrl(url);
   if (!urlCheck.ok) {
@@ -267,14 +275,18 @@ async function handleCaptureMessage(msg, env, ctx) {
       reason: 'url_validation_failed',
       detail: urlCheck.detail,
     }) ?? Promise.resolve());
+    // The capture has to end: a pending one holds a slot for runs and counts
+    // toward the quota (phase 0287). A failed lookup may pass, so it is retried
+    // and ends in the dead-letter queue; a refused address stays refused.
+    if (urlCheck.detail === UNRESOLVED_HOST) {
+      await recordAttemptError(env.DB, captureId, urlCheck.detail);
+      msg.retry({ delaySeconds: Math.min(10 * Math.pow(2, msg.attempts - 1), 300) });
+      return;
+    }
+    await failCapture(env.DB, captureId, urlCheck.detail);
     msg.ack();
-    return;
-  }
-
-  // Idempotency guard: skip if already terminal
-  const existing = await getCapture(env.DB, captureId);
-  if (existing && (existing.status === 'complete' || existing.status === 'failed' || existing.status === 'quarantined')) {
-    msg.ack();
+    ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
+    ctx.waitUntil(reportFailedCapture(env, captureId));
     return;
   }
 
@@ -421,26 +433,8 @@ async function handleCaptureMessage(msg, env, ctx) {
     // Already written to D1 as failed by performCapture
     msg.ack();
     ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
-    // Dispatch webhooks after ack -- must not block capture completion
-    ctx.waitUntil((async () => {
-      try {
-        const captureRecord = await getCapture(env.DB, captureId);
-        if (captureRecord) {
-          await dispatchWebhooks(env, tenantId, 'capture.failed', captureRecord);
-          const baseUrl = env.VERIFICATION_BASE_URL
-            ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
-            : 'https://api.webresourceledger.com';
-          await dispatchNotification(env, tenantId, 'capture_failure', {
-            url: captureRecord.url,
-            errorCategory: captureRecord.error,
-            failedAt: new Date().toISOString(),
-            captureDetailUrl: `${baseUrl}/v1/captures/${captureRecord.captureId}`,
-          }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId }));
-        }
-      } catch (err) {
-        log(env, 4, 'webhook', { event: 'webhook.dispatch_error', captureId, tenantId, errorCategory: 'unexpected', error: err.message });
-      }
-    })());
+    // After ack: must not block capture completion
+    ctx.waitUntil(reportFailedCapture(env, captureId));
   } else {
     const delay = Math.min(10 * Math.pow(2, msg.attempts - 1), 300);
     ctx.waitUntil(log(env, 4, 'capture', {
@@ -478,26 +472,8 @@ async function handleDlqMessage(msg, env, ctx) {
     if (typeof tenantId === 'string') {
       ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
     }
-    // Dispatch webhooks and email notification after failCapture -- must not block DLQ ack
-    ctx.waitUntil((async () => {
-      try {
-        const captureRecord = await getCapture(env.DB, captureId);
-        if (captureRecord) {
-          await dispatchWebhooks(env, tenantId, 'capture.failed', captureRecord);
-          const baseUrl = env.VERIFICATION_BASE_URL
-            ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
-            : 'https://api.webresourceledger.com';
-          await dispatchNotification(env, tenantId, 'capture_failure', {
-            url: captureRecord.url,
-            errorCategory: captureRecord.error,
-            failedAt: new Date().toISOString(),
-            captureDetailUrl: `${baseUrl}/v1/captures/${captureRecord.captureId}`,
-          }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId }));
-        }
-      } catch (err) {
-        log(env, 4, 'webhook', { event: 'webhook.dispatch_error', captureId, tenantId, errorCategory: 'unexpected', error: err.message });
-      }
-    })());
+    // Webhooks and email after failCapture -- must not block DLQ ack
+    ctx.waitUntil(reportFailedCapture(env, captureId));
   }
 
   msg.ack();
