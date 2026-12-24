@@ -276,6 +276,21 @@ describe('GET /v1/captures/{id}/status -- public access and tenant isolation', (
   });
 });
 
+describe('GET /v1/captures/{id}/status -- status of the site\'s answer (phase 0306)', () => {
+  it('names it once the capture is complete', async () => {
+    await completeCapture(env.DB, CAP_A, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 403, durationMs: 1 });
+    const body = await (await SELF.fetch(`https://worker.test/v1/captures/${CAP_A}/status`)).json();
+    expect(body.status).toBe('complete');
+    expect(body.httpStatus).toBe(403);
+  });
+
+  it('leaves it out when it is not on record', async () => {
+    const body = await (await SELF.fetch(`https://worker.test/v1/captures/${CAP_A}/status`)).json();
+    expect(body.status).toBe('complete');
+    expect(body).not.toHaveProperty('httpStatus');
+  });
+});
+
 // ---------------------------------------------------------------------------
 // GET /v1/captures/{id}/artifacts -- public access and tenant isolation (#169)
 // ---------------------------------------------------------------------------
