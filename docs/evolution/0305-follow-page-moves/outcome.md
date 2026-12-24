@@ -38,5 +38,5 @@ results; after three seconds the capture is done before the page moves.
 `docs/backlog.md` is frozen; no change there. For the private tracker:
 
 - Item 111 (redirects to other hosts) is answered: followed and checked.
-- New: the hourly Web Risk check of finished captures should ask about the final
+- New: the nightly Web Risk check of finished captures should ask about the final
   address too.
