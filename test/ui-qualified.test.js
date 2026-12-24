@@ -1,0 +1,111 @@
+// tva
+/**
+ * The Qualified Timestamps (eIDAS) choice in the dashboard (phase 0285): the
+ * capture form, the bulk list, the schedule forms and the site settings each
+ * have a select with three states. Pure helpers are pulled out of the view
+ * strings the way test/ui-submit.test.js does.
+ */
+
+import { describe, it, expect } from 'vitest';
+import { QUALIFIED_JS } from '../src/ui/ui-qualified.js';
+import { SETTINGS_JS } from '../src/ui/ui-settings.js';
+import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
+import { SCHEDULES_JS } from '../src/ui/ui-schedules.js';
+import { SITES_JS } from '../src/ui/ui-sites.js';
+import { htmlDashboard } from '../src/ui/ui-shell.js';
+
+function evalFromSource(source, functionName) {
+  // eslint-disable-next-line no-new-func
+  const fn = new Function(source + '\nreturn ' + functionName + ';');
+  return fn();
+}
+
+describe('the select', () => {
+  const accountLabel = evalFromSource(QUALIFIED_JS, 'qualified_accountLabel');
+  const toValue = evalFromSource(QUALIFIED_JS, 'qualified_toValue');
+  const fromValue = evalFromSource(QUALIFIED_JS, 'qualified_fromValue');
+
+  it('names the state of the account setting, once it is known', () => {
+    expect(accountLabel(true)).toBe('Use the account setting (on)');
+    expect(accountLabel(false)).toBe('Use the account setting (off)');
+    expect(accountLabel(null)).toBe('Use the account setting');
+  });
+
+  it('turns the stored choice into an option and back', () => {
+    for (const stored of [null, true, false]) expect(fromValue(toValue(stored))).toBe(stored);
+    expect(toValue(undefined)).toBe('account');
+  });
+
+  it('has three options, the stored one selected', () => {
+    const doc = { createElement: (tag) => ({ tag, children: [], appendChild(el) { this.children.push(el); } }) };
+    // eslint-disable-next-line no-new-func
+    const select = new Function('document', QUALIFIED_JS + '\nreturn qualified_select;')(doc);
+    const el = select('some-id', false);
+    expect(el.id).toBe('some-id');
+    expect(el.children.map((o) => o.textContent)).toEqual(['Use the account setting', 'Always', 'Never']);
+    expect(el.value).toBe('never');
+  });
+});
+
+describe('the price', () => {
+  it('is the same words in the account setting and at every select', () => {
+    expect(evalFromSource(QUALIFIED_JS, 'QUALIFIED_PRICE')).toBe('First 50/month free, then EUR 0.10/capture');
+    for (const source of [SETTINGS_JS, SCHEDULES_JS, SITES_JS]) expect(source).toContain('QUALIFIED_PRICE');
+    // qualified_row adds it
+    expect(SUBMIT_VIEW_JS.match(/qualified_row\(/g)).toHaveLength(2);
+    expect(SETTINGS_JS).not.toContain('then EUR 0.10/capture');
+  });
+});
+
+describe('request bodies', () => {
+  it('a capture and a batch send the choice only when one was made', () => {
+    const captureBody = evalFromSource(SUBMIT_VIEW_JS, 'submit_captureBody');
+    expect(captureBody('https://example.com/', null)).toEqual({ url: 'https://example.com/' });
+    expect(captureBody('https://example.com/', false)).toEqual({ url: 'https://example.com/', qualifiedTimestamp: false });
+    const batchBody = evalFromSource(SUBMIT_VIEW_JS, 'bulk_batchBody');
+    expect(batchBody(['https://example.com/'], null)).toEqual({ urls: [{ url: 'https://example.com/' }] });
+    expect(batchBody(['https://example.com/'], true)).toEqual({ urls: [{ url: 'https://example.com/' }], qualifiedTimestamp: true });
+  });
+
+  it('Capture on a page of a site sends the choice of the site', () => {
+    const sent = [];
+    const doc = { createElement: () => ({ setAttribute() {}, addEventListener(type, fn) { this[type] = fn; } }) };
+    // eslint-disable-next-line no-new-func
+    const press = new Function('document', 'sent', SUBMIT_VIEW_JS + SITES_JS + `
+      sites_send = function(path, method, body) { sent.push(body); return new Promise(function() {}); };
+      return function(qualified) {
+        _sitesQualified = qualified;
+        sites_captureButton('https://example.com/a', 'Capture', {}).click();
+      };`)(doc, sent);
+    press(true);
+    press(null);
+    expect(sent).toEqual([{ url: 'https://example.com/a', qualifiedTimestamp: true }, { url: 'https://example.com/a' }]);
+  });
+
+  it('a schedule edit sends the choice when it differs, null included', () => {
+    const updateBody = evalFromSource(SCHEDULES_JS, 'scheduleUpdateBody');
+    const same = { name: 'Homepage', url: 'https://example.com/', cron: '0 * * * *' };
+    const schedule = { ...same, urls: [same.url], qualifiedTimestamp: true };
+    expect(updateBody(schedule, { ...same, qualifiedTimestamp: true })).toEqual({});
+    expect(updateBody(schedule, { ...same, qualifiedTimestamp: null })).toEqual({ qualifiedTimestamp: null });
+    expect(updateBody({ ...schedule, qualifiedTimestamp: null }, { ...same, qualifiedTimestamp: false })).toEqual({ qualifiedTimestamp: false });
+    expect(updateBody({ ...schedule, qualifiedTimestamp: null }, { ...same, qualifiedTimestamp: null })).toEqual({});
+  });
+});
+
+describe('the forms', () => {
+  it('each has the select, and the views read the account setting', () => {
+    expect(SUBMIT_VIEW_JS).toContain("qualified_select('capture-qualified', null)");
+    expect(SUBMIT_VIEW_JS).toContain("qualified_select('bulk-qualified', null)");
+    expect(SCHEDULES_JS).toContain("qualified_select('schedule-qualified', null)");
+    expect(SITES_JS).toContain("qualified_select('site-qualified', s.qualifiedTimestamp)");
+    for (const source of [SUBMIT_VIEW_JS, SCHEDULES_JS, SITES_JS]) expect(source).toContain('qualified_loadAccount();');
+  });
+
+  it('are in the dashboard, whose script still parses', async () => {
+    const script = (await htmlDashboard().text()).match(/<script>([\s\S]*)<\/script>/)[1];
+    expect(script).toContain('function qualified_select(');
+    // eslint-disable-next-line no-new-func
+    expect(() => new Function(script)).not.toThrow();
+  });
+});
