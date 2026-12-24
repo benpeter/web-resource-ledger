@@ -7,8 +7,9 @@ import { env, SELF } from 'cloudflare:test';
 import { fetchMock } from './fetch-mock.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { unzipSync } from 'fflate';
-import { performCapture, isFetchCapture, startsWithMarkup, pickFileAnswer, exceedsFetchLimit, categorizeError, MAX_FETCH_BYTES } from '../src/capture.js';
+import { performCapture, isFetchCapture, startsWithMarkup, pickFileAnswer, exceedsFetchLimit, readBrowserFile, categorizeError, MAX_FETCH_BYTES } from '../src/capture.js';
 import { createCapture, getCapture } from '../src/db.js';
+import { performVerification } from '../src/verify.js';
 import { TEST_TENANT_KEY, seedApiKey } from './fixtures.js';
 
 const ID = 'cap_fe7c0001234567890abcdef123450001';
@@ -98,7 +99,35 @@ describe('performCapture -- a PDF', () => {
     expect(result).toMatchObject({ ok: false, retryable: false });
     const record = await getCapture(env.DB, ID);
     expect(record.status).toBe('failed');
-    expect(record.error).toMatch(/larger than 10 MB/);
+    expect(record.error).toMatch(/larger than 25 MB/);
+  });
+
+  it('stores and signs a file of 25 MB whose size the site does not announce', async () => {
+    const large = new Uint8Array(25 * 1024 * 1024).fill(0x2e);
+    large.set(PDF);
+    mockFile(large, { 'content-type': 'application/pdf' });
+    await createCapture(env.DB, ID, PDF_URL, '93.184.216.34', 'default');
+
+    const result = await performCapture(env, PDF_URL, '93.184.216.34', ID, 'default', undefined, neverRender);
+
+    expect(result.ok).toBe(true);
+    const record = await getCapture(env.DB, ID);
+    expect(record.render.bytes).toBe(large.byteLength);
+    const sha256 = async (bytes) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].join();
+    const expected = await sha256(large);
+    expect(await sha256(await (await env.BUCKET.get(record.artifacts.resource)).arrayBuffer())).toBe(expected);
+    const verified = await performVerification({ DB: env.DB, BUCKET: env.BUCKET, SIGNING_KEY: env.SIGNING_KEY }, ID);
+    expect(verified.result.verified).toBe(true);
+    expect((await env.BUCKET.head(record.wacz.key)).size).toBe(record.wacz.size);
+  });
+
+  it('fails when a file without an announced size turns out to be larger', async () => {
+    mockFile(new Uint8Array(25 * 1024 * 1024 + 1), { 'content-type': 'application/pdf' });
+    await createCapture(env.DB, ID, PDF_URL, '93.184.216.34', 'default');
+
+    await performCapture(env, PDF_URL, '93.184.216.34', ID, 'default', undefined, neverRender);
+
+    expect((await getCapture(env.DB, ID)).error).toMatch(/larger than 25 MB/);
   });
 });
 
@@ -156,7 +185,7 @@ describe('performCapture -- a download the browser started', () => {
     }
   }
 
-  it('fetches the file instead and fails without retrying when it is larger than 10 MB', async () => {
+  it('fetches the file instead and fails without retrying when it is larger than 25 MB', async () => {
     mockZip(
       [406, 'refused', { 'content-type': 'text/html' }],
       [200, PDF, { 'content-type': 'application/zip', 'content-length': String(MAX_FETCH_BYTES * 30) }],
@@ -169,7 +198,7 @@ describe('performCapture -- a download the browser started', () => {
     expect(result).toMatchObject({ ok: false, retryable: false });
     const record = await getCapture(env.DB, ID);
     expect(record.status).toBe('failed');
-    expect(record.error).toMatch(/larger than 10 MB/);
+    expect(record.error).toMatch(/larger than 25 MB/);
   });
 
   it('fetches and signs a download that fits', async () => {
@@ -218,6 +247,33 @@ describe('pickFileAnswer', () => {
     expect(pickFileAnswer(nav, answer(200, 'text/html'))).toBe(nav);
     expect(pickFileAnswer(answer(200, 'text/html'), answer(200, 'text/html'))).toBe(null);
     expect(pickFileAnswer(null, null)).toBe(null);
+  });
+});
+
+// A file only the browser got. It arrives as one message, or, when the browser
+// can't send it like that, in slices the page reads (phase 0309).
+describe('readBrowserFile', () => {
+  const file = new Uint8Array(7 * 1024 * 1024).map((_, i) => i % 251);
+  const page = { evaluateHandle: async () => ({ evaluate: async (fn, arg) => fn(file, arg) }) };
+  const answer = (body) => ({ body });
+
+  it.each([
+    'response.body: Protocol error (Network.getResponseBody): Request content was evicted from inspector cache',
+    'response.body: Protocol error (Network.getResponseBody): CDP message exceeds 32 MiB limit',
+  ])('reads the file in slices after "%s"', async (message) => {
+    const bytes = await readBrowserFile(answer(async () => { throw new Error(message); }), page, 'https://example.com/a.pdf');
+    expect(bytes.byteLength).toBe(file.byteLength);
+    expect(bytes.every((byte, i) => byte === file[i])).toBe(true);
+  });
+
+  it('takes the body of the answer when it is the file', async () => {
+    const body = new TextEncoder().encode('%PDF-1.7');
+    expect(await readBrowserFile(answer(async () => body), page, 'https://example.com/a.pdf')).toBe(body);
+  });
+
+  it('passes on any other error', async () => {
+    await expect(readBrowserFile(answer(async () => { throw new Error('Target closed'); }), page, 'https://example.com/a.pdf'))
+      .rejects.toThrow('Target closed');
   });
 });
 

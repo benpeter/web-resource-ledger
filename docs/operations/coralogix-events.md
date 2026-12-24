@@ -85,6 +85,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.html_limit` | The rendered HTML is longer than 15 million characters; the capture fails before the HTML is read (htmlChars) |
 | 3 | `render.default.settle_complete` | Network settlement finished (settleMs, settleReason, pendingAtCap) |
 | 3 | `render.default.nav_refused` | The navigation ended at Chromium's error page and WRL can say why: an empty answer of 400 or higher, or a site without https (navigationMs, httpStatus, networkError) |
+| 3 | `render.default.file` | The browser received a file, not a page; its bytes are signed (contentType, bytes) |
+| 4 | `render.default.file_body_fail` | The browser received a file, but its bytes did not arrive; the capture goes on with what the page shows (errorMessage) |
 | 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |
 | 3 | `render.default.screenshot_capped` | Page taller than 8000 px; the screenshot covers the top 8000 px (originalHeight, cappedHeight). Logged after the screenshot succeeds. Called `viewport_capped` before phase 0117 |

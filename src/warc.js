@@ -14,7 +14,9 @@
  * Tests: test/warc.test.js
  */ // tva
 
+import { createHash } from 'node:crypto';
 import { toTimestamp14 } from './cdxj.js';
+import { byteLength } from './stored-zip.js';
 import { softwareId } from './build-info.js';
 
 const enc = new TextEncoder();
@@ -24,12 +26,13 @@ const enc = new TextEncoder();
 // ---------------------------------------------------------------------------
 
 /**
- * Builds a WARC byte array from capture artifacts.
+ * Builds a WARC from capture artifacts, as a list of byte arrays. The artifacts'
+ * own bytes are in the list, not copies of them (phase 0309).
  *
  * @param {string} url Captured URL
  * @param {Date|string} captureDate ISO 8601 date string or Date object
  * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null }} artifacts
- * @returns {Promise<{ warcBytes: Uint8Array, recordMeta: Array }>}
+ * @returns {Promise<{ warcParts: Uint8Array[], recordMeta: Array }>}
  */
 export async function buildWarc(url, captureDate, artifacts) {
   const isoDate = typeof captureDate === 'string' ? captureDate : captureDate.toISOString();
@@ -51,24 +54,24 @@ export async function buildWarc(url, captureDate, artifacts) {
 
   const warcinfoBody = enc.encode(`software: ${softwareId()}\r\nformat: WARC/1.1\r\n`);
 
-  const chunks = [];
+  const warcParts = [];
   const recordMeta = [];
   let offset = 0;
 
   // 1. warcinfo record (no target URI, not indexed in CDXJ)
-  const warcinfoChunk = buildRecord({
+  const warcinfoRecord = buildRecord({
     type: 'warcinfo',
     recordId: warcinfoId,
     date: isoDate,
     contentType: 'application/warc-fields',
     body: warcinfoBody,
   });
-  chunks.push(warcinfoChunk);
-  offset += warcinfoChunk.length;
+  warcParts.push(...warcinfoRecord);
+  offset += byteLength(warcinfoRecord);
 
   // 2. resource record: rendered HTML
   const htmlDigest = await sha256(htmlBytes);
-  const htmlChunk = buildRecord({
+  const htmlRecord = buildRecord({
     type: 'resource',
     recordId: htmlRecordId,
     targetUri: url,
@@ -77,12 +80,12 @@ export async function buildWarc(url, captureDate, artifacts) {
     body: htmlBytes,
   });
   const htmlOffset = offset;
-  chunks.push(htmlChunk);
-  offset += htmlChunk.length;
+  warcParts.push(...htmlRecord);
+  offset += byteLength(htmlRecord);
   recordMeta.push({
     url,
     offset: htmlOffset,
-    length: htmlChunk.length,
+    length: byteLength(htmlRecord),
     mime: mainMime,
     digest: htmlDigest,
     type: 'resource',
@@ -93,7 +96,7 @@ export async function buildWarc(url, captureDate, artifacts) {
   // 3. metadata record: HTTP headers (optional)
   if (headersBytes && headersRecordId) {
     const headersDigest = await sha256(headersBytes);
-    const headersChunk = buildRecord({
+    const headersRecord = buildRecord({
       type: 'metadata',
       recordId: headersRecordId,
       targetUri: url,
@@ -103,12 +106,12 @@ export async function buildWarc(url, captureDate, artifacts) {
       refersTo: htmlRecordId,
     });
     const headersOffset = offset;
-    chunks.push(headersChunk);
-    offset += headersChunk.length;
+    warcParts.push(...headersRecord);
+    offset += byteLength(headersRecord);
     recordMeta.push({
       url,
       offset: headersOffset,
-      length: headersChunk.length,
+      length: byteLength(headersRecord),
       mime: 'application/json',
       digest: headersDigest,
       type: 'metadata',
@@ -121,7 +124,7 @@ export async function buildWarc(url, captureDate, artifacts) {
   if (screenshotBefore && screenshotBeforeRecordId) {
     const screenshotBeforeDigest = await sha256(screenshotBefore);
     const screenshotBeforeUri = `urn:wrl:screenshot:before:${url}`;
-    const screenshotBeforeChunk = buildRecord({
+    const screenshotBeforeRecord = buildRecord({
       type: 'resource',
       recordId: screenshotBeforeRecordId,
       targetUri: screenshotBeforeUri,
@@ -130,12 +133,12 @@ export async function buildWarc(url, captureDate, artifacts) {
       body: screenshotBefore,
     });
     const screenshotBeforeOffset = offset;
-    chunks.push(screenshotBeforeChunk);
-    offset += screenshotBeforeChunk.length;
+    warcParts.push(...screenshotBeforeRecord);
+    offset += byteLength(screenshotBeforeRecord);
     recordMeta.push({
       url: screenshotBeforeUri,
       offset: screenshotBeforeOffset,
-      length: screenshotBeforeChunk.length,
+      length: byteLength(screenshotBeforeRecord),
       mime: 'image/png',
       digest: screenshotBeforeDigest,
       type: 'resource',
@@ -148,7 +151,7 @@ export async function buildWarc(url, captureDate, artifacts) {
   if (screenshotAfter && screenshotAfterRecordId) {
     const screenshotAfterDigest = await sha256(screenshotAfter);
     const screenshotAfterUri = `urn:wrl:screenshot:after:${url}`;
-    const screenshotAfterChunk = buildRecord({
+    const screenshotAfterRecord = buildRecord({
       type: 'resource',
       recordId: screenshotAfterRecordId,
       targetUri: screenshotAfterUri,
@@ -157,11 +160,11 @@ export async function buildWarc(url, captureDate, artifacts) {
       body: screenshotAfter,
     });
     const screenshotAfterOffset = offset;
-    chunks.push(screenshotAfterChunk);
+    warcParts.push(...screenshotAfterRecord);
     recordMeta.push({
       url: screenshotAfterUri,
       offset: screenshotAfterOffset,
-      length: screenshotAfterChunk.length,
+      length: byteLength(screenshotAfterRecord),
       mime: 'image/png',
       digest: screenshotAfterDigest,
       type: 'resource',
@@ -170,16 +173,7 @@ export async function buildWarc(url, captureDate, artifacts) {
     });
   }
 
-  // Concatenate all chunks into a single Uint8Array
-  const totalLength = chunks.reduce((sum, c) => sum + c.length, 0);
-  const warcBytes = new Uint8Array(totalLength);
-  let pos = 0;
-  for (const chunk of chunks) {
-    warcBytes.set(chunk, pos);
-    pos += chunk.length;
-  }
-
-  return { warcBytes, recordMeta };
+  return { warcParts, recordMeta };
 }
 
 // ---------------------------------------------------------------------------
@@ -187,11 +181,11 @@ export async function buildWarc(url, captureDate, artifacts) {
 // ---------------------------------------------------------------------------
 
 /**
- * Builds a single WARC/1.1 record as a Uint8Array.
+ * Builds a single WARC/1.1 record: its header, its body and its end.
  *
  * @param {{ type: string, recordId: string, targetUri?: string, date: string,
  *           contentType: string, body: Uint8Array, refersTo?: string }} opts
- * @returns {Uint8Array}
+ * @returns {Uint8Array[]}
  */
 function buildRecord({ type, recordId, targetUri, date, contentType, body, refersTo }) {
   const headerLines = [
@@ -205,25 +199,19 @@ function buildRecord({ type, recordId, targetUri, date, contentType, body, refer
   headerLines.push(`Content-Type: ${contentType}`);
   headerLines.push(`Content-Length: ${body.byteLength}`);
 
-  const headerStr = headerLines.join('\r\n') + '\r\n\r\n';
-  const headerBytes = enc.encode(headerStr);
-  const trailer = enc.encode('\r\n\r\n');
-
-  const record = new Uint8Array(headerBytes.length + body.length + trailer.length);
-  record.set(headerBytes, 0);
-  record.set(body, headerBytes.length);
-  record.set(trailer, headerBytes.length + body.length);
-  return record;
+  return [enc.encode(headerLines.join('\r\n') + '\r\n\r\n'), body, enc.encode('\r\n\r\n')];
 }
 
 /**
- * Computes SHA-256 digest of payload bytes formatted as `sha256:{hex}`.
+ * Computes the SHA-256 digest of bytes, in one array or in a list of them,
+ * formatted as `sha256:{hex}`.
  *
- * @param {Uint8Array} data
+ * @param {Uint8Array|Uint8Array[]} data
  * @returns {Promise<string>}
  */
 export async function sha256(data) {
-  const hash = await crypto.subtle.digest('SHA-256', data);
-  return 'sha256:' + [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const hash = createHash('sha256');
+  for (const part of Array.isArray(data) ? data : [data]) hash.update(part);
+  return `sha256:${hash.digest('hex')}`;
 }
 

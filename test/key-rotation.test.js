@@ -3,6 +3,7 @@ import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getSigningKeys, computeKeyId } from '../src/signing.js';
 import { buildWacz } from '../src/wacz.js';
+import { byteLength } from '../src/stored-zip.js';
 import { createCapture, completeCapture, archiveSigningKey, getArchivedSigningKey } from '../src/db.js';
 import { PNG_BYTES } from './fixtures.js';
 
@@ -148,7 +149,7 @@ describe('Key rotation -- verification', () => {
     );
 
     // Store WACZ in R2
-    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, result.waczBytes);
+    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, new Blob(result.waczParts));
 
     // Archive signing key
     await archiveSigningKey(env.DB, result.keyId, result.publicKeyBase64);
@@ -158,7 +159,7 @@ describe('Key rotation -- verification', () => {
     await completeCapture(env.DB, captureId, { screenshot: 's.png', html: 'h.html' }, {
       key: `captures/${result.waczHash}.wacz`,
       bundleHash: result.bundleHash,
-      size: result.waczBytes.byteLength,
+      size: byteLength(result.waczParts),
       keyId: result.keyId,
     });
 
@@ -183,14 +184,14 @@ describe('Key rotation -- verification', () => {
     );
 
     // Store WACZ in R2
-    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, result.waczBytes);
+    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, new Blob(result.waczParts));
 
     // Create capture record WITHOUT keyId (simulates pre-versioning capture)
     await createCapture(env.DB, captureId, TEST_URL, '127.0.0.1', 'default');
     await completeCapture(env.DB, captureId, { screenshot: 's.png', html: 'h.html' }, {
       key: `captures/${result.waczHash}.wacz`,
       bundleHash: result.bundleHash,
-      size: result.waczBytes.byteLength,
+      size: byteLength(result.waczParts),
       // No keyId -- legacy record
     });
 
@@ -216,7 +217,7 @@ describe('Key rotation -- verification', () => {
     );
 
     // Store WACZ in R2
-    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, result.waczBytes);
+    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, new Blob(result.waczParts));
 
     // Archive the key, then DELETE it (simulates data loss)
     await archiveSigningKey(env.DB, result.keyId, result.publicKeyBase64);
@@ -227,7 +228,7 @@ describe('Key rotation -- verification', () => {
     await completeCapture(env.DB, captureId, { screenshot: 's.png', html: 'h.html' }, {
       key: `captures/${result.waczHash}.wacz`,
       bundleHash: result.bundleHash,
-      size: result.waczBytes.byteLength,
+      size: byteLength(result.waczParts),
       keyId: result.keyId,
     });
 
@@ -256,7 +257,7 @@ describe('Key rotation -- verification', () => {
     );
 
     // Store WACZ in R2
-    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, result.waczBytes);
+    await env.BUCKET.put(`captures/${result.waczHash}.wacz`, new Blob(result.waczParts));
 
     // Archive the old key in KV (as would happen during normal operation)
     await archiveSigningKey(env.DB, result.keyId, result.publicKeyBase64);
@@ -266,7 +267,7 @@ describe('Key rotation -- verification', () => {
     await completeCapture(env.DB, captureId, { screenshot: 's.png', html: 'h.html' }, {
       key: `captures/${result.waczHash}.wacz`,
       bundleHash: result.bundleHash,
-      size: result.waczBytes.byteLength,
+      size: byteLength(result.waczParts),
       keyId: result.keyId,
     });
 

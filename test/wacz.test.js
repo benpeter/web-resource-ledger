@@ -332,7 +332,7 @@ describe('datapackage-digest.json', () => {
       { SIGNING_KEY: env.SIGNING_KEY, ...tsaEnv },
       options,
     );
-    const files = unzipSync(result.waczBytes);
+    const files = unzipSync(new Uint8Array(await new Blob(result.waczParts).arrayBuffer()));
     return { result, dpBytes: files['datapackage.json'], digestText: new TextDecoder().decode(files['datapackage-digest.json']) };
   }
 
@@ -432,12 +432,12 @@ describe('Canonical JSON stability', () => {
 
 describe('WARC structure', () => {
   it('produces records with WARC/1.1 header and CRLF line endings', async () => {
-    const { warcBytes } = await buildWarc(
+    const { warcParts } = await buildWarc(
       TEST_URL,
       new Date().toISOString(),
       { screenshotBefore: PNG_BYTES, screenshotAfter: null, html: TEST_HTML, headers: null, captureSettings: null },
     );
-    const text = new TextDecoder().decode(warcBytes);
+    const text = await new Blob(warcParts).text();
     expect(text.startsWith('WARC/1.1\r\n')).toBe(true);
     // All header lines use CRLF
     expect(text).toContain('\r\n');
@@ -481,7 +481,7 @@ describe('CDXJ index that replay tools can read', () => {
       },
       { SIGNING_KEY: env.SIGNING_KEY },
     );
-    const files = unzipSync(result.waczBytes);
+    const files = unzipSync(new Uint8Array(await new Blob(result.waczParts).arrayBuffer()));
     const text = (name) => new TextDecoder().decode(files[name]);
     const index = text('indexes/index.cdxj').trim().split('\n')
       .map(line => JSON.parse(line.slice(line.indexOf('{'))));
@@ -525,7 +525,7 @@ describe('WRL build in bundles and the header fetch', () => {
       { screenshotBefore: PNG_BYTES, screenshotAfter: null, html: TEST_HTML, headers: null, captureSettings: null },
       { SIGNING_KEY: env.SIGNING_KEY },
     );
-    const files = unzipSync(result.waczBytes);
+    const files = unzipSync(new Uint8Array(await new Blob(result.waczParts).arrayBuffer()));
     const text = (name) => new TextDecoder().decode(files[name]);
     return {
       datapackage: JSON.parse(text('datapackage.json')).software,
