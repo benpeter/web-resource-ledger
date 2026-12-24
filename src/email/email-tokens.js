@@ -38,8 +38,9 @@ export const tokens = {
     infoText:      '#0d47a1',
   },
 
-  // Font stack for MSO conditional comments and inline style
-  fontSans: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  // Font stack for MSO conditional comments and inline style. Single quotes: a double
+  // quote would end the style="..." attribute, and the styles after it would be lost.
+  fontSans: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
 
   // Container width in px (600px is the safe email client maximum)
   maxWidth: 600,

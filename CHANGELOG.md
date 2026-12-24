@@ -44,6 +44,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The emails from WRL show their type and their buttons as designed. The label of a button was dark blue on dark grey, and the text fell back to another typeface.
 - `@w-r-l/verify` shows the signing time from the signed manifest. It used to show a field that the signature does not cover, so a changed date went unnoticed unless you compared it with the timestamp. A ZIP with two entries of the same name now fails, and files that the manifest of a capture does not list are mentioned.
 - A capture ends as failed, with the reason, when its host no longer resolves or resolves to a private address. It used to stay pending for a day.
 - The page of a site the account has no captures of no longer shows Settings, the pages CSV, the filters and the search, and offers **Set up this site**.
