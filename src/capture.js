@@ -1446,8 +1446,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const keptEarlier = shot.fallback === 'earlier';
     const finalUrl = finalAddress(url, pageUrl);
     // The page went on to an address that didn't answer, after the check for
-    // Chromium's error page above
-    if (pageUrl.startsWith('chrome-error:')) throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
+    // Chromium's error page above. pageUrl can be the address from before that
+    if (page.url().startsWith('chrome-error:')) throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
     // What still covered the window, what says the page is paywalled and
     // whether it asks for a login, as the screenshot shows it (backlog #51,
     // phase 0307). Noted only, nothing is closed. An earlier screenshot shows

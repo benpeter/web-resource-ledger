@@ -38,6 +38,10 @@ them for the screenshot. Now it takes 39 seconds, 2 of them for the screenshot. 
 - Playwright's `fullPage` does not make the window higher. Its name suggests it.
 - The freeze was not in the screenshot, where the log ended, but in the consent step
   before it, which had no limit.
+- Reading the HTML early let a page through that moved to a dead address during the
+  consent step: it was signed as complete, where phase 0305 says it fails. The tests of
+  that phase found it. The check now asks where the page is, not where the HTML came
+  from.
 - The first version made popups worse: their backdrop grew with the window and covered
   the whole page.
 
