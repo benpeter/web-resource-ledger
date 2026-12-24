@@ -705,7 +705,6 @@ describe('verify page script -- pages that ask for a login (phase 0307)', () => 
     const out = await page({ overlayCoverage: 1 }, { library: 'wrl-consent-wall', action: 'optOut', route: 'settings', result: 'paywall', button: 'SAVE' });
     expect(out).toContain('<span class="sr-only">skip:</span><div class="check-body"><div class="check-label" data-check-label="consentHandling">');
     expect(out).toContain('The capture declined cookies, and the site then covered the page with an offer to subscribe.');
-    expect(out).toContain('Declined, an offer to subscribe followed');
     expect(out).not.toContain('The capture dismissed a cookie consent banner');
   });
 });

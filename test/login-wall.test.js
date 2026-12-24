@@ -9,7 +9,9 @@ import { performCapture } from '../src/capture.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { unzipSync } from 'fflate';
 import { fetchMock } from './fetch-mock.js';
-import { cleanDb, TEST_URL, TEST_ORIGIN, TEST_IP } from './fixtures.js';
+import { cleanDb, TEST_URL, TEST_IP } from './fixtures.js';
+
+const TEST_ORIGIN = new URL(TEST_URL).origin;
 
 const page = (over) => ({ dialogs: [], passwordField: false, textChars: 5000, ...over });
 const dialog = (labels, over) => page({ dialogs: [{ coverage: 0.35, hasPassword: false, labels, ...over }] });
@@ -85,21 +87,16 @@ describe('a capture of such a page', () => {
 
   const declined = { status: 'dismissed', cmp: 'Sourcepoint-frame', popupFound: true, durationMs: 1 };
 
-  it('records a refusal that a pay wall followed as paywall', async () => {
-    const record = await capture({ overlayCoverage: 1, paywallSignals: ['piano', 'paywall-element'] }, declined);
-    expect(record.captureSettings.consent.result).toBe('paywall');
-  });
-
-  it('keeps success when nothing covers the page, or what covers it is no pay wall', async () => {
-    expect((await capture({ overlayCoverage: 0.1, paywallSignals: ['paywall-element'] }, declined)).captureSettings.consent.result).toBe('success');
+  it('records a refusal that a pay wall followed as paywall, whoever declined', async () => {
+    expect((await capture({}, { ...declined, paywall: true })).captureSettings.consent).toMatchObject({ result: 'paywall', cmpDetected: 'Sourcepoint-frame' });
     await cleanDb(env.DB);
-    // The schema.org note is in the page's data and says nothing about the window
-    expect((await capture({ overlayCoverage: 0.6, paywallSignals: ['isAccessibleForFree'] }, declined)).captureSettings.consent.result).toBe('success');
+    expect((await capture({}, { ...declined, paywall: true, wall: { route: 'settings', button: 'SAVE' } })).captureSettings.consent).toMatchObject({ result: 'paywall', route: 'settings', button: 'SAVE' });
   });
 
-  it('keeps accepted, whatever covers the page', async () => {
-    const accepted = { ...declined, cmp: null, wall: { route: 'accept', button: 'Accept' } };
-    expect((await capture({ overlayCoverage: 1, paywallSignals: ['piano'] }, accepted)).captureSettings.consent.result).toBe('accepted');
+  it('keeps success without one, and accepted with one', async () => {
+    expect((await capture({}, declined)).captureSettings.consent.result).toBe('success');
+    await cleanDb(env.DB);
+    expect((await capture({}, { ...declined, paywall: true, wall: { route: 'accept', button: 'Accept' } })).captureSettings.consent.result).toBe('accepted');
   });
 });
 

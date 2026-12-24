@@ -76,13 +76,14 @@ export function classifyConsentButton(text) {
  * captureSettings.consent for a wall WRL handled itself.
  *
  * @param {'decline'|'settings'|'accept'} route How the wall went away
+ * @param {boolean} [paywall] Whether an offer to subscribe then covered the page
  * @returns {{ library: string, action: string, route: string, result: string }}
  */
-export function wallConsentSettings(route) {
+export function wallConsentSettings(route, paywall = false) {
   if (route === 'accept') {
     return { library: 'wrl-consent-wall', action: 'acceptAll', route: 'accept', result: 'accepted' };
   }
-  return { library: 'wrl-consent-wall', action: 'optOut', route, result: 'success' };
+  return { library: 'wrl-consent-wall', action: 'optOut', route, result: paywall ? 'paywall' : 'success' };
 }
 
 /**

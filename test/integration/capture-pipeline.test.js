@@ -402,6 +402,17 @@ describe('integration: consent wall autoconsent has no rule for', () => {
     expect(record.captureSettings.consent).toMatchObject({ library: 'wrl-consent-wall', action: 'optOut', route: 'decline', result: 'paywall', button: 'Reject all' });
     expect(record.render.overlayCoverage).toBe(1);
   });
+
+  it('keeps the success when something else covers the page then', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/consent-wall.html?popup`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent.result).toBe('success');
+    expect(record.render).toMatchObject({ overlayCoverage: 1, paywallSignals: ['paywall-element'] });
+  });
 });
 
 // ---------------------------------------------------------------------------
