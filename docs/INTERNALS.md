@@ -396,6 +396,7 @@ For request/response schemas, see `openapi.yaml`.
 | POST | `/v1/cases/{caseId}/captures` | dual | — | public-api |
 | PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
+| POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
 | GET | `/v1/sites` | dual | — | public-api |
 | GET | `/v1/sites/{host}` | dual | — | public-api |
 | GET | `/v1/sites/{host}/pages` | dual | — | public-api |

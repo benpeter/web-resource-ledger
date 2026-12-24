@@ -1280,6 +1280,17 @@ components:
           examples:
             - example.com
 
+    CaseReportCreate:
+      type: object
+      properties:
+        notes:
+          type: boolean
+          default: true
+          description: >
+            Whether the description and the notes of the case go into the report.
+            With false they are in none of its files. The name of the case is in
+            the report either way.
+
     CaseCapturesAdded:
       type: object
       required: [added, alreadyInCase, notFound, counts]
@@ -3391,6 +3402,97 @@ components:
             caseFull:
               summary: The case holds 490 captures
               value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added.", limitType: case_captures}
+
+    CaseNoFinishedCaptures:
+      description: No capture of the case is complete.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            noFinished:
+              summary: Every capture failed or still runs
+              value: {type: about:blank, status: 409, title: Conflict, detail: "This case has no finished captures."}
+
+    CaseReportRateLimited:
+      description: More than 10 reports in a minute. Captures have their own limit and are not affected.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            tooMany:
+              summary: The eleventh report in a minute
+              value: {type: about:blank, status: 429, title: Too Many Requests, detail: "You can make 10 reports a minute. Try again in 21 seconds."}
+
+    CaseReportUnavailable:
+      description: No report was made. `Retry-After` is there when another try can help.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            noTimestamp:
+              summary: The timestamp authority did not answer
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The timestamp service did not answer, so no report was made. Try again in a minute."}
+            browsersBusy:
+              summary: No browser is free
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The PDF could not be made because all browsers are busy. Try again in a minute."}
+            noPdf:
+              summary: The PDF failed
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The PDF could not be made. Try again in a minute."}
+            noSigningKey:
+              summary: This deployment has no signing key
+              value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Reports are not available: signing key not configured"}
 
     CaseBodyTooLarge:
       description: The body is larger than 64 KB.
@@ -9095,6 +9197,94 @@ paths:
           $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/CaseCaptureNotFound'
+  /v1/cases/{caseId}/report:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+    post:
+      operationId: createCaseReport
+      summary: Make a report
+      description: >
+        Makes a report of the case and answers with it as a ZIP. WRL keeps no
+        copy. In the ZIP are `report.pdf` for people, `record.json` with WRL's
+        record of each capture (URL, times, bundle hash, SHA-256 of the WACZ
+        file, timestamps, verification link), `notes.json` with the description
+        and notes of the case, `README.txt`, and `datapackage.json` with
+        `datapackage-digest.json`, WRL's signature and an RFC 3161 timestamp
+        over the hashes of the other files. `npx @w-r-l/verify` checks the ZIP.
+
+
+        Captures that failed or still run are listed as not captured, and
+        captures a security check flagged as withheld. The hashes come from
+        WRL's records. The bundles are not checked again for the report.
+
+
+        You can make 10 reports a minute. They don't count toward the limits for
+        captures. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseReportCreate'
+            example:
+              notes: false
+      responses:
+        '200':
+          description: The report. WRL makes a new one on each call.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            Content-Disposition:
+              description: The file name, with the name of the case and the time of the report.
+              schema:
+                type: string
+                example: 'attachment; filename="wrl-case-report-northwind-ltd-20261224T141238Z.zip"'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseNoFinishedCaptures'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+        '429':
+          $ref: '#/components/responses/CaseReportRateLimited'
+        '503':
+          $ref: '#/components/responses/CaseReportUnavailable'
   /v1/sites:
     get:
       operationId: listSites

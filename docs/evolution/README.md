@@ -296,3 +296,4 @@ software development.
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |
 | [0299-cases-api](0299-cases-api/) | Cases: named groups of captures with notes, over REST, and capturing into a case |
 | [0300-cases-dashboard](0300-cases-dashboard/) | Cases in the dashboard: list, page with notes, and a case select when capturing |
+| [0301-cases-report](0301-cases-report/) | A signed and timestamped report of a case: a ZIP with a PDF, the record of the captures and the owner's notes |

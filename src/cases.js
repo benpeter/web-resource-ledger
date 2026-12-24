@@ -54,8 +54,8 @@ async function verifyAuth(request, env, requiredScope = 'read') {
   return verifyApiKey(request, env, { requiredScope });
 }
 
-function logCase(env, ctx, auth, event, fields) {
-  ctx.waitUntil(log(env, 3, 'case', {
+function logCase(env, ctx, auth, event, fields, severity = 3) {
+  ctx.waitUntil(log(env, severity, 'case', {
     event, tenantId: auth.tenantId, keyHashPrefix: auth.keyHashPrefix, authMethod: auth.authMethod, ...fields,
   }) ?? Promise.resolve());
 }
@@ -415,10 +415,10 @@ export async function handleCaseReport(request, env, ctx, match, renderPdf = htm
   if (!report.zip) {
     const { step, detail, error } = report;
     // A busy browser or a silent timestamp service passes. The others need someone to look.
-    ctx.waitUntil(log(env, step === 'signing' || step === 'pdf' ? 5 : 4, 'case', {
-      event: 'case.report_fail', tenantId, caseId, step, captures: items.length, durationMs: Date.now() - started, responseStatus: 503,
+    logCase(env, ctx, auth, 'case.report_fail', {
+      caseId, step, captures: items.length, durationMs: Date.now() - started, responseStatus: 503,
       errorMessage: error ? String(error.message ?? '').slice(0, 256) : undefined,
-    }) ?? Promise.resolve());
+    }, step === 'signing' || step === 'pdf' ? 5 : 4);
     return problemResponse(503, detail, step === 'signing' ? {} : { 'Retry-After': '60' });
   }
   const { captured, notCaptured, withheld } = report.record.counts;
