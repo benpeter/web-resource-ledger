@@ -15,6 +15,7 @@ import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { rateLimitCounter } from './kv.js';
+import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
 import { getSigningKeys } from './signing.js';
@@ -25,11 +26,13 @@ import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './r
 import { failStaleCaptures } from './stale-captures.js';
 import { reportFailedCapture } from './capture-failure.js';
 import { advanceCrawls } from './crawls.js';
+import { readLinks } from './crawl-discovery.js';
+import { handleCreateCrawl, handleEstimateCrawl, handleListCrawls, handleGetCrawl, handleListCrawlPages, handleCancelCrawl } from './crawl-routes.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
 import { trackEvent } from './pirsch.js';
-import { RATE_LIMITS, getEffectiveLimit } from './rate-limits.js';
+import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
 import { computeCip } from './ip-hash.js';
 import { handleAdminCreateKey, handleAdminListKeys, handleAdminRevokeKey, handleAdminGetUsage, handleAdminCachePurge, handleAdminRequestDeletion, handleAdminCancelDeletion, handleAdminPurgeTenant, handleAdminPurgeTenantCaptures, handleAdminReleaseQuarantine } from './admin.js';
@@ -162,6 +165,12 @@ const routes = [
   ['GET',    /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleGetSchedule],
   ['PATCH',  /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleUpdateSchedule],
   ['DELETE', /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleDeleteSchedule],
+  ['POST',   /^\/v1\/crawls$/, handleCreateCrawl],
+  ['GET',    /^\/v1\/crawls$/, handleListCrawls],
+  ['POST',   /^\/v1\/crawls\/estimate$/, handleEstimateCrawl],
+  ['GET',    /^\/v1\/crawls\/(crl_[a-f0-9]{32})$/, handleGetCrawl],
+  ['GET',    /^\/v1\/crawls\/(crl_[a-f0-9]{32})\/pages$/, handleListCrawlPages],
+  ['POST',   /^\/v1\/crawls\/(crl_[a-f0-9]{32})\/cancel$/, handleCancelCrawl],
   // OAuth / session routes
   ['GET',    /^\/auth\/login$/, handleAuthLogin],
   ['GET',    /^\/auth\/callback$/, handleAuthCallback],
@@ -225,7 +234,7 @@ function getAllowedOrigin(request, env) {
 function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/admin/')) return 'admin';
   if (pathname === '/v1/captures' || pathname === '/v1/captures/batch') return 'capture';
-  if (pathname.startsWith('/v1/schedules')) return 'capture';
+  if (pathname.startsWith('/v1/schedules') || pathname.startsWith('/v1/crawls')) return 'capture';
   if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
   // Account and billing routes share AUTH_RATE_LIMITER with sign-in
   if (pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/')) return 'auth';
@@ -240,7 +249,7 @@ function getRateLimitGroup(method, pathname) {
 // ---------------------------------------------------------------------------
 
 async function handleCaptureMessage(msg, env, ctx) {
-  const { url, ip, captureId, tenantId, cip, enqueuedAt, scheduleId, qualifiedTimestamps, viewport } = msg.body ?? {};
+  const { url, ip, captureId, tenantId, cip, enqueuedAt, scheduleId, crawlId, qualifiedTimestamps, viewport } = msg.body ?? {};
 
   // Defense-in-depth: validate message structure before trusting it
   const valid =
@@ -374,6 +383,14 @@ async function handleCaptureMessage(msg, env, ctx) {
       } catch (err) {
         // Graceful degradation: change_summary stays NULL, badge just does not show
         log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
+      }
+      if (crawlId) {
+        try {
+          await readLinks(env, captureId);
+        } catch (err) {
+          // The tick reads them two minutes later (readLateLinks)
+          log(env, 4, 'crawl', { event: 'crawl.links_error', crawlId, captureId, errorMessage: String(err?.message ?? '').slice(0, 128) });
+        }
       }
       try {
         const captureRecord = await getCapture(env.DB, captureId);
@@ -903,72 +920,6 @@ function handleDashboard() {
 
 function handleAdminDashboard() {
   return htmlAdminDashboard();
-}
-
-/**
- * Dual-layer rate limit check for authenticated capture endpoints.
- * - Legacy auth: IP-only via CF binding (unchanged behavior)
- * - KV auth: CF ceiling → KV counter → IP guard
- */
-async function checkCaptureRateLimit(env, auth, clientIp, group, count = 1) {
-  // Legacy auth: IP-only using existing CF binding (unchanged behavior)
-  if (auth.authMethod === 'legacy') {
-    if (env.CAPTURE_RATE_LIMITER) {
-      const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: clientIp });
-      if (!success) {
-        return { exceeded: true, type: 'ip' };
-      }
-    }
-    return { exceeded: false };
-  }
-
-  // KV auth: three-layer check
-  // Layer 1: CF binding ceiling (tenantId key -- hard backstop at 100/60s)
-  if (env.CAPTURE_RATE_LIMITER) {
-    const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
-    if (!success) {
-      return { exceeded: true, type: 'tenant' };
-    }
-  }
-
-  // Layer 2: KV counter (per-tenant, respects custom overrides)
-  const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-  const effective = getEffectiveLimit(tenantConfig, group);
-  const counter = await rateLimitCounter(env.KV, auth.tenantId, group, effective.limit, effective.period, count);
-
-  if (counter.exceeded) {
-    return {
-      exceeded: true,
-      type: 'tenant',
-      remaining: 0,
-      resetIn: counter.resetIn,
-      limit: effective.limit,
-      writePromise: counter.writePromise,
-    };
-  }
-
-  // Layer 3: IP secondary guard (per-IP abuse prevention)
-  if (env.CAPTURE_IP_GUARD) {
-    const { success } = await env.CAPTURE_IP_GUARD.limit({ key: clientIp });
-    if (!success) {
-      return {
-        exceeded: true,
-        type: 'ip_guard',
-        remaining: counter.remaining,
-        resetIn: counter.resetIn,
-        limit: effective.limit,
-        writePromise: counter.writePromise,
-      };
-    }
-  }
-
-  return {
-    exceeded: false,
-    remaining: counter.remaining,
-    resetIn: counter.resetIn,
-    limit: effective.limit,
-    writePromise: counter.writePromise,
-  };
 }
 
 // Build X-Quota-* headers for successful capture responses.
@@ -1804,6 +1755,18 @@ async function handleListCaptures(request, env, ctx) {
     scheduleIdParam = scheduleIdRaw;
   }
 
+  // crawl_id: optional exact filter (phase 0292)
+  const crawlIdParam = params.get('crawl_id') ?? undefined;
+  if (crawlIdParam !== undefined && !/^crl_[a-f0-9]{32}$/.test(crawlIdParam)) {
+    return problemResponse(400, "Query parameter 'crawl_id' must be a valid crawl ID (crl_ followed by 32 hex characters).");
+  }
+
+  // changed: only captures whose text differs from the capture before (phase 0292)
+  const changedParam = params.get('changed');
+  if (changedParam !== null && changedParam !== 'true') {
+    return problemResponse(400, "Query parameter 'changed' must be 'true'. Leave it out to get all captures.");
+  }
+
   // host: optional site filter (phase 0220), any case, optional trailing dot
   let hostParam;
   const hostRaw = params.get('host');
@@ -1829,6 +1792,8 @@ async function handleListCaptures(request, env, ctx) {
       created_before: createdBefore,
       sort,
       schedule_id: scheduleIdParam,
+      crawl_id: crawlIdParam,
+      changed: changedParam === 'true',
       host: hostParam,
     });
   } catch (err) {

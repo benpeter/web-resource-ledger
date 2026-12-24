@@ -77,6 +77,8 @@ async function consume({ skipLinks = false } = {}) {
     const artifacts = page.file ? { resource: `${prefix}/resource` } : { html: `${prefix}/rendered.html`, headers: `${prefix}/headers.json` };
     const render = { httpStatus: page.status, ...(address === body.url ? {} : { finalUrl: address }) };
     await completeCapture(env.DB, body.captureId, artifacts, null, 'full', render);
+    // A minute of the test passes in no time, and the quota counts captures of the last 5 seconds twice
+    await env.DB.prepare("UPDATE captures SET completed_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(body.captureId).run();
     await incrementUsage(env.DB, body.tenantId, { captures: 1 });
     if (!skipLinks) await readLinks(testEnv, body.captureId);
   }
@@ -136,6 +138,9 @@ beforeEach(async () => {
   sites = new Map();
   testEnv = {
     ...env,
+    // These two count over all tests of the file. The limit of the account is in KV.
+    CAPTURE_RATE_LIMITER: undefined,
+    CAPTURE_IP_GUARD: undefined,
     CAPTURE_QUEUE: { async sendBatch(messages) { sent.push(...messages); } },
     EMAIL_QUEUE: { async send(body) { emails.push(body); }, async sendBatch(messages) { emails.push(...messages.map((m) => m.body)); } },
   };
@@ -405,12 +410,13 @@ describe('private addresses', () => {
   it('are refused right before the start, when DNS changed since robots.txt was read', async () => {
     let answers = ['93.184.216.34'];
     deps.resolvers = { resolve4: async (host) => (host.startsWith('docs.') ? answers : ['93.184.216.34']), resolve6: async () => [] };
-    website('example.com', { '/': links('https://docs.example.com/') });
+    website('example.com', { '/': links(...Array.from({ length: 12 }, (_, i) => `https://docs.example.com/${i}`)) });
     const id = await start({ url: `${HOST}/`, scope: 'subdomains', sitemap: false });
-    await run(0, 1);
+    // 10 of the 12 start in minute 1, the others are checked and wait
+    expect((await run(0, 1)).flat()).toHaveLength(11);
     answers = ['192.168.1.1'];
     expect((await run(2, 3)).flat()).toEqual([]);
-    expect(await states(id)).toEqual([['/', 'captured'], ['/', 'not_public']]);
+    expect((await states(id)).slice(11)).toEqual([['/10', 'not_public'], ['/11', 'not_public']]);
   });
 });
 
@@ -595,8 +601,9 @@ describe('a site that refuses WRL', () => {
     await start({ url: `${HOST}/z` }, OTHER_KEY);
     const minutes = await run(2, 13);
     expect(minutes.slice(0, 9).map((m) => m.length)).toEqual(Array(9).fill(1));
-    expect(minutes[11].length).toBe(10);
-    expect((await get(id)).hosts[0].startsPerMinute).toBe(10);
+    expect(minutes.slice(10).map((m) => m.length)).toEqual([10, 10]);
+    // For the clock of the API no minute has passed
+    expect((await get(id)).hosts[0].startsPerMinute).toBe(1);
   });
 });
 
@@ -642,6 +649,9 @@ describe('the quota', () => {
   const page = Array.from({ length: 30 }, (_, i) => `/${i}`);
 
   it('makes a crawl wait, and it goes on after a payment method was added', async () => {
+    await env.DB.prepare(
+      "INSERT INTO notification_preferences (tenant_id, email, email_verified, email_source) VALUES ('default', 'user@example.com', 1, 'manual')",
+    ).run();
     website('example.com', { '/': links(...page) });
     await useCaptures('default', 195);
     const id = await start({ url: `${HOST}/` });
@@ -651,7 +661,7 @@ describe('the quota', () => {
     const days = (Date.parse(waiting.waitingUntil) - T0) / DAY;
     expect(days).toBeGreaterThanOrEqual(7);
     expect(days).toBeLessThan(7.01);
-    expect(emails).toHaveLength(1);
+    expect(emails.map((m) => m.notificationType)).toEqual(['limit_reached']);
 
     await run(4, 6);
     expect(emails).toHaveLength(1);

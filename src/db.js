@@ -286,6 +286,8 @@ export async function getCapture(db, captureId) {
  *   created_before?: string,
  *   sort?: string,
  *   schedule_id?: string,
+ *   crawl_id?: string,
+ *   changed?: boolean,
  *   host?: string
  * }} [opts]
  * @returns {Promise<{ data: object[], pagination: { total: number, offset: number, limit: number, hasMore: boolean } }>}
@@ -299,6 +301,8 @@ export async function listCaptures(db, tenantId, {
   created_before,
   sort = '-created_at',
   schedule_id,
+  crawl_id,
+  changed = false,
   host,
 } = {}) {
   const conditions = ['tenant_id = ?'];
@@ -341,6 +345,15 @@ export async function listCaptures(db, tenantId, {
   if (schedule_id) {
     conditions.push('schedule_id = ?');
     params.push(schedule_id);
+  }
+
+  if (crawl_id) {
+    conditions.push('crawl_id = ?');
+    params.push(crawl_id);
+  }
+
+  if (changed) {
+    conditions.push('text_changed = 1');
   }
 
   if (host) {

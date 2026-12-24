@@ -93,8 +93,8 @@ function httpUrl(value) {
   }
 }
 
-/** Read a response body up to maxBytes; null when it is larger. */
-async function readCapped(res, maxBytes) {
+/** Read the body of a response or a request up to maxBytes; null when it is larger. */
+export async function readCapped(res, maxBytes) {
   const declared = Number(res.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) return null;
   if (!res.body) return new Uint8Array();

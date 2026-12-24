@@ -9,6 +9,7 @@ export const RATE_LIMITS = {
   admin:   { limit: 30, period: 60 },    // per-IP (admin)
   auth:    { limit: 10, period: 60 },    // per-IP (sign-in, account, billing, unsubscribe, verify-email)
   sitemap: { limit: 10, period: 60 },    // per-tenant (POST /v1/sitemap, read_sitemap)
+  crawl_estimate: { limit: 10, period: 60 }, // per-tenant (POST /v1/crawls/estimate)
 };
 
 // IP secondary guard -- separate binding, higher ceiling
