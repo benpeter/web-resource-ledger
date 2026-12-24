@@ -1,6 +1,6 @@
 # @w-r-l/verify
 
-Verify the cryptographic integrity of [WRL](https://github.com/benpeter/web-resource-ledger) WACZ capture bundles: offline, zero-install.
+Verify the cryptographic integrity of [WRL](https://github.com/benpeter/web-resource-ledger) WACZ capture bundles and file records: offline, zero-install.
 
 ```bash
 npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com
@@ -62,6 +62,28 @@ npx @w-r-l/verify capture.wacz --trust-embedded
 ```
 
 Uses the key embedded in the WACZ. This proves the archive is internally consistent, but not that it came from a trusted operator.
+
+### File record
+
+A file record is WRL's signature and timestamp over the SHA-256 hashes of files that stay with the user, such as a chat export. It is a ZIP with the two signature files and the user's own files under `original/`. Version 0.7.0 or later checks it:
+
+```bash
+npx @w-r-l/verify@latest wrl-record-rec_abc123.zip --origin https://api.webresourceledger.com
+```
+
+When all checks pass, the files existed at the time of the timestamp and have not changed since. The record does not show who wrote the messages, which app the files come from, or whether an export was complete or edited before it was recorded. WRL did not receive the files.
+
+A record can be passed on without the files, to show the time and the hashes only. `--without-files` accepts it: files that are missing are not checked, and the output says so. Files that are in the ZIP are checked as usual.
+
+```bash
+npx @w-r-l/verify@latest wrl-record-rec_abc123.zip --origin https://api.webresourceledger.com --without-files
+```
+
+To add the files later, put them under the names the record lists and leave them uncompressed: `zip -0 wrl-record-rec_abc123.zip original/file-1.zip`. The tool refuses a compressed ZIP that unpacks to more than 100 MB.
+
+A file in the ZIP that the record does not list is not covered by the signature. The output counts such files.
+
+With `--json` a file record has `record` in place of `capture`: `id`, `tool` (the app the account holder selected), `toolStatedBy`, `statement` (signed by WRL), `signedAt`, `files` (each with `path`, `hash`, `bytes` and `supplied`), `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey`, `timestamp` and `qualifiedTimestamp`.
 
 ### Legal report
 
@@ -150,6 +172,7 @@ The tool bundles the DigiCert Trusted Root G4 certificate. Use `--trust-root` to
 --key-file <path>    Read public key from file
 --trust-embedded     Use the embedded key (insecure)
 --trust-root <path>  Additional trusted root certificate (PEM)
+--without-files      Accept a file record without its files, which are then not checked
 --legal              Produce a structured plain-text legal report (WRL-LEGAL-1.0)
 --json               Output machine-readable JSON to stdout
 --no-color           Disable colored output

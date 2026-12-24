@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- `@w-r-l/verify` 0.7.0 checks file records, WRL's signature and timestamp over the hashes of files that stay with you, such as a chat export. `--without-files` checks a record that is passed on without its files, and large ZIPs without compression are no longer refused.
 - Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
 - `GET /v1/account/usage` gives `qualifiedTimestamps`: how many this period, how many are free and the charge. The Billing page and MCP `get_usage` show them, also when only a capture, schedule or site turned them on.
 - The pages CSV of a site has a `latest_http_status` column, so error answers show in the file.

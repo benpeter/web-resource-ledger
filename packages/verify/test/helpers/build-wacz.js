@@ -312,3 +312,82 @@ export async function buildTestWaczV2(privateKey, publicKeyBytes, options = {}) 
     warcBytes, cdxjBytes, pagesBytes,
   };
 }
+
+/**
+ * Builds a file record in memory: a stored ZIP with the two signature files
+ * and the user's files under original/, as WRL's dashboard packs it.
+ *
+ * @param {CryptoKey} privateKey
+ * @param {Uint8Array} publicKeyBytes
+ * @param {{
+ *   files?: Array<{ content: Uint8Array, extension?: string }>,  (default: one 18-byte .zip)
+ *   token?: (bundleHash: string) => string,  makes the rfc3161 token (default: buildValidToken; null = none)
+ *   qualifiedToken?: (bundleHash: string) => string,  makes the rfc3161_qualified token (default: none)
+ *   omit?: string[],        paths left out of the ZIP, e.g. ['original/file-1.zip']
+ *   extra?: Record<string, Uint8Array>,  entries the record does not list
+ *   wrlRecord?: object,     fields that replace those of the default wrlRecord
+ * }} [options={}]
+ * @returns {Promise<{ zipBytes: Uint8Array, bundleHash: string, datapackage: object, paths: string[] }>}
+ */
+export async function buildTestRecord(privateKey, publicKeyBytes, options = {}) {
+  const {
+    files = [{ content: enc.encode('chat export, bytes'), extension: 'zip' }],
+    token = buildValidToken,
+    qualifiedToken = null,
+    omit = [],
+    extra = {},
+    wrlRecord = {},
+  } = options;
+
+  const resources = files.map(({ content, extension }, i) => ({
+    name: `file-${i + 1}`,
+    path: `original/file-${i + 1}${extension ? `.${extension}` : ''}`,
+    hash: sha256(content),
+    bytes: content.byteLength,
+  }));
+
+  const datapackage = {
+    profile: 'data-package',
+    title: 'WRL file record',
+    software: 'WRL/test',
+    created: '2026-12-24T13:51:54.353Z',
+    wrlRecord: {
+      version: 1,
+      kind: 'file-hashes',
+      id: `rec_${'0'.repeat(31)}1`,
+      tool: 'slack',
+      toolStatedBy: 'account holder',
+      statement: 'The account holder gave WRL the SHA-256 hashes listed here. WRL did not receive the files and did not check where they come from.',
+      ...wrlRecord,
+    },
+    resources,
+  };
+
+  const dpBytes    = enc.encode(JSON.stringify(datapackage, null, 2));
+  const bundleHash = sha256(enc.encode(canonicalize(datapackage)));
+  const signatures = [{
+    type: 'self',
+    signature: await signBytes(privateKey, enc.encode(bundleHash)),
+    publicKey: Buffer.from(publicKeyBytes).toString('base64'),
+    keyId: 'aaaabbbb',
+  }];
+  if (token) signatures.push({ type: 'rfc3161', token: token(bundleHash), tsa: 'http://timestamp.example.com' });
+  if (qualifiedToken) signatures.push({ type: 'rfc3161_qualified', token: qualifiedToken(bundleHash), tsa: 'http://qualified.example.com' });
+
+  const digestBytes = enc.encode(JSON.stringify({
+    path: 'datapackage.json',
+    hash: sha256(dpBytes),
+    signedData: { hash: bundleHash, created: datapackage.created, software: 'WRL/test', version: '0.2.0', signatures },
+  }, null, 2));
+
+  const entries = {
+    'datapackage.json':        [dpBytes,     { level: 0 }],
+    'datapackage-digest.json': [digestBytes, { level: 0 }],
+  };
+  resources.forEach((resource, i) => {
+    if (!omit.includes(resource.path)) entries[resource.path] = [files[i].content, { level: 0 }];
+  });
+  for (const [path, content] of Object.entries(extra)) entries[path] = [content, { level: 0 }];
+
+  return { zipBytes: zipSync(entries), bundleHash, datapackage, paths: resources.map(r => r.path) };
+}

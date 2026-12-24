@@ -189,6 +189,82 @@ export function captureQualityNotes(quality) {
 }
 
 // ---------------------------------------------------------------------------
+// File records
+// ---------------------------------------------------------------------------
+
+const TOOL_LABELS = {
+  slack:       'Slack',
+  teams:       'Microsoft Teams',
+  google_chat: 'Google Chat',
+  zoom:        'Zoom',
+  discord:     'Discord',
+  whatsapp:    'WhatsApp',
+  telegram:    'Telegram',
+  sms:         'SMS',
+  email:       'Email',
+  other:       'Other',
+};
+
+/**
+ * "Slack (stated by the account holder)": the app a file record names. WRL
+ * does not check it, so the text always says whose statement it is.
+ *
+ * @param {object} record  result.record
+ * @returns {string}
+ */
+export function recordAppText(record) {
+  return `${TOOL_LABELS[record.tool] ?? record.tool ?? 'unknown'} (stated by the account holder)`;
+}
+
+/**
+ * Note on files in the ZIP that the record does not list, or null.
+ *
+ * @param {object} record  result.record
+ * @returns {string|null}  without a full stop
+ */
+export function unlistedFilesNote(record) {
+  const n = record.unlistedFiles;
+  if (!n) return null;
+  return n === 1
+    ? '1 other file in this ZIP is not part of the record and was not checked'
+    : `${n} other files in this ZIP are not part of the record and were not checked`;
+}
+
+/**
+ * What the checks say about a file record, and what a record does not show.
+ *
+ * @param {Array<{ name: string, status: string }>} checks
+ * @param {{ signedAt: string, files: Array<{ supplied: boolean }> }} record
+ * @returns {string}
+ */
+export function recordVerdict(checks, record) {
+  const applicable = checks.filter(c => c.status !== 'skip');
+  const failed     = applicable.filter(c => c.status === 'fail');
+  if (failed.length > 0) {
+    return (
+      `${failed.length} of ${applicable.length} checks failed. This record can't be verified. ` +
+      `Failed: ${failed.map(c => checkLabel(c.name)).join(', ')}.`
+    );
+  }
+
+  const timestamped = applicable.some(c => ['timestamp', 'qualifiedTimestamp', 'timeVerification'].includes(c.name));
+  const supplied    = record.files.filter(f => f.supplied).length;
+  const unchanged   = `have not changed since WRL signed their hashes on ${String(record.signedAt).slice(0, 10)}.`;
+  const sentences   = [];
+  if (supplied === record.files.length) {
+    sentences.push(`All ${applicable.length} checks passed.`, `These files ${unchanged}`);
+  } else {
+    sentences.push(timestamped ? 'The signature and the timestamp are valid.' : 'The signature is valid.');
+    sentences.push(supplied === 0
+      ? 'The files were not checked.'
+      : `${supplied} of ${record.files.length} files ${unchanged} The rest were not checked.`);
+  }
+  if (!timestamped) sentences.push('The record has no independent timestamp.');
+  sentences.push('WRL did not receive the files and did not check where they come from.');
+  return sentences.join(' ');
+}
+
+// ---------------------------------------------------------------------------
 // Human-readable formatter
 // ---------------------------------------------------------------------------
 
@@ -208,6 +284,7 @@ export function captureQualityNotes(quality) {
  *     timestamp?: { genTime: string, tsa: string },
  *     qualifiedTimestamp?: { genTime: string, tsa: string }
  *   },
+ *   record?: object,  in place of capture for a file record
  *   keyResolution?: {
  *     keyId: string,
  *     source: string,
@@ -220,6 +297,8 @@ export function captureQualityNotes(quality) {
  */
 export function formatHuman(result, opts = {}) {
   const color = shouldColor(opts);
+  const record = result.record;
+  const subject = record ?? result.capture;
 
   // Merge timestamp checks before ordering
   const merged = mergeTimestampChecks(result.checks);
@@ -265,6 +344,17 @@ export function formatHuman(result, opts = {}) {
   // Metadata block
   process.stdout.write('\n');
 
+  if (record) {
+    process.stdout.write(`  App       ${recordAppText(record)}\n`);
+    for (const file of record.files) {
+      process.stdout.write(`  File      ${file.path} (${file.bytes} bytes${file.supplied ? '' : ', not supplied'})\n`);
+    }
+    const note = unlistedFilesNote(record);
+    if (note) {
+      process.stdout.write(`  Note      ${note}\n`);
+    }
+  }
+
   const pageUrl = result.capture?.url;
   if (pageUrl) {
     process.stdout.write(`  Page      ${pageUrl}\n`);
@@ -279,19 +369,22 @@ export function formatHuman(result, opts = {}) {
     process.stdout.write(`  Note      ${note}\n`);
   }
 
-  const signedAt = result.capture?.signedAt;
+  const signedAt = subject?.signedAt;
   if (signedAt) {
     process.stdout.write(`  Signed    ${signedAt}\n`);
   }
 
-  const tsa = result.capture?.timestamp?.tsa;
-  if (tsa) {
-    process.stdout.write(`  TSA       ${tsa}\n`);
+  // The time is what a file record is for, so it is shown there
+  const at = (timestamp) => (record ? ` at ${timestamp.genTime}` : '');
+
+  const ts = subject?.timestamp;
+  if (ts?.tsa) {
+    process.stdout.write(`  TSA       ${ts.tsa}${at(ts)}\n`);
   }
 
-  const qtsa = result.capture?.qualifiedTimestamp?.tsa;
-  if (qtsa) {
-    process.stdout.write(`  QTSA      ${qtsa} (eIDAS)\n`);
+  const qts = subject?.qualifiedTimestamp;
+  if (qts?.tsa) {
+    process.stdout.write(`  QTSA      ${qts.tsa}${at(qts)} (eIDAS)\n`);
   }
 
   const kr = result.keyResolution;
@@ -311,7 +404,7 @@ export function formatHuman(result, opts = {}) {
     process.stdout.write(`  Key       ${kr.keyId} ${keySource}\n`);
   }
 
-  const bundleHash = result.capture?.bundleHash;
+  const bundleHash = subject?.bundleHash;
   if (bundleHash) {
     // Truncate to first 16 hex chars after the "sha256:" prefix
     const prefix = bundleHash.startsWith('sha256:') ? 'sha256:' : '';
@@ -322,7 +415,7 @@ export function formatHuman(result, opts = {}) {
 
   // Verdict line
   process.stdout.write('\n');
-  const verdict = buildVerdict(orderedChecks);
+  const verdict = record ? recordVerdict(orderedChecks, record) : buildVerdict(orderedChecks);
   process.stdout.write(`Verdict: ${verdict}\n`);
 }
 
@@ -374,6 +467,7 @@ function buildVerdict(checks) {
  *   verified: boolean|null,
  *   checks: Array<{ name: string, status: string, detail?: string }>,
  *   capture?: object,
+ *   record?: object,  in place of capture for a file record
  *   keyResolution?: object,
  *   source: string,
  *   error?: string,
@@ -387,20 +481,20 @@ export function formatJson(result) {
     detail: c.detail ?? null,
   }));
 
-  // Remap capture: rename publicKey -> embeddedPublicKey per spec
-  let capture = null;
-  if (result.capture) {
-    const { publicKey, ...rest } = result.capture;
-    capture = { ...rest };
+  // Remap the subject: rename publicKey -> embeddedPublicKey per spec
+  let subject = null;
+  if (result.record ?? result.capture) {
+    const { publicKey, ...rest } = result.record ?? result.capture;
+    subject = { ...rest };
     if (publicKey !== undefined) {
-      capture.embeddedPublicKey = publicKey;
+      subject.embeddedPublicKey = publicKey;
     }
   }
 
   const out = {
     verified:      result.verified ?? null,
     checks,
-    capture,
+    [result.record ? 'record' : 'capture']: subject,
     keyResolution: result.keyResolution ?? null,
     source:        result.source,
     verifiedAt:    new Date().toISOString(),

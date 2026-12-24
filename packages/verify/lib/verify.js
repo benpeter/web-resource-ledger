@@ -6,7 +6,10 @@
  *   - sha256 calls made synchronous (no await)
  *   - verifyWacz signature extended with options: { trustedRoots, verifyCmsChain }
  *   - 5th check (timestampChain) added for CMS certificate chain validation
- *   - Zip bomb pre-check: rejects total decompressed size > 100 MB
+ *   - Zip bomb pre-check: rejects total decompressed size > 100 MB, unless the
+ *     ZIP itself is that large (stored files, as in a file record)
+ *   - File records (datapackage.wrlRecord): WRL's signature over the hashes of
+ *     the user's own files; result.record instead of result.capture
  *
  * Origin: https://github.com/benpeter/web-resource-ledger/blob/main/src/verify.js
  *
@@ -79,14 +82,69 @@ function readCaptureQuality(raw) {
 }
 
 /**
- * Verifies a WACZ file against a trusted Ed25519 public key.
+ * Reads a file record from datapackage.json: WRL's signature over the hashes
+ * of files that stayed with the user, such as a chat export. Keeps only the
+ * fields this tool knows, without control characters.
+ *
+ * @param {*} datapackage
+ * @param {Record<string, Uint8Array>} files  The unpacked ZIP
+ * @returns {object|null}  null when the archive is not a file record
+ */
+function readFileRecord(datapackage, files) {
+  const raw = datapackage?.wrlRecord;
+  if (raw === null || typeof raw !== 'object' || raw.kind !== 'file-hashes') return null;
+  const resources = Array.isArray(datapackage.resources) ? datapackage.resources : [];
+  const listed = new Set(['datapackage.json', 'datapackage-digest.json', ...resources.map(r => r?.path)]);
+  return {
+    id: /^rec_[0-9a-f]{32}$/.test(raw.id) ? raw.id : null,
+    tool: /^[a-z_]{1,32}$/.test(raw.tool) ? raw.tool : null,
+    toolStatedBy: raw.toolStatedBy === 'account holder' ? raw.toolStatedBy : null,
+    statement: printable(raw.statement),
+    // From datapackage.json: signedData.created is not covered by the signature
+    signedAt: printable(datapackage.created),
+    files: resources.map(r => ({
+      path: printable(r?.path),
+      hash: printable(r?.hash),
+      bytes: Number.isInteger(r?.bytes) ? r.bytes : null,
+      supplied: Object.hasOwn(files, r?.path),
+    })),
+    unlistedFiles: Object.keys(files).filter(path => !listed.has(path) && !path.endsWith('/')).length,
+  };
+}
+
+function printable(value) {
+  return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, 500) : null;
+}
+
+/**
+ * File integrity of a file record. A missing file has its own text, because a
+ * record can be passed on without the files it lists.
+ *
+ * @returns {{ name: string, status: 'pass'|'fail'|'skip', detail?: string }}
+ */
+function checkRecordFiles(resources, record, files, withoutFiles) {
+  const name = 'artifactHashes';
+  if (record.files.length === 0) return { name, status: 'fail', detail: 'No files listed in datapackage.json' };
+  if (resources.some((r, i) => record.files[i].supplied && sha256(files[r.path]) !== r.hash)) {
+    return { name, status: 'fail', detail: 'One or more files do not match their recorded hashes' };
+  }
+  const missing = record.files.filter(f => !f.supplied).length;
+  if (missing === 0) return { name, status: 'pass' };
+  if (withoutFiles) return { name, status: 'skip', detail: `Files not supplied: ${missing}` };
+  return { name, status: 'fail', detail: `Files missing from the ZIP: ${missing} (--without-files checks the signature and the timestamp only)` };
+}
+
+/**
+ * Verifies a WACZ file or a file record against a trusted Ed25519 public key.
  *
  * @param {Uint8Array} waczBytes       Raw WACZ ZIP file bytes
  * @param {Uint8Array} publicKeyBytes  Trusted 32-byte Ed25519 public key
- * @param {{ trustedRoots?: string[], verifyCmsChain?: boolean }} [options]
+ * @param {{ trustedRoots?: string[], verifyCmsChain?: boolean, withoutFiles?: boolean }} [options]
  *   trustedRoots   Array of PEM-encoded trusted root certificates for CMS chain check.
  *   verifyCmsChain Boolean flag; if false, timestampChain check is skipped even when
  *                  trustedRoots are provided. Defaults to true when trustedRoots present.
+ *   withoutFiles   A file record may lack files it lists: they are skipped instead of
+ *                  failing the check. Does nothing for a web archive.
  * @returns {Promise<{
  *   verified: boolean,
  *   checks: Array<{ name: string, status: 'pass'|'fail'|'skip', detail?: string }>,
@@ -96,11 +154,13 @@ function readCaptureQuality(raw) {
  *     publicKey: string,
  *     signedAt: string,
  *     timestamp?: { genTime: string, tsa: string }
- *   }
+ *   },
+ *   record?: object  In place of capture for a file record: the same signature
+ *                    fields, and id, tool, statement, files, unlistedFiles
  * }>}
  */
 export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
-  const { trustedRoots, verifyCmsChain: doCmsChain = true } = options;
+  const { trustedRoots, verifyCmsChain: doCmsChain = true, withoutFiles = false } = options;
 
   // Step 1: Parse ZIP -- fflate throws on malformed input, never returns null
   let files;
@@ -117,9 +177,10 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
     };
   }
 
-  // Zip bomb pre-check: reject if total decompressed size exceeds limit
+  // Zip bomb pre-check: reject if total decompressed size exceeds limit. Files
+  // stored without compression can't unpack to more than the ZIP they are in.
   const totalSize = Object.values(files).reduce((sum, f) => sum + f.byteLength, 0);
-  if (totalSize > MAX_DECOMPRESSED) {
+  if (totalSize > MAX_DECOMPRESSED && totalSize > waczBytes.byteLength) {
     const mb = Math.round(totalSize / (1024 * 1024));
     const detail = `Decompressed WACZ exceeds ${MAX_DECOMPRESSED / (1024 * 1024)} MB limit (got ~${mb} MB)`;
     return {
@@ -184,7 +245,10 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   // ---------------------------------------------------------------------------
   let artifactPass = true;
   const resources = datapackage?.resources;
-  if (!Array.isArray(resources) || resources.length === 0) {
+  const record = readFileRecord(datapackage, files);
+  if (record) {
+    checks.push(checkRecordFiles(resources, record, files, withoutFiles));
+  } else if (!Array.isArray(resources) || resources.length === 0) {
     checks.push({ name: 'artifactHashes', status: 'fail', detail: 'No resources listed in datapackage.json' });
     artifactPass = false;
   } else {
@@ -258,7 +322,7 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
     const tsEntry = sigs.find(s => s.type === 'rfc3161');
 
     if (!tsEntry) {
-      checks.push({ name: 'timestamp', status: 'skip', detail: 'No independent timestamp was obtained for this capture' });
+      checks.push({ name: 'timestamp', status: 'skip', detail: `No independent timestamp was obtained for this ${record ? 'record' : 'capture'}` });
     } else {
       tsToken = tsEntry.token ?? null;
       try {
@@ -337,13 +401,16 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
 
   const result = { verified, checks };
 
-  // Attach capture metadata when the digest doc is coherent enough to extract
+  // Attach the metadata when the digest doc is coherent enough to extract
   if (signedData) {
-    result.capture = {
+    const signed = {
       bundleHash: signedData.hash    ?? null,
       signature:  selfSig?.signature ?? null,
       publicKey:  selfSig?.publicKey ?? null,   // informational only -- NOT used for verification
       signedAt:   signedData.created ?? null,
+    };
+    const subject = record ? { ...signed, ...record } : {
+      ...signed,
       // The captured page, from datapackage.json: covered by the bundle hash
       url:        typeof datapackage.mainPageUrl === 'string' ? datapackage.mainPageUrl : null,
       capturedAt: typeof datapackage.mainPageDate === 'string' ? datapackage.mainPageDate : null,
@@ -353,11 +420,12 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
       browserLocation: readBrowserLocation(datapackage.captureSettings),
     };
     if (timestampData) {
-      result.capture.timestamp = timestampData;
+      subject.timestamp = timestampData;
     }
     if (qualifiedTimestampData) {
-      result.capture.qualifiedTimestamp = qualifiedTimestampData;
+      subject.qualifiedTimestamp = qualifiedTimestampData;
     }
+    result[record ? 'record' : 'capture'] = subject;
   }
 
   return result;
