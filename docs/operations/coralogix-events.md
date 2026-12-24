@@ -72,7 +72,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 |-----|-------|---------|
 | 3 | `render.default.session_acquired` | Browser session acquired from pool (sessionAcquireMs, orphanContextsClosed, browserVersion), with where it goes out to the web: `colo` and `country` (null when unread), `locationMs`, `locationCached` (true when this isolate already knew the session), `locationError` |
 | 3 | `render.default.context_ready` | Browser context + page created (contextSetupMs) |
-| 3 | `render.default.cross_domain_blocked` | Main-frame cross-domain navigation blocked (blockedUrl) |
+| 3 | `render.default.cross_domain_move` | The page's own script or meta refresh went on to another host, and WRL followed (movedTo). A redirect by the server doesn't show here |
+| 3 | `render.default.cross_domain_blocked` | The page's own script or meta refresh wanted to go to an address WRL does not open, and the page stayed (blockedUrl, reason) |
 | 3 | `render.default.nav_success` | Navigation completed within timeout (navigationMs, httpStatus, subresourceCount, totalBytes). httpStatus is the status of the page's own response as the browser got it, null when the browser reported none |
 | 3 | `render.default.nav_timeout` | Navigation timed out, evaluating DOM state (navigationMs, readyState, totalBytes, subresourceCount, openRequestCount, openRequests). openRequests lists up to eight "resource type host" pairs the page was still waiting on, e.g. `script cdn.example.com` |
 | 3 | `render.default.nav_no_response` | Zero bytes received, non-retryable (navigationMs) |

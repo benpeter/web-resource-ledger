@@ -32,6 +32,10 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A page whose own script or meta refresh goes on to another host is followed there and captured, with that address in `render.finalUrl`. Until now WRL blocked the move, and the capture failed with "The browser showed an error page instead of the site". When the page moved some seconds after it had loaded, WRL signed the browser's error page as a complete capture; a page that ends at an error page now always fails.
+- A redirect to another host ends only where a URL to capture may point: a private address, or one on Google's list of dangerous sites, fails with "The URL redirects to an address WRL does not capture".
+- When a page moves on while WRL works on it, the screenshot is taken again, so it shows the page the HTML is from.
+- WRL no longer takes a link such as "User Agreement" for the accept button of a cookie banner. On reddit.com the capture said that WRL had accepted cookies when it had only opened that link and come back.
 - `@w-r-l/verify` shows the signing time from the signed manifest. It used to show a field that the signature does not cover, so a changed date went unnoticed unless you compared it with the timestamp. A ZIP with two entries of the same name now fails, and files that the manifest of a capture does not list are mentioned.
 - The page of a site the account has no captures of no longer shows Settings, the pages CSV, the filters and the search, and offers **Set up this site**.
 - Add a site offers the www name (**Use www.example.com**) when the sitemap of a bare host such as `example.com` can't be read.
