@@ -71,6 +71,18 @@ could go to another account than the one shown.
 - **The terms of service** are accepted on the WRL page. The account routes
   answer 403 until then, and the extension waits.
 
+A walk through the real Worker (`wrangler dev` with an empty local D1) showed
+what the stub had hidden:
+
+- `/auth/*` and `/v1/account/*` share 10 requests a minute per IP address with
+  the sign-in itself. The settings page therefore doesn't poll: it looks when a
+  WRL page has loaded and when the person comes back to it. After a 429 it tries
+  again a minute later.
+- WRL answers 409 when the key to revoke is the only one of the account. The
+  extension deletes its copy and says so.
+- The WRL dashboard is usually open in the window after signing in, so the tabs
+  list leaves it out.
+
 ## Permissions
 
 | Permission | Why | Chrome's warning |
@@ -123,6 +135,20 @@ Asked first: parameters named like a token or key (`token`, `sid`, `sig`,
 long parameters are not flagged: most are tracking ids, and a warning on every
 second page would be clicked away.
 
+"Tick all" leaves these out. Each one is ticked by itself.
+
+## The ZIP
+
+The docs build runs `zipExtension()` and puts the ZIP on the docs site, so the
+page links to a file that is always the current version, and git holds no
+binary. `npm run build` in `packages/extension` writes the same file for the
+store. Files are sorted and dated 2026-01-01, so the bytes depend only on the
+content. Node 22 and 24 gave the same SHA-256.
+
+The unit tests run in the `test-docs` CI job, which runs on every change and has
+the root packages already (under a second). The end-to-end tests need the full
+Chromium and about 80 seconds, so they are run by hand.
+
 ## Smaller ones
 
 - **The qualified timestamp is one setting** with three values: the account's
@@ -131,6 +157,7 @@ second page would be clicked away.
   once. The popup says when it is on.
 - **Incognito** is left at Chrome's default: off until the person allows it.
   Captures made there also show in the extension's list, which the docs say.
+  The tabs page can't open there, so the popup doesn't offer it.
 - **No first-run tour.** The settings page before signing in is the first run.
 - **Icons**: the favicon on a white rounded tile. The mark is dark blue on
   transparent and disappears on a dark toolbar.
