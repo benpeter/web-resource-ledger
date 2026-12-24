@@ -5,7 +5,7 @@
  *   POST   /v1/schedules                        -- create a schedule
  *   GET    /v1/schedules                        -- list schedules for tenant
  *   GET    /v1/schedules/:scheduleId            -- get a single schedule
- *   PATCH  /v1/schedules/:scheduleId            -- edit name/url/urls/cron, pause or resume
+ *   PATCH  /v1/schedules/:scheduleId            -- edit name/url/urls/cron/qualifiedTimestamp, pause or resume
  *   DELETE /v1/schedules/:scheduleId            -- delete a schedule
  *
  * Auth: all routes support dual auth (session cookie or API key with 'capture' scope).
@@ -23,6 +23,7 @@ import { verifyApiKey } from './auth.js';
 import { verifySession } from './session.js';
 import { validateUrl } from './url-validation.js';
 import { validateCron, nextRun } from './cron.js';
+import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   createSchedule,
   getSchedule,
@@ -38,8 +39,8 @@ import { trackServerEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
 
 const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
-const ALLOWED_CREATE_FIELDS = new Set(['url', 'urls', 'cron', 'name']);
-const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused'];
+const ALLOWED_CREATE_FIELDS = new Set(['url', 'urls', 'cron', 'name', 'qualifiedTimestamp']);
+const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp'];
 
 /** Most URLs one schedule (a watch list) captures per run. */
 export const MAX_SCHEDULE_URLS = 100;
@@ -146,7 +147,7 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   if (body && typeof body === 'object' && !Array.isArray(body)) {
     const unknown = Object.keys(body).filter(k => !ALLOWED_CREATE_FIELDS.has(k));
     if (unknown.length > 0) {
-      return problemResponse(400, `Unknown field(s): ${unknown.map(f => `'${f}'`).join(', ')}. Allowed fields: url, urls, cron, name`);
+      return problemResponse(400, `Unknown field(s): ${unknown.map(f => `'${f}'`).join(', ')}. Allowed fields: url, urls, cron, name, qualifiedTimestamp`);
     }
   }
 
@@ -182,6 +183,12 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
     return problemResponse(400, cronCheck.detail);
   }
 
+  // Optional qualifiedTimestamp (phase 0285); null follows the account setting
+  const qualifiedCheck = parseQualifiedTimestamp(body.qualifiedTimestamp, env);
+  if (!qualifiedCheck.ok) {
+    return problemResponse(qualifiedCheck.status, qualifiedCheck.detail);
+  }
+
   // Count check: enforce per-tenant schedule limit
   const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
   const scheduleLimit = getEffectiveScheduleLimit(tenantConfig);
@@ -194,7 +201,7 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   const id = 'sch_' + crypto.randomUUID().replace(/-/g, '');
   const nextRunAt = nextRun(cronCheck.cron);
 
-  const record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, body.name, cronCheck.cron, nextRunAt, urlCheck.urls);
+  const record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, body.name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedCheck.value);
 
   ctx.waitUntil(log(env, 3, 'schedule', {
     event: 'schedule.created',
@@ -296,9 +303,10 @@ export async function handleGetSchedule(request, env, ctx, match) {
  * watch list whose first entry becomes url.
  *
  * @param {unknown} body
- * @returns {Promise<{ ok: true, fields: { name?: string, url?: string, urls?: string[], cron?: string, paused?: boolean } } | { ok: false, status: number, detail: string }>}
+ * @param {object} env
+ * @returns {Promise<{ ok: true, fields: { name?: string, url?: string, urls?: string[], cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null } } | { ok: false, status: number, detail: string }>}
  */
-export async function validateScheduleUpdate(body) {
+export async function validateScheduleUpdate(body, env) {
   const fail = (status, detail) => ({ ok: false, status, detail });
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return fail(400, 'Request body must be a JSON object');
@@ -345,6 +353,12 @@ export async function validateScheduleUpdate(body) {
     fields.paused = body.paused;
   }
 
+  if (Object.prototype.hasOwnProperty.call(body, 'qualifiedTimestamp')) {
+    const qualifiedCheck = parseQualifiedTimestamp(body.qualifiedTimestamp, env);
+    if (!qualifiedCheck.ok) return qualifiedCheck;
+    fields.qualifiedTimestamp = qualifiedCheck.value;
+  }
+
   return { ok: true, fields };
 }
 
@@ -368,7 +382,7 @@ export function withNextRun(fields, existing) {
 // ---------------------------------------------------------------------------
 
 /**
- * Change any of name, url, urls, cron and paused. A new cron, or resuming a paused
+ * Change any of name, url, urls, cron, paused and qualifiedTimestamp. A new cron, or resuming a paused
  * schedule, sets the next run to the next cron time from now, so resuming
  * never fires a backlog of missed runs at once. Pausing keeps next_run_at;
  * the scheduler skips paused schedules.
@@ -395,7 +409,7 @@ export async function handleUpdateSchedule(request, env, ctx, match) {
   } catch {
     return problemResponse(400, 'Request body must be valid JSON');
   }
-  const check = await validateScheduleUpdate(body);
+  const check = await validateScheduleUpdate(body, env);
   if (!check.ok) return problemResponse(check.status, check.detail);
   const fields = check.fields;
 

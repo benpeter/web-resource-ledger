@@ -19,7 +19,7 @@ WRL runs entirely on Cloudflare's serverless infrastructure. There is no WRL-ope
 **Key security properties:**
 
 - **Ed25519 signing** — every WACZ bundle is signed with an Ed25519 private key. The corresponding public key is published at `GET /.well-known/signing-key`. A valid signature proves the bundle was produced by the WRL operator and has not been modified since (see `src/signing.js`).
-- **RFC 3161 timestamps** — every capture receives a standard timestamp from DigiCert's TSA (`http://timestamp.digicert.com`). Tenants who have opted in to eIDAS-qualified timestamps additionally receive a qualified timestamp from Sectigo (`https://timestamp.sectigo.com/qualified`). Timestamps are cryptographically bound to the bundle hash and cannot be transferred or backdated (see `src/rfc3161.js`).
+- **RFC 3161 timestamps** — every capture receives a standard timestamp from DigiCert's TSA (`http://timestamp.digicert.com`). Captures with eIDAS-qualified timestamps turned on additionally receive a qualified timestamp from Sectigo (`https://timestamp.sectigo.com/qualified`). Timestamps are cryptographically bound to the bundle hash and cannot be transferred or backdated (see `src/rfc3161.js`).
 - **IP pseudonymization** — client IP addresses are never stored in plaintext. A two-step HMAC-SHA-256 derivation produces a daily-rotating pseudonym (`cip`) used in logs for abuse correlation. The derivation resets every 24 hours; cross-day correlation is not possible from logs alone (see `src/ip-hash.js`).
 - **SSRF prevention** — all caller-supplied URLs are validated against a comprehensive private IP blocklist before being passed to Browser Rendering. The blocklist covers RFC 1918, link-local, CGNAT, loopback, and all IPv4 encoding variants (see `src/url-validation.js`).
 - **API key authentication with timing-safe comparison** — API keys are stored as SHA-256 hashes in D1. Key comparison uses `crypto.subtle.timingSafeEqual`. Raw keys are never logged or stored after creation (see `src/auth.js`).
@@ -309,7 +309,7 @@ WRL processes personal data as defined in GDPR Article 4(1). The following measu
 
 ### 11.2 eIDAS
 
-WRL supports RFC 3161 qualified electronic timestamps via Sectigo's qualified TSA (`https://timestamp.sectigo.com/qualified`), which is a Trust Service Provider on the EU Trust List. Qualified timestamps are an account-level opt-in, not enabled by default. Standard DigiCert timestamps are not eIDAS-qualified.
+WRL supports RFC 3161 qualified electronic timestamps via Sectigo's qualified TSA (`https://timestamp.sectigo.com/qualified`), which is a Trust Service Provider on the EU Trust List. Qualified timestamps are an opt-in, not enabled by default. They can be turned on for the whole account, or per capture, schedule or site. Standard DigiCert timestamps are not eIDAS-qualified.
 
 When qualified timestamps are enabled, captures carry timestamps that qualify for the Article 41(2) presumption of accuracy and integrity. See the [Legal Evidence](/legal-evidence/) page for a detailed analysis.
 

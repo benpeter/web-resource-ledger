@@ -98,7 +98,8 @@ discourage usage and weaken the "evidence-grade by default" story.
 
 ## UX Decisions (Phase 0063)
 
-- **Account-level, not per-capture**: Simplifies the mental model. Legal teams
+- **Account-level by default** (since phase 0285 a capture, a schedule or a site
+  can choose otherwise): Simplifies the mental model. Legal teams
   want "all my captures are qualified" not "I need to remember to check a box
   each time." Reduces cognitive load and eliminates the risk of forgetting.
 - **Inline toggle with confirmation**: Enabling qualified timestamps triggers

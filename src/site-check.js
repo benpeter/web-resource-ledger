@@ -70,20 +70,25 @@ export function newHookToken() {
  * notification, "status: done", nothing) names none: `urls` is null and the
  * call asks for a check.
  *
+ * With readOptions a JSON body can also have maxCaptures (without URLs) and
+ * qualifiedTimestamp, which comes back as sent.
+ *
  * @param {string} text  The request body
  * @param {string} host  The site
- * @returns {{ urls: string[]|null, rejected: Array<{url: string, reason: string}>, error?: string }}
+ * @returns {{ urls: string[]|null, rejected: Array<{url: string, reason: string}>, error?: string, maxCaptures?: number, qualifiedTimestamp?: unknown }}
  */
-export function parseHookBody(text, host, { readMaxCaptures = true } = {}) {
+export function parseHookBody(text, host, { readOptions = true } = {}) {
   let list = null;
   let maxCaptures;
+  const options = {};
   const trimmed = (text ?? '').trim();
   if (trimmed.startsWith('{')) {
     try {
       const body = JSON.parse(trimmed);
       const named = Array.isArray(body?.urls) ? body.urls : Array.isArray(body?.urlList) ? body.urlList : null;
       if (named) list = named.filter((u) => typeof u === 'string');
-      if (!named && readMaxCaptures && body && 'maxCaptures' in body) maxCaptures = body.maxCaptures;
+      if (!named && readOptions && body && 'maxCaptures' in body) maxCaptures = body.maxCaptures;
+      if (readOptions && body && 'qualifiedTimestamp' in body) options.qualifiedTimestamp = body.qualifiedTimestamp;
     } catch {
       list = null;
     }
@@ -98,9 +103,9 @@ export function parseHookBody(text, host, { readMaxCaptures = true } = {}) {
     if (!Number.isInteger(maxCaptures) || maxCaptures < 1 || maxCaptures > MAX_CHECK_CAPTURES) {
       return { urls: null, rejected: [], error: `maxCaptures must be a whole number between 1 and 1,000.` };
     }
-    return { urls: null, rejected: [], maxCaptures };
+    return { urls: null, rejected: [], maxCaptures, ...options };
   }
-  if (list === null) return { urls: null, rejected: [] };
+  if (list === null) return { urls: null, rejected: [], ...options };
   if (list.length > MAX_HOOK_URLS) return { urls: null, rejected: [], error: `A call can name at most ${MAX_HOOK_URLS} URLs.` };
 
   const urls = [];
@@ -128,7 +133,7 @@ export function parseHookBody(text, host, { readMaxCaptures = true } = {}) {
       urls.push(u.href);
     }
   }
-  return { urls, rejected };
+  return { urls, rejected, ...options };
 }
 
 function quotaReason(quota) {
@@ -154,11 +159,12 @@ function quotaReason(quota) {
  *
  * @param {object} env
  * @param {ExecutionContext} ctx
- * @param {{ tenantId: string, host: string, urls: string[], source: 'publish'|'check', delaySeconds?: number }} job
+ * @param {{ tenantId: string, host: string, urls: string[], source: 'publish'|'check', delaySeconds?: number, qualifiedTimestamp?: boolean|null }} job
+ *   qualifiedTimestamp: the call's or the site's choice; null follows the account setting
  * @param {{ resolvers?: object }} [deps]  DNS resolvers for validateUrl (tests)
  * @returns {Promise<{ accepted: Array<{url: string, id: string}>, skipped: object[], rejected: object[], leftOut: object[] }>}
  */
-export async function capturePages(env, ctx, { tenantId, host, urls, source, delaySeconds = 0 }, deps = {}) {
+export async function capturePages(env, ctx, { tenantId, host, urls, source, delaySeconds = 0, qualifiedTimestamp = null }, deps = {}) {
   const result = { accepted: [], skipped: [], rejected: [], leftOut: [] };
   if (urls.length === 0) return result;
 
@@ -210,7 +216,7 @@ export async function capturePages(env, ctx, { tenantId, host, urls, source, del
         tenantId,
         cip: 'site',
         enqueuedAt: Date.now(),
-        qualifiedTimestamps: quota.eidasQualified ?? false,
+        qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified ?? false,
       },
       ...(delay > 0 ? { delaySeconds: delay } : {}),
     });
@@ -295,7 +301,7 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
   });
   if (!read.ok) {
     result.error = read.detail;
-    const failures = await recordSiteCheck(env.DB, site.tenantId, site.host, at, result, site.checkRequestMax ?? null);
+    const failures = await recordSiteCheck(env.DB, site.tenantId, site.host, at, result, site.checkRequestMax ?? null, site.checkRequestQualified ?? null);
     if (failures >= SITEMAP_FAILURES_BEFORE_EMAIL) {
       ctx.waitUntil(notifySiteCheckProblems(env, site, {
         problem: 'sitemap', sitemapUrl: site.sitemapUrl, error: read.detail, failures,
@@ -329,6 +335,8 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     host: site.host,
     urls: wanted.slice(0, cap),
     source: 'check',
+    // A choice made for this one check wins over the site's (phase 0285).
+    qualifiedTimestamp: site.checkRequestQualified ?? site.qualifiedTimestamp,
   }, deps);
 
   Object.assign(result, {
@@ -351,7 +359,7 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     notInSitemap: notInSitemap ? notInSitemap.slice(0, 100) : null,
     notInSitemapCount: notInSitemap ? notInSitemap.length : null,
   });
-  await recordSiteCheck(env.DB, site.tenantId, site.host, at, result, site.checkRequestMax ?? null);
+  await recordSiteCheck(env.DB, site.tenantId, site.host, at, result, site.checkRequestMax ?? null, site.checkRequestQualified ?? null);
   // A check with its own cap is a first run: report on it when it is done (sites PR 19).
   if (site.checkRequestMax && job.accepted.length > 0) {
     await setSiteRunReport(env.DB, site.tenantId, site.host, { at, ids: job.accepted.map((c) => c.id) });

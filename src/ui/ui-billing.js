@@ -195,7 +195,7 @@ function buildBillingContent(usageData, settingsData) {
   view.appendChild(buildPricingSection(usageData));
 
   // Section E: eIDAS add-on (conditional)
-  if (settingsData && settingsData.qualifiedTimestamps) {
+  if (billing_showsQualified(usageData, settingsData)) {
     view.appendChild(buildEidasSection(usageData));
   }
 
@@ -553,9 +553,15 @@ function buildPricingSection(usageData) {
 // Section E: eIDAS add-on usage
 // ---------------------------------------------------------------------------
 
+// Shown with the account setting on, or when a capture, schedule or site used
+// some with the setting off (phase 0286).
+function billing_showsQualified(usageData, settingsData) {
+  if (settingsData && settingsData.qualifiedTimestamps) return true;
+  return !!(usageData.qualifiedTimestamps && usageData.qualifiedTimestamps.used > 0);
+}
+
 function buildEidasSection(usageData) {
-  var billing = usageData.billing || {};
-  var eidasData = billing.eidas || null;
+  var q = usageData.qualifiedTimestamps || { used: 0, free: 50, amount: 0 };
 
   var section = document.createElement('section');
   section.className = 'settings-section card';
@@ -567,66 +573,41 @@ function buildEidasSection(usageData) {
   h2.textContent = 'Qualified Timestamps';
   section.appendChild(h2);
 
-  if (!eidasData) {
-    // API does not yet return eIDAS usage data -- degrade gracefully
-    var note = document.createElement('p');
-    note.style.fontSize = 'var(--text-sm)';
-    note.textContent = 'Qualified Timestamps enabled. ';
+  var dl = document.createElement('dl');
+  dl.style.display = 'flex';
+  dl.style.flexDirection = 'column';
+  dl.style.gap = 'var(--space-2)';
 
-    var portalLink = document.createElement('a');
-    portalLink.href = '#';
-    portalLink.style.color = 'var(--color-accent)';
-    portalLink.textContent = 'View usage details in Stripe.';
-    portalLink.addEventListener('click', function(e) {
-      e.preventDefault();
-      // Create a temporary button element to satisfy handlePortalRedirect signature
-      var tmpBtn = document.createElement('button');
-      tmpBtn.textContent = 'View usage details in Stripe.';
-      handlePortalRedirect(tmpBtn);
-    });
-    note.appendChild(portalLink);
-    section.appendChild(note);
-  } else {
-    // Future: eIDAS data present in API response
-    var count = eidasData.count != null ? eidasData.count : 0;
-    var eidasCharges = eidasData.charges != null ? eidasData.charges : 0;
+  var dtCount = document.createElement('dt');
+  dtCount.className = 'text-muted';
+  dtCount.style.fontSize = 'var(--text-sm)';
+  dtCount.textContent = 'Qualified timestamps this period';
+  dl.appendChild(dtCount);
 
-    var dl = document.createElement('dl');
-    dl.style.display = 'flex';
-    dl.style.flexDirection = 'column';
-    dl.style.gap = 'var(--space-2)';
+  var ddCount = document.createElement('dd');
+  ddCount.style.fontWeight = 'var(--weight-medium)';
+  ddCount.textContent = q.used.toLocaleString() + ' (' + q.free + ' free)';
+  dl.appendChild(ddCount);
 
-    var dtCount = document.createElement('dt');
-    dtCount.className = 'text-muted';
-    dtCount.style.fontSize = 'var(--text-sm)';
-    dtCount.textContent = 'Qualified timestamps this period';
-    dl.appendChild(dtCount);
+  var dtCharges = document.createElement('dt');
+  dtCharges.className = 'text-muted';
+  dtCharges.style.fontSize = 'var(--text-sm)';
+  dtCharges.textContent = 'Charges';
+  dl.appendChild(dtCharges);
 
-    var ddCount = document.createElement('dd');
-    ddCount.style.fontWeight = 'var(--weight-medium)';
-    ddCount.textContent = count.toLocaleString();
-    dl.appendChild(ddCount);
+  var ddCharges = document.createElement('dd');
+  ddCharges.style.fontWeight = 'var(--weight-medium)';
+  ddCharges.textContent = formatCurrency(q.amount);
+  dl.appendChild(ddCharges);
 
-    var dtCharges = document.createElement('dt');
-    dtCharges.className = 'text-muted';
-    dtCharges.style.fontSize = 'var(--text-sm)';
-    dtCharges.textContent = 'Charges';
-    dl.appendChild(dtCharges);
+  section.appendChild(dl);
 
-    var ddCharges = document.createElement('dd');
-    ddCharges.style.fontWeight = 'var(--weight-medium)';
-    ddCharges.textContent = formatCurrency(eidasCharges);
-    dl.appendChild(ddCharges);
-
-    section.appendChild(dl);
-
-    var pricing = document.createElement('p');
-    pricing.className = 'text-muted';
-    pricing.style.fontSize = 'var(--text-sm)';
-    pricing.style.marginTop = 'var(--space-2)';
-    pricing.textContent = 'First 50 free, then EUR 0.10 each.';
-    section.appendChild(pricing);
-  }
+  var pricing = document.createElement('p');
+  pricing.className = 'text-muted';
+  pricing.style.fontSize = 'var(--text-sm)';
+  pricing.style.marginTop = 'var(--space-2)';
+  pricing.textContent = 'First 50 a month free, then EUR 0.10 each. Counts every capture that got one, whether the account setting, a schedule, a site or the capture asked for it.';
+  section.appendChild(pricing);
 
   return section;
 }

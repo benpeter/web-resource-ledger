@@ -39,6 +39,7 @@ import { performVerification } from './verify.js';
 import { log } from './log.js';
 import { getEffectiveLimit, RATE_LIMITS } from './rate-limits.js';
 import { readSitemap } from './sitemap.js';
+import { EIDAS_FREE_LIMIT } from './pricing.js';
 import { checkQuota, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData, batchRefusedEmailData, readTenantUsage, formatStorage, computeQuotaReset } from './quotas.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { dispatchNotification } from './email-dispatch.js';
@@ -50,6 +51,7 @@ import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { viewportText } from './viewport.js';
+import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
 const MAX_TOOL_INPUT_ELEMENTS = 1000;
@@ -173,6 +175,24 @@ function mcpRecordThreatCheck(env, ctx, captureId, threat) {
   );
 }
 
+// The optional qualified (eIDAS) timestamp choice of the capture, schedule and
+// site tools (phase 0285). fallback names what applies without one.
+function qualifiedTimestampParam(fallback) {
+  return z.boolean().nullable().optional().describe(`true: with an eIDAS-qualified timestamp. false: without one. Leave out or null: ${fallback}. The first 50 a month are free, then EUR 0.10 each.`);
+}
+
+// Tool error for a choice that can't be honoured, as on the REST endpoints; null when it can.
+function mcpQualifiedRefusal(env, choice) {
+  const check = parseQualifiedTimestamp(choice, env);
+  return check.ok ? null : { isError: true, content: [{ type: 'text', text: check.detail }] };
+}
+
+// A schedule's stored choice as text
+function qualifiedChoiceText(choice) {
+  if (choice === null || choice === undefined) return 'account setting';
+  return choice ? 'always' : 'never';
+}
+
 // ---------------------------------------------------------------------------
 // MCP server factory
 // ---------------------------------------------------------------------------
@@ -204,8 +224,11 @@ function createMcpServer(env, ctx, auth, origin) {
   server.tool(
     'capture_url',
     'Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendered HTML and HTTP headers, and creates a cryptographically signed WACZ bundle with Ed25519 signature and RFC 3161 timestamp. Returns a capture ID — use get_capture to check progress. Typically completes in 20-60 seconds. Failed attempts are retried, so a capture can stay pending for a few minutes; one still pending after 24 hours is marked failed.',
-    { url: z.string().describe('The URL to capture (http:// or https://).') },
-    async ({ url }) => {
+    {
+      url: z.string().describe('The URL to capture (http:// or https://).'),
+      qualified_timestamp: qualifiedTimestampParam('the account setting'),
+    },
+    async ({ url, qualified_timestamp: qualifiedTimestamp }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -213,6 +236,8 @@ function createMcpServer(env, ctx, auth, origin) {
           content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }],
         };
       }
+      const qualifiedRefusal = mcpQualifiedRefusal(env, qualifiedTimestamp);
+      if (qualifiedRefusal) return qualifiedRefusal;
 
       // Step 2: Rate limit check (CF ceiling + KV counter) -- before DNS resolution
       // MCP requests don't carry CF-Connecting-IP; skip IP guard
@@ -337,7 +362,7 @@ function createMcpServer(env, ctx, auth, origin) {
       try {
         await env.CAPTURE_QUEUE.send({
           captureId, url: result.url, ip: result.ip, tenantId: auth.tenantId, cip: 'mcp',
-          enqueuedAt: Date.now(), qualifiedTimestamps: quota.eidasQualified,
+          enqueuedAt: Date.now(), qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified,
         });
       } catch (err) {
         await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
@@ -733,8 +758,11 @@ function createMcpServer(env, ctx, auth, origin) {
   server.tool(
     'batch_capture',
     'Submit up to 20 URLs for capture in a single call. Returns a per-item status report showing accepted captures and any rejected URLs with reasons. Typically enqueues in under 2 seconds; each capture then typically completes in 20-60 seconds. Use get_capture with each returned ID to track progress.',
-    { urls: z.array(z.string()).min(1).max(20).describe('Array of URLs to capture (http:// or https://, max 20).') },
-    async ({ urls }) => {
+    {
+      urls: z.array(z.string()).min(1).max(20).describe('Array of URLs to capture (http:// or https://, max 20).'),
+      qualified_timestamp: qualifiedTimestampParam('the account setting'),
+    },
+    async ({ urls, qualified_timestamp: qualifiedTimestamp }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -742,6 +770,8 @@ function createMcpServer(env, ctx, auth, origin) {
           content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }],
         };
       }
+      const qualifiedRefusal = mcpQualifiedRefusal(env, qualifiedTimestamp);
+      if (qualifiedRefusal) return qualifiedRefusal;
 
       const batchSize = urls.length;
 
@@ -873,7 +903,7 @@ function createMcpServer(env, ctx, auth, origin) {
           await env.CAPTURE_QUEUE.send({
             captureId, url: validation.url, ip: validation.ip,
             tenantId: auth.tenantId, cip: 'mcp', enqueuedAt: Date.now(),
-            qualifiedTimestamps: quota.eidasQualified,
+            qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified,
           });
         } catch (err) {
           await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
@@ -1222,6 +1252,7 @@ function createMcpServer(env, ctx, auth, origin) {
         '',
         `Captures used:   ${captureCount} / ${capLimitText}`,
         `Storage used:    ${formatStorage(storageBytes)} / ${storLimitText}`,
+        `Qualified ts:    ${usage.eidasCaptureCount ?? 0} (${EIDAS_FREE_LIMIT} free)`,
       ];
 
       const refusal = result.allowed ? null : accountRefusalDetail(result);
@@ -1413,8 +1444,9 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       host: z.string().describe("The site's host, such as 'example.com'."),
       urls: z.array(z.string()).max(100).optional().describe('Pages to capture now, on the site. Leave out to ask for a check of the sitemap.'),
+      qualified_timestamp: qualifiedTimestampParam("the site's setting, then the account's"),
     },
-    async ({ host, urls }) => {
+    async ({ host, urls, qualified_timestamp: qualifiedTimestamp }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }] };
       }
@@ -1425,7 +1457,7 @@ function createMcpServer(env, ctx, auth, origin) {
       let out;
       try {
         // An empty list starts nothing, as in the API and the hook (live test, P3-17).
-        out = await siteRequest(env, ctx, auth.tenantId, key, Array.isArray(urls) ? JSON.stringify({ urls }) : '');
+        out = await siteRequest(env, ctx, auth.tenantId, key, JSON.stringify({ urls, qualifiedTimestamp }));
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'site', { event: 'site.check_request_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
         return { isError: true, content: [{ type: 'text', text: 'Could not start the check. Please try again.' }] };
@@ -1503,6 +1535,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  Status:   ${r.paused ? 'paused' : 'active'}`);
         lines.push(`  Next run: ${r.paused ? '(paused)' : (r.nextRunAt ?? 'unknown')}`);
         lines.push(`  Created:  ${r.createdAt}`);
+        lines.push(`  eIDAS qualified ts: ${qualifiedChoiceText(r.qualifiedTimestamp)}`);
       }
 
       return {
@@ -1523,8 +1556,9 @@ function createMcpServer(env, ctx, auth, origin) {
       urls: z.array(z.string()).optional().describe('A watch list: 1 to 100 URLs, each captured on every run. Every URL counts against the monthly capture limit on each run.'),
       name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
       cron: z.string().describe('Cron expression defining the capture frequency (e.g. "0 * * * *" for hourly). Minimum interval: 1 hour.'),
+      qualified_timestamp: qualifiedTimestampParam('the account setting'),
     },
-    async ({ url, urls, name, cron }) => {
+    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp }) => {
       // Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -1574,6 +1608,9 @@ function createMcpServer(env, ctx, auth, origin) {
         };
       }
 
+      const qualifiedRefusal = mcpQualifiedRefusal(env, qualifiedTimestamp);
+      if (qualifiedRefusal) return qualifiedRefusal;
+
       // Per-tenant schedule limit check
       const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
       const scheduleLimit = getEffectiveScheduleLimit(tenantConfig);
@@ -1591,7 +1628,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
       let record;
       try {
-        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls);
+        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'schedule', {
           event: 'schedule.create_fail',
@@ -1637,6 +1674,7 @@ function createMcpServer(env, ctx, auth, origin) {
               : `URL:      ${displayUrl}`,
             `Cron:     ${cronCheck.cron}`,
             `Next run: ${nextRunAt}`,
+            `eIDAS qualified ts: ${qualifiedChoiceText(record.qualifiedTimestamp)}`,
             '',
             'Use list_schedules to view all schedules or delete_schedule to remove this one.',
           ].join('\n'),
@@ -1730,7 +1768,7 @@ function createMcpServer(env, ctx, auth, origin) {
   // -------------------------------------------------------------------------
   server.tool(
     'update_schedule',
-    'Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
+    'Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
     {
       schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
       name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
@@ -1738,8 +1776,9 @@ function createMcpServer(env, ctx, auth, origin) {
       urls: z.array(z.string()).optional().describe('New watch list: 1 to 100 URLs, replacing the current URL or list. Give url or urls, not both.'),
       cron: z.string().optional().describe('New 5-field cron expression in UTC, at most hourly.'),
       paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
+      qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
     },
-    async ({ schedule_id: scheduleId, ...changes }) => {
+    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: 'Your API key does not have the capture scope required to change schedules.' }] };
       }
@@ -1752,8 +1791,8 @@ function createMcpServer(env, ctx, auth, origin) {
         return { isError: true, content: [{ type: 'text', text: `Schedule not found: ${scheduleId}` }] };
       }
 
-      const body = Object.fromEntries(Object.entries(changes).filter(([, v]) => v !== undefined));
-      const checked = await validateScheduleUpdate(body);
+      const body = Object.fromEntries(Object.entries({ ...rest, qualifiedTimestamp }).filter(([, v]) => v !== undefined));
+      const checked = await validateScheduleUpdate(body, env);
       if (!checked.ok) {
         return { isError: true, content: [{ type: 'text', text: checked.detail }] };
       }
@@ -1776,6 +1815,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Cron: ${updated.cron}`,
         `Status: ${updated.paused ? 'paused' : 'active'}`,
         `Next run: ${updated.paused ? '(paused)' : updated.nextRunAt}`,
+        `eIDAS qualified ts: ${qualifiedChoiceText(updated.qualifiedTimestamp)}`,
       ];
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },

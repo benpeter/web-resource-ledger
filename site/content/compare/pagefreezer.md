@@ -38,7 +38,7 @@ Your procurement asks for certifications. PageFreezer is FedRAMP authorized for 
 
 Anyone can check a capture. PageFreezer verifies its archives inside its own platform. A WRL capture has a public verification page that needs no account, and the open-source `@w-r-l/verify` tool checks the hashes, the Ed25519 signature and the timestamp on your own machine, without asking WRL whether the capture is genuine. That helps when the person who has to trust the capture is on the other side of a dispute.
 
-The timestamp authority is named. Every WRL capture is timestamped by DigiCert under RFC 3161, and accounts can add an eIDAS-qualified timestamp, which under Article 41(2) of the eIDAS Regulation is presumed accurate in every EU member state. PageFreezer describes its time stamp authority as "RFC 3136 compliant", which reads like a typo for RFC 3161, and does not say whether a third party runs it.
+The timestamp authority is named. Every WRL capture is timestamped by DigiCert under RFC 3161. To every capture, or only to the ones you choose, you can add an eIDAS-qualified timestamp, which under Article 41(2) of the eIDAS Regulation is presumed accurate in every EU member state. PageFreezer describes its time stamp authority as "RFC 3136 compliant", which reads like a typo for RFC 3161, and does not say whether a third party runs it.
 
 It is built for single pages and for software. Sending a URL to WRL takes one API call or one request from an AI agent through the MCP server, and a capture usually completes in 20 to 60 seconds. That suits evidence work: a page that a seller, a competitor or a public body shows today, captured before it changes.
 

@@ -159,6 +159,7 @@ Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendere
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `url` | string | yes | The URL to capture (`http://` or `https://`) |
+| `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 
 **Example output:**
 
@@ -181,6 +182,7 @@ Submit up to 20 URLs for capture in a single call. Returns a per-item status rep
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `urls` | array of strings | yes | URLs to capture (`http://` or `https://`, max 20) |
+| `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the batch, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 
 **Example output:**
 
@@ -404,6 +406,7 @@ Capture pages of one of your sites now, or ask WRL to check its sitemap and capt
 |-----------|------|----------|-------------|
 | `host` | string | yes | The site's host, such as `example.com` |
 | `urls` | array | no | Up to 100 URLs or paths on the site to capture now. Leave out to ask for a check |
+| `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none, for these captures or the next check. Leave out to use the site's setting, then the account's. The first 50 a month are free, then €0.10 each |
 
 **Example output (with `urls`):**
 
@@ -544,7 +547,7 @@ Verification URL:
 Use verify_capture to re-check artifact hashes and signature.
 ```
 
-The two timestamp lines read `present`, `skipped` or `error`. The eIDAS line reads `skipped` unless qualified timestamps are turned on in Settings.
+The two timestamp lines read `present`, `skipped` or `error`. The eIDAS line reads `skipped` unless the capture was made with [qualified timestamps](/legal-evidence/#turn-on-qualified-timestamps) turned on.
 
 ---
 
@@ -569,6 +572,7 @@ Payment method on file: no
 
 Captures used:   42 / 200
 Storage used:    0.1 GB / 10.0 GB
+Qualified ts:    12 (50 free)
 ```
 
 With a payment method on file, both limits read `unlimited`. When the account is blocked or a deletion is pending, the output ends with a line saying so, and the capture tools refuse. The REST equivalent is `GET /v1/account/usage` with the same API key.
@@ -595,9 +599,10 @@ List all scheduled captures registered for this account, including their URL, cr
   Status:   active
   Next run: 2025-06-02T09:00:00.000Z
   Created:  2025-06-01T08:00:00.000Z
+  eIDAS qualified ts: account setting
 ```
 
-A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its URLs, one per line.
+A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its URLs, one per line. The `eIDAS qualified ts` line reads `account setting`, `always` or `never`.
 
 ---
 
@@ -613,6 +618,7 @@ Register a recurring capture schedule for a URL, or for a watch list of up to 10
 | `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 100 URLs, each captured on every run and counted against the monthly capture limit |
 | `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
 | `cron` | string | yes | Cron expression (e.g. `0 * * * *` for hourly). Minimum interval: 1 hour. |
+| `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 
 **Example output:**
 
@@ -623,6 +629,7 @@ Name:     Daily homepage check
 URL:      https://example.com
 Cron:     0 9 * * *
 Next run: 2025-06-02T09:00:00.000Z
+eIDAS qualified ts: account setting
 
 Use list_schedules to view all schedules or delete_schedule to remove this one.
 ```
@@ -631,7 +638,7 @@ Use list_schedules to view all schedules or delete_schedule to remove this one.
 
 #### `update_schedule`
 
-Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, or pause and resume it. Pass only the fields to change. Resuming, or changing the cron expression, sets the next run to the next matching time from now; runs missed while paused are not caught up. A new URL starts a new baseline for change detection.
+Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, or pause and resume it. Pass only the fields to change. Resuming, or changing the cron expression, sets the next run to the next matching time from now; runs missed while paused are not caught up. A new URL starts a new baseline for change detection.
 
 **Requires:** `capture` scope
 
@@ -643,6 +650,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, chang
 | `urls` | string[] | no | New watch list of 1 to 100 URLs, replacing the current URL or list; not together with `url` |
 | `cron` | string | no | New 5-field cron expression in UTC, at most hourly |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
+| `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
 
 **Example output:**
 
@@ -653,6 +661,7 @@ URL: https://example.com
 Cron: 0 9 * * *
 Status: paused
 Next run: (paused)
+eIDAS qualified ts: account setting
 ```
 
 The REST equivalent is `PATCH /v1/schedules/{id}`.

@@ -6,7 +6,7 @@ description: Third-party subprocessors used by WRL — cloud infrastructure, sto
 
 # Subprocessors
 
-Last updated: 2026-11-25
+Last updated: 2026-12-24
 
 > **What this page is:** WRL runs on Cloudflare's infrastructure and integrates with a small set of external services to authenticate users, process payments, send email, screen URLs for threats, and issue cryptographic timestamps. This page lists every third-party service that processes data on behalf of WRL or its customers, what data each service receives, and the legal mechanism that governs the transfer. No service receives personal data beyond what is strictly necessary for its function.
 
@@ -67,7 +67,7 @@ If you object to a planned addition, contact [hello@webresourceledger.com](mailt
 ### Sectigo
 
 **Entity:** Sectigo (Europe) SL (Spain), the qualified trust service provider named in the timestamp certificates
-**Purpose:** eIDAS-qualified RFC 3161 timestamping — WRL submits a SHA-256 hash of each WACZ bundle to Sectigo's qualified timestamp authority (EU Trust List) when eIDAS timestamps are enabled for a tenant
+**Purpose:** eIDAS-qualified RFC 3161 timestamping — WRL submits a SHA-256 hash of each WACZ bundle to Sectigo's qualified timestamp authority (EU Trust List) when the customer has turned on eIDAS timestamps, for the account or for the capture, its schedule or its site
 **Data processed:** SHA-256 hash of the WACZ bundle only. No personal data is transmitted.
 **Data location:** Spain (EU)
 **Transfer mechanism:** No personal data transferred

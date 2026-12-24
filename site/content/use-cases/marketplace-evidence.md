@@ -22,7 +22,7 @@ Some marketplaces put a bot check in front of their pages. WRL doesn't get aroun
 
 ## Qualified timestamps for EU proceedings
 
-Every capture carries a standard RFC 3161 timestamp. If you may need the evidence in an EU member state, turn on Qualified Timestamps (eIDAS) in Settings before you capture. Captures then also carry a timestamp from a qualified trust service provider. Under eIDAS Article 41(2), such a timestamp is presumed accurate, which shifts the burden to whoever disputes the time. The first 50 qualified timestamps each month are free, then €0.10 each.
+Every capture carries a standard RFC 3161 timestamp. If you may need the evidence in an EU member state, set Qualified Timestamps (eIDAS) to Always on the capture form before you capture, or turn it on in Settings for every capture. Captures then also carry a timestamp from a qualified trust service provider. Under eIDAS Article 41(2), such a timestamp is presumed accurate, which shifts the burden to whoever disputes the time. The first 50 qualified timestamps each month are free, then €0.10 each.
 
 [Legal Evidence](/legal-evidence/) explains how WRL captures map to the US Federal Rules of Evidence and to eIDAS. Whether a court admits a capture is up to the court; WRL gives you the technical record, not legal advice.
 

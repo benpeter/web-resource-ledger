@@ -56,7 +56,7 @@ describe('next step for a page', () => {
   });
 
   it('captures one page through POST /v1/captures, not a site check', () => {
-    expect(SITES_JS).toContain("sites_send('/v1/captures', 'POST', { url: url })");
+    expect(SITES_JS).toContain("sites_send('/v1/captures', 'POST', submit_captureBody(url, _sitesQualified))");
   });
 
   it('hides the CSV and the date question of a page without a complete capture', () => {

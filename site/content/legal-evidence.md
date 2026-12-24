@@ -136,7 +136,23 @@ This is a rebuttable presumption: courts must accept the time and data integrity
 
 Article 41(3) further provides that a qualified electronic timestamp issued by a qualified Trust Service Provider (TSP) in one Member State is recognized across all EU Member States.
 
-**Standard vs. qualified timestamps.** Every WRL capture requests a standard RFC 3161 timestamp from DigiCert. If DigiCert can't be reached, the capture still completes and is signed, but the verifier reports the timestamp check as skipped ("No independent timestamp was obtained for this capture"), and that capture has no independent proof of when it was made. Standard RFC 3161 timestamps provide strong cryptographic assurance but are **not** eIDAS-qualified. They do not trigger the Article 41(2) presumption. Only captures where the account has opted into a qualified TSA (a TSP on the EU Trust List) carry an eIDAS-qualified timestamp. Qualified timestamps are supported as an account-level opt-in, not applied to all captures by default.
+**Standard vs. qualified timestamps.** Every WRL capture requests a standard RFC 3161 timestamp from DigiCert. If DigiCert can't be reached, the capture still completes and is signed, but the verifier reports the timestamp check as skipped ("No independent timestamp was obtained for this capture"), and that capture has no independent proof of when it was made. Standard RFC 3161 timestamps provide strong cryptographic assurance but are **not** eIDAS-qualified. They do not trigger the Article 41(2) presumption. Only captures made with qualified timestamps turned on carry an eIDAS-qualified timestamp, from a TSP on the EU Trust List. Qualified timestamps are opt-in, not applied to all captures by default.
+
+### Turn on qualified timestamps
+
+You can turn them on for every capture of your account, or choose for a single capture, a schedule or a site:
+
+| For | In the dashboard | With the API |
+|---|---|---|
+| Every capture | Settings, **Qualified Timestamps (eIDAS)** | `PATCH /v1/account/settings` with `{"qualifiedTimestamps": true}`, signed in with a session |
+| One capture | The capture form | `qualifiedTimestamp` on `POST /v1/captures` |
+| All captures of one batch | **Capture a list of URLs or a sitemap** | `qualifiedTimestamp` on `POST /v1/captures/batch` |
+| The captures of a schedule | The schedule's form | `qualifiedTimestamp` when you [create or change the schedule](/schedules/#choose-qualified-timestamps) |
+| The captures of a site's checks and publish hook | The site's Settings | `qualifiedTimestamp` in the [site settings](/capture-on-publish/#set-up-a-site) |
+
+`true` requests a qualified timestamp although the account setting is off. `false` skips it although the account setting is on. Without a value, or with `null`, the account setting decides. The choice made for a single capture wins over the one of its schedule or site, and that wins over the account setting.
+
+The first 50 qualified timestamps each month are free, then they cost €0.10 each, whichever setting asked for them. Only captures that got one count. When the qualified TSA can't be reached, the capture still completes with the standard timestamp, and its record says `"qualified": false` under `timestamps`. The Billing page and [`GET /v1/account/usage`](/api-reference/) show how many you used this month.
 
 | | US (Federal Rules of Evidence) | EU (eIDAS Regulation) |
 |---|---|---|
@@ -144,7 +160,7 @@ Article 41(3) further provides that a qualified electronic timestamp issued by a
 | What is presumed | Nothing is presumed; proponent must produce sufficient authenticating evidence | Accuracy of date/time and integrity of bound data are presumed (rebuttable) |
 | Burden on challenger | No presumption to overcome; challenger disputes sufficiency of authentication evidence | Challenger must produce affirmative evidence to rebut the presumption |
 | Geographic scope | Jurisdiction of the tribunal | Recognized across all EU Member States under Art. 41(3) |
-| WRL coverage | All captures with a timestamp (standard RFC 3161 timestamps support 901(b)(9) arguments) | Qualified timestamps available as account opt-in; standard timestamps do not qualify |
+| WRL coverage | All captures with a timestamp (standard RFC 3161 timestamps support 901(b)(9) arguments) | Qualified timestamps available as an opt-in, for the whole account or per capture, schedule or site; standard timestamps do not qualify |
 
 ---
 

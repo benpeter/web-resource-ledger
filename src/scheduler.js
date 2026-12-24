@@ -195,7 +195,8 @@ export async function handleScheduledTick(controller, env, ctx) {
             cip: 'cron',
             scheduleId: schedule.id,
             enqueuedAt: Date.now(),
-            qualifiedTimestamps: quotaResult.eidasQualified ?? false,
+            // The schedule's own choice, else the account setting (phase 0285)
+            qualifiedTimestamps: schedule.qualifiedTimestamp ?? quotaResult.eidasQualified ?? false,
           },
         });
       }
