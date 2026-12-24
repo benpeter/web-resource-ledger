@@ -74,7 +74,7 @@ function open(answers = {}, { method = 'session' } = {}) {
     ui, document, view, sent, saved, location, settle,
     text: () => view.textContent,
     button: (label) => view.querySelectorAll('button').find((b) => b.textContent === label && !b.hidden),
-    link: (label) => view.querySelectorAll('a').find((a) => a.textContent === label),
+    link: (label) => view.querySelectorAll('a').find((a) => a.textContent === label && !a.hidden),
     byLabel: (label) => document.getElementById(view.querySelectorAll('label').find((l) => l.textContent === label)?.htmlFor),
     waiting: (ms) => [...timers.values()].filter((t) => t.ms === ms).length,
     async tick(ms) {
@@ -473,7 +473,7 @@ describe('#/crawls/{id}', () => {
 
     await page.tick(15000);
     expect(page.text()).toContain('Done. 104 pages captured');
-    expect(page.view.querySelector('progress').hidden).toBe(true);
+    expect(page.view.querySelector('progress').parentNode.hidden).toBe(true);
     expect(page.button('Cancel crawl')).toBeUndefined();
     expect(page.waiting(15000)).toBe(0);
     expect(page.link('old.example.edu').href).toBe('#/sites/old.example.edu');

@@ -631,6 +631,10 @@ var BULK_MAX_URLS = 200;
 var BULK_MAX_BATCH = 20;
 var BULK_DEFAULT_PER_MINUTE = 10;
 
+function bulk_lines(text) {
+  return text.split('\\n').map(function(line) { return line.trim(); }).filter(Boolean);
+}
+
 function bulk_parseList(text) {
   var urls = [];
   var invalid = [];
@@ -835,6 +839,16 @@ function renderCaptures() {
   bulkSummary.textContent = 'Capture a list of URLs or a sitemap';
   bulk.appendChild(bulkSummary);
 
+  var crawlHint = document.createElement('p');
+  crawlHint.className = 'bulk-capture__hint';
+  crawlHint.appendChild(document.createTextNode("For a whole website, or if you don't want to keep this page open, "));
+  var crawlLink = document.createElement('a');
+  crawlLink.href = '#/crawls';
+  crawlLink.textContent = 'start a crawl';
+  crawlHint.appendChild(crawlLink);
+  crawlHint.appendChild(document.createTextNode('.'));
+  bulk.appendChild(crawlHint);
+
   var bulkLabel = document.createElement('label');
   bulkLabel.htmlFor = 'bulk-urls';
   bulkLabel.className = 'bulk-capture__label';
@@ -896,6 +910,18 @@ function renderCaptures() {
   bulkStop.textContent = 'Stop';
   bulkStop.style.display = 'none';
   bulkActions.appendChild(bulkStop);
+  // A long list takes minutes here with the page open. A crawl captures it in the background.
+  var bulkCrawl = document.createElement('button');
+  bulkCrawl.type = 'button';
+  bulkCrawl.className = 'btn btn--ghost';
+  bulkCrawl.textContent = 'Run this list as a crawl';
+  bulkCrawl.hidden = true;
+  bulkCrawl.addEventListener('click', function() {
+    crawls_openForm({ urls: bulk_lines(bulkText.value), scope: 'list', qualifiedTimestamp: qualified_fromValue(bulkQualified.value) });
+  });
+  function bulkOfferCrawl() { bulkCrawl.hidden = bulk_lines(bulkText.value).length <= BULK_MAX_BATCH; }
+  bulkText.addEventListener('input', bulkOfferCrawl);
+  bulkActions.appendChild(bulkCrawl);
   bulk.appendChild(bulkActions);
 
   var bulkStatus = document.createElement('p');
@@ -940,6 +966,7 @@ function renderCaptures() {
           return;
         }
         bulkText.value = data.urls.join('\\n');
+        bulkOfferCrawl();
         bulkStatus.textContent = data.truncated
           ? 'Loaded the first ' + data.urls.length + ' of ' + data.total + ' URLs. Remove the ones you do not need, then capture.'
           : 'Loaded ' + data.urls.length + ' URLs. Remove the ones you do not need, then capture.';

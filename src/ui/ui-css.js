@@ -2673,7 +2673,10 @@ a.compare-picker-item:focus-visible {
 #site-changes [hidden],
 #site-settings [hidden],
 .sites-controls[hidden],
-#case [hidden] {
+#case [hidden],
+#crawl [hidden],
+#crawls-new [hidden],
+.bulk-capture__actions [hidden] {
   display: none !important;
 }
 
@@ -3053,6 +3056,110 @@ span.sites-page-link:hover {
 .sites-empty {
   color: var(--color-text-muted);
   padding: var(--space-4) 0;
+}
+
+/* Crawls (phase 0293); lists, fields and hints use the Sites styles above */
+
+.crawls-scope {
+  border: 0;
+  padding: 0;
+  margin: 0 0 var(--space-3);
+}
+
+.crawls-scope legend {
+  font-weight: 600;
+  margin-bottom: var(--space-1);
+  padding: 0;
+}
+
+.crawls-scope .sites-field {
+  margin-bottom: var(--space-1);
+}
+
+.crawls-more {
+  margin-bottom: var(--space-4);
+}
+
+.crawls-more > summary {
+  cursor: pointer;
+  margin-bottom: var(--space-3);
+}
+
+.crawls-estimate p {
+  margin: 0 0 var(--space-3);
+}
+
+.crawls-status {
+  margin-bottom: var(--space-3);
+}
+
+.crawls-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.crawls-progress progress {
+  flex: 0 1 24rem;
+  height: 0.75rem;
+  accent-color: var(--color-primary);
+}
+
+.crawls-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  margin-bottom: var(--space-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.crawls-question {
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  background: var(--color-surface-muted);
+  border-radius: var(--radius-md);
+  max-width: 40rem;
+}
+
+.crawls-question p {
+  margin: 0 0 var(--space-3);
+}
+
+#crawl .cases-actions {
+  margin-bottom: var(--space-3);
+}
+
+.crawls-question .cases-actions {
+  margin-bottom: 0;
+}
+
+.crawls-pages {
+  margin-top: var(--space-2);
+}
+
+.crawls-page__path {
+  flex: 1 1 18rem;
+  overflow-wrap: anywhere;
+}
+
+.crawls-page__state {
+  flex: 1 1 14rem;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.crawls-page__state--bad {
+  color: var(--color-error-text);
+}
+
+.crawls-page a,
+.crawls-estimate a,
+.sites-hint a,
+.sites-add__intro a,
+.bulk-capture__hint a {
+  color: var(--color-accent-hover);
 }
 
 /* Cases (phase 0300); lists, fields and hints use the Sites styles above */
