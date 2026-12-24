@@ -64,6 +64,17 @@ describe('takePageScreenshot', () => {
     expect(page.calls).not.toContain('screenshot of the window, 10000 ms');
   });
 
+  it('takes the whole page at one pixel per CSS pixel when asked to', async () => {
+    const page = fakePage();
+    const { screenshot } = page;
+    const scales = [];
+    page.screenshot = (options) => { scales.push(options.scale); return screenshot(options); };
+    await takePageScreenshot(page);
+    await takePageScreenshot(page, { scale: 'css' });
+
+    expect(scales).toEqual([undefined, 'css']);
+  });
+
   it('calls ready between the change of the window and the screenshot', async () => {
     const page = fakePage();
     await takePageScreenshot(page, { ready: () => page.calls.push('ready') });

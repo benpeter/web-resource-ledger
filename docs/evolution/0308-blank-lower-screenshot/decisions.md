@@ -52,6 +52,21 @@
   and the capture fell back to the first 720 px, where production still had the
   whole page. Half the resolution keeps the whole page. A Chromium on a Mac has no
   such limit, so the comparison of the 63 pages didn't show it.
+- **A second or later attempt takes one pixel per CSS pixel from the start.** This came
+  after the release. merriam-webster.com failed in 4 of 5 captures on staging, each time
+  after four attempts, where the build before got all five. The high window looked like
+  the cause and wasn't: with the usual window the tab crashed as well, and the build
+  before had needed up to four attempts too. One build with four variants, one attempt
+  per capture, 72 captures of merriam-webster.com, bbc.com and finance.yahoo.com:
+
+  | | high window | usual window |
+  |---|---|---|
+  | two pixels per CSS pixel | 9 of 15 | 11 of 15 |
+  | one pixel per CSS pixel | 16 of 17 | 24 of 25 |
+
+  At one pixel no screenshot failed; the two captures that did had stopped answering
+  while WRL scrolled them. The first attempt keeps the sharp screenshot, because most
+  pages get through with it.
 - **Not done: a second try with a higher window.** YouTube adds a row of videos each
   time the window grows, so one more try would only move the end.
 
