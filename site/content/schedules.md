@@ -77,7 +77,7 @@ curl -X POST https://api.webresourceledger.com/v1/schedules \
   }'
 ```
 
-Each run makes one capture per URL, and all of them carry the schedule's ID, so `GET /v1/captures?schedule_id=...` lists them. Change detection compares each capture with the earlier captures of the same URL. In the schedule record, `url` is the first URL of the list and `lastCaptureId` the capture of the last one.
+Each run makes one capture per URL, and all of them carry the schedule's ID, so `GET /v1/captures?schedule_id=...` lists them. A run starts up to 10 captures a minute, so a list of 25 URLs takes about three minutes. Change detection compares each capture with the earlier captures of the same URL. In the schedule record, `url` is the first URL of the list and `lastCaptureId` the capture of the last one.
 
 Every URL is checked like `url`, and a URL listed twice is refused. Each URL counts against your monthly quota on every run: three URLs captured daily use about 90 captures a month. In the dashboard, put one URL per line in the URL field.
 
@@ -120,6 +120,15 @@ curl https://api.webresourceledger.com/v1/schedules \
       "lastRunAt": "2026-03-31T00:00:00.000Z",
       "lastCaptureId": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
       "lastCaptureStatus": "complete",
+      "lastRun": {
+        "crawlId": "crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+        "status": "complete",
+        "startedAt": "2026-03-31T00:00:00.000Z",
+        "finishedAt": "2026-03-31T00:01:00.000Z",
+        "counts": { "found": 1, "queued": 0, "capturing": 0, "captured": 1, "failed": 0, "leftOut": 0 },
+        "changed": 1,
+        "skippedStarts": 0
+      },
       "changeSummary": {
         "changed": true,
         "previousCaptureId": "cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3",
@@ -136,7 +145,9 @@ curl https://api.webresourceledger.com/v1/schedules \
 }
 ```
 
-`limit` is how many schedules your account can have (see [Schedule limits](#schedule-limits)). `lastCaptureId` and `lastCaptureStatus` reflect the most recent run (for a watch list, its last URL). `lastCaptureStatus` is `pending` while that capture runs, then `complete` or `failed`. It is `skipped` when the run was skipped because the monthly quota was used up, and `blocked` when the URL was flagged as unsafe. Use `lastCaptureId` to retrieve the full capture record or verify the artifact. `changeSummary` says what changed in that capture compared with the previous capture of the same URL: whether the page's text changed, lines added and removed in the HTML, whether the screenshot differs, and how many response headers changed. The dashboard's Changed and Unchanged badges follow the text. It is `null` until there are two captures to compare, and only the list fills it in.
+`limit` is how many schedules your account can have (see [Schedule limits](#schedule-limits)). `lastCaptureId` and `lastCaptureStatus` reflect the most recent run (for a watch list, its last URL). `lastCaptureStatus` is `pending` while that capture runs, then `complete` or `failed`. It is `skipped` when the run was skipped because the monthly quota was used up, and `blocked` when every URL was flagged as unsafe. Use `lastCaptureId` to retrieve the full capture record or verify the artifact. `changeSummary` says what changed in that capture compared with the previous capture of the same URL: whether the page's text changed, lines added and removed in the HTML, whether the screenshot differs, and how many response headers changed. The dashboard's Changed and Unchanged badges follow the text. It is `null` until there are two captures to compare, and only the list fills it in.
+
+`lastRun` is the newest run with all its pages: how many wait to be started (`queued`), are being captured, are done, failed or were left out, and how many have another text than in the capture before (`changed`). Its `status` is `running`, then `complete`. It is `stopped` when pages were left out because the quota was used up, and `cancelled` when you paused the schedule before all pages were started. WRL keeps these numbers for 30 days after a run; the captures stay.
 
 To see only captures triggered by a specific schedule, add the `schedule_id` filter when listing captures:
 
@@ -160,7 +171,7 @@ curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b
 
 The response is the updated schedule.
 
-To pause, send `{"paused": true}`. A paused schedule makes no captures and has no next run. To resume, send `{"paused": false}`: the next run is the next time the cron matches from now, so runs missed while paused are not made up. A new `cron` also sets the next run from now.
+To pause, send `{"paused": true}`. A paused schedule makes no captures and has no next run. If a run is going, its captures in progress finish and the pages that haven't been started are left out. To resume, send `{"paused": false}`: the next run is the next time the cron matches from now, so runs missed while paused are not made up. A new `cron` also sets the next run from now.
 
 If you change the `url`, change detection starts over: the first capture of the new URL has no previous capture to compare with.
 
@@ -182,7 +193,7 @@ curl -X DELETE https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1
 }
 ```
 
-Deletion is permanent. Any capture currently in progress from the schedule's last run is not affected. The schedule will not trigger any further captures after deletion.
+Deletion is permanent. Captures in progress finish, and pages of the current run that haven't been started are left out. The captures the schedule made stay.
 
 ---
 
@@ -223,8 +234,16 @@ Each tenant can have 10 schedules, and paused schedules count toward the limit. 
 
 ---
 
+## When a run is still going
+
+A run can take longer than the time until the next one. The next run starts only when all pages of the run before have been started. If some still wait, that start is skipped, `lastRun.skippedStarts` counts it, and WRL tries again at the next time the cron expression matches. Skipped starts are not made up for. Pages that are already being captured don't hold up the next run.
+
+WRL starts at most 10 captures a minute for an account, and at most 10 a minute on one host over all accounts, so that a run doesn't put load on a site.
+
+---
+
 ## Quota impact
 
-Each scheduled run submits one capture per URL. Scheduled captures count against your monthly quota exactly the same as manually submitted captures. If the quota left can't cover every URL of the schedules due at that minute, those runs are skipped and `lastCaptureStatus` becomes `skipped`. On the free tier, WRL emails you once that month that the limit was reached. Pause a schedule if you don't want it to use quota for a while.
+Each run makes one capture per URL. Scheduled captures count against your monthly quota like the captures you start yourself. If the quota left doesn't cover every URL, WRL captures the first ones in the order of your list and leaves out the rest; captures that are still in progress count as used. If nothing is left, the run is skipped and `lastCaptureStatus` becomes `skipped`. On the free tier, WRL emails you once that month that the limit was reached. The schedule stays active and runs again in the new month. Pause a schedule if you don't want it to use quota for a while.
 
 For current quota status, see [GET /v1/account/usage](/api-reference/) or the [Limits & Quotas](/limits/) guide.

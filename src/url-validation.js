@@ -301,6 +301,9 @@ function isPrivateIPv6(v6) {
 // Main export
 // ---------------------------------------------------------------------------
 
+/** detail of a host that DNS has no address for right now; every other refusal is final */
+export const UNRESOLVED_HOST = 'Could not resolve hostname';
+
 /**
  * Validates a URL for safe use with Browser Rendering (headless Chromium).
  *
@@ -394,7 +397,7 @@ export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolv
   v6results = v6;
 
   if ((v4results.length === 0 && v6results.length === 0) || (v4error && v6error)) {
-    return { ok: false, status: 422, detail: 'Could not resolve hostname' };
+    return { ok: false, status: 422, detail: UNRESOLVED_HOST };
   }
 
   // Cloudflare's node:dns resolver can return CNAMEs alongside IPs.
@@ -404,7 +407,7 @@ export async function validateUrl(rawUrl, { resolve4, resolve6 } = defaultResolv
   const allIPs = [...v4results, ...v6results].filter((s) => isIPv4(s) || isIPv6(s));
 
   if (allIPs.length === 0) {
-    return { ok: false, status: 422, detail: 'Could not resolve hostname' };
+    return { ok: false, status: 422, detail: UNRESOLVED_HOST };
   }
 
   // Step 7: IP classification -- check EVERY resolved address

@@ -16,6 +16,7 @@ export default {
         { title: "What Did Your Pricing Page Say?", url: "/pricing-page-history/" },
         { title: "A Signed History for Your Terms", url: "/terms-history/" },
         { title: "Before and After a Relaunch", url: "/website-relaunch/" },
+        { title: "Chrome Extension", url: "/chrome-extension/" },
         { title: "Batch Captures", url: "/batch/" },
         { title: "Schedules", url: "/schedules/" },
         { title: "Sites and Page History", url: "/sites/" },

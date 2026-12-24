@@ -198,6 +198,12 @@ An error answer with an empty page fails instead, with a reason such as "The sit
 
 Partial captures made before November 2026 have no WACZ bundle, because partial captures were not signed then. They cannot be verified, and `GET /v1/verify/{id}` returns `404` for them.
 
+### Captures of an address that redirects
+
+WRL's browser follows redirects, also to another host. The capture keeps the address you asked for as `url`, and `render.finalUrl` is the address of the page it shows. The field is there only when the two differ: after a redirect, for example from `http://` to `https://` or from `/blog` to `/blog/`, or when the page's own script moved it on the same site. The verification page shows it as "Final address" under "Capture details". The dashboard, the certification PDF and MCP `get_capture` and `verify_capture` show it too. It is signed into the bundle as `captureQuality.finalUrl`.
+
+WRL leaves the field out when only the part after `#` differs and when the final address is longer than 2,048 characters. Captures made before 24 December 2026 don't have it.
+
 ---
 
 <details>

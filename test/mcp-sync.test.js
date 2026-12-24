@@ -122,6 +122,15 @@ const EXCLUDED_OPERATIONS = {
   deleteSiteOwnership: 'settings concern (set up once in the dashboard or API)',
   callSiteHook: 'called by deploy platforms and CMSes with its secret URL; agents use check_site',
   previewSiteSitemap: 'dashboard helper for Add a site; agents use read_sitemap',
+  // Cases (phase 0299). The capture tools take a case_id already.
+  createCase: 'MCP tools follow in a later PR',
+  listCases: 'MCP tools follow in a later PR',
+  getCase: 'MCP tools follow in a later PR',
+  addCaseCaptures: 'MCP tools follow in a later PR',
+  updateCase: 'editing concern (a person renames a case in the dashboard or API)',
+  deleteCase: 'destructive (a person deletes a case in the dashboard or API)',
+  updateCaseCapture: 'editing concern (a person edits notes in the dashboard or API)',
+  removeCaseCapture: 'destructive (a person takes captures out in the dashboard or API)',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {

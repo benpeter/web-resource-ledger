@@ -11,6 +11,7 @@ import {
 } from './fixtures.js';
 import { upsertNotificationPreferences } from '../src/db.js';
 import { checkQuota } from '../src/quotas.js';
+import { createCrawl } from '../src/crawls.js';
 
 const TENANT = 'gh-424242';
 const OTHER = 'gh-535353';
@@ -156,6 +157,9 @@ describe('DELETE /v1/admin/tenants/{id}', () => {
     await env.DB.prepare("INSERT INTO threat_checks (capture_id, checked_at, verdict) VALUES (?, '2026-11-01T00:00:00Z', 'safe')").bind(CAP).run();
     // Schedules, webhooks, usage, notifications, the first-key KV entry
     await seedSchedule(env.DB, 'sch_' + 'a'.repeat(32), { tenantId: TENANT });
+    const run = await createCrawl(env.DB, { tenantId: TENANT, scheduleId: 'sch_' + 'a'.repeat(32), scope: 'list', urls: ['https://example.org/a', 'https://example.org/b'], now: new Date() });
+    await env.DB.prepare('UPDATE captures SET crawl_id = ? WHERE id = ?').bind(run.id, CAP).run();
+    const otherRun = await createCrawl(env.DB, { tenantId: OTHER, scope: 'list', urls: ['https://example.org/a'], now: new Date() });
     await seedWebhook(env.DB, 'whk_' + 'a'.repeat(32), { tenantId: TENANT });
     await seedUsageCounter(env.DB, { tenantId: TENANT, period: '2026-11', captureCount: 3 });
     await upsertNotificationPreferences(env.DB, TENANT, { email: 'gone@example.org', emailVerified: true, emailSource: 'manual' });
@@ -173,7 +177,7 @@ describe('DELETE /v1/admin/tenants/{id}', () => {
     const left = async (sql, ...args) => (await env.DB.prepare(sql).bind(...args).first()).n;
     expect(await left('SELECT COUNT(*) AS n FROM tenants WHERE id = ?', TENANT)).toBe(0);
     for (const table of ['api_keys', 'captures', 'github_users', 'email_users', 'sessions', 'schedules',
-      'webhooks', 'usage_counters', 'notification_preferences', 'notification_sent']) {
+      'crawls', 'webhooks', 'usage_counters', 'notification_preferences', 'notification_sent']) {
       expect(await left(`SELECT COUNT(*) AS n FROM ${table} WHERE tenant_id = ?`, TENANT), table).toBe(0);
     }
     expect(await left('SELECT COUNT(*) AS n FROM threat_checks WHERE capture_id = ?', CAP)).toBe(0);
@@ -181,7 +185,10 @@ describe('DELETE /v1/admin/tenants/{id}', () => {
     for (const key of keys) expect(await env.BUCKET.head(key), key).toBeNull();
     expect(await env.KV.get(`first_key:${TENANT}`)).toBeNull();
 
-    // The other tenant keeps its key, capture and objects
+    expect(await left('SELECT COUNT(*) AS n FROM crawl_pages WHERE crawl_id = ?', run.id)).toBe(0);
+
+    // The other tenant keeps its key, capture, run and objects
+    expect(await left('SELECT COUNT(*) AS n FROM crawl_pages WHERE crawl_id = ?', otherRun.id)).toBe(1);
     expect(await left('SELECT COUNT(*) AS n FROM captures WHERE tenant_id = ?', OTHER)).toBe(1);
     for (const key of otherKeys) expect(await env.BUCKET.head(key), key).not.toBeNull();
     expect((await capture(OTHER_KEY)).status).not.toBe(401);

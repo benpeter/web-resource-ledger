@@ -1,9 +1,10 @@
 // tva
 import syntaxHighlight from "@11ty/eleventy-plugin-syntaxhighlight";
 import { IdAttributePlugin } from "@11ty/eleventy";
-import { copyFileSync, mkdirSync } from "fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
+import { zipExtension } from "../packages/extension/scripts/build.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -28,6 +29,8 @@ export default function (eleventyConfig) {
       path.join(__dirname, "..", "src", "design-system.css"),
       path.join(outDir, "design-system.css")
     );
+    // The Chrome extension, linked from chrome-extension.md
+    writeFileSync(path.join(__dirname, "_output", "wrl-chrome-extension.zip"), zipExtension());
   });
 
   return {

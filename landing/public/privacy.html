@@ -114,6 +114,9 @@
         </ul>
         <p>Capture data is attributed to your tenant ID, not to your personal identity directly.</p>
 
+        <h3>Cases</h3>
+        <p>You can group captures in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures are in it, and when it was changed. Only your account can read them. You can delete a case at any time; its captures stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
+
         <h3>File Records</h3>
         <p>You can have WRL sign and timestamp the SHA-256 hashes of files you have, such as a chat export. The files and their names stay on your device. For each file record we store:</p>
         <ul>
@@ -184,6 +187,11 @@
               <td>Art. 6(1)(b)</td>
             </tr>
             <tr>
+              <td>Cases (names, descriptions, notes)</td>
+              <td>Contract performance (the core service you requested)</td>
+              <td>Art. 6(1)(b)</td>
+            </tr>
+            <tr>
               <td>File records</td>
               <td>Contract performance (the core service you requested)</td>
               <td>Art. 6(1)(b)</td>
@@ -237,6 +245,10 @@
             <tr>
               <td>Capture data</td>
               <td>Indefinitely, unless removed by the operator or upon your deletion request</td>
+            </tr>
+            <tr>
+              <td>Cases (names, descriptions, notes)</td>
+              <td>Until you delete them, or 30 days after account deletion</td>
             </tr>
             <tr>
               <td>File records</td>
@@ -335,7 +347,7 @@
         <ol>
           <li>Delete your GitHub user record and all sessions</li>
           <li>Revoke all API keys</li>
-          <li>Delete all capture records and stored artifacts, and all file records</li>
+          <li>Delete all capture records and stored artifacts, all cases and all file records</li>
           <li>Remove your tenant record and usage data</li>
         </ol>
         <p>Pseudonymized IP hashes in operational logs cannot be attributed back to you after deletion and are deleted automatically after about two days, never later than 90 days.</p>
