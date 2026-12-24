@@ -72,12 +72,33 @@ describe('shouldShowCheckout -- payment method CTA routing', () => {
 // ---------------------------------------------------------------------------
 
 describe('BILLING_JS -- eIDAS section visibility', () => {
-  it('C1: source contains qualifiedTimestamps conditional rendering check', () => {
-    expect(BILLING_JS).toContain('qualifiedTimestamps');
+  // eslint-disable-next-line no-new-func
+  const shows = new Function(BILLING_JS + '\nreturn billing_showsQualified;')();
+
+  it('C1: shown when the account setting is on', () => {
+    expect(shows({ qualifiedTimestamps: { used: 0 } }, { qualifiedTimestamps: true })).toBe(true);
   });
 
-  it('C2: source handles missing eIDAS data gracefully (billing.eidas guard)', () => {
-    expect(BILLING_JS).toContain('billing.eidas');
+  it('C2: shown when a capture, schedule or site used some with the setting off', () => {
+    expect(shows({ qualifiedTimestamps: { used: 3 } }, { qualifiedTimestamps: false })).toBe(true);
+    expect(shows({ qualifiedTimestamps: { used: 3 } }, null)).toBe(true);
+  });
+
+  it('C3: hidden when the setting is off and none were used', () => {
+    expect(shows({ qualifiedTimestamps: { used: 0 } }, { qualifiedTimestamps: false })).toBe(false);
+    expect(shows({}, null)).toBe(false);
+  });
+
+  it('C4: says how many of the free ones are used, and the charge', () => {
+    const doc = { createElement: (tag) => ({ tag, style: {}, children: [], setAttribute() {}, appendChild(el) { this.children.push(el); } }) };
+    // eslint-disable-next-line no-new-func
+    const build = new Function('document', BILLING_JS + '\nreturn buildEidasSection;')(doc);
+    const texts = [];
+    (function walk(el) { if (el.textContent) texts.push(el.textContent); el.children.forEach(walk); })(
+      build({ qualifiedTimestamps: { used: 80, free: 50, amount: 3, currency: 'EUR' } }));
+    expect(texts).toContain('80 (50 free)');
+    expect(texts.some((t) => t.includes('3.00'))).toBe(true);
+    expect(texts).toContain('First 50 a month free, then EUR 0.10 each. Counts every capture that got one, whether the account setting, a schedule, a site or the capture asked for it.');
   });
 });
 

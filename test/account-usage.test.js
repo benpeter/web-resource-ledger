@@ -477,3 +477,53 @@ describe('GET /v1/account/usage -- billing data', () => {
     expect(billing.invoiceThreshold.currency).toBe('EUR');
   });
 });
+
+// ---------------------------------------------------------------------------
+// Qualified (eIDAS) timestamps (phase 0286)
+// ---------------------------------------------------------------------------
+
+describe('GET /v1/account/usage -- qualified timestamps', () => {
+  const ip = nextIp();
+  const period = computePeriod();
+
+  async function usage(cookie) {
+    return (await SELF.fetch(USAGE_URL, { headers: { Cookie: cookie, 'CF-Connecting-IP': ip } })).json();
+  }
+
+  it('counts them, with the free ones and no charge while they last', async () => {
+    const { cookie, tenantId } = await createTosSession();
+    await seedUsageCounter(env.DB, { tenantId, period, captureCount: 20, eidasCaptureCount: 12 });
+    expect((await usage(cookie)).qualifiedTimestamps).toEqual({ used: 12, free: 50, amount: 0, currency: 'EUR' });
+  });
+
+  it('is 0 without usage', async () => {
+    const { cookie } = await createTosSession();
+    expect((await usage(cookie)).qualifiedTimestamps.used).toBe(0);
+  });
+
+  it('charges the ones past the free 50 with a payment method, in the current charges too', async () => {
+    const { cookie, tenantId } = await createTosSession();
+    await setStripeCustomerId(env.DB, tenantId, 'cus_eidas_80');
+    await setPaymentMethodAdded(env.DB, tenantId);
+    await seedUsageCounter(env.DB, { tenantId, period, captureCount: 250, eidasCaptureCount: 80 });
+    const body = await usage(cookie);
+    expect(body.qualifiedTimestamps).toEqual({ used: 80, free: 50, amount: 3, currency: 'EUR' });
+    // 50 captures * 0.05 + 30 timestamps * 0.10
+    expect(body.billing.currentCharges.amount).toBe(5.5);
+    expect(body.billing.invoiceThreshold.met).toBe(true);
+  });
+
+  it('charges nothing without a payment method, as the meter reports none', async () => {
+    const { cookie, tenantId } = await createTosSession();
+    await seedUsageCounter(env.DB, { tenantId, period, captureCount: 90, eidasCaptureCount: 80 });
+    const body = await usage(cookie);
+    expect(body.qualifiedTimestamps).toMatchObject({ used: 80, amount: 0 });
+    expect(body.billing.currentCharges.amount).toBe(0);
+  });
+
+  it('counts them for an account that is over its capture limit', async () => {
+    const { cookie, tenantId } = await createTosSession();
+    await seedUsageCounter(env.DB, { tenantId, period, captureCount: FREE_CAPTURE_LIMIT + 1, eidasCaptureCount: 7 });
+    expect((await usage(cookie)).qualifiedTimestamps.used).toBe(7);
+  });
+});
