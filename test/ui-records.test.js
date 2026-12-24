@@ -200,6 +200,25 @@ describe('the answer of the API', () => {
   });
 });
 
+describe('the banner for 429', () => {
+  const banner = async (retryAfter) => {
+    const shown = [];
+    const fetch = async () => new Response('{}', { status: 429, headers: { 'Retry-After': retryAfter } });
+    // eslint-disable-next-line no-new-func
+    const apiFetch = new Function('fetch', 'sessionStorage', 'shown', AUTH_JS + `
+      showGlobalError = function(message) { shown.push(message); };
+      return apiFetch;`)(fetch, { getItem: () => null }, shown);
+    expect((await apiFetch('/v1/records')).status).toBe(429);
+    return shown;
+  };
+
+  it('gives the seconds of a rate limit, and leaves a used-up quota to the view', async () => {
+    expect(await banner('12')).toEqual(['Too many requests. Please wait 12 seconds and try again.']);
+    // The day the quota resets, not a wait
+    expect(await banner('Fri, 01 Jan 2027 00:00:00 GMT')).toEqual([]);
+  });
+});
+
 describe('the dashboard', () => {
   it('has the view, its route and a link that API keys see too', async () => {
     const html = await htmlDashboard().text();
