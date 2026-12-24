@@ -32,7 +32,9 @@ import {
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
+  getFileRecord,
 } from './db.js';
+import { createFileRecord, publicRecord, MAX_NOTE_LENGTH, MAX_RECORD_FILES, RECORD_NOT_FOUND, RECORD_TOOLS } from './records.js';
 import { validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
@@ -1855,7 +1857,89 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
+  // -------------------------------------------------------------------------
+  // Tools: create_file_record and get_file_record (phase 0298)
+  // registerTool with strict objects: server.tool drops a field it doesn't
+  // know, and a file name sent by mistake has to be refused, not ignored.
+  // -------------------------------------------------------------------------
+
+  server.registerTool(
+    'create_file_record',
+    {
+      description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export from Slack, Teams or WhatsApp. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
+      inputSchema: z.strictObject({
+        tool: z.enum(RECORD_TOOLS).describe('The app the files come from, as the user says. WRL does not check it.'),
+        files: z.array(z.strictObject({
+          sha256: z.string().describe('SHA-256 hash of the file, 64 lower-case hex characters, e.g. from `shasum -a 256`.'),
+          bytes: z.number().int().min(1).describe('Size of the file in bytes.'),
+          extension: z.string().optional().describe('File extension without the dot, e.g. zip. a-z and 0-9, up to 8 characters.'),
+        })).min(1).max(MAX_RECORD_FILES).describe(`The files, 1 to ${MAX_RECORD_FILES}, 500 MB together.`),
+        note: z.string().optional().describe(`A private note for the user's own list, up to ${MAX_NOTE_LENGTH} characters. Not part of the signed record.`),
+        qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      }),
+    },
+    async ({ qualified_timestamp: qualifiedTimestamp, ...input }) => {
+      if (!hasScope(auth.scopes, 'capture')) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }],
+        };
+      }
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimitRefusal) return rateLimitRefusal;
+      const quota = await mcpQuotaCheck(env, ctx, auth);
+      if (quota.refusal) return quota.refusal;
+
+      const result = await createFileRecord(env, ctx, { ...auth, via: 'mcp' }, { ...input, qualifiedTimestamp }, quota.eidasQualified);
+      if (result.error) return { isError: true, content: [{ type: 'text', text: result.error }] };
+      return { content: [{ type: 'text', text: fileRecordText(result.record, origin) }] };
+    },
+  );
+
+  server.registerTool(
+    'get_file_record',
+    {
+      description: 'Get one file record of the account by ID: when it was made, the app, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
+      inputSchema: { record_id: z.string().describe('The record ID (format: rec_ followed by 32 hex characters).') },
+    },
+    async ({ record_id: recordId }) => {
+      const row = await getFileRecord(env.DB, recordId, auth.tenantId);
+      if (!row) return { isError: true, content: [{ type: 'text', text: RECORD_NOT_FOUND }] };
+      return { content: [{ type: 'text', text: fileRecordText(publicRecord(row), origin) }] };
+    },
+  );
+
   return server;
+}
+
+// A file record as text, with the way to the ZIP that @w-r-l/verify checks. The
+// caller has the files; WRL has their hashes only.
+function fileRecordText(record, origin) {
+  const paths = record.files.map((file) => file.path);
+  return [
+    `File record ${record.id}`,
+    `Created: ${record.createdAt}`,
+    `App: ${record.tool} (as stated by the account holder)`,
+    ...(record.note ? [`Note: ${record.note}`] : []),
+    '',
+    'Files:',
+    ...record.files.map((file) => `  ${file.path}  ${file.sha256}  ${file.bytes} bytes`),
+    '',
+    `RFC 3161 timestamp:    ${record.timestamps.standard ? 'present' : 'none'}`,
+    `eIDAS qualified ts:    ${record.qualifiedTimestampStatus}`,
+    `Bundle hash (SHA-256): ${record.bundleHash}`,
+    `Key ID:                ${record.keyId}`,
+    '',
+    'WRL did not receive the files and has no copy. Keep them unchanged.',
+    '',
+    'Build the ZIP on the machine that has the files:',
+    `  curl -fso record.zip -H "Authorization: Bearer $WRL_API_KEY" ${origin}${record.bundleUrl}`,
+    '  mkdir -p original',
+    ...paths.map((path, i) => `  cp YOUR_FILE_${i + 1} ${path}`),
+    `  zip -0 record.zip ${paths.join(' ')}`,
+    'Check it:',
+    `  npx @w-r-l/verify@latest record.zip --origin ${origin}`,
+  ].join('\n');
 }
 
 // Words for the paywall signals of render.paywallSignals (backlog #51)

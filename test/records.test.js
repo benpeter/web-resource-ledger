@@ -579,6 +579,8 @@ describe('MCP tool create_file_record', () => {
     expect(isError).toBe(true);
     expect(text).toMatch(/^Rate limit exceeded\. Try again in \d+ seconds\.$/);
     expect(await rowCount()).toBe(10);
+    expect((await tool('capture_url', { url: 'https://93.184.216.34/' })).text).toMatch(/^Rate limit exceeded/);
+    expect((await tool('batch_capture', { urls: ['https://93.184.216.34/'] })).text).toMatch(/^Rate limit exceeded/);
   });
 });
 

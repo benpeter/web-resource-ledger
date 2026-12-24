@@ -37,7 +37,7 @@ export const MAX_NOTE_LENGTH = 200;
 
 const TIMESTAMP_ATTEMPTS = 2;
 const TIMESTAMP_FAILED = 'The timestamp service did not answer. Nothing was recorded or counted. Try again in a few minutes.';
-const NOT_FOUND = 'File record not found.';
+export const RECORD_NOT_FOUND = 'File record not found.';
 // Signed with every record, so none can be passed on without it
 const STATEMENT = 'The account holder gave WRL the SHA-256 hashes listed here. WRL did not receive the files and did not check where they come from.';
 
@@ -193,7 +193,7 @@ function logTimestampFailure(env, event, fields, err) {
 }
 
 // A row as the API returns it, in lists without the signature files
-function publicRecord(row) {
+export function publicRecord(row) {
   return {
     id: row.id,
     createdAt: row.created_at,
@@ -261,7 +261,7 @@ export async function handleGetFileRecord(request, env, _ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
   const row = await getFileRecord(env.DB, match[1], auth.tenantId);
-  if (!row) return problemResponse(404, NOT_FOUND);
+  if (!row) return problemResponse(404, RECORD_NOT_FOUND);
   return jsonResponse(withSignatureFiles(row), 200, PRIVATE);
 }
 
@@ -269,7 +269,7 @@ export async function handleGetFileRecordBundle(request, env, _ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
   const row = await getFileRecord(env.DB, match[1], auth.tenantId);
-  if (!row) return problemResponse(404, NOT_FOUND);
+  if (!row) return problemResponse(404, RECORD_NOT_FOUND);
   const zip = zipSync({
     'datapackage.json': enc.encode(row.datapackage),
     'datapackage-digest.json': enc.encode(row.digest),
@@ -287,7 +287,7 @@ export async function handleDeleteFileRecord(request, env, ctx, match) {
   const auth = await verifyAuth(request, env, 'capture');
   if (!auth.ok) return auth.response;
   const deleted = await deleteFileRecord(env.DB, match[1], auth.tenantId);
-  if (!deleted) return problemResponse(404, NOT_FOUND);
+  if (!deleted) return problemResponse(404, RECORD_NOT_FOUND);
   ctx.waitUntil(log(env, 3, 'record', {
     event: 'record.deleted', recordId: match[1], tenantId: auth.tenantId, authMethod: auth.authMethod,
     keyHashPrefix: auth.keyHashPrefix, responseStatus: 204,
