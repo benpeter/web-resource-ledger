@@ -47,7 +47,7 @@ The answer is `202 Accepted` with the crawl and an estimate. These are its main 
 }
 ```
 
-The first pages start within a minute. AI agents can use the MCP tool [`start_crawl`](/mcp/#start_crawl). To see the estimate before you start, send the same body to `POST /v1/crawls/estimate`. It captures nothing.
+The first pages start within a minute. AI agents can use the MCP tool [`start_crawl`](/mcp/#start-crawl). To see the estimate before you start, send the same body to `POST /v1/crawls/estimate`. It captures nothing.
 
 Don't use this to monitor people. The [terms](https://webresourceledger.com/terms) don't allow it.
 
