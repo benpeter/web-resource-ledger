@@ -82,6 +82,30 @@ describe('request bodies', () => {
     expect(sent).toEqual([{ url: 'https://example.com/a', qualifiedTimestamp: true }, { url: 'https://example.com/a' }]);
   });
 
+  it("the page history reads the site's choice, so its button never sends the one of another site", async () => {
+    const doc = { getElementById: () => ({ textContent: '', removeAttribute() {} }) };
+    // eslint-disable-next-line no-new-func
+    const open = new Function('document', SITES_JS + `
+      var asked = [];
+      apiFetch = function(path) {
+        asked.push(path);
+        var data = path.indexOf('/history') > 0 ? { versions: [] } : { settings: { qualifiedTimestamp: false } };
+        if (path.indexOf('unknown') > 0 && path.indexOf('/history') < 0) return Promise.resolve({ ok: false, status: 404, json: function() { return Promise.resolve({}); } });
+        return Promise.resolve({ ok: true, status: 200, json: function() { return Promise.resolve(data); } });
+      };
+      return function(host) {
+        _sitesQualified = true; // the site opened before
+        return new Promise(function(done) {
+          sites_buildHistory = function() { done({ choice: _sitesQualified, asked: asked }); };
+          mountPageHistory(host, 'https://' + host + '/a');
+        });
+      };`)(doc);
+    const shown = await open('example.com');
+    expect(shown.choice).toBe(false);
+    expect(shown.asked).toContain('/v1/sites/example.com');
+    expect((await open('unknown.example')).choice).toBe(null);
+  });
+
   it('a schedule edit sends the choice when it differs, null included', () => {
     const updateBody = evalFromSource(SCHEDULES_JS, 'scheduleUpdateBody');
     const same = { name: 'Homepage', url: 'https://example.com/', cron: '0 * * * *' };
