@@ -182,6 +182,12 @@ curl -s -X DELETE "$API/v1/admin/captures/$CAPTURE_ID/quarantine?scope=url" -H "
 
 Each released capture gets a `threat_checks` row with verdict `safe` and source `operator`, and the re-scan leaves it alone from then on, even while Web Risk still lists the URL. New captures of the URL are checked as usual. No webhook fires; tell the tenant by email. Logged as `admin.quarantine_released`.
 
+### Stopping runs of schedules
+
+If captures of schedules cause trouble, on someone's site or in WRL, set the variable `CRAWLS_PAUSED` to `"1"` in `wrangler.toml` under `[vars]` and deploy, or add it in the Cloudflare dashboard (Workers, `wrl`, Settings, Variables). From the next minute on no page of a run starts. Captures in progress finish, captures that a person starts are not affected, and the runs keep their state. Remove the variable to go on. The next deploy resets a variable that was set in the dashboard.
+
+To stop one schedule, pause or delete it: its pages that haven't started are left out.
+
 ### Staging retention
 
 Staging sets `CAPTURE_RETENTION_DAYS = "30"`: on the hour, the per-minute cron deletes up to 100 captures created more than 30 days ago, with their R2 objects (`retention.expired_purged` in Coralogix). A staging capture used as a battery baseline is gone after 30 days, so keep the battery's JSON results (they hold the numbers) rather than relying on the capture. Production leaves the variable unset.

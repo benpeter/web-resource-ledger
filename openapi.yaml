@@ -38,6 +38,8 @@ tags:
     description: Your captures grouped by website (host) and page
   - name: cases
     description: Named groups of your captures about one subject, with a note per capture
+  - name: records
+    description: Signed and timestamped hashes of files you have, such as a chat export
 
 components:
   securitySchemes:
@@ -658,7 +660,8 @@ components:
         absent on earlier captures. When absent, the page reached the load
         milestone (consistent with renderQuality: full). A fetch capture
         (`captureSettings.method` is `fetch`) ran no browser and has only
-        httpStatus, contentType, bytes and durationMs.
+        httpStatus, contentType, bytes and durationMs, plus finalUrl when the
+        site redirected the browser to the file.
       required: [durationMs]
       properties:
         contentType:
@@ -776,6 +779,20 @@ components:
             instead of the page itself. It can differ from the status in the
             headers artifact, which comes from a separate request. Absent on
             captures made before 15 November 2026.
+        finalUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: >
+            Address of the page the capture shows, when it is not the requested
+            `url`. The site redirected WRL's browser, possibly to another host, or
+            the page's own script moved it on the same site. Relative links in the
+            HTML start from here. Signed into the WACZ bundle's captureQuality.
+            Absent when the page is at the requested URL or only the fragment
+            differs, when the address is longer than 2,048 characters, and on
+            captures made before 24 December 2026.
+          examples:
+            - https://example.com/blog/descaling-guide/
         durationMs:
           type: integer
           minimum: 0
@@ -2016,6 +2033,152 @@ components:
         timestamps:
           $ref: '#/components/schemas/CaptureTimestamps'
 
+    FileRecordRequest:
+      type: object
+      additionalProperties: false
+      required: [tool, files]
+      description: >
+        Hashes of files you have. Never send a file name or content. Any other
+        field answers 400.
+      properties:
+        tool:
+          $ref: '#/components/schemas/FileRecordTool'
+        files:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: The files, at most 20 and 524288000 bytes (500 MB) together.
+          items:
+            type: object
+            additionalProperties: false
+            required: [sha256, bytes]
+            properties:
+              sha256:
+                type: string
+                pattern: '^[a-f0-9]{64}$'
+                description: SHA-256 hash of the file, as lower-case hex.
+              bytes:
+                type: integer
+                minimum: 1
+                maximum: 524288000
+                description: Size of the file.
+              extension:
+                type: string
+                pattern: '^[a-z0-9]{1,8}$'
+                description: >
+                  File name extension without the dot. It names the file in the
+                  record, for example `original/file-1.zip`.
+        note:
+          type: ['string', 'null']
+          maxLength: 200
+          description: >
+            A note for yourself. Only your account sees it, and it is not part of
+            the signed record.
+        qualifiedTimestamp:
+          $ref: '#/components/schemas/QualifiedTimestampChoice'
+          description: >
+            Whether the record gets an eIDAS qualified timestamp besides the
+            standard one. Left out or null, the account setting decides. The
+            free ones and the price are those of captures.
+
+    FileRecordTool:
+      type: string
+      enum: [slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
+      description: >
+        The app the files come from, as the account holder states it. WRL does
+        not check it.
+
+    FileRecordSummary:
+      type: object
+      required: [id, createdAt, tool, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl]
+      description: >
+        WRL's signature and timestamp on the hashes of files you have. Only your
+        account can read it.
+      properties:
+        id:
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+          description: File record identifier.
+        createdAt:
+          type: string
+          format: date-time
+          description: When WRL signed the hashes.
+        tool:
+          $ref: '#/components/schemas/FileRecordTool'
+        note:
+          type: ['string', 'null']
+          description: Your note, or null without one.
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, sha256, bytes]
+            properties:
+              path:
+                type: string
+                description: Where the file belongs in the record's ZIP.
+                examples:
+                  - original/file-1.zip
+              sha256:
+                type: string
+                pattern: '^[a-f0-9]{64}$'
+                description: SHA-256 hash of the file, as sent.
+              bytes:
+                type: integer
+                description: Size of the file, as sent.
+        bundleHash:
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: >
+            Hash of the canonical JSON of datapackage.json. The signature and the
+            timestamps cover it.
+        keyId:
+          type: string
+          description: Fingerprint of the signing key, as in `/.well-known/signing-keys`.
+        timestamps:
+          type: object
+          required: [standard, qualified]
+          description: Which independent timestamps the record holds, as for captures.
+          properties:
+            standard:
+              type: boolean
+              description: An RFC 3161 timestamp. Always true, because there is no record without it.
+            qualified:
+              type: boolean
+              description: An eIDAS qualified timestamp as well.
+        qualifiedTimestampStatus:
+          type: string
+          enum: [present, failed, skipped]
+          description: >
+            `failed` when a qualified timestamp was asked for and the authority
+            did not answer. The record is valid without it, and it is not
+            billed. `skipped` when none was asked for.
+        bundleUrl:
+          type: string
+          description: Path of the ZIP with the two signature files.
+
+    FileRecord:
+      description: A file record with its two signature files.
+      allOf:
+        - $ref: '#/components/schemas/FileRecordSummary'
+        - type: object
+          required: [signatureFiles]
+          properties:
+            signatureFiles:
+              type: object
+              required: [datapackage.json, datapackage-digest.json]
+              description: >
+                The two files as text. Put them, byte for byte, into a ZIP next
+                to your files at the paths in `files`, and `@w-r-l/verify` can
+                check it.
+              properties:
+                datapackage.json:
+                  type: string
+                  description: The signed list of hashes.
+                datapackage-digest.json:
+                  type: string
+                  description: The signature and the timestamps.
+
     Pagination:
       type: object
       description: Offset-based pagination metadata.
@@ -2853,7 +3016,16 @@ components:
             the schedule has not run yet.
         lastCaptureStatus:
           type: ['string', 'null']
-          description: Status of the most recent capture. Null when the schedule has not run yet.
+          description: >
+            Status of the most recent capture: pending, complete or failed. It is
+            skipped when no page of the last run could be captured because the
+            monthly quota was used up, and blocked when all of its URLs are listed
+            as unsafe. Null when the schedule has not run yet.
+        lastRun:
+          oneOf:
+            - $ref: '#/components/schemas/ScheduleRun'
+            - type: 'null'
+          description: The newest run with its pages. Null when the schedule has not run yet, and for runs that ended more than 30 days ago.
         changeSummary:
           oneOf:
             - $ref: '#/components/schemas/ChangeSummary'
@@ -2870,6 +3042,74 @@ components:
           type: ['string', 'null']
           format: date-time
           description: ISO 8601 timestamp of the last change to the schedule (edit, pause, resume or run). Null for a schedule that was never changed.
+
+    ScheduleRun:
+      type: object
+      description: >
+        One run of a schedule. WRL starts at most 10 captures a minute for an
+        account and at most 10 a minute on one host, so a long list is captured over
+        several minutes. The next run starts only when all pages of this one
+        have been started.
+      required: [crawlId, status, startedAt, finishedAt, counts, changed, skippedStarts]
+      properties:
+        crawlId:
+          type: string
+          pattern: '^crl_[a-f0-9]{32}$'
+          description: ID of the run.
+          example: 'crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
+        status:
+          type: string
+          enum: [running, complete, cancelled, stopped]
+          description: >
+            running while pages wait or are being captured. complete when all pages
+            have been tried. cancelled when the schedule was paused before all pages
+            were started. stopped when WRL left pages out because the quota was
+            used up, the account can't capture, or the run took 7 days.
+        startedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp of the start of the run.
+        finishedAt:
+          type: ['string', 'null']
+          format: date-time
+          description: ISO 8601 timestamp when the last page was done. Null while the run is going.
+        counts:
+          type: object
+          description: The pages of the run by state.
+          required: [found, queued, capturing, captured, failed, leftOut]
+          properties:
+            found:
+              type: integer
+              description: All pages of the run, the sum of the other counts.
+            queued:
+              type: integer
+              description: Pages that wait to be started.
+            capturing:
+              type: integer
+              description: Pages being captured.
+            captured:
+              type: integer
+              description: Pages with a complete capture.
+            failed:
+              type: integer
+              description: Pages whose capture failed.
+            leftOut:
+              type: integer
+              description: Pages that were not captured, for example because the monthly quota was used up.
+        changed:
+          type: integer
+          description: Captures of this run whose page text differs from the previous capture of the same URL.
+        skippedStarts:
+          type: integer
+          description: How often the schedule was due while pages of this run were still waiting to be started. Those starts are not made up for.
+      example:
+        crawlId: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        status: running
+        startedAt: '2026-12-26T09:00:00.000Z'
+        finishedAt: null
+        counts: {found: 40, queued: 20, capturing: 8, captured: 11, failed: 1, leftOut: 0}
+        changed: 2
+        skippedStarts: 0
 
     ScheduleCreate:
       type: object
@@ -8471,6 +8711,14 @@ paths:
                         lastRunAt: '2026-03-23T10:00:00.000Z'
                         lastCaptureId: 'cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7'
                         lastCaptureStatus: 'complete'
+                        lastRun:
+                          crawlId: 'crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'
+                          status: complete
+                          startedAt: '2026-03-23T10:00:00.000Z'
+                          finishedAt: '2026-03-23T10:01:00.000Z'
+                          counts: {found: 1, queued: 0, capturing: 0, captured: 1, failed: 0, leftOut: 0}
+                          changed: 0
+                          skippedStarts: 0
                         createdAt: '2026-03-15T08:30:00.000Z'
                     limit: 10
         '401':
@@ -8546,7 +8794,8 @@ paths:
         addresses, at most hourly). `url` makes the schedule capture that one
         page; `urls` replaces the list. Resuming a paused schedule, or changing its cron, sets
         `nextRunAt` to the next matching time from now, so missed runs are not
-        caught up. Changing the URL starts change detection afresh: the next
+        caught up. Pausing also stops the run that is going: captures in progress
+        finish, and pages that have not been started are left out. Changing the URL starts change detection afresh: the next
         capture is compared only with earlier captures of the new URL.
       tags: [schedules]
       security:
@@ -8650,9 +8899,9 @@ paths:
       operationId: deleteSchedule
       summary: Delete a schedule
       description: >
-        Permanently deletes the schedule. Any capture currently in progress from
-        the schedule's last run is not affected. The schedule will not trigger any
-        further captures after deletion.
+        Permanently deletes the schedule. Captures in progress finish, and pages of
+        the current run that have not been started are left out. The captures made
+        so far stay.
       tags: [schedules]
       security:
         - bearerAuth: []
@@ -9197,6 +9446,694 @@ paths:
           $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/CaseCaptureNotFound'
+  /v1/records:
+    post:
+      operationId: createFileRecord
+      summary: Record the hashes of your files
+      description: >
+        Signs and timestamps the SHA-256 hashes of files you already have, such
+        as a chat export. The files stay with you. WRL gets their hashes, sizes
+        and types, and the app you pick.
+
+
+        Put the two `signatureFiles` into a ZIP together with your files, at the
+        paths in `files`. Anyone can then check the ZIP with `@w-r-l/verify`
+        0.7.0 or later.
+
+
+        A record counts as one capture against the rate limit and the monthly
+        quota, whatever the number of files. It uses no storage. Without the
+        timestamp there is no record, and nothing is counted.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FileRecordRequest'
+            examples:
+              export:
+                summary: A Slack export with a note
+                value:
+                  tool: slack
+                  files:
+                    - sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                      bytes: 481223
+                      extension: zip
+                  note: Rent dispute, export of 24 December
+      responses:
+        '201':
+          description: >
+            The hashes are signed and timestamped.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-Quota-Limit:
+              $ref: '#/components/headers/XQuotaLimit'
+            X-Quota-Used:
+              $ref: '#/components/headers/XQuotaUsed'
+            X-Quota-Remaining:
+              $ref: '#/components/headers/XQuotaRemaining'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileRecord'
+              examples:
+                record:
+                  summary: A new record (signature files shortened)
+                  value:
+                    id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    createdAt: '2026-12-24T13:51:54.353Z'
+                    tool: slack
+                    note: Rent dispute, export of 24 December
+                    files:
+                      - path: original/file-1.zip
+                        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                        bytes: 481223
+                    bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
+                    keyId: a1b2c3d4
+                    timestamps:
+                      standard: true
+                      qualified: false
+                    qualifiedTimestampStatus: skipped
+                    bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    signatureFiles:
+                      datapackage.json: '{ "profile": "data-package", "title": "WRL file record" }'
+                      datapackage-digest.json: '{ "path": "datapackage.json" }'
+        '400':
+          description: >
+            Bad Request. The body is no JSON object, has an unknown field, or a
+            field is out of range. The message never repeats what was sent.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                unknownField:
+                  summary: A field WRL does not take, such as a file name
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Unknown field. Allowed are 'tool', 'files', 'note' and 'qualifiedTimestamp'."}
+                badHash:
+                  summary: A hash in upper case
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Field 'files[0].sha256' must be a SHA-256 hash as 64 lower-case hex characters"}
+                tooLarge:
+                  summary: Over 500 MB together
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "The files are larger than 524288000 bytes (500 MB) together"}
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          description: >
+            Forbidden. The API key lacks the capture scope, or the account can't
+            capture, because it is blocked for non-payment or scheduled for
+            deletion.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                missingScope:
+                  summary: Key without the capture scope
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
+                blocked:
+                  summary: Account blocked for non-payment
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "Account is blocked. Contact support to restore access."}
+        '413':
+          description: >
+            Content Too Large. The body is larger than 16 KB, as when a client
+            sends the file itself.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                tooLarge:
+                  summary: A file instead of its hash
+                  value: {type: about:blank, status: 413, title: Content Too Large, detail: "The body is larger than 16 KB. Send hashes, not files."}
+        '415':
+          description: >
+            Unsupported Media Type. The Content-Type is not application/json.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                wrongContentType:
+                  summary: A ZIP instead of JSON
+                  value: {type: about:blank, status: 415, title: Unsupported Media Type, detail: "Content-Type must be application/json"}
+        '429':
+          description: >
+            Too Many Requests. The rate limit or the monthly quota is used up,
+            as for POST /v1/captures. `limitType` says which.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemLimit'
+              examples:
+                rateLimited:
+                  summary: More than 10 captures and records in a minute
+                  value: {type: about:blank, status: 429, title: Too Many Requests, detail: "Per-tenant rate limit exceeded."}
+        '500':
+          description: >
+            Internal Server Error. The record could not be stored. Nothing was
+            counted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notStored:
+                  summary: The database did not take the record
+                  value: {type: about:blank, status: 500, title: Internal Server Error, detail: "Could not store the record. Nothing was recorded or counted."}
+        '503':
+          description: >
+            Service Unavailable. The timestamp service did not answer twice in a
+            row, or this instance has no timestamp authority or signing key.
+            Nothing was recorded or counted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                timestampFailed:
+                  summary: The timestamp service is down
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "The timestamp service did not answer. Nothing was recorded or counted. Try again in a few minutes."}
+                timestampsNotConfigured:
+                  summary: Instance without a timestamp authority
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Timestamps are not configured"}
+                signingNotConfigured:
+                  summary: Instance without a signing key
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Signing is not configured"}
+                qualifiedNotConfigured:
+                  summary: A qualified timestamp asked for without a qualified authority
+                  value: {type: about:blank, status: 503, title: Service Unavailable, detail: "Qualified timestamps are not configured"}
+    get:
+      operationId: listFileRecords
+      summary: List file records
+      description: Your account's file records, newest first, without their signature files.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          description: Records per page. Values over 100 count as 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          description: The `next` value of the page before.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: >
+            One page of records.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, next]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FileRecordSummary'
+                  next:
+                    type: ['string', 'null']
+                    description: The `cursor` of the next page, or null on the last one.
+              examples:
+                one:
+                  summary: An account with one record
+                  value:
+                    data:
+                      - id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                        createdAt: '2026-12-24T13:51:54.353Z'
+                        tool: slack
+                        note: Rent dispute, export of 24 December
+                        files:
+                          - path: original/file-1.zip
+                            sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                            bytes: 481223
+                        bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
+                        keyId: a1b2c3d4
+                        timestamps:
+                          standard: true
+                          qualified: false
+                        qualifiedTimestampStatus: skipped
+                        bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    next: null
+        '400':
+          description: >
+            Bad Request. `limit` or `cursor` is invalid.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                badCursor:
+                  summary: A cursor that is no `next` value
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Query parameter 'cursor' must be the 'next' value of the page before."}
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+
+  /v1/records/{recordId}:
+    parameters:
+      - name: recordId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+        description: File record identifier returned when the record was created.
+    get:
+      operationId: getFileRecord
+      summary: Get a file record
+      description: Returns a file record of your account with its signature files.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: >
+            The record.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileRecord'
+              examples:
+                record:
+                  summary: A record (signature files shortened)
+                  value:
+                    id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    createdAt: '2026-12-24T13:51:54.353Z'
+                    tool: slack
+                    note: Rent dispute, export of 24 December
+                    files:
+                      - path: original/file-1.zip
+                        sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                        bytes: 481223
+                    bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
+                    keyId: a1b2c3d4
+                    timestamps:
+                      standard: true
+                      qualified: false
+                    qualifiedTimestampStatus: skipped
+                    bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    signatureFiles:
+                      datapackage.json: '{ "profile": "data-package", "title": "WRL file record" }'
+                      datapackage-digest.json: '{ "path": "datapackage.json" }'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          description: >
+            Not Found. Your account has no record with this id. The answer is
+            the same when another account has it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  summary: No such record in this account
+                  value: {type: about:blank, status: 404, title: Not Found, detail: "File record not found."}
+    delete:
+      operationId: deleteFileRecord
+      summary: Delete a file record
+      description: >
+        Deletes WRL's copy at once. A ZIP you have already put together can
+        still be checked, because it holds everything the check needs. The
+        monthly count stays as it is.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: >
+            Deleted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          description: >
+            Not Found. Your account has no record with this id. The answer is
+            the same when another account has it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  summary: No such record in this account
+                  value: {type: about:blank, status: 404, title: Not Found, detail: "File record not found."}
+
+  /v1/records/{recordId}/bundle:
+    parameters:
+      - name: recordId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+        description: File record identifier returned when the record was created.
+    get:
+      operationId: getFileRecordBundle
+      summary: Download the signature files
+      description: >
+        A ZIP with datapackage.json and datapackage-digest.json, without your
+        files. Add them at the paths in `files` to get the full record again, or
+        check it as it is with `@w-r-l/verify --without-files`.
+      tags: [records]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: >
+            The ZIP, not compressed.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: No cache may keep a record.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            Content-Disposition:
+              description: Suggests `wrl-record-<id>.zip` as the file name.
+              schema:
+                type: string
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+                description: ZIP with the two signature files.
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          description: >
+            Not Found. Your account has no record with this id. The answer is
+            the same when another account has it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                notFound:
+                  summary: No such record in this account
+                  value: {type: about:blank, status: 404, title: Not Found, detail: "File record not found."}
+
   /v1/cases/{caseId}/report:
     parameters:
       - name: caseId

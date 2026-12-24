@@ -222,6 +222,7 @@ export async function buildTestWacz(privateKey, publicKeyBytes) {
  *   mainPageDate?: string,  datapackage mainPageDate (default: none)
  *   captureQuality?: object, datapackage captureQuality (default: none)
  *   captureSettings?: object, datapackage captureSettings (default: none)
+ *   created?: string,       datapackage created (default: none)
  * }} [options={}]
  * @returns {Promise<{
  *   waczBytes: Uint8Array,
@@ -247,6 +248,7 @@ export async function buildTestWaczV2(privateKey, publicKeyBytes, options = {}) 
     mainPageDate = null,
     captureQuality = null,
     captureSettings = null,
+    created = null,
   } = options;
 
   const warcBytes  = enc.encode('WARC/1.1\r\ntest warc content v2');
@@ -269,6 +271,7 @@ export async function buildTestWaczV2(privateKey, publicKeyBytes, options = {}) 
     ...(mainPageDate !== null ? { mainPageDate } : {}),
     ...(captureQuality !== null ? { captureQuality } : {}),
     ...(captureSettings !== null ? { captureSettings } : {}),
+    ...(created !== null ? { created } : {}),
   };
 
   const dpBytes    = enc.encode(JSON.stringify(datapackage, null, 2));

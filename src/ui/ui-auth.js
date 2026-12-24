@@ -66,6 +66,8 @@ function apiFetch(path, options) {
     }
     if (res.status === 429) {
       var retryAfter = res.headers.get('Retry-After') || '60';
+      // A date is the reset of a used-up quota, which the view explains
+      if (!/^[0-9]+$/.test(retryAfter)) return res;
       var secs = parseInt(retryAfter, 10) || 60;
       showGlobalError('Too many requests. Please wait ' + secs + ' second' + (secs !== 1 ? 's' : '') + ' and try again.');
       return res;
@@ -261,6 +263,7 @@ function renderAppShell() {
   navLinks.appendChild(_makeLink('#/captures', 'Captures', 'nav-link'));
   navLinks.appendChild(_makeLink('#/cases', 'Cases', 'nav-link'));
   navLinks.appendChild(_makeLink('#/sites', 'Sites', 'nav-link'));
+  navLinks.appendChild(_makeLink('#/records', 'Chat exports', 'nav-link'));
 
   if (_authMethod === 'session') {
     navLinks.appendChild(_makeLink('#/schedules', 'Schedules', 'nav-link'));

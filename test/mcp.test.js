@@ -103,7 +103,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 18 WRL tools', async () => {
+  it('lists all 20 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -137,7 +137,9 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('check_site');
     expect(names).toContain('get_page_history');
     expect(names).toContain('list_site_changes');
-    expect(tools).toHaveLength(18);
+    expect(names).toContain('create_file_record');
+    expect(names).toContain('get_file_record');
+    expect(tools).toHaveLength(20);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
@@ -723,6 +725,27 @@ describe('tool: get_capture -- site answered with an error status', () => {
   });
 });
 
+describe('tool: get_capture -- final address (phase 0291)', () => {
+  afterEach(cleanupCaptures);
+
+  async function textFor(render) {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com/blog', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { html: `captures/${COMPLETE_ID}/rendered.html` }, null, 'full', render);
+    const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
+    return (await res.json()).result.content[0].text;
+  }
+
+  it('gives the address a redirect ended at', async () => {
+    const text = await textFor({ httpStatus: 200, finalUrl: 'https://example.com/blog/' });
+    expect(text).toContain('URL: https://example.com/blog\nFinal address: https://example.com/blog/\n');
+  });
+
+  it('says nothing when the page stayed at the requested URL', async () => {
+    expect(await textFor({ httpStatus: 200 })).not.toContain('Final address');
+  });
+});
+
 describe('tool: get_capture -- fetch capture (backlog #58)', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
@@ -974,7 +997,7 @@ describe('tool: verify_capture -- site answered with an error status', () => {
   const BLOCKED_ID = 'cap_' + 'e'.repeat(32);
   const blockedRenderer = async (...args) => {
     const result = await consentNotDetectedRenderer(...args);
-    return { ...result, render: { ...result.render, httpStatus: 403 }, browserLocation: { colo: 'LAX', country: 'US' } };
+    return { ...result, render: { ...result.render, httpStatus: 403, finalUrl: 'https://example.com/denied' }, browserLocation: { colo: 'LAX', country: 'US' } };
   };
 
   beforeEach(async () => {
@@ -997,6 +1020,7 @@ describe('tool: verify_capture -- site answered with an error status', () => {
     const text = (await res.json()).result.content[0].text;
     expect(text).toContain(`Verification PASSED for capture ${BLOCKED_ID}.`);
     expect(text).toContain('Captured from: LAX, US (Cloudflare data center)');
+    expect(text).toContain('Final address: https://example.com/denied');
     expect(text).toContain('HTTP status: 403');
     expect(text).toContain('The site answered with an error status; the capture shows that answer, which can be an error page or a block page.');
   });

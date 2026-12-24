@@ -31,6 +31,7 @@ import { waitOnExecutionContext } from 'cloudflare:test';
 import { fetchMock } from './fetch-mock.js';
 import worker from '../src/index.js';
 import { createCapture, getCapture, completeCapture, failCapture } from '../src/db.js';
+import { seedWebhook } from './fixtures.js';
 
 // src/capture.js imports @cloudflare/playwright on the first browser session
 // request. Under Vitest that first import transforms the library (2-3 s), so
@@ -336,6 +337,55 @@ describe('queue consumer -- URL validation', () => {
     const { result } = await runConsumer('wrl-captures', [msg]);
     expect(result.explicitAcks).toContain(msg.id);
     expect(result.retryMessages.some(m => m.msgId === msg.id)).toBe(false);
+  });
+
+  // Phase 0287: such a capture used to stay pending for a day, where it would
+  // hold one of the slots for runs and count toward the quota.
+  it('fails the capture of a refused address with the reason and reports it', async () => {
+    const captureId = makeId();
+    await createCapture(env.DB, captureId, 'http://10.0.0.1/', null, 'default');
+    const webhookId = 'whk_' + randomBytes(16).toString('hex');
+    await seedWebhook(env.DB, webhookId, { tenantId: 'default', events: ['capture.failed'] });
+    const hooks = [];
+    try {
+      const { ctx } = await runConsumer('wrl-captures', [makeMsg(captureId, { url: 'http://10.0.0.1/' })], {
+        ...env,
+        WEBHOOK_QUEUE: { send: async (m) => { hooks.push(m); }, sendBatch: async (ms) => { hooks.push(...ms.map((m) => m.body)); } },
+      });
+      await waitOnExecutionContext(ctx);
+    } finally {
+      await env.DB.prepare('DELETE FROM webhooks WHERE id = ?').bind(webhookId).run();
+    }
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('failed');
+    expect(record.error).toBe('Host resolves to a private IP address');
+    expect(hooks.length).toBe(1);
+  });
+
+  it('retries a host that does not resolve, and keeps the reason for the last attempt', async () => {
+    const captureId = makeId();
+    const url = 'https://no-such-host.invalid/';
+    await createCapture(env.DB, captureId, url, null, 'default');
+    const msg = makeMsg(captureId, { url });
+    const { result } = await runConsumer('wrl-captures', [msg]);
+    expect(result.retryMessages.some((m) => m.msgId === msg.id)).toBe(true);
+    expect((await getCapture(env.DB, captureId)).status).toBe('pending');
+
+    await runConsumer('wrl-captures-dlq', [makeMsg(captureId, { url })]);
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('failed');
+    expect(record.error).toBe('Could not resolve hostname. WRL tried 4 times.');
+  });
+
+  it('leaves a finished capture alone when its message comes again and the host is gone', async () => {
+    const captureId = makeId();
+    const url = 'https://no-such-host.invalid/';
+    await createCapture(env.DB, captureId, url, null, 'default');
+    await completeCapture(env.DB, captureId, { screenshot: 's', html: 'h' });
+    const msg = makeMsg(captureId, { url });
+    const { result } = await runConsumer('wrl-captures', [msg]);
+    expect(result.explicitAcks).toContain(msg.id);
+    expect((await getCapture(env.DB, captureId)).status).toBe('complete');
   });
 });
 

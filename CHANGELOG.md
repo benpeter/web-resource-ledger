@@ -12,10 +12,17 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
+- Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
 - Cases: named groups of your captures about one subject, with a description and a note per capture. `POST /v1/cases` makes one, `POST /v1/cases/{caseId}/captures` adds captures you have, by ID or by time, and `caseId` on `POST /v1/captures` and `POST /v1/captures/batch` (MCP `case_id` on `capture_url` and `batch_capture`) puts new captures into it. A capture can be in several cases and has a number of its own in each. Deleting a case keeps its captures. Cases are free: 200 per account, 500 captures per case.
 - The dashboard has **Cases** between Captures and Sites. A case shows its captures with their numbers, states and notes, and updates while captures run. **New case** can take over the captures of the last 24 hours. When the account has a case, the capture form and the list form have a **Case** select, and a capture's page shows its cases and can add it to one.
+- MCP tools `create_file_record` and `get_file_record`: an agent sends the hashes and sizes of files you have, such as a chat export, and gets the record and the commands that build the ZIP. File names and content are refused.
+- Docs page [Record a Chat Export](https://docs.webresourceledger.com/chat-exports/): what a record shows and what it doesn't, how to export from Slack, Teams, Google Chat, Zoom, Discord, WhatsApp, Telegram, SMS and email, and how to check a record.
+- **Chat exports** in the dashboard: choose the files of a chat export, and your browser works out their hashes, has WRL sign and timestamp them, and gives you one ZIP with your files and the signature. The files and their names are not sent to WRL.
+- File records: `POST /v1/records` signs and timestamps the SHA-256 hashes of files you already have, such as a chat export. The files stay with you, and only your account can read the record (`GET /v1/records`, `GET /v1/records/{id}`, `GET /v1/records/{id}/bundle`, `DELETE /v1/records/{id}`). A record counts as one capture. The terms, the privacy policy and the data processing agreement say what WRL stores for it.
 - **Make report** on a case, or `POST /v1/cases/{caseId}/report`, gives you one ZIP for the whole case: a PDF that lists every capture with its time, bundle hash and verification link, the same list as JSON, and your notes, marked as yours. WRL signs and timestamps the ZIP, and `npx @w-r-l/verify` checks it. You can leave your description and notes out. WRL keeps no copy.
 - `@w-r-l/verify` 0.7.0 checks file records, WRL's signature and timestamp over the hashes of files that stay with you, such as a chat export. `--without-files` checks a record that is passed on without its files, and large ZIPs without compression are no longer refused.
+- A Chrome extension captures the page you are on, a link or all tabs of a window, and copies the verification links. Signing in to WRL is enough, no API key needed. It isn't in the Chrome Web Store yet: [the docs](https://docs.webresourceledger.com/chrome-extension/) have the ZIP and how to load it.
 - Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
 - `GET /v1/account/usage` gives `qualifiedTimestamps`: how many this period, how many are free and the charge. The Billing page and MCP `get_usage` show them, also when only a capture, schedule or site turned them on.
 - The pages CSV of a site has a `latest_http_status` column, so error answers show in the file.
@@ -28,12 +35,18 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- A run of a schedule starts up to 10 captures a minute, and at most 10 a minute on one host, so a long list is spread over some minutes. The next run starts only when all pages of the run before have been started.
+- A run that doesn't fit into the monthly quota captures the first URLs of its list and leaves out the rest. It used to be skipped as a whole. Captures in progress count as used, also for site checks.
+- Pausing or deleting a schedule stops the pages of its current run that haven't been started.
 - When the first run of Add a site can't take every page, the form says that the daily check captures the other pages, up to 100 per check.
 - The site tree shows a folder with only one page under it as that page, and sorts numbers in paths by value (`/page2` before `/page10`).
 - The dashboard's list and sitemap import under Captures points site owners to Sites, which keeps a site's record current.
 
 ### Fixed
 
+- `@w-r-l/verify` shows the signing time from the signed manifest. It used to show a field that the signature does not cover, so a changed date went unnoticed unless you compared it with the timestamp. A ZIP with two entries of the same name now fails, and files that the manifest of a capture does not list are mentioned.
+- A capture ends as failed, with the reason, when its host no longer resolves or resolves to a private address. It used to stay pending for a day.
+- The dashboard no longer says "Please wait 60 seconds and try again" when the monthly quota is used up. The message with the reset date stays.
 - The page of a site the account has no captures of no longer shows Settings, the pages CSV, the filters and the search, and offers **Set up this site**.
 - Add a site offers the www name (**Use www.example.com**) when the sitemap of a bare host such as `example.com` can't be read.
 - The page history's answer for a date gives both captures their `httpStatus`, and MCP `get_page_history` names a capture of an error answer (`error answer HTTP 429`), as the dashboard does.
