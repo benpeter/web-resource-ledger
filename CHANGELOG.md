@@ -31,6 +31,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- `@w-r-l/verify` shows the signing time from the signed manifest. It used to show a field that the signature does not cover, so a changed date went unnoticed unless you compared it with the timestamp. A ZIP with two entries of the same name now fails, and files that the manifest of a capture does not list are mentioned.
 - The page of a site the account has no captures of no longer shows Settings, the pages CSV, the filters and the search, and offers **Set up this site**.
 - Add a site offers the www name (**Use www.example.com**) when the sitemap of a bare host such as `example.com` can't be read.
 - The page history's answer for a date gives both captures their `httpStatus`, and MCP `get_page_history` names a capture of an error answer (`error answer HTTP 429`), as the dashboard does.
