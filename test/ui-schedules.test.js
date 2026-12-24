@@ -245,3 +245,246 @@ describe('SCHEDULES_JS -- change badge follows the text level (sites PR 2)', () 
     expect(SCHEDULES_JS).toContain('cs.text ? cs.text.changed : cs.changed');
   });
 });
+
+// ---------------------------------------------------------------------------
+// The cost before saving (phase 0288)
+// ---------------------------------------------------------------------------
+
+// An answer of POST /v1/schedules/estimate, for one page once a day
+function estimateOf(fields = {}) {
+  const { captures = 30, amount = 0, qualifiedTimestamps = 0 } = fields;
+  return {
+    days: 30, runs: 30, capturesPerRun: 1, captures, atMost: false, minutesPerRun: 1,
+    cost: { currency: 'EUR', amount, qualifiedTimestamps },
+    allSchedules: { captures, amount },
+    free: { perMonth: 200, leftThisMonth: 200 },
+    hasPaymentMethod: false, freeCapturesLastUntil: null, notes: [],
+    nextRuns: ['2026-12-27T00:00:00.000Z', '2026-12-28T00:00:00.000Z', '2026-12-29T00:00:00.000Z'],
+    ...fields.with,
+  };
+}
+const HUNDRED_DAILY = { captures: 3000, amount: 140, with: { capturesPerRun: 100 } };
+
+describe('schedules_costLines -- what a schedule costs, in words', () => {
+  const costLines = evalFromSource(SCHEDULES_JS, 'schedules_costLines');
+
+  it('fits into the free captures', () => {
+    expect(costLines(estimateOf(), '0 0 * * *')).toEqual([
+      'About 30 captures a month (1 page, once a day). They fit into the 200 free captures a month.',
+    ]);
+  });
+
+  it('with a payment method', () => {
+    const estimate = estimateOf({ ...HUNDRED_DAILY, with: { capturesPerRun: 100, hasPaymentMethod: true } });
+    expect(costLines(estimate, '0 0 * * *')).toEqual([
+      'About 3,000 captures a month (100 pages, once a day). 200 a month are free, the others cost about \u20ac140.00.',
+    ]);
+  });
+
+  it('without a payment method, too many', () => {
+    expect(costLines(estimateOf(HUNDRED_DAILY), '0 0 * * *')).toEqual([
+      'About 3,000 captures a month (100 pages, once a day). Only 200 a month are free, so this schedule stops capturing after about 2 days each month. With a payment method a month costs about \u20ac140.00.',
+    ]);
+  });
+
+  it('names hours and minutes when the free captures last less than a day', () => {
+    expect(costLines(estimateOf({ captures: 43200, amount: 1652 }), '* * * * *')[0])
+      .toBe('About 43,200 captures a month (1 page, every minute). Only 200 a month are free, so this schedule stops capturing after about 3 hours each month. With a payment method a month costs about \u20ac1,652.00.');
+    expect(costLines(estimateOf({ captures: 432000, amount: 8130, with: { capturesPerRun: 10 } }), '* * * * *')[0])
+      .toContain('stops capturing after about 20 minutes each month');
+  });
+
+  it('with other schedules', () => {
+    const all = { captures: 3720, amount: 176 };
+    expect(costLines(estimateOf({ ...HUNDRED_DAILY, with: { capturesPerRun: 100, hasPaymentMethod: true, allSchedules: all } }), '0 0 * * *')[1])
+      .toBe('With your other schedules: about 3,720 captures and \u20ac176.00 a month.');
+    expect(costLines(estimateOf({ ...HUNDRED_DAILY, with: { capturesPerRun: 100, allSchedules: all } }), '0 0 * * *')[1])
+      .toBe('With your other schedules: about 3,720 captures a month.');
+  });
+
+  it('counts the other schedules when it says whether the free captures are enough', () => {
+    const lines = costLines(estimateOf({ with: { allSchedules: { captures: 750, amount: 27.5 } } }), '0 0 * * *');
+    expect(lines[0]).toContain('Only 200 a month are free');
+  });
+
+  it('a list that is longer than the interval allows', () => {
+    const note = 'A run of 100 pages takes about 10 minutes, so it can start about every 10 minutes, not every 5.';
+    expect(costLines(estimateOf({ with: { notes: [note] } }), '*/5 * * * *')).toContain(note);
+  });
+
+  it('qualified timestamps', () => {
+    const estimate = { captures: 3000, amount: 435, qualifiedTimestamps: 295 };
+    const paid = costLines(estimateOf({ ...estimate, with: { capturesPerRun: 100, hasPaymentMethod: true } }), '0 0 * * *');
+    expect(paid[0]).toContain('the others cost about \u20ac140.00.');
+    expect(paid[1]).toBe('Qualified timestamps: 50 a month are free, the others cost about \u20ac295.00.');
+    expect(costLines(estimateOf(estimate), '0 0 * * *')[1]).toBe('Qualified timestamps: 50 a month are free. With a payment method the others cost about \u20ac295.00.');
+  });
+
+  it('says the number of runs for a cron expression that is not in the list', () => {
+    expect(costLines(estimateOf({ captures: 22, with: { runs: 22 } }), '0 8 * * 1-5')[0]).toContain('(1 page, 22 runs)');
+  });
+});
+
+describe('schedules_buttonText -- the amount in the button is the confirmation', () => {
+  const buttonText = evalFromSource(SCHEDULES_JS, 'schedules_buttonText');
+
+  it('has the amount with a payment method and a cost', () => {
+    expect(buttonText('Create schedule', estimateOf({ ...HUNDRED_DAILY, with: { hasPaymentMethod: true } })))
+      .toBe('Create schedule, about \u20ac140.00 a month');
+  });
+
+  it('has no amount when it is free, without a payment method, or before the estimate is there', () => {
+    expect(buttonText('Create schedule', estimateOf({ with: { hasPaymentMethod: true } }))).toBe('Create schedule');
+    expect(buttonText('Create schedule', estimateOf(HUNDRED_DAILY))).toBe('Create schedule');
+    expect(buttonText('Create schedule', null)).toBe('Create schedule');
+  });
+});
+
+describe('schedules_costBox -- nothing is saved before its cost was shown', () => {
+  // answers: an estimate, or { status, detail } for an error, one per request
+  function box(answers, values) {
+    const requests = [];
+    const apiFetch = async (path, init) => {
+      requests.push({ path, body: JSON.parse(init.body) });
+      const answer = answers.shift();
+      if (answer.status) return { ok: false, status: answer.status, json: async () => ({ detail: answer.detail }) };
+      return { ok: true, status: 200, json: async () => answer };
+    };
+    const el = () => ({ textContent: '', hidden: false });
+    const parts = { lines: el(), nextRuns: el(), button: el(), verb: 'Create schedule', values: () => values.now };
+    // eslint-disable-next-line no-new-func
+    const make = new Function('apiFetch', SCHEDULES_JS + '\nreturn schedules_costBox;')(apiFetch);
+    return { ...parts, requests, costBox: make(parts) };
+  }
+  const DAILY = { cron: '0 0 * * *', urlCount: 100 };
+  const PAID = estimateOf({ ...HUNDRED_DAILY, with: { capturesPerRun: 100, hasPaymentMethod: true } });
+
+  it('shows the cost and the next runs', async () => {
+    const t = box([PAID], { now: DAILY });
+    await t.costBox.load();
+    expect(t.requests).toEqual([{ path: '/v1/schedules/estimate', body: DAILY }]);
+    expect(t.lines.textContent).toContain('the others cost about \u20ac140.00');
+    expect(t.nextRuns.textContent).toBe('Next runs: 27 Dec 00:00, 28 Dec 00:00, 29 Dec 00:00');
+    expect(t.button.textContent).toBe('Create schedule, about \u20ac140.00 a month');
+    expect(await t.costBox.ready()).toBe(true);
+    expect(t.requests).toHaveLength(1);
+  });
+
+  it('a press before the amount was shown shows it, and the second press saves', async () => {
+    const values = { now: { cron: '0 0 * * *', urlCount: 1 } };
+    const t = box([estimateOf({ with: { hasPaymentMethod: true } }), PAID], values);
+    await t.costBox.load();
+    values.now = DAILY;
+    expect(await t.costBox.ready()).toBe(false);
+    expect(t.button.textContent).toBe('Create schedule, about \u20ac140.00 a month');
+    expect(await t.costBox.ready()).toBe(true);
+  });
+
+  it('one press is enough when there is nothing to pay', async () => {
+    expect(await box([estimateOf()], { now: DAILY }).costBox.ready()).toBe(true);
+  });
+
+  it('says so when the cost is not known, and asks for a second press', async () => {
+    const t = box([{ status: 500 }], { now: DAILY });
+    expect(await t.costBox.ready()).toBe(false);
+    expect(t.lines.textContent).toBe('The cost could not be calculated. Press the button again to save without it.');
+    expect(await t.costBox.ready()).toBe(true);
+  });
+
+  it('shows what is wrong with a cron expression under the field', async () => {
+    const t = box([{ status: 400, detail: 'Cron expression must have exactly 5 fields; got 1' }], { now: { cron: 'x', urlCount: 1 } });
+    await t.costBox.load();
+    expect(t.nextRuns.textContent).toBe('Cron expression must have exactly 5 fields; got 1');
+    expect(t.lines.textContent).toBe('');
+  });
+
+  it('shows nothing while there is nothing to estimate', async () => {
+    const values = { now: DAILY };
+    const t = box([PAID], values);
+    await t.costBox.load();
+    values.now = null;
+    await t.costBox.load();
+    expect(t.lines.textContent).toBe('');
+    expect(t.button.textContent).toBe('Create schedule');
+    expect(await t.costBox.ready()).toBe(true);
+  });
+});
+
+describe('schedules_lastRunText -- the second line of a row', () => {
+  const lastRunText = evalFromSource(SCHEDULES_JS, 'schedules_lastRunText');
+  const run = (counts, fields = {}) => ({
+    ...SCHED,
+    lastRunAt: '2026-12-26T00:00:02.000Z',
+    lastCaptureStatus: 'complete',
+    lastRun: {
+      crawlId: 'crl_x', status: 'complete', endReason: 'all_pages_done', startedAt: '2026-12-26T00:00:02.000Z', finishedAt: '2026-12-26T00:10:00.000Z',
+      counts: { found: 100, queued: 0, capturing: 0, captured: 0, failed: 0, leftOut: 0, ...counts }, changed: 0, skippedStarts: 0, ...fields,
+    },
+  });
+
+  it('nothing before the first run', () => {
+    expect(lastRunText({ ...SCHED, lastRunAt: null, lastRun: null })).toBe('');
+  });
+
+  it('a run that is done', () => {
+    expect(lastRunText(run({ captured: 100 }, { changed: 3 }))).toBe('Last run 26 Dec, 00:00: 100 captured. 3 changed.');
+    expect(lastRunText(run({ captured: 98, failed: 2 }))).toBe('Last run 26 Dec, 00:00: 98 captured, 2 failed.');
+  });
+
+  it('pages left out, with the reason', () => {
+    const left = { captured: 40, leftOut: 60 };
+    expect(lastRunText(run(left, { status: 'stopped', endReason: 'quota' })))
+      .toBe('Last run 26 Dec, 00:00: 40 captured, 60 left out because no captures were left this month.');
+    expect(lastRunText(run(left, { status: 'cancelled', endReason: 'cancelled' })))
+      .toBe('Last run 26 Dec, 00:00: 40 captured, 60 left out because the schedule was paused.');
+    expect(lastRunText(run(left, { status: 'stopped', endReason: 'time_limit' })))
+      .toBe('Last run 26 Dec, 00:00: 40 captured, 60 left out because the run took 7 days.');
+    expect(lastRunText(run({ captured: 99, leftOut: 1 })))
+      .toBe('Last run 26 Dec, 00:00: 99 captured, 1 left out because it was flagged as unsafe.');
+  });
+
+  it('a run that is going', () => {
+    const going = { status: 'running', endReason: null, finishedAt: null };
+    expect(lastRunText(run({ queued: 60, capturing: 9, captured: 30, failed: 1 }, going))).toBe('Running: 40 of 100 pages.');
+    expect(lastRunText(run({ queued: 60, capturing: 9, captured: 30, failed: 1 }, { ...going, skippedStarts: 3 })))
+      .toBe('The run before is still going: 40 of 100 pages started. 3 starts were skipped.');
+    expect(lastRunText(run({ queued: 60, capturing: 40 }, { ...going, skippedStarts: 1 }))).toContain('1 start was skipped.');
+  });
+
+  it('a skipped run', () => {
+    const skipped = { ...run({ captured: 100 }), lastRunAt: '2026-12-27T00:00:00.000Z', lastCaptureStatus: 'skipped' };
+    expect(lastRunText(skipped)).toBe('Skipped 27 Dec, 00:00: no captures left this month.');
+  });
+});
+
+describe('the schedule form', () => {
+  it('starts with a daily schedule, which fits into the free captures', () => {
+    const frequencies = evalFromSource(SCHEDULES_JS, 'SCHEDULE_FREQUENCIES');
+    expect(frequencies.map((f) => f.label)).toEqual([
+      'Every minute', 'Every 5 minutes', 'Every 15 minutes', 'Every 30 minutes', 'Every hour', 'Every 6 hours', 'Every 12 hours',
+      'Daily at midnight', 'Weekly on Monday',
+    ]);
+    expect(evalFromSource(SCHEDULES_JS, 'SCHEDULE_DEFAULT_CRON')).toBe('0 0 * * *');
+  });
+
+  it('describes a custom cron expression with the shortest interval of 1 minute', () => {
+    expect(SCHEDULES_JS).toContain('5 fields: minute, hour, day of month, month, day of week. Example: 0 8 * * 1-5 runs at 08:00 UTC from Monday to Friday. The shortest interval is 1 minute.');
+    expect(SCHEDULES_JS).not.toMatch(/hourly|up to 100/i);
+  });
+
+  it('names the size of a list that is too long', () => {
+    const tooLong = evalFromSource(SCHEDULES_JS, 'schedules_tooLongText');
+    expect(tooLong(10000)).toBe('');
+    expect(tooLong(10412)).toBe('A schedule can capture up to 10,000 pages. This list has 10,412.');
+  });
+
+  it('shows the number of schedules only when there is a limit', () => {
+    const limitText = evalFromSource(SCHEDULES_JS, 'schedules_limitText');
+    expect(limitText(3, null)).toBe('');
+    expect(limitText(3, 5)).toBe('3 of 5 schedules');
+  });
+
+  it('next runs are in UTC, as on the Sites pages', () => {
+    expect(evalFromSource(SCHEDULES_JS, 'formatScheduleDatetime')('2026-12-27T00:30:00.000Z')).toMatch(/00:30.*UTC/);
+  });
+});
