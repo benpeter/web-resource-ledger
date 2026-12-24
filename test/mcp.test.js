@@ -104,7 +104,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 18 WRL tools', async () => {
+  it('lists all 24 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -138,7 +138,13 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('check_site');
     expect(names).toContain('get_page_history');
     expect(names).toContain('list_site_changes');
-    expect(tools).toHaveLength(18);
+    expect(names).toContain('create_file_record');
+    expect(names).toContain('get_file_record');
+    expect(names).toContain('create_case');
+    expect(names).toContain('list_cases');
+    expect(names).toContain('get_case');
+    expect(names).toContain('add_to_case');
+    expect(tools).toHaveLength(24);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
@@ -359,13 +365,16 @@ describe('keyless discovery', () => {
 
   it('allows 60 keyless requests a minute per IP', async () => {
     const ip = { 'CF-Connecting-IP': '10.0.7.1' };
+    // the limiter counts per clock minute: do not start right before one ends
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 5_000) await new Promise((resolve) => setTimeout(resolve, left));
     for (let i = 0; i < 60; i++) {
       expect((await mcpPost(TOOLS_LIST, null, ip)).status).toBe(200);
     }
     const res = await mcpPost(TOOLS_LIST, null, ip);
     expect(res.status).toBe(429);
     expect(res.headers.get('Retry-After')).toBe('60');
-  });
+  }, 15_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -904,6 +913,13 @@ describe('tool: list_captures -- with data', () => {
     const text = body.result.content[0].text;
     // Should mention "Found N capture(s)"
     expect(text).toMatch(/found \d+ capture/i);
+  });
+
+  it('names the status the site answered with', async () => {
+    const { completeCapture: complete } = await import('../src/db.js');
+    await complete(env.DB, LIST_ID_1, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 403, durationMs: 1 });
+    const text = (await (await mcpPost(toolCall('list_captures', {}))).json()).result.content[0].text;
+    expect(text.match(/HTTP status: .*/g)).toEqual(['HTTP status: 403']);
   });
 });
 

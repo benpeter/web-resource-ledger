@@ -62,6 +62,8 @@ Items with `"status": 202` have been accepted. Collect their `id` values; you wi
 
 To decide about [qualified (eIDAS) timestamps](/legal-evidence/#turn-on-qualified-timestamps) for the batch, add `"qualifiedTimestamp": true` or `"qualifiedTimestamp": false` next to `urls`. It applies to every URL of the batch. Without it, your account setting decides.
 
+To put the captures into a case, a named group of captures with notes, make one with `POST /v1/cases` and add its ID next to `urls` as `"caseId": "case_..."`. The case gets the captures as they are accepted, and the answer repeats the `caseId`. A case that your account doesn't have answers `404`, and nothing is captured.
+
 ### Poll for completion
 
 Wait a few seconds, then check each accepted capture individually using its ID.

@@ -59,7 +59,9 @@
  *   - context.close() in try/finally is MANDATORY (clears all context state)
  *   - browser.close() disconnects the session; it does NOT kill the process
  *     for connect()-obtained sessions (keep_alive keeps browser hot)
- *   - Cross-domain main-frame navigation blocked via context.route() (closes TOCTOU gap)
+ *   - A page goes on to another host only when that address passes
+ *     checkMoveTarget(): its own moves are checked in context.route() before
+ *     they load, redirects by a server once the page is there
  *   - Service workers blocked to prevent route bypass
  *   - Header fetch uses redirect:'manual' (no unvalidated redirects)
  *   - Set-Cookie values redacted in captured headers
@@ -72,7 +74,7 @@
  *     user-submitted public URLs.
  *   - Cross-origin iframe sub-navigation: iframes can navigate to cross-origin
  *     destinations (e.g. CMP consent frames); only main-frame cross-origin
- *     navigations are blocked. Bounded by same-origin policy and MAX_SUBRESOURCES.
+ *     navigations are checked. Bounded by same-origin policy and MAX_SUBRESOURCES.
  *   Revisit both if multi-tenant deployment is implemented.
  *
  * Tests: test/capture.test.js
@@ -85,6 +87,8 @@ import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_
 import { dismissConsentWall, wallConsentSettings } from './consent-wall.js';
 import { softwareId } from './build-info.js';
 import { DEFAULT_VIEWPORT } from './viewport.js';
+import { validateUrl } from './url-validation.js';
+import { checkUrl } from './threat-check.js';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -94,6 +98,8 @@ import { DEFAULT_VIEWPORT } from './viewport.js';
 // the way: Guardian 865 requests, Yahoo Finance 1193, NYT 1208,
 // Merriam-Webster 1739 (docs/evolution/0178-subresource-cap-partial/outcome.md).
 const MAX_SUBRESOURCES = 2000;
+/** Addresses on other hosts one capture follows its page to. */
+const MAX_MOVES = 10;
 const MAX_PAGE_BYTES = 50 * 1024 * 1024; // 50 MB
 // The rendered HTML is read into the Worker and packed into the WACZ, so it
 // counts against Worker memory (128 MB, shared by the captures an isolate runs
@@ -755,7 +761,7 @@ export function parseCloudflareTrace(text) {
  * @param {unknown} browserBinding Cloudflare BROWSER binding
  * @returns {Promise<import('@cloudflare/playwright').Browser>}
  */
-async function getOrCreateSession(browserBinding) {
+export async function getOrCreateSession(browserBinding) {
   const { connect, acquire, sessions, limits } = await import('@cloudflare/playwright');
   // Try to reuse a free existing session
   const activeSessions = await sessions(browserBinding);
@@ -905,10 +911,15 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  * @param {object} env Worker environment bindings (uses env.BROWSER + log())
  * @param {string} url
  * @param {string} [captureId] Capture ID for log correlation
+ * @param {object} [options]
+ * @param {{ width: number, height: number }} [options.viewport]
+ * @param {typeof checkMoveTarget} [options.checkMove] Decides whether the page
+ *   may go to another host (injectable, because a test server has private
+ *   addresses only)
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
  *   html: string, partial: boolean, render: object, consent: object|null }>}
  */
-async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT } = {}) {
+export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
   // A log line is a request to the log endpoint, about 200 ms. Waiting for
   // each one cost a capture two seconds with the browser session held, and
@@ -936,17 +947,18 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
     ...(located.error ? { locationError: located.error } : {}),
   });
 
+  const userAgent = browserUserAgent(browser.version());
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: DEVICE_SCALE_FACTOR,
     serviceWorkers: 'block',
+    ...(userAgent ? { userAgent } : {}),
   });
 
   let timedOut = false;
   let readyState = 'complete';
   try {
     // Request interception for isolation and safety limits (context level)
-    const targetOrigin = new URL(url).origin;
     let subresourceCount = 0;
     let totalBytes = 0;
     // Past either cap the page stops loading more and is captured as partial
@@ -965,17 +977,34 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
     // The main frame's last navigation response: page.goto returns none for a
     // PDF Chromium opens in its viewer, but this listener still sees it
     let mainResponse = null;
+    // Why the main frame's last navigation failed, if it did: Chromium's error
+    // page says less than this
+    let navigationError = null;
     let page = null;
+    // Addresses on other hosts the page went to or wants to go to, each
+    // checked once
+    const checkedMoves = new Map();
+    const mayMoveTo = (target) => {
+      if (allowsMainFrameNavigation(url, target)) return { ok: true };
+      if (!checkedMoves.has(target)) {
+        if (checkedMoves.size >= MAX_MOVES) return { ok: false, detail: `More than ${MAX_MOVES} moves` };
+        checkedMoves.set(target, checkMove(target, env));
+      }
+      return checkedMoves.get(target);
+    };
 
     await context.route('**/*', async (route) => {
-      // SECURITY: Block cross-domain main-frame navigation (closes TOCTOU gap).
-      // Iframe navigations allowed -- needed for CMP consent iframes and bounded
-      // by same-origin policy + subresource limits (MAX_SUBRESOURCES).
+      // SECURITY: A page that sends the visitor to another host (script, meta
+      // refresh) goes there only when WRL would open that address. Redirects
+      // by a server never get here: Playwright shows a handler the first
+      // address of a chain only, so where the page ended up is checked at the
+      // end. Iframe navigations allowed -- needed for CMP consent iframes and
+      // bounded by same-origin policy + subresource limits (MAX_SUBRESOURCES).
       if (
         route.request().isNavigationRequest() &&
         !allowsMainFrameNavigation(url, route.request().url())
       ) {
-        // Only block main-frame navigations. page is null before newPage()
+        // Only main-frame navigations are checked. page is null before newPage()
         // resolves; Playwright cannot fire navigation requests on a context
         // with no pages, so the null window is provably safe.
         let isMainFrame = false;
@@ -987,9 +1016,16 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
           }
         }
         if (isMainFrame) {
-          logLine(3, { event: 'render.default.cross_domain_blocked', url, captureId, blockedUrl: route.request().url() });
-          await route.abort('blockedbyclient');
-          return;
+          const target = route.request().url();
+          const move = await mayMoveTo(target);
+          if (!move.ok) {
+            logLine(3, { event: 'render.default.cross_domain_blocked', url, captureId, blockedUrl: target, reason: move.detail });
+            // 'aborted' leaves the page as it is. With 'blockedbyclient'
+            // Chromium puts its own error page in its place.
+            await route.abort('aborted');
+            return;
+          }
+          logLine(3, { event: 'render.default.cross_domain_move', url, captureId, movedTo: target });
         }
       }
 
@@ -1034,7 +1070,15 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
     const openRequests = new Set();
     page.on('request', (req) => openRequests.add(req));
     page.on('requestfinished', (req) => openRequests.delete(req));
-    page.on('requestfailed', (req) => openRequests.delete(req));
+    page.on('requestfailed', (req) => {
+      openRequests.delete(req);
+      if (!req.isNavigationRequest()) return;
+      try {
+        if (req.frame() === page.mainFrame()) navigationError = req.failure()?.errorText ?? null;
+      } catch (err) {
+        // frame() throws for detached frames during lifecycle transitions
+      }
+    });
 
     // Response monitoring for total page size
     page.on('response', (resp) => {
@@ -1051,6 +1095,7 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
           if (resp.frame() === page.mainFrame()) {
             httpStatus = resp.status();
             mainResponse = resp;
+            navigationError = null;
           }
         } catch (err) {
           // frame() throws for detached frames during lifecycle transitions
@@ -1062,10 +1107,20 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
     // A page whose HTML is there when the timeout hits goes on through the same
     // steps as a loaded page and ends as a partial capture.
     let navResponse = null;
+    const errorPageReason = (errorText) => browserErrorReason({
+      url, errorText, httpStatus, blockedByWrl: sizeLimitReached || subresourceLimitReached,
+    });
     try {
       navResponse = await page.goto(url, { timeout: NAV_TIMEOUT_MS, waitUntil: 'load' });
       logLine(3, { event: 'render.default.nav_success', url, captureId, navigationMs: Date.now() - tContext, httpStatus, subresourceCount, totalBytes });
     } catch (navError) {
+      // An older Chromium says only that its error page interrupted the navigation
+      const networkError = navError.message.match(/net::ERR_\w+/)?.[0];
+      const refusal = networkError || navError.message.includes('chrome-error://') ? errorPageReason(networkError ?? navigationError) : null;
+      if (refusal) {
+        logLine(3, { event: 'render.default.nav_refused', url, captureId, navigationMs: Date.now() - tContext, httpStatus, networkError: networkError ?? null });
+        throw new Error(refusal);
+      }
       if (navError.name !== 'TimeoutError') throw navError;
       // Check if DOM has at least loaded before attempting partial capture
       readyState = await readReadyState(page);
@@ -1094,6 +1149,8 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
       const fileResponse = fileAnswer === navAnswer ? navResponse : mainResponse;
       // Fail before the bytes are read into the Worker (backlog #99)
       if (exceedsFetchLimit(fileAnswer.headers)) throw new Error('File exceeded 10 MB size limit');
+      const fileMove = await mayMoveTo(fileResponse.url());
+      if (!fileMove.ok) throw new Error(`Redirect target refused: ${fileMove.detail}`);
       let bytes = null;
       try {
         bytes = await answerWithin(fileResponse.body(), PAGE_READ_MAX_MS, 'The file did not arrive from the browser');
@@ -1146,25 +1203,27 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
     // Validate rendered page is actual content (not Chromium error / blank)
     const renderCheck = await detectRenderFailure(page);
     if (renderCheck.failed) {
-      logLine(3, { event: 'render.default.render_check_fail', url, captureId, reason: renderCheck.reason, httpStatus });
+      logLine(3, { event: 'render.default.render_check_fail', url, captureId, reason: renderCheck.reason, httpStatus, navigationError });
       // A bot check whose captcha is an iframe looks blank to the check above
       // (DataDome on nytimes.com and etsy.com): name it instead.
       if (renderCheck.reason === 'blank-page') {
         const blankBotCheck = classifyBotCheck(await readBotCheckSignals(page));
         if (blankBotCheck.detected) {
           logLine(4, { event: 'render.default.bot_check', url, captureId, vendor: blankBotCheck.vendor, signals: blankBotCheck.signals, httpStatus });
-          throw new Error(`Bot check: ${BOT_CHECK_VENDOR_NAMES[blankBotCheck.vendor]} challenge (${blankBotCheck.signals.join(', ')})`);
+          throw new Error(botCheckReason(blankBotCheck));
         }
       }
-      const answeredError = renderCheck.reason === 'blank-page' && httpStatus >= 400;
-      throw new Error(`Captured page is not target content (${renderCheck.reason}${answeredError ? `, http ${httpStatus}` : ''})`);
+      if (renderCheck.reason !== 'blank-page') throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
+      const answeredError = httpStatus >= 400;
+      throw new Error(`Captured page is not target content (blank-page${answeredError ? `, http ${httpStatus}` : ''})`);
     }
 
     // A bot check (Cloudflare challenge) instead of the page: give a JavaScript
     // challenge one chance to finish by itself, as it would for any visitor, and
-    // fail the capture if it is still there. Never interact with the check.
+    // fail the capture if it is still there. Never interact with the check. A
+    // block page is Cloudflare's last word, so there is nothing to wait for.
     let botCheck = classifyBotCheck(await readBotCheckSignals(page));
-    if (botCheck.detected) {
+    if (botCheck.detected && !botCheck.blocked) {
       logLine(3, { event: 'render.default.bot_check_wait', url, captureId, vendor: botCheck.vendor, signals: botCheck.signals });
       await page.waitForFunction(
         () => !/^just a moment/i.test(document.title) && !/attention required/i.test(document.title),
@@ -1175,8 +1234,8 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
       botCheck = classifyBotCheck(await readBotCheckSignals(page));
     }
     if (botCheck.detected) {
-      logLine(4, { event: 'render.default.bot_check', url, captureId, vendor: botCheck.vendor, signals: botCheck.signals });
-      throw new Error(`Bot check: ${BOT_CHECK_VENDOR_NAMES[botCheck.vendor]} challenge (${botCheck.signals.join(', ')})`);
+      logLine(4, { event: 'render.default.bot_check', url, captureId, vendor: botCheck.vendor, signals: botCheck.signals, httpStatus });
+      throw new Error(botCheckReason(botCheck));
     }
 
     // Trigger lazy-loaded images by scrolling the viewport
@@ -1186,6 +1245,7 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
 
     // Before-screenshot MUST be taken before injecting autoconsent
     networkFrozen = true;
+    const documentInShot = mainResponse;
     const shotBefore = await takeCappedScreenshot(page);
     // The consent step may load what it needs, and a site may reload
     networkFrozen = false;
@@ -1258,20 +1318,27 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
       ]);
     };
 
-    // After-screenshot only when consent was successfully dismissed, or a
-    // consent wall WRL clicked on changed the page
+    // After-screenshot only when consent was successfully dismissed, a consent
+    // wall WRL clicked on changed the page, or the page moved on by itself
+    // since the screenshot, which then shows another page than the HTML
     let screenshot = screenshotBefore;
     let shot = shotBefore;
     let html;
-    const tookAfterScreenshot = consent.status === 'dismissed' || consent.pageChanged === true;
+    const consentChangedPage = consent.status === 'dismissed' || consent.pageChanged === true;
+    let tookAfterScreenshot = consentChangedPage;
     let postConsentMs = 0;
     let afterScreenshotMs = 0;
     let contentMs = 0;
-    if (!tookAfterScreenshot) {
+    if (!tookAfterScreenshot && mainResponse === documentInShot) {
       const tRead = Date.now();
-      html = await readHtml();
+      try {
+        html = await readHtml();
+      } catch (err) {
+        if (!isNavigating(err)) throw err;
+      }
       contentMs = Date.now() - tRead;
     }
+    if (mainResponse !== documentInShot || html === undefined) tookAfterScreenshot = true;
     // The page changes once the banner is gone, and some sites reload. Let it
     // come to rest first, so the screenshot doesn't show it halfway there. A
     // reload that starts later, while the screenshot is taken or the HTML is
@@ -1285,7 +1352,7 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
       // between the wait and the count would belong to neither.
       let navigationsBefore = mainFrameNavigations;
       try {
-        const reloaded = await settleAfterConsent(page, () => pass > 1 || mainFrameNavigations > 0, openRequests);
+        const reloaded = await settleAfterConsent(page, () => pass > 1 || mainFrameNavigations > 0 || mainResponse !== documentInShot, openRequests);
         navigationsBefore = mainFrameNavigations;
         logLine(3, { event: 'render.default.post_consent', url, captureId, postConsentMs: Date.now() - tPass, reloaded, pass });
       } catch (err) {
@@ -1309,15 +1376,18 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
       afterScreenshotMs += tShot - tSettled;
       contentMs += Date.now() - tShot;
 
-      const navigated = mainFrameNavigations > navigationsBefore
-        || String(failure?.message ?? '').includes('page is navigating');
+      const navigated = mainFrameNavigations > navigationsBefore || isNavigating(failure);
       if (pass === 1 && navigated) continue;
       if (failure) throw failure;
       break;
     }
     page.off('framenavigated', countNavigation);
     // Read with nothing awaited since the HTML, so it is that document's address
-    const finalUrl = finalAddress(url, page.url());
+    const pageUrl = page.url();
+    const finalUrl = finalAddress(url, pageUrl);
+    // The page went on to an address that didn't answer, after the check for
+    // Chromium's error page above
+    if (pageUrl.startsWith('chrome-error:')) throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
     // What still covered the window and what says the page is paywalled, as
     // the screenshot shows it (backlog #51). Noted only, nothing is closed.
     let pageCover = null;
@@ -1327,6 +1397,8 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
     } catch (err) {
       logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
     }
+    const move = await mayMoveTo(pageUrl);
+    if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
     logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength });
     const tContent = Date.now();
     logLine(3, { event: 'render.default.content_extracted', url, captureId, contentMs, htmlLength: html.length });
@@ -1363,7 +1435,7 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
         },
       },
       consent,
-      screenshotBefore: tookAfterScreenshot ? screenshotBefore : null,
+      screenshotBefore: consentChangedPage ? screenshotBefore : null,
       ...(browserLocation ? { browserLocation } : {}),
     };
   } catch (err) {
@@ -1400,6 +1472,17 @@ function isBrowserDeath(err) {
     msg.includes('Session expired') ||
     msg.includes('session has been closed') ||
     msg.includes('Protocol error');
+}
+
+/**
+ * Whether a page call failed because the page was on its way to another
+ * document at that moment.
+ *
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+function isNavigating(err) {
+  return /page is navigating|context was destroyed/.test(String(err?.message ?? ''));
 }
 
 /**
@@ -1570,12 +1653,50 @@ export async function detectRenderFailure(page) {
   }), PAGE_CHECK_MAX_MS, 'The page stopped answering while it was checked');
 }
 
+const ERROR_PAGE = 'Captured page is not target content (chromium-error-page)';
+
+/**
+ * Why a page ended at Chromium's own error page, when WRL can tell, as the
+ * internal error that categorizeError() has words for. Chromium shows that page
+ * for an answer of 400 or higher with nothing in it (x.com: 403), and since
+ * version 154 it refuses a public site that has no https.
+ *
+ * @param {{ url: string, errorText?: string|null, httpStatus: number|null, blockedByWrl: boolean }} state
+ *   errorText is the network error of the main frame's last navigation;
+ *   blockedByWrl says that WRL itself refused requests, with the same error
+ * @returns {string|null}
+ */
+export function browserErrorReason({ url, errorText, httpStatus, blockedByWrl }) {
+  if (/ERR_BLOCKED_BY_CLIENT/.test(errorText ?? '') && !blockedByWrl && /^http:/i.test(url)) {
+    return 'Site without https, refused by the browser';
+  }
+  // With any other network error the status is that of an earlier page
+  const answered = httpStatus >= 400 && (!errorText || errorText.includes('ERR_HTTP_RESPONSE_CODE_FAILURE'));
+  return answered ? `Captured page is not target content (chromium-error-page, http ${httpStatus})` : null;
+}
+
+/**
+ * The User-Agent for a capture, with the version of the browser that runs.
+ * The browser library has a fixed one from 2023 (Chrome/119), next to client
+ * hints that name the browser's own version. The platform is the library's:
+ * the client hints take theirs from this text, so the two agree.
+ *
+ * @param {string} version  browser.version(), e.g. 159.0.8154.112
+ * @returns {string|undefined}  undefined leaves the library's own
+ */
+export function browserUserAgent(version) {
+  const major = String(version ?? '').match(/(\d+)(?:\.\d+){3}$/)?.[1];
+  if (!major) return undefined;
+  return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
 /**
  * Whether the page itself may navigate from the target URL to another URL
  * (live test on staging, 2026-11-29). The same origin may, and so may an
  * http page that moves to https on the same host name and default port:
  * Chromium makes that move itself, and blocking it failed every http://
- * capture. Other host names, downgrades and other ports stay blocked.
+ * capture. Other host names, downgrades and other ports go through
+ * checkMoveTarget() first.
  *
  * @param {string} targetUrl - the URL WRL was asked to capture
  * @param {string} navUrl - the main-frame navigation the page starts
@@ -1593,6 +1714,26 @@ export function allowsMainFrameNavigation(targetUrl, navUrl) {
   if (nav.origin === target.origin) return true;
   return target.protocol === 'http:' && nav.protocol === 'https:' &&
     nav.hostname === target.hostname && target.port === '' && nav.port === '';
+}
+
+/**
+ * Whether a page may go on to another host, by its own script or through a
+ * server's redirect. The host gets the check of a URL to capture (no private
+ * and no unknown address), and Google Web Risk is asked about the address.
+ * The limits on length and encoding for a URL to capture don't apply, because
+ * sign-in pages have long, doubly encoded addresses.
+ *
+ * @param {string} targetUrl  http(s) address the page goes to
+ * @param {object} env
+ * @param {{ resolvers?: object, lookup?: Function }} [deps]  for tests
+ * @returns {Promise<{ ok: true } | { ok: false, detail: string }>}
+ */
+export async function checkMoveTarget(targetUrl, env, { resolvers, lookup } = {}) {
+  const { origin } = new URL(targetUrl);
+  const host = resolvers ? await validateUrl(origin, resolvers) : await validateUrl(origin);
+  if (!host.ok) return { ok: false, detail: host.detail };
+  const threat = await checkUrl(targetUrl, env, { lookup });
+  return threat.safe ? { ok: true } : { ok: false, detail: 'URL flagged by content security screening' };
 }
 
 /**
@@ -1628,7 +1769,7 @@ export function frozenAfterRequest({ frozen, isMainFrameNavigation }) {
  * Reads the page features classifyBotCheck looks at.
  *
  * @param {import('@cloudflare/playwright').Page} page
- * @returns {Promise<{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasDataDomeConfig: boolean, hasDataDomeCaptcha: boolean }>}
+ * @returns {Promise<{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasErrorDetails: boolean, hasDataDomeConfig: boolean, hasDataDomeCaptcha: boolean }>}
  * @throws {Error} When the page does not answer within PAGE_CHECK_MAX_MS
  */
 export async function readBotCheckSignals(page) {
@@ -1641,6 +1782,8 @@ export async function readBotCheckSignals(page) {
     hasChallengeMarkup: Boolean(document.querySelector(
       '#challenge-form, #challenge-running, #challenge-stage, #cf-challenge-running',
     )),
+    // "Sorry, you have been blocked", and every other error page of Cloudflare
+    hasErrorDetails: Boolean(document.querySelector('#cf-error-details')),
     // DataDome's block page: `var dd={'rt':'c','cid':...}` and a script from
     // ct.captcha-delivery.com that puts the captcha in an iframe.
     hasDataDomeConfig: typeof window.dd === 'object' && window.dd !== null && 'cid' in window.dd,
@@ -1657,19 +1800,31 @@ export async function readBotCheckSignals(page) {
  * 0121). DataDome was added in phase 0199 (backlog #100): nytimes.com and
  * etsy.com answer WRL's browser with its captcha page.
  *
- * @param {{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasDataDomeConfig?: boolean, hasDataDomeCaptcha?: boolean }} s
- * @returns {{ detected: boolean, vendor: 'cloudflare' | 'datadome', signals: string[] }}
+ * Cloudflare's block page ("Sorry, you have been blocked", phase 0306) counts
+ * too, by its title and its error details. Its other error pages have the
+ * details but not the title, and are captured like any other error answer.
+ *
+ * @param {{ title: string, hasChallengeOptions: boolean, hasChallengeScript: boolean, hasChallengeMarkup: boolean, hasErrorDetails?: boolean, hasDataDomeConfig?: boolean, hasDataDomeCaptcha?: boolean }} s
+ * @returns {{ detected: boolean, blocked: boolean, vendor: 'cloudflare' | 'datadome', signals: string[] }}
+ *   blocked is true for the block page, which no waiting clears
  */
 export function classifyBotCheck(s) {
   if (s.hasDataDomeConfig && s.hasDataDomeCaptcha) {
-    return { detected: true, vendor: 'datadome', signals: ['datadome-config', 'captcha-delivery'] };
+    return { detected: true, blocked: false, vendor: 'datadome', signals: ['datadome-config', 'captcha-delivery'] };
   }
   const signals = [];
   if (/^just a moment\.{3}$/i.test(s.title) || /^attention required! \| cloudflare$/i.test(s.title)) signals.push('title');
   if (s.hasChallengeOptions) signals.push('cf_chl_opt');
   if (s.hasChallengeScript) signals.push('challenge-platform');
   if (s.hasChallengeMarkup) signals.push('challenge-markup');
-  return { detected: signals.length >= 2, vendor: 'cloudflare', signals };
+  if (signals.length < 2 && signals[0] === 'title' && s.hasErrorDetails) {
+    return { detected: true, blocked: true, vendor: 'cloudflare', signals: ['title', 'error-details'] };
+  }
+  return { detected: signals.length >= 2, blocked: false, vendor: 'cloudflare', signals };
+}
+
+function botCheckReason({ vendor, blocked, signals }) {
+  return `Bot check: ${BOT_CHECK_VENDOR_NAMES[vendor]} ${blocked ? 'block page' : 'challenge'} (${signals.join(', ')})`;
 }
 
 // The scroll that loads lazy content: one viewport height per step, a short
@@ -1895,9 +2050,18 @@ export function categorizeError(error) {
 
   if (msg.startsWith('Bot check')) {
     const vendor = msg.startsWith('Bot check: DataDome') ? 'DataDome' : 'Cloudflare';
+    const kind = msg.includes('block page') ? 'block page' : 'bot check';
     return {
-      message: `The site showed a ${vendor} bot check instead of the page, so WRL did not capture it. Failed captures are not counted or billed.`,
+      message: `The site showed a ${vendor} ${kind} instead of the page, so WRL did not capture it. Failed captures are not counted or billed.`,
       retryable: false,
+    };
+  }
+  const refusedMove = msg.match(/^Redirect target refused: (.+)/);
+  if (refusedMove) {
+    return {
+      message: `The URL redirects to an address WRL does not capture: ${refusedMove[1]}`,
+      // The browser did reach the page, so a name that can't be looked up is a hiccup
+      retryable: refusedMove[1] === 'Could not resolve hostname',
     };
   }
   const refusedFile = msg.match(/^File fetch answered HTTP (\d{3})/);
@@ -1922,6 +2086,9 @@ export function categorizeError(error) {
   ) {
     return { message: 'The browser could not take a screenshot of this page', retryable: true };
   }
+  if (msg.startsWith('Site without https')) {
+    return { message: 'This site has no working https, and the browser WRL uses refuses such sites', retryable: false };
+  }
   if (msg.includes('net::ERR_NAME_NOT_RESOLVED')) {
     return { message: "The site's address could not be found (DNS)", retryable: true };
   }
@@ -1939,6 +2106,15 @@ export function categorizeError(error) {
     const answeredError = msg.match(/\(blank-page, http (\d{3})\)/);
     if (answeredError) {
       return { message: `The site answered HTTP ${answeredError[1]} and the page showed nothing (blank page)`, retryable: false };
+    }
+    // The same answer with nothing at all in it: Chromium shows its own page
+    const emptyAnswer = msg.match(/\(chromium-error-page, http (\d{3})\)/);
+    if (emptyAnswer) {
+      const status = Number(emptyAnswer[1]);
+      if ([401, 403, 451].includes(status)) {
+        return { message: `The site refused WRL's browser (HTTP ${status})`, retryable: false };
+      }
+      return { message: `The site answered HTTP ${status} with an empty page`, retryable: status === 429 || status >= 500 };
     }
     return { message: 'The browser showed an error page instead of the site', retryable: false };
   }

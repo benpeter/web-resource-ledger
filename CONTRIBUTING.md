@@ -100,6 +100,8 @@ npm test                    # Unit tests (~35s, mocked browser)
 npm run test:integration    # Integration tests (~90s, real Chromium)
 npm run test:sync           # Docs and landing pages agree with the code and each other: routes, MCP tools, limits, env vars, comparison tables, page titles
 cd packages/verify && npm test   # The @w-r-l/verify CLI (plain node --test)
+cd packages/extension && npm test          # The Chrome extension's logic, manifest and ZIP (plain node --test)
+cd packages/extension && npm run test:e2e  # The extension in Chromium against a stub API (~80s, not in CI)
 ```
 
 **Sync tests** (`npm run test:sync`) read the code, the docs and the landing pages as text. CI runs them with a build of the docs site in the `test-docs` job on every pull request, including docs-only ones, which the `test` job skips.

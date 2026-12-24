@@ -5,8 +5,10 @@
   <h1 id="stayed-marker">This page tries to leave</h1>
   <p>Its script sends the browser to another host name on the same server.</p>
   <script>
-    const after = Number(new URLSearchParams(location.search).get('after'));
-    setTimeout(() => { location.href = `http://localhost:${location.port}/fast.html`; }, after);
+    // ?after=<ms> before it goes, ?port=<n> for a port where nothing answers
+    const params = new URLSearchParams(location.search);
+    const target = `http://localhost:${params.get('port') ?? location.port}/fast.html`;
+    setTimeout(() => { location.href = target; }, Number(params.get('after')));
   </script>
 </body>
 </html>

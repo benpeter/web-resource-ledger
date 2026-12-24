@@ -72,7 +72,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 |-----|-------|---------|
 | 3 | `render.default.session_acquired` | Browser session acquired from pool (sessionAcquireMs, orphanContextsClosed, browserVersion), with where it goes out to the web: `colo` and `country` (null when unread), `locationMs`, `locationCached` (true when this isolate already knew the session), `locationError` |
 | 3 | `render.default.context_ready` | Browser context + page created (contextSetupMs) |
-| 3 | `render.default.cross_domain_blocked` | Main-frame cross-domain navigation blocked (blockedUrl) |
+| 3 | `render.default.cross_domain_move` | The page's own script or meta refresh went on to another host, and WRL followed (movedTo). A redirect by the server doesn't show here |
+| 3 | `render.default.cross_domain_blocked` | The page's own script or meta refresh wanted to go to an address WRL does not open, and the page stayed (blockedUrl, reason) |
 | 3 | `render.default.nav_success` | Navigation completed within timeout (navigationMs, httpStatus, subresourceCount, totalBytes). httpStatus is the status of the page's own response as the browser got it, null when the browser reported none |
 | 3 | `render.default.nav_timeout` | Navigation timed out, evaluating DOM state (navigationMs, readyState, totalBytes, subresourceCount, openRequestCount, openRequests). openRequests lists up to eight "resource type host" pairs the page was still waiting on, e.g. `script cdn.example.com` |
 | 3 | `render.default.nav_no_response` | Zero bytes received, non-retryable (navigationMs) |
@@ -83,7 +84,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.size_limit` | First response past 50 MB; later requests are blocked and the capture ends as partial (subresourceCount, totalBytes). Before phase 0202 the capture failed and logged `render.default.limit_exceeded` |
 | 3 | `render.default.html_limit` | The rendered HTML is longer than 15 million characters; the capture fails before the HTML is read (htmlChars) |
 | 3 | `render.default.settle_complete` | Network settlement finished (settleMs, settleReason, pendingAtCap) |
-| 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus) |
+| 3 | `render.default.nav_refused` | The navigation ended at Chromium's error page and WRL can say why: an empty answer of 400 or higher, or a site without https (navigationMs, httpStatus, networkError) |
+| 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |
 | 3 | `render.default.screenshot_capped` | Page taller than 8000 px; the screenshot covers the top 8000 px (originalHeight, cappedHeight). Logged after the screenshot succeeds. Called `viewport_capped` before phase 0117 |
 | 3 | `render.default.screenshot_before` | Pre-consent screenshot taken (screenshotMs, screenshotBytes) |
@@ -254,17 +256,50 @@ The renderer sends these lines as the events happen and does not wait for each t
 
 ## Crawl (`crawl`)
 
-A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287).
+A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287). Crawls that a user starts are here too (phase 0292), with `scheduleId: null` or without it. Page addresses are logged only for `crawl.blocked_threat`.
 
 | Sev | Event | Meaning |
 |-----|-------|---------|
-| 3 | `crawl.started` | Run created (`crawlId`, `scheduleId`, `pages`) |
-| 3 | `crawl.finished` | Run ended: `status`, `endReason` (`all_pages_done`, `quota`, `account`, `time_limit`, `cancelled`), `pages`, `captured`, `failed`, `leftOut`, `durationMs` |
+| 3 | `crawl.started` | Run created (`crawlId`, `scheduleId`, `pages`), or a crawl over the API (`crawlId`, `scope`, `startPages`, `maxPages`) |
+| 3 | `crawl.finished` | Run ended: `status`, `endReason` (`all_pages_done`, `page_limit`, `quota`, `account`, `site_refused`, `time_limit`, `cancelled`), `pages`, `captured`, `failed`, `leftOut`, `durationMs` |
+| 3 | `crawl.cancelled` | The user cancelled a crawl; `crawl.finished` follows when its last capture is done |
+| 3 | `crawl.waiting` | A crawl has no captures left and waits up to 7 days (`reason`: `payment_required`, `capture_limit` or `storage_limit`) |
+| 3 | `crawl.host_slowed` | The site answered 429 or 503: one start a minute for `slowSeconds` |
+| 3 | `crawl.host_refused` | The site refused five pages in a row (`host`, `httpStatus`); the crawl leaves this host alone |
+| 3 | `crawl.robots_error` | robots.txt could not be read (`host`, `httpStatus`, `reason`). Logged at the first try, and with `givenUp: true` after 10 minutes, when the pages of the host are left out |
+| 4 | `crawl.blocked_threat` | A page was left out because Web Risk lists its address |
+| 4 | `crawl.links_error` | The links of a capture could not be read. From the queue consumer: a tick tries again. With `givenUp: true`: the crawl goes on without them |
+| 4 | `crawl.retry_after_error` | The stored headers of a capture could not be read, so the host slows down for the standard time |
 | 4 | `crawl.backlog` | A page has waited more than 30 minutes only because all slots were taken (`waitedMinutes`, `crawls`). If this shows up often, raise `RUN_SLOTS` and `max_concurrency` of the capture queue |
 | 5 | `crawl.page_error` | One page could not be started (`reason: start`), or its failure could not be recorded (`reason: record`); the other pages go on |
+| 5 | `crawl.prepare_error` | The pages of one crawl could not be checked; the next tick tries again |
+| 5 | `crawl.robots_store_error` | robots.txt was read but not stored (KV or D1); the next tick reads it again |
+| 5 | `crawl.sitemap_error` | The sitemap was not added because of an error in WRL (`tries`, at most 3) |
+| 5 | `crawl.refusal_error` | The answer of a site (429, 503, five refusals) could not be recorded |
 | 5 | `crawl.account_error` | The quota or configuration of one account could not be read; the other accounts go on |
 | 5 | `crawl.enqueue_fail` | The capture queue refused a batch; its captures are failed with "Queue dispatch failed" |
 | 5 | `crawl.tick_fail` | A tick of the run engine failed as a whole; the next one tries again |
+
+## Case (`case`)
+
+`tenantId`, `keyHashPrefix`, `authMethod` and `caseId` on every event. Names, descriptions, notes and share tokens are never logged.
+
+| Sev | Event | Meaning |
+|-----|-------|---------|
+| 3 | `case.created` | Case made (`via` is `mcp` for the MCP tools, also on `case.captures_added`) |
+| 3 | `case.updated` | Name or description changed (`fields`, a list of their names) |
+| 3 | `case.deleted` | Case deleted; its captures stay |
+| 3 | `case.captures_added` | Captures the account has were added (`count`; `byTime` when they were chosen by time span) |
+| 3 | `case.note_saved` | Note of a capture written (`captureId`) |
+| 3 | `case.capture_removed` | Capture taken out of a case (`captureId`) |
+| 3 | `case.shared` | Link turned on, or the choice about the notes changed (`notes`, `captures`) |
+| 3 | `case.share_ended` | Link turned off |
+| 3 | `case.report_made` | Report made (`captured`, `notCaptured`, `withheld`, `notes` true when the owner's words are in it, `bytes`, `durationMs`) |
+| 3 | `case.exported` | Bundles downloaded (`from`, `to`, `captures`, `bytes`, `durationMs`) |
+| 3 | `case.export_stopped` | The client left before the end of a download (same fields) |
+| 5 | `case.export_fail` | A bundle is missing in R2 or has another size than D1 says, so the download broke off: `captureId`, `errorMessage` |
+| 4 | `case.report_fail` | No report, the user can try again: `step` is `browser` (none free) or `timestamp` (the authority did not answer) |
+| 5 | `case.report_fail` | No report, someone has to look: `step` is `pdf` (the browser failed to print) or `signing` (no signing key) |
 
 ## Sitemap (`sitemap`)
 

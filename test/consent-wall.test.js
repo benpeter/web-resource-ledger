@@ -39,6 +39,17 @@ describe('classifyConsentButton', () => {
     }
   });
 
+  // reddit.com, 2026-12-24: WRL took this link of the footer for an accept
+  // button, left the page and signed what came next
+  it('ignores links to the terms', () => {
+    for (const text of ['User Agreement', 'Agreements', 'Acceptable Use Policy', 'Acceptance of terms']) {
+      expect(classifyConsentButton(text), text).toBeNull();
+    }
+    for (const text of ['I agree', 'Agree & close', 'AGREE', 'Agreed', 'J’accepte', 'Accepted']) {
+      expect(classifyConsentButton(text), text).toBe('accept');
+    }
+  });
+
   it('ignores everything else', () => {
     for (const text of ['Mehr erfahren', 'Menu', 'Login', '', 'What are cookies used for?']) {
       expect(classifyConsentButton(text), text).toBeNull();

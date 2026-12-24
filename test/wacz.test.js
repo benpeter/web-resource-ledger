@@ -8,7 +8,10 @@ import { buildWacz } from '../src/wacz.js';
 import { buildWarc } from '../src/warc.js';
 import { toSurt } from '../src/cdxj.js';
 import { canonicalize } from '../src/canonical-json.js';
+import { verifyTimestamp } from '../src/rfc3161.js';
+import { softwareId } from '../src/build-info.js';
 import { unzipSync } from 'fflate';
+import { stubTsa } from './tsa-stub.js';
 import { PNG_BYTES, TEST_HTML, TEST_URL, TEST_IP, stubRenderer } from './fixtures.js';
 
 // ---------------------------------------------------------------------------
@@ -304,6 +307,84 @@ describe('WACZ -- graceful degradation', () => {
     );
     expect(result).not.toBeNull();
     expect(result.timestampStatus).toBe('error');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// datapackage-digest.json, byte for byte. The expected file is put together here
+// from datapackage.json, the key and the tokens, so a change in the signing code
+// that moves a field or signs other bytes fails.
+// ---------------------------------------------------------------------------
+
+describe('datapackage-digest.json', () => {
+  const CREATED = '2026-12-24T13:51:54.353Z';
+  const TSA_URL = 'http://tsa.test/';
+  const QUALIFIED_TSA_URL = 'https://qualified-tsa.test/';
+  const base64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
+  const sha256Text = async (bytes) => 'sha256:' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+    .map(b => b.toString(16).padStart(2, '0')).join('');
+
+  async function buildWith(tsaEnv, options) {
+    const result = await buildWacz(
+      TEST_URL,
+      CREATED,
+      { screenshotBefore: PNG_BYTES, screenshotAfter: null, html: TEST_HTML, headers: null, captureSettings: null },
+      { SIGNING_KEY: env.SIGNING_KEY, ...tsaEnv },
+      options,
+    );
+    const files = unzipSync(result.waczBytes);
+    return { result, dpBytes: files['datapackage.json'], digestText: new TextDecoder().decode(files['datapackage-digest.json']) };
+  }
+
+  async function expectedDigest({ result, dpBytes, digestText }, tsaUrls) {
+    const enc = new TextEncoder();
+    const bundleHash = await sha256Text(enc.encode(canonicalize(JSON.parse(new TextDecoder().decode(dpBytes)))));
+    const key = await crypto.subtle.importKey(
+      'pkcs8', Uint8Array.from(atob(env.SIGNING_KEY), c => c.charCodeAt(0)), 'Ed25519', false, ['sign'],
+    );
+    const tokens = JSON.parse(digestText).signedData.signatures.slice(1).map(entry => entry.token);
+    tokens.forEach(token => expect(verifyTimestamp(token, bundleHash).valid).toBe(true));
+    return JSON.stringify({
+      path: 'datapackage.json',
+      hash: await sha256Text(dpBytes),
+      signedData: {
+        hash: bundleHash,
+        created: CREATED,
+        software: softwareId(),
+        version: '0.2.0',
+        signatures: [
+          {
+            type: 'self',
+            // Ed25519 has no random part: the same key and bytes give the same signature
+            signature: base64(await crypto.subtle.sign('Ed25519', key, enc.encode(bundleHash))),
+            publicKey: result.publicKeyBase64,
+            keyId: result.keyId,
+          },
+          ...tsaUrls.map(([type, tsa], i) => ({ type, token: tokens[i], tsa })),
+        ],
+      },
+    }, null, 2);
+  }
+
+  it('has the signature and both timestamps', async () => {
+    stubTsa(fetchMock, TSA_URL);
+    stubTsa(fetchMock, QUALIFIED_TSA_URL);
+    const built = await buildWith({ TSA_URL, QUALIFIED_TSA_URL }, { qualifiedTimestamps: true });
+    expect(built.digestText).toBe(await expectedDigest(built, [['rfc3161', TSA_URL], ['rfc3161_qualified', QUALIFIED_TSA_URL]]));
+    expect([built.result.timestampStatus, built.result.qualifiedTimestampStatus]).toEqual(['present', 'present']);
+  });
+
+  it('leaves out the qualified timestamp nobody asked for', async () => {
+    stubTsa(fetchMock, TSA_URL);
+    const built = await buildWith({ TSA_URL, QUALIFIED_TSA_URL });
+    expect(built.digestText).toBe(await expectedDigest(built, [['rfc3161', TSA_URL]]));
+    expect([built.result.timestampStatus, built.result.qualifiedTimestampStatus]).toEqual(['present', 'skipped']);
+  });
+
+  it('has the signature alone when both authorities fail', async () => {
+    const built = await buildWith({ TSA_URL, QUALIFIED_TSA_URL }, { qualifiedTimestamps: true });
+    expect(built.digestText).toBe(await expectedDigest(built, []));
+    expect([built.result.timestampStatus, built.result.qualifiedTimestampStatus]).toEqual(['error', 'error']);
   });
 });
 

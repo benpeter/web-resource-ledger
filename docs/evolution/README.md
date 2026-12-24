@@ -296,6 +296,18 @@ software development.
 | [0289-verify-signed-time](0289-verify-signed-time/) | `@w-r-l/verify` takes the signing time from the signed manifest, refuses duplicate ZIP entries and mentions unlisted files |
 | [0291-final-url](0291-final-url/) | A capture records where a redirect ended: render.finalUrl, signed into the bundle |
 | [0287-run-engine](0287-run-engine/) | Runs of schedules wait in D1 and start their pages a few at a time |
+| [0290-chrome-extension](0290-chrome-extension/) | Chrome extension: capture pages, links and whole windows of tabs, with sign-in instead of a pasted key |
 | [0288-flexible-schedules](0288-flexible-schedules/) | Schedules up to every minute, lists of 10,000 URLs, any number, with the cost shown before saving |
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |
+| [0299-cases-api](0299-cases-api/) | Cases: named groups of captures with notes, over REST, and capturing into a case |
+| [0300-cases-dashboard](0300-cases-dashboard/) | Cases in the dashboard: list, page with notes, and a case select when capturing |
+| [0296-file-records-api](0296-file-records-api/) | `POST /v1/records` signs and timestamps the hashes of files the account has; the files never reach WRL |
+| [0297-file-records-ui](0297-file-records-ui/) | "Chat exports" in the dashboard: the browser hashes the files, WRL signs, the user downloads one ZIP |
+| [0298-file-records-docs](0298-file-records-docs/) | Docs page "Record a Chat Export", comparison pages, MCP tools `create_file_record` and `get_file_record` |
+| [0301-cases-report](0301-cases-report/) | A signed and timestamped report of a case: a ZIP with a PDF, the record of the captures and the owner's notes |
+| [0305-follow-page-moves](0305-follow-page-moves/) | A page that moves to another host by script or meta refresh is followed after a check; an error page is never signed as complete |
+| [0302-cases-share](0302-cases-share/) | A link to a read-only page of a case, on the verify host, that the owner turns on and off |
+| [0306-say-why-sites-refuse](0306-say-why-sites-refuse/) | A refusal is named as one, sites known to refuse are named before the capture, and the list shows error answers |
+| [0292-crawl-api](0292-crawl-api/) | Crawls over the API: WRL follows the links of a website, with robots.txt, a page limit and the cost before the start |
+| [0303-cases-export-mcp](0303-cases-export-mcp/) | Download of a case: its bundles in ZIP files of up to 500 MB, and four MCP tools for cases |
 | [0310-change-notifications](0310-change-notifications/) | Which changes of a page are reported, per schedule, site and page, and the webhook event `capture.changed` |
