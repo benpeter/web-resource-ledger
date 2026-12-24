@@ -209,15 +209,16 @@ export async function quotaRoom(db, tenantId) {
  * @returns {Promise<object|null>}  null when the tenant doesn't exist
  */
 export async function readTenantUsage(db, tenantId, period = computePeriod()) {
-  const [tenantRow, usageRow] = await db.batch([
+  const [tenantRow, usageRow, pendingRow] = await db.batch([
     db.prepare(
-      `SELECT config, payment_method_added_at, billing_status, grace_period_end,
+      `SELECT config, payment_method_added_at, billing_status, grace_period_end, eidas_qualified,
               stripe_invoice_amount_cents, stripe_invoice_currency
        FROM tenants WHERE id = ?`,
     ).bind(tenantId),
     db.prepare(
       'SELECT capture_count, storage_bytes, eidas_capture_count FROM usage_counters WHERE tenant_id = ? AND period = ?',
     ).bind(tenantId, period),
+    db.prepare("SELECT COUNT(*) AS n FROM captures WHERE tenant_id = ? AND status = 'pending'").bind(tenantId),
   ]);
   const tenant = tenantRow.results?.[0];
   if (!tenant) return null;
@@ -230,10 +231,13 @@ export async function readTenantUsage(db, tenantId, period = computePeriod()) {
     gracePeriodEnd:       tenant.grace_period_end ?? null,
     invoiceCacheCents:    tenant.stripe_invoice_amount_cents ?? null,
     invoiceCacheCurrency: tenant.stripe_invoice_currency ?? null,
+    config,
     quota:                getEffectiveQuota(hasPaymentMethod, config),
     captureCount:         usage?.capture_count ?? 0,
+    pendingCount:         pendingRow.results?.[0]?.n ?? 0,
     storageBytes:         usage?.storage_bytes ?? 0,
     eidasCaptureCount:    usage?.eidas_capture_count ?? 0,
+    eidasQualified:       Boolean(tenant.eidas_qualified),
     period,
   };
 }

@@ -736,9 +736,6 @@ export async function setTenantConfig(db, tenantId, config, updatedBy) {
           !Number.isInteger(config.schedules.maxSchedules)) {
         throw new Error('schedules.maxSchedules must be a positive integer');
       }
-      if (config.schedules.maxSchedules > 100) {
-        throw new Error('schedules.maxSchedules cannot exceed 100');
-      }
     }
   }
 
@@ -2133,12 +2130,12 @@ export async function deleteSessionsForUser(db, githubId) {
 // Schedule operations
 // ---------------------------------------------------------------------------
 
-/** Default maximum number of schedules per tenant (no config override present). */
-const DEFAULT_SCHEDULE_LIMIT = 10;
-
 // A qualified_timestamp column: NULL follows the account setting (phase 0285)
 const choiceFromRow = (value) => (value === null || value === undefined ? null : value === 1);
 const choiceToRow = (choice) => (choice === null || choice === undefined ? null : choice ? 1 : 0);
+
+const URL_COUNT = 'json_array_length(s.urls) AS url_count'; // NULL for a single URL
+const LISTED_URLS = 100;
 
 /**
  * Transform a D1 schedules row into the canonical camelCase shape.
@@ -2155,6 +2152,7 @@ function rowToSchedule(row) {
     // A watch list keeps all its URLs in urls (backlog #59); a single-URL
     // schedule lists its one URL, so clients can always read urls.
     urls: row.urls ? JSON.parse(row.urls) : [row.url],
+    urlCount: row.url_count ?? 1,
     name: row.name,
     cron: row.cron,
     paused: Boolean(row.paused),
@@ -2208,6 +2206,7 @@ async function withLastRuns(db, schedules) {
       counts: run.counts
         ? JSON.parse(run.counts)
         : { found: queued + capturing + captured + failed + leftOut, queued, capturing, captured, failed, leftOut },
+      endReason: run.end_reason ?? null,
       changed: run.changed,
       skippedStarts: run.skipped_starts,
     };
@@ -2257,7 +2256,7 @@ export async function createSchedule(db, id, tenantId, url, name, cron, nextRunA
     ).bind(id, tenantId, url, urls && urls.length > 1 ? JSON.stringify(urls) : null, name, cron, nextRunAt, choiceToRow(qualifiedTimestamp)),
   ]);
 
-  const row = await db.prepare('SELECT * FROM schedules WHERE id = ?').bind(id).first();
+  const row = await db.prepare(`SELECT *, ${URL_COUNT} FROM schedules s WHERE id = ?`).bind(id).first();
   return rowToSchedule(row);
 }
 
@@ -2272,14 +2271,15 @@ export async function createSchedule(db, id, tenantId, url, name, cron, nextRunA
  */
 export async function getSchedule(db, id, tenantId) {
   const row = await db.prepare(
-    'SELECT * FROM schedules WHERE id = ? AND tenant_id = ?',
+    `SELECT *, ${URL_COUNT} FROM schedules s WHERE id = ? AND tenant_id = ?`,
   ).bind(id, tenantId).first();
   if (!row) return null;
   return (await withLastRuns(db, [rowToSchedule(row)]))[0];
 }
 
 /**
- * List all schedules for a tenant, ordered by created_at descending.
+ * List all schedules for a tenant, ordered by created_at descending. urls holds the
+ * first LISTED_URLS of each: 10,000 URLs are up to 1 MB per schedule.
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -2287,7 +2287,11 @@ export async function getSchedule(db, id, tenantId) {
  */
 export async function listSchedules(db, tenantId) {
   const rows = await db.prepare(
-    `SELECT s.*, c.change_summary
+    `SELECT s.id, s.tenant_id, s.url, s.name, s.cron, s.paused, s.qualified_timestamp, s.next_run_at, s.last_run_at,
+            s.last_capture_id, s.last_capture_status, s.created_at, s.updated_at, c.change_summary, ${URL_COUNT},
+            IIF(json_array_length(s.urls) > ${LISTED_URLS},
+                (SELECT json_group_array(value) FROM (SELECT value FROM json_each(s.urls) LIMIT ${LISTED_URLS})),
+                s.urls) AS urls
      FROM schedules s
      LEFT JOIN captures c ON s.last_capture_id = c.id
      WHERE s.tenant_id = ?
@@ -2380,20 +2384,43 @@ export async function countSchedules(db, tenantId) {
 }
 
 /**
- * Fetch the unpaused schedules whose next_run_at is at or before the given timestamp,
- * the longest overdue first. Used by the Cron Trigger handler to find work due for
- * execution; what is over the limit comes in the next tick.
+ * Fetch the unpaused schedules whose next_run_at is at or before the given timestamp.
+ * Used by the Cron Trigger handler to find work due for execution; what is over the
+ * limit comes in the next tick. Accounts take turns, the longest overdue schedule of
+ * each first: an account can have any number of schedules, and they must not hold up
+ * another's. Without the URLs, which can be 1 MB each: see getScheduleUrls().
  *
  * @param {D1Database} db
  * @param {string} asOf  ISO 8601 timestamp (e.g. new Date().toISOString())
  * @param {number} [limit]
- * @returns {Promise<object[]>}
+ * @returns {Promise<{ id: string, tenant_id: string, url: string, cron: string, nextRunAt: string, qualifiedTimestamp: boolean|null }[]>}
  */
 export async function getDueSchedules(db, asOf, limit = 500) {
   const rows = await db.prepare(
-    `SELECT * FROM schedules WHERE paused = 0 AND next_run_at <= ? ORDER BY next_run_at, id LIMIT ?`,
+    `SELECT id, tenant_id, url, cron, next_run_at, qualified_timestamp FROM schedules
+     WHERE paused = 0 AND next_run_at <= ?
+     ORDER BY ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY next_run_at, id), next_run_at, id LIMIT ?`,
   ).bind(asOf, limit).all();
-  return (rows.results ?? []).map(rowToSchedule);
+  return (rows.results ?? []).map((row) => ({
+    id: row.id,
+    tenant_id: row.tenant_id,
+    url: row.url,
+    cron: row.cron,
+    nextRunAt: row.next_run_at,
+    qualifiedTimestamp: choiceFromRow(row.qualified_timestamp),
+  }));
+}
+
+/**
+ * All URLs of a schedule, in order.
+ *
+ * @param {D1Database} db
+ * @param {string} id  Schedule ID
+ * @returns {Promise<string[]>}
+ */
+export async function getScheduleUrls(db, id) {
+  const row = await db.prepare('SELECT url, urls FROM schedules WHERE id = ?').bind(id).first();
+  return row.urls ? JSON.parse(row.urls) : [row.url];
 }
 
 /**
@@ -2444,15 +2471,15 @@ export async function markScheduleSkipped(db, id, at) {
 }
 
 /**
- * Return the effective maximum number of schedules a tenant may create.
- * Reads the per-tenant config override when present; falls back to the
- * module-level DEFAULT_SCHEDULE_LIMIT. Pure function -- no DB call.
+ * Return how many schedules a tenant may create: the limit the operator set for
+ * it, or null. By default there is none, because the quota and the pace bound what
+ * schedules can do (phase 0288). Pure function -- no DB call.
  *
  * @param {object|null} tenantConfig  From getTenantConfig(), may be null
- * @returns {number}
+ * @returns {number|null}
  */
 export function getEffectiveScheduleLimit(tenantConfig) {
-  return tenantConfig?.schedules?.maxSchedules ?? DEFAULT_SCHEDULE_LIMIT;
+  return tenantConfig?.schedules?.maxSchedules ?? null;
 }
 
 // ---------------------------------------------------------------------------

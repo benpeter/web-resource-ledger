@@ -1,7 +1,6 @@
 // tva
-// Per-tenant schedule limit enforcement tests.
-// Verifies that the default limit (10) is enforced and that deleting a
-// schedule frees up a slot.
+// Schedules have no limit of their own (phase 0288). An operator can set one for
+// an account with schedules.maxSchedules; deleting a schedule then frees a slot.
 
 import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -63,80 +62,24 @@ beforeEach(async () => {
 });
 
 // ---------------------------------------------------------------------------
-// Default limit: 10 schedules
+// No limit unless the operator sets one (phase 0288)
 // ---------------------------------------------------------------------------
 
-describe('schedule limit -- default (10)', () => {
-  it('allows creating up to 10 schedules', async () => {
+describe('schedule limit -- none by default', () => {
+  it('creates an eleventh schedule', async () => {
     for (let i = 1; i <= 10; i++) {
       await seedSchedule(env.DB, scheduleId(i), { tenantId: 'default' });
     }
-    // Verify all 10 are there via list
+    const res = await createSchedule({ name: 'the eleventh' });
+    expect(res.status).toBe(201);
+  });
+
+  it('GET /v1/schedules reports null', async () => {
     const res = await SELF.fetch('https://worker.test/v1/schedules', {
       headers: { Authorization: AUTH, 'CF-Connecting-IP': nextIp() },
     });
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.data.length).toBe(10);
-  });
-
-  it('returns 429 when 11th schedule would exceed the default limit of 10', async () => {
-    for (let i = 1; i <= 10; i++) {
-      await seedSchedule(env.DB, scheduleId(i), { tenantId: 'default' });
-    }
-    const res = await createSchedule({ name: 'one too many' });
-    expect(res.status).toBe(429);
-    const body = await res.json();
-    expect(body.detail).toBeTruthy();
-    expect(body.detail.length).toBeGreaterThan(0);
-  });
-
-  it('429 response body mentions the limit', async () => {
-    for (let i = 1; i <= 10; i++) {
-      await seedSchedule(env.DB, scheduleId(i), { tenantId: 'default' });
-    }
-    const res = await createSchedule();
-    const body = await res.json();
-    expect(body.detail).toContain('10');
-  });
-
-  it('429 response body carries limitType schedules', async () => {
-    for (let i = 1; i <= 10; i++) {
-      await seedSchedule(env.DB, scheduleId(i), { tenantId: 'default' });
-    }
-    const res = await createSchedule();
-    expect(res.status).toBe(429);
-    const body = await res.json();
-    expect(body.limitType).toBe('schedules');
-  });
-  it('GET /v1/schedules reports the limit', async () => {
-    const res = await SELF.fetch('https://worker.test/v1/schedules', {
-      headers: { Authorization: AUTH, 'CF-Connecting-IP': nextIp() },
-    });
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.limit).toBe(10);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// After delete: slot freed
-// ---------------------------------------------------------------------------
-
-describe('schedule limit -- slot freed after delete', () => {
-  it('succeeds after deleting one of 10 schedules', async () => {
-    // Seed 10 schedules
-    for (let i = 1; i <= 10; i++) {
-      await seedSchedule(env.DB, scheduleId(i), { tenantId: 'default' });
-    }
-
-    // Delete the first
-    const delRes = await deleteSchedule(scheduleId(1));
-    expect(delRes.status).toBe(200);
-
-    // Now 11th creation should succeed (only 9 remain)
-    const createRes = await createSchedule({ name: 'after-delete' });
-    expect(createRes.status).toBe(201);
+    expect((await res.json()).limit).toBeNull();
   });
 });
 
@@ -168,7 +111,12 @@ describe('schedule limit -- custom tenant config override', () => {
     const res = await createSchedule({ name: 'over custom limit' });
     expect(res.status).toBe(429);
     const body = await res.json();
-    expect(body.detail).toContain('3');
+    expect(body.detail).toBe('Schedule limit reached (3). Delete an existing schedule to create a new one.');
+    expect(body.limitType).toBe('schedules');
+
+    // Deleting one frees a slot
+    expect((await deleteSchedule(scheduleId(1))).status).toBe(200);
+    expect((await createSchedule({ name: 'after delete' })).status).toBe(201);
   });
 });
 
@@ -220,10 +168,7 @@ describe('schedule limit -- admin config API', () => {
     expect(body.detail).toBe('schedules.maxSchedules must be a positive integer');
   });
 
-  it('returns 400 when maxSchedules is above 100', async () => {
-    const res = await putTenantConfig({ schedules: { maxSchedules: 101 } });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.detail).toBe('schedules.maxSchedules cannot exceed 100');
+  it('takes a limit above 100', async () => {
+    expect((await putTenantConfig({ schedules: { maxSchedules: 500 } })).status).toBe(200);
   });
 });

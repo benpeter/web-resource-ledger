@@ -114,13 +114,25 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 
 ---
 
-## Schedule Limit
+## Schedules
 
-Each account can have 10 [schedules](/schedules/); paused schedules count toward the limit. One schedule can capture up to 100 URLs (a watch list). Creating one more answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+| Limit | Value |
+|---|---|
+| [Schedules](/schedules/) per account | No limit |
+| Shortest interval | 1 minute |
+| URLs per schedule | 10,000 |
+| Request body with a list of URLs | 1 MB (256 KB in MCP) |
+| Captures a run starts | 10 a minute for an account, over all its schedules |
+| Captures started on one host | 10 a minute, over all accounts |
+| Longest run | 7 days, then the remaining pages are left out |
 
-- "Schedule limit reached (10). Delete an existing schedule to create a new one."
+Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
 
-There is no `Retry-After` header because waiting doesn't free a slot; deleting a schedule does. `GET /v1/schedules` returns your limit as `limit`, and MCP `list_schedules` shows it as "2 of 10 schedules". Each scheduled run uses one capture per URL from the monthly quota. A run starts up to 10 captures a minute, and at most 10 a minute on one host over all accounts. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out.
+An operator can limit the number of schedules of one account. If yours has a limit, `GET /v1/schedules` returns it as `limit`, which is `null` otherwise. Creating one schedule too many answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+
+- "Schedule limit reached (5). Delete an existing schedule to create a new one."
+
+Paused schedules count. There is no `Retry-After` header because waiting doesn't help; deleting a schedule does.
 
 ---
 
@@ -192,6 +204,7 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 |---|---|
 | Captures (each URL in a batch counts) and file records | 10 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
+| Cost estimates of schedules (`POST /v1/schedules/estimate`) | 60 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 
@@ -261,6 +274,7 @@ A failed capture has an `error` that says why, in the API status response, the c
 | The page loaded but showed nothing (blank page) | The browser loaded the page but nothing appeared. | No |
 | The site answered HTTP 403 and the page showed nothing (blank page) | The site answered with an error status (the number varies) and an empty page. Sites that block automated visitors do this. | No |
 | The browser showed an error page instead of the site | The browser couldn't open the page and showed its own error page. | No |
+| The URL redirects to an address WRL does not capture | The redirect ended at a private address, or at one on Google's list of dangerous sites (Web Risk). The message names the reason. | Only when the host name could not be looked up |
 | The browser could not take a screenshot of this page | The page loaded, but the browser couldn't capture it, the screenshot wasn't done after 90 seconds, or the page didn't answer for 30 seconds when WRL measured its height for the screenshot. This happens on some pages with heavy animation or many ads. | Yes |
 | The browser tab crashed on this page, often because the page needs too much memory | The browser tab running the page crashed, usually while it took the screenshot of a page with very many ads or videos. Until November 2026 this said "Capture could not be completed". | Yes |
 | The page stopped answering while WRL checked it | The page loaded, but it didn't answer the browser for 15 seconds when WRL checked that it is the site's page and not an error page or a bot check. Pages with very many ads do this. | Yes |
@@ -280,7 +294,7 @@ A page that times out after its HTML has loaded doesn't fail, and neither does a
 
 ## Custom Quotas (Operators)
 
-Operators can override the default tier quotas, the schedule limit and the capture rate limit for individual tenants via the admin API. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
+Operators can override the default tier quotas and the capture rate limit for individual tenants via the admin API, and limit how many schedules a tenant can have. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
 
 ```bash
 curl -X PUT https://api.webresourceledger.com/v1/admin/tenants/acme-corp/config \
@@ -313,7 +327,7 @@ Request fields:
 |---|---|---|
 | `quotas.capturesPerMonth` | integer | Override for monthly capture limit. Replaces the tier default. |
 | `quotas.storageBytes` | integer | Override for storage limit in bytes. Replaces the tier default. |
-| `schedules.maxSchedules` | integer | Maximum number of schedules, 1 to 100. Replaces the default of 10. |
+| `schedules.maxSchedules` | integer | Maximum number of schedules. Without it there is no limit. |
 | `rateLimit.capture.limit` | integer | Captures per window for this tenant. Replaces the default of 10; values above 100 are treated as 100. |
 | `rateLimit.capture.period` | integer | Window length in seconds, `10` or `60`. Defaults to 60. |
 

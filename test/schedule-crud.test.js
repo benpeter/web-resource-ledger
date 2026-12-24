@@ -137,11 +137,10 @@ describe('POST /v1/schedules', () => {
     expect(res.status).toBe(400);
   });
 
-  it('returns 400 for sub-hourly cron expression', async () => {
+  it('takes a cron expression that runs every 5 minutes', async () => {
     const res = await post({ url: VALID_SCHEDULE_URL, name: 'x', cron: '*/5 * * * *' });
-    expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.detail).toMatch(/minute|interval|frequently/i);
+    expect(res.status).toBe(201);
+    expect((await res.json()).cron).toBe('*/5 * * * *');
   });
 
   it('returns 400 for unknown fields', async () => {
