@@ -89,14 +89,34 @@ describe('two entries with the same name', () => {
 });
 
 describe('files the manifest of a capture does not list', () => {
-  it('are counted and mentioned', async () => {
+  const integrity = (result) => result.checks.find((check) => check.name === 'artifactHashes');
+
+  it('fail the check and are named', async () => {
     const waczBytes = rezip((files) => { files['archive/extra.warc'] = enc.encode('another page'); });
     const result = await verifyWacz(waczBytes, keys.publicKeyBytes);
-    assert.strictEqual(result.verified, true);
+    assert.strictEqual(result.verified, false);
     assert.strictEqual(result.capture.unlistedFiles, 1);
-    const note = '1 other file in this archive is not part of the capture and was not checked';
-    assert.ok(printed(formatHuman, result).includes(note));
-    assert.ok(printed(formatLegal, result).includes(note));
+    const detail = 'This ZIP holds a file WRL did not sign: archive/extra.warc';
+    assert.deepStrictEqual(integrity(result), { name: 'artifactHashes', status: 'fail', detail });
+    assert.ok(printed(formatHuman, result).includes(`File integrity FAIL ${detail}`));
+    assert.ok(printed(formatLegal, result).includes(`Detail: ${detail}`));
+    // The rest is still signed, and the output says so
+    assert.strictEqual(result.checks.find((check) => check.name === 'signature').status, 'pass');
+  });
+
+  it('are named together, without control characters and up to five', async () => {
+    const some = await verifyWacz(rezip((files) => { files['b\u001b[2J.txt'] = enc.encode('b'); files['a.pdf'] = enc.encode('a'); }), keys.publicKeyBytes);
+    assert.strictEqual(integrity(some).detail, 'This ZIP holds files WRL did not sign: b [2J.txt, a.pdf');
+    const many = await verifyWacz(rezip((files) => { for (let i = 1; i <= 7; i++) files[`${i}.txt`] = enc.encode('x'); }), keys.publicKeyBytes);
+    assert.strictEqual(integrity(many).detail, 'This ZIP holds files WRL did not sign: 1.txt, 2.txt, 3.txt, 4.txt, 5.txt and 2 more');
+  });
+
+  it('do not hide a file that was changed', async () => {
+    const result = await verifyWacz(rezip((files) => {
+      files['archive/data.warc'] = enc.encode('changed');
+      files['extra.txt'] = enc.encode('x');
+    }), keys.publicKeyBytes);
+    assert.strictEqual(integrity(result).detail, 'One or more artifact hashes do not match');
   });
 
   it('are not mentioned when there are none', async () => {
