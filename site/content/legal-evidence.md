@@ -152,7 +152,7 @@ You can turn them on for every capture of your account, or choose for a single c
 
 `true` requests a qualified timestamp although the account setting is off. `false` skips it although the account setting is on. Without a value, or with `null`, the account setting decides. The choice made for a single capture wins over the one of its schedule or site, and that wins over the account setting.
 
-The first 50 qualified timestamps each month are free, then they cost €0.10 each, whichever setting asked for them. Only captures that got one count. When the qualified TSA can't be reached, the capture still completes with the standard timestamp, and its record says `"qualified": false` under `timestamps`.
+The first 50 qualified timestamps each month are free, then they cost €0.10 each, whichever setting asked for them. Only captures that got one count. When the qualified TSA can't be reached, the capture still completes with the standard timestamp, and its record says `"qualified": false` under `timestamps`. The Billing page and [`GET /v1/account/usage`](/api-reference/) show how many you used this month.
 
 | | US (Federal Rules of Evidence) | EU (eIDAS Regulation) |
 |---|---|---|
