@@ -451,6 +451,48 @@ describe('integration: consent wall autoconsent has no rule for', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Settings dialog whose buttons are in a bar of their own (tradingview.com)
+// ---------------------------------------------------------------------------
+
+describe('integration: consent settings dialog with a bar of buttons', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c3';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/consent-wall-dialog.html${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    return { record, html: await (await env.BUCKET.get(record.artifacts.html)).text() };
+  };
+
+  it.each([['at once', ''], ['after 1.6 seconds', '?slow']])('unticks and saves in a dialog that fills %s', async (_, variant) => {
+    const { record, html } = await capture(variant);
+    expect(record.captureSettings.consent).toEqual({
+      library: 'wrl-consent-wall', action: 'optOut', route: 'settings', result: 'success', button: 'Save preferences',
+    });
+    expect(html).toContain('<p id="outcome">dialog-outcome:saved:none</p>');
+    expect(html).not.toContain('<div id="dialog">');
+    expect(record.render.overlayCoverage).toBe(0);
+  });
+
+  it.each([['the Escape key', '?icons'], ['its own button', '?noescape']])('closes a dialog it can not save with %s', async (_, variant) => {
+    const { record, html } = await capture(variant);
+    expect(record.captureSettings.consent.result).toBe('failed');
+    // The page as it was before the click: the notice, and no dialog over it
+    expect(html).toContain('<p id="outcome">dialog-outcome:closed</p>');
+    expect(html).toContain('<div id="toast">');
+    expect(html).not.toContain('<div id="dialog">');
+    expect(record.render.overlayCoverage).toBeLessThan(0.1);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Banner whose decline button reloads the page
 // ---------------------------------------------------------------------------
 

@@ -9,7 +9,8 @@ import { classifyConsentButton, dismissConsentWall, wallConsentSettings } from '
 describe('classifyConsentButton', () => {
   it('reads decline buttons in the languages of the sites WRL sees', () => {
     for (const text of ['Reject all', 'Decline', 'Alle ablehnen', 'Nur notwendige Cookies', 'Rifiuta',
-      'Tout refuser', 'Continuer sans accepter', 'Alles weigeren', 'Rechazar todo', 'Only necessary cookies']) {
+      'Tout refuser', 'Continuer sans accepter', 'Alles weigeren', 'Rechazar todo', 'Only necessary cookies',
+      'Nicht erlauben']) {
       expect(classifyConsentButton(text), text).toBe('decline');
     }
   });
@@ -22,7 +23,7 @@ describe('classifyConsentButton', () => {
   });
 
   it('reads settings, save and accept buttons', () => {
-    for (const text of ['Cookie settings', 'Datenschutzeinstellungen', 'Preferenze', 'Instellen', 'Gérer mes choix', 'Manage options']) {
+    for (const text of ['Cookie settings', 'Datenschutzeinstellungen', 'Preferenze', 'Instellen', 'Gérer mes choix', 'Manage options', 'Verwalten']) {
       expect(classifyConsentButton(text), text).toBe('settings');
     }
     for (const text of ['Save choices', 'Auswahl speichern', 'Salva e chiudi', 'Enregistrer', 'Opslaan', 'Confirm my choices']) {
