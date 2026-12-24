@@ -106,9 +106,16 @@ describe('PATCH /v1/schedules/:id -- edit', () => {
     expect(next).toBeLessThanOrEqual(Date.now() + 24 * 3600 * 1000 + 60_000);
   });
 
-  it('refuses a cron that runs more often than hourly', async () => {
+  it('takes a cron that runs every minute', async () => {
     await seedSchedule(env.DB, TEST_SCHEDULE_ID, { url: URL_A });
-    const res = await patch(TEST_SCHEDULE_ID, { cron: '*/5 * * * *' });
+    const res = await patch(TEST_SCHEDULE_ID, { cron: '* * * * *' });
+    expect(res.status).toBe(200);
+    expect((await scheduleRow(TEST_SCHEDULE_ID)).cron).toBe('* * * * *');
+  });
+
+  it('refuses a cron with seconds', async () => {
+    await seedSchedule(env.DB, TEST_SCHEDULE_ID, { url: URL_A });
+    const res = await patch(TEST_SCHEDULE_ID, { cron: '0 */5 * * * *' });
     expect(res.status).toBe(400);
     expect((await scheduleRow(TEST_SCHEDULE_ID)).cron).toBe('0 * * * *');
   });

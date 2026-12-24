@@ -6,9 +6,9 @@ description: Automate recurring captures with cron-style schedules. WRL runs eac
 
 # Scheduled Captures
 
-Scheduled captures let you automate recurring snapshots of a URL, or of a list of up to 100 URLs (a watch list). Define a cron expression, and WRL will submit a new capture at each interval without any polling or manual intervention.
+Scheduled captures repeat captures of a URL or of a list of URLs. Give a cron expression and WRL starts a run each time it matches.
 
-Each scheduled run submits a standard capture and counts against your monthly quota. The capture artifacts, verification, and audit trail work exactly the same as manually submitted captures.
+Each capture of a run counts against your monthly quota. The capture artifacts, verification, and audit trail work exactly the same as manually submitted captures.
 
 ## Prerequisites
 
@@ -38,6 +38,7 @@ The response is `201 Created` with the new schedule record.
   "id": "sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
   "url": "https://example.com",
   "urls": ["https://example.com"],
+  "urlCount": 1,
   "name": "Daily homepage capture",
   "cron": "0 0 * * *",
   "paused": false,
@@ -52,15 +53,15 @@ The response is `201 Created` with the new schedule record.
 
 Save the `id` — you will use it to retrieve, change or delete the schedule.
 
-`urls` lists every URL the schedule captures; for a schedule of one page it holds that one URL.
+`urls` lists every URL the schedule captures; for a schedule of one page it holds that one URL. The response also has `estimate`, with the captures and the cost of the next 30 days (see [What a schedule costs](#what-a-schedule-costs)).
 
-In the [dashboard](https://api.webresourceledger.com/ui#/schedules), the **Create new schedule** form does the same. A capture's page links to that form with the capture's URL filled in (**capture it on a schedule**), and when a capture finishes in an account that has no schedules yet, the captures list offers the same link once.
+In the [dashboard](https://api.webresourceledger.com/ui#/schedules), the **Create new schedule** form does the same and shows the cost before you save. A capture's page links to that form with the capture's URL filled in (**capture it on a schedule**), and when a capture finishes in an account that has no schedules yet, the captures list offers the same link once.
 
 ---
 
 ## Watch several URLs
 
-A schedule can capture a list of pages on every run, for example the terms, privacy and pricing pages of a site. Send `urls` instead of `url`, with 1 to 100 URLs:
+A schedule can capture a list of pages on every run, for example the terms, privacy and pricing pages of a site. Send `urls` instead of `url`, with 1 to 10,000 URLs:
 
 ```bash
 curl -X POST https://api.webresourceledger.com/v1/schedules \
@@ -79,7 +80,54 @@ curl -X POST https://api.webresourceledger.com/v1/schedules \
 
 Each run makes one capture per URL, and all of them carry the schedule's ID, so `GET /v1/captures?schedule_id=...` lists them. A run starts up to 10 captures a minute, so a list of 25 URLs takes about three minutes. Change detection compares each capture with the earlier captures of the same URL. In the schedule record, `url` is the first URL of the list and `lastCaptureId` the capture of the last one.
 
-Every URL is checked like `url`, and a URL listed twice is refused. Each URL counts against your monthly quota on every run: three URLs captured daily use about 90 captures a month. In the dashboard, put one URL per line in the URL field.
+Every URL is checked like `url`, and a URL listed twice is refused. Each URL counts against your monthly quota on every run: three URLs captured daily use about 90 captures a month. In the dashboard, put one URL per line in the field **Pages, one address per line**.
+
+The request body can have up to 1 MB. A longer list answers `413`; split it into two schedules.
+
+---
+
+## What a schedule costs
+
+A capture costs the same whether you start it or a schedule does: 200 a month are free, then the price depends on the volume (see [pricing](https://webresourceledger.com/#pricing)). These are the numbers for an account with a payment method and no other schedules:
+
+| Schedule | Captures in 30 days | Cost |
+|---|---|---|
+| 1 page, daily | 30 | €0.00 |
+| 1 page, every hour | 720 | €26.00 |
+| 100 pages, daily | 3,000 | €140.00 |
+| 1 page, every 5 minutes | 8,640 | €422.00 |
+| 1 page, every minute | 43,200 | €1,652.00 |
+
+An account without a payment method is never charged. Its schedules stop capturing when the 200 free captures are used up and go on in the next month. One page every minute uses them in 3 hours and 20 minutes.
+
+The dashboard shows the captures and the cost while you fill in the form. With a payment method, the button names the amount, for example **Create schedule, about €140.00 a month**. To ask from a script before you create a schedule, send the same body to `POST /v1/schedules/estimate`. It saves nothing. You can send `urlCount` instead of the URLs:
+
+```bash
+curl -X POST https://api.webresourceledger.com/v1/schedules/estimate \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"urlCount": 100, "cron": "0 6 * * *"}'
+```
+
+```json
+{
+  "days": 30,
+  "runs": 30,
+  "capturesPerRun": 100,
+  "captures": 3000,
+  "atMost": false,
+  "minutesPerRun": 10,
+  "cost": { "currency": "EUR", "amount": 140, "qualifiedTimestamps": 0 },
+  "allSchedules": { "captures": 3000, "amount": 140 },
+  "free": { "perMonth": 200, "leftThisMonth": 200 },
+  "hasPaymentMethod": true,
+  "freeCapturesLastUntil": null,
+  "nextRuns": ["2026-04-01T06:00:00.000Z", "2026-04-02T06:00:00.000Z", "2026-04-03T06:00:00.000Z"],
+  "notes": []
+}
+```
+
+`cost.amount` is what this schedule adds to the price of your active schedules, and `allSchedules` is the price of all of them together. Captures you start yourself are not included. `freeCapturesLastUntil` is the time of the run that uses the last free capture, for an account without a payment method. To see what a change would cost, send `scheduleId` with the fields you want to change.
 
 ---
 
@@ -98,6 +146,21 @@ The change applies from the next run. The schedule's record has the stored value
 
 ---
 
+## Choose which changes are reported
+
+Each capture of a schedule is compared with the page as it was before, and the webhook event [`capture.changed`](/webhooks/#capture-changed) tells you about a change. To leave out small changes or parts of the pages, send `changeNotifications` when you create or change the schedule:
+
+```bash
+curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4 \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"changeNotifications": {"minWords": 5, "ignoreNumbers": true}}'
+```
+
+The fields are described under [Choose which changes count](/webhooks/#choose-which-changes-count). `null` removes the setting. A setting for a single page wins over that of the schedule.
+
+---
+
 ## List schedules
 
 ```bash
@@ -112,6 +175,7 @@ curl https://api.webresourceledger.com/v1/schedules \
       "id": "sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
       "url": "https://example.com",
       "urls": ["https://example.com"],
+      "urlCount": 1,
       "name": "Daily homepage capture",
       "cron": "0 0 * * *",
       "paused": false,
@@ -123,6 +187,7 @@ curl https://api.webresourceledger.com/v1/schedules \
       "lastRun": {
         "crawlId": "crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
         "status": "complete",
+        "endReason": "all_pages_done",
         "startedAt": "2026-03-31T00:00:00.000Z",
         "finishedAt": "2026-03-31T00:01:00.000Z",
         "counts": { "found": 1, "queued": 0, "capturing": 0, "captured": 1, "failed": 0, "leftOut": 0 },
@@ -141,13 +206,13 @@ curl https://api.webresourceledger.com/v1/schedules \
       "updatedAt": "2026-03-31T00:00:12.000Z"
     }
   ],
-  "limit": 10
+  "limit": null
 }
 ```
 
-`limit` is how many schedules your account can have (see [Schedule limits](#schedule-limits)). `lastCaptureId` and `lastCaptureStatus` reflect the most recent run (for a watch list, its last URL). `lastCaptureStatus` is `pending` while that capture runs, then `complete` or `failed`. It is `skipped` when the run was skipped because the monthly quota was used up, and `blocked` when every URL was flagged as unsafe. Use `lastCaptureId` to retrieve the full capture record or verify the artifact. `changeSummary` says what changed in that capture compared with the previous capture of the same URL: whether the page's text changed, lines added and removed in the HTML, whether the screenshot differs, and how many response headers changed. The dashboard's Changed and Unchanged badges follow the text. It is `null` until there are two captures to compare, and only the list fills it in.
+`limit` is `null`: there is no limit to how many schedules an account can have. `urls` has the first 100 URLs of each schedule and `urlCount` the number of all; `GET /v1/schedules/{id}` returns the whole list. `lastCaptureId` and `lastCaptureStatus` reflect the most recent run (for a watch list, its last URL). `lastCaptureStatus` is `pending` while that capture runs, then `complete` or `failed`. It is `skipped` when the run was skipped because the monthly quota was used up, and `blocked` when every URL was flagged as unsafe. Use `lastCaptureId` to retrieve the full capture record or verify the artifact. `changeSummary` says what changed in that capture compared with the previous capture of the same URL: whether the page's text changed, lines added and removed in the HTML, whether the screenshot differs, and how many response headers changed. The dashboard's Changed and Unchanged badges follow the text. It is `null` until there are two captures to compare, and only the list fills it in.
 
-`lastRun` is the newest run with all its pages: how many wait to be started (`queued`), are being captured, are done, failed or were left out, and how many have another text than in the capture before (`changed`). Its `status` is `running`, then `complete`. It is `stopped` when pages were left out because the quota was used up, and `cancelled` when you paused the schedule before all pages were started. WRL keeps these numbers for 30 days after a run; the captures stay.
+`lastRun` is the newest run with all its pages: how many wait to be started (`queued`), are being captured, are done, failed or were left out, and how many have another text than in the capture before (`changed`). Its `status` is `running`, then `complete`. It is `stopped` when pages were left out because the quota was used up, and `cancelled` when you paused the schedule before all pages were started. `endReason` says why a run ended: `all_pages_done`, `quota`, `cancelled`, `account` (the account can't capture) or `time_limit` (after 7 days). WRL keeps these numbers for 30 days after a run; the captures stay.
 
 To see only captures triggered by a specific schedule, add the `schedule_id` filter when listing captures:
 
@@ -169,7 +234,7 @@ curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b
   -d '{"cron": "0 6,18 * * *", "name": "Homepage twice daily"}'
 ```
 
-The response is the updated schedule.
+The response is the updated schedule, with the `estimate` for the next 30 days.
 
 To pause, send `{"paused": true}`. A paused schedule makes no captures and has no next run. If a run is going, its captures in progress finish and the pages that haven't been started are left out. To resume, send `{"paused": false}`: the next run is the next time the cron matches from now, so runs missed while paused are not made up. A new `cron` also sets the next run from now.
 
@@ -211,12 +276,22 @@ Schedules use standard 5-field cron syntax:
 *   *   *   * *
 ```
 
-**Minimum interval: 1 hour.** Expressions that would fire more than once per hour are rejected with `400`.
+**Shortest interval: 1 minute.** A cron expression with five fields can't describe a shorter one. How often a long list can run depends on its length: WRL captures about 10 pages a minute per account, so a run of 100 pages takes about 10 minutes. If pages of a run are still waiting when the next run is due, that run is skipped.
+
+| URLs in the list | Time for one run | Shortest interval that works |
+|---|---|---|
+| 1 to 10 | 1 minute | Every minute |
+| 50 | 5 minutes | Every 5 minutes |
+| 100 | 10 minutes | Every 10 minutes |
+| 1,000 | 1 hour 40 minutes | Every 2 hours |
+| 10,000 | 16 hours 40 minutes | Daily |
 
 Common patterns:
 
 | Expression | Meaning |
 |---|---|
+| `* * * * *` | Every minute |
+| `*/15 * * * *` | Every 15 minutes |
 | `0 * * * *` | Every hour (at :00) |
 | `0 0 * * *` | Every day at midnight UTC |
 | `0 9 * * 1` | Every Monday at 9:00 AM UTC |
@@ -228,9 +303,9 @@ All times are UTC. There is no DST adjustment.
 
 ---
 
-## Schedule limits
+## Limits
 
-Each tenant can have 10 schedules, and paused schedules count toward the limit. A schedule can capture up to 100 URLs. If you reach it, `POST /v1/schedules` returns `429` with `limitType: "schedules"` in the response body, and the MCP `create_schedule` tool returns the same message as a tool error. Delete a schedule to free up a slot; waiting doesn't help. If you need more schedules, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
+A schedule can have up to 10,000 URLs. There is no limit to the number of schedules. What limits them is your monthly quota.
 
 ---
 

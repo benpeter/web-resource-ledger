@@ -24,6 +24,8 @@
   ?paywall     "Accept and continue" and "Settings"; the settings hold "Deny all"
                and "Save choices", and saving a refusal shows a pay wall with
                "Buy for 2,99 €" and "Accept and continue"
+  ?terms       no buttons; the text links to the terms on another host name, and
+               the link is called "Accept our terms"
   ?page        "Accept all" and "Privacy settings", which opens consent-wall-settings.html,
                a page of its own; its "Reject all and continue" comes back here
   ?seen        the same, but the settings page has no buttons and only marks the
@@ -102,6 +104,11 @@
       add('Buy for 2,99 €', subscribe);
       add('Accept and continue', () => close('wall-outcome:accepted-after-refusal'));
     });
+  } else if (variant === 'terms') {
+    const link = document.createElement('a');
+    link.href = `http://localhost:${location.port}/fast.html`;
+    link.textContent = 'Accept our terms';
+    document.getElementById('sentence').append(' ', link);
   } else if (variant === 'accept') {
     add('Accept and continue', () => close('wall-outcome:accepted'));
     add('Subscribe', subscribe);

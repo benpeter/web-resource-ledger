@@ -6,6 +6,7 @@
  *   partial failure is safe, since deleting a missing R2 key is a no-op.
  * - Usage counters older than 12 billing periods are deleted.
  * - The page lists of schedule runs are deleted 30 days after the run ended.
+ * - Reported page changes are deleted after 90 days, except the newest of a page.
  *
  * Captures older than CAPTURE_RETENTION_DAYS are deleted hourly from the
  * per-minute cron, when that variable is set (phase 0196). Staging sets 30;
@@ -27,6 +28,7 @@ export const QUARANTINE_PURGE_BATCH = 100;
 // Captures deleted per hourly run, and per call of the admin route.
 export const CAPTURE_PURGE_BATCH = 100;
 export const LIST_RUN_RETENTION_DAYS = 30;
+export const CHANGE_EVENT_RETENTION_DAYS = 90;
 // Runs, and pages of runs, deleted per transaction
 const RUN_PURGE_BATCH = 500;
 const RUN_PURGE_PAGES = 10_000;
@@ -225,9 +227,27 @@ export async function purgeListRuns(env, now = new Date(), limit = RUN_PURGE_BAT
   return { runs };
 }
 
+/**
+ * Delete the page changes that were reported more than 90 days ago (phase 0310). The
+ * newest one of each page and setting stays: the next capture is compared with it.
+ *
+ * @returns {Promise<{ deleted: number }>}
+ */
+export async function purgeChangeEvents(env, now = new Date()) {
+  const before = new Date(now.getTime() - CHANGE_EVENT_RETENTION_DAYS * DAY_MS).toISOString();
+  const { meta } = await env.DB.prepare(
+    `DELETE FROM change_events AS old
+     WHERE created_at < ? AND EXISTS (
+       SELECT 1 FROM change_events WHERE watch_id = old.watch_id AND url = old.url AND created_at > old.created_at
+     )`,
+  ).bind(before).run();
+  await log(env, 3, 'retention', { event: 'retention.change_events_purged', deleted: meta.changes, before });
+  return { deleted: meta.changes };
+}
+
 /** The jobs of the weekly cron, each on its own so one failing doesn't skip the others. */
 export async function runRetentionJobs(env, now = new Date()) {
-  for (const [job, fn] of [['quarantine', purgeQuarantinedCaptures], ['usage', trimUsageCounters], ['list_runs', purgeListRuns]]) {
+  for (const [job, fn] of [['quarantine', purgeQuarantinedCaptures], ['usage', trimUsageCounters], ['list_runs', purgeListRuns], ['change_events', purgeChangeEvents]]) {
     try {
       await fn(env, now);
     } catch (err) {
