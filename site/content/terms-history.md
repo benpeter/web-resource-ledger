@@ -156,7 +156,7 @@ A capture shows what WRL's browser was served at one address at one time. What t
 - Which version applied to whom. A capture shows the page, with any "effective from" line that is on it. Whether the old or the new terms govern a given customer is a question about the contract.
 - What visitors in other countries got. WRL's browsers have so far all been in the United States. If you serve different terms by country, the capture shows what a visitor there gets.
 - Pages behind a sign-in or inside a checkout.
-- Text in images. Versions are counted by text, so a clause that is part of an image doesn't start a new version. Terms published as a PDF are captured as a file, up to 10 MB, and compared as a file.
+- Text in images. Versions are counted by text, so a clause that is part of an image doesn't start a new version. Terms published as a PDF are captured as a file, up to 25 MB, and compared as a file.
 - The past. WRL captures from the day you start. For last year's wording, the [Wayback Machine](/compare/wayback-machine/) is the place to look.
 
 A capture is a technical record. Whether a court or a regulator accepts it is up to them.

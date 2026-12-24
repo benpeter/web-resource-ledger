@@ -574,7 +574,8 @@ components:
             The file a fetch capture fetched, byte for byte. Served as
             application/octet-stream with Content-Disposition: attachment and a
             file name extension from its content type; its content type is in
-            `render.contentType`.
+            `render.contentType`. A file can be up to 25 MB; a larger one fails
+            the capture. The limit was 10 MB until 25 December 2026.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/resource
         screenshot:

@@ -300,3 +300,4 @@ software development.
 | [0306-say-why-sites-refuse](0306-say-why-sites-refuse/) | A refusal is named as one, sites known to refuse are named before the capture, and the list shows error answers |
 | [0307-login-wall-signal](0307-login-wall-signal/) | A capture says when the page asked for a login, open dialogs count as cover, and a declined banner that gives way to a paywall is no success |
 | [0308-blank-lower-screenshot](0308-blank-lower-screenshot/) | The window is as high as the page for the screenshot, and a page that hangs or is too heavy gives a partial capture instead of none |
+| [0309-files-25-mb](0309-files-25-mb/) | Files up to 25 MB: the Worker holds a file once, a bundle is a list of parts streamed to R2, and the browser hands a file over in slices |
