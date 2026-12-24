@@ -29,6 +29,8 @@ export const PAGE_REASONS = [
 ];
 export const CRAWL_STATUSES = ['running', 'waiting', 'complete', 'cancelled', 'stopped'];
 
+/** How long a crawl can take, not counting the time it waits. */
+export const MAX_CRAWL_MS = 7 * DAY_MS;
 /** How long a one-off crawl waits for new captures. */
 export const MAX_WAIT_MS = 7 * DAY_MS;
 /** Page starts per host and minute, over all accounts. */
@@ -278,7 +280,9 @@ export async function describeCrawls(db, tenantId, rows, now) {
       qualifiedTimestamp: row.qualified_timestamp === null ? null : row.qualified_timestamp === 1,
       status: row.shown_status,
       endReason: row.end_reason ?? null,
-      waitingUntil: row.shown_status === 'waiting' ? new Date(Date.parse(row.waiting_since) + MAX_WAIT_MS).toISOString() : null,
+      waitingUntil: row.shown_status === 'waiting'
+        ? new Date(Math.min(Date.parse(row.waiting_since), Date.parse(row.created_at) + MAX_CRAWL_MS) + MAX_WAIT_MS).toISOString()
+        : null,
       counts,
       leftOutReasons: reasons,
       linksOutsideScope: row.outside_links,

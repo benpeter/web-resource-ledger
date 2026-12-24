@@ -30,14 +30,13 @@ import { resolveOnce } from './url-validation.js';
 import { answeredStatus, isRefusal, slowDownSeconds } from './site-refusal.js';
 import { prepareCrawls, readLateLinks, refusedAddress } from './crawl-discovery.js';
 import {
-  ACTIVE_CRAWLS, PAGES_BY_STATE, UNCHECKED, HOST_STARTS_PER_MINUTE, MAX_WAIT_MS, hostPace, hostPath, jsonChunks, mergeHosts,
+  ACTIVE_CRAWLS, PAGES_BY_STATE, UNCHECKED, HOST_STARTS_PER_MINUTE, MAX_CRAWL_MS, MAX_WAIT_MS, hostPace, hostPath, jsonChunks, mergeHosts,
 } from './crawl-store.js';
 import { log } from './log.js';
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
 
 // Captures that crawls and schedules run at the same time, over all accounts. The
 // capture queue has 30 consumers (wrangler.toml), so 10 stay free for captures
@@ -50,7 +49,6 @@ const START_WINDOW_MS = 50 * SECOND_MS;
 const SPREAD_SECONDS = 55;
 // All attempts of a capture are over within an hour (src/stale-captures.js)
 const CAPTURE_TIMEOUT_MS = 90 * MINUTE_MS;
-const MAX_CRAWL_MS = 7 * DAY_MS;
 // Read per tick: the oldest crawls of an account, and the first pages of a crawl
 const CRAWLS_PER_ACCOUNT = 50;
 const PAGES_PER_CRAWL = 200;
