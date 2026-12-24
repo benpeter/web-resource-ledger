@@ -6,6 +6,7 @@ on:
     paths:
       - 'site/**'
       - 'openapi.yaml'
+      - 'packages/extension/**' # the build puts its ZIP on the site
       - 'src/design-system.css'
       - 'src/pirsch.js'
       - 'src/log.js'
