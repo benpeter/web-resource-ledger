@@ -148,7 +148,7 @@ When a crawl ends, WRL signs a list of its pages. Each capture shows what one pa
 | Timestamp | The hash and the time an independent authority signed (RFC 3161) |
 | Captures match the list | The hash of each capture and the one in the list |
 
-If you delete a capture later, the last check says how many are no longer available, and the list stays valid.
+If WRL withholds a capture later, because the page was found to be unsafe, the last check says how many are no longer available, and the list stays valid.
 
 That page also has the list as a ZIP file. With Node.js you can check the file on your own computer:
 

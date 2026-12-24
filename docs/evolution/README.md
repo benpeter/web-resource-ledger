@@ -315,4 +315,5 @@ software development.
 | [0293-crawl-dashboard](0293-crawl-dashboard/) | Crawls in the dashboard, an email when a crawl is done or has to wait, and the docs page "Crawl a Website" |
 | [0307-login-wall-signal](0307-login-wall-signal/) | A capture says when the page asked for a login, open dialogs count as cover, and a declined banner that gives way to a paywall is no success |
 | [0311-change-emails](0311-change-emails/) | Emails about page changes, off until turned on for a schedule, a site or a page, with the dashboard and an MCP tool |
+| [0315-landing-december](0315-landing-december/) | One update of the landing page for everything new in December: a feature row for collecting evidence, corrected sentences, and a header that fits on a phone |
 | [0294-crawl-manifest](0294-crawl-manifest/) | Each crawl ends with a signed list of its captures, with a page that checks it, a ZIP and the webhook event `crawl.complete` |

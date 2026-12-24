@@ -16,6 +16,8 @@ Web Resource Ledger is a web capture API that produces cryptographically signed 
 - Batch captures (up to 20 URLs per request), captures of the URLs in a sitemap, and crawls that follow links (up to 10,000 pages, robots.txt respected, once or on a schedule) and end with a signed list of their captures
 - Scheduled captures (up to every minute, lists of up to 10,000 URLs), each with a summary of what changed since the previous one
 - Change notifications (off by default): an email or a webhook event when the text of a captured page changes
+- Records for chat exports: WRL signs and timestamps the SHA-256 hash of a file you have, such as an export from WhatsApp, Slack or Teams. The file stays on your device: https://docs.webresourceledger.com/chat-exports/
+- Chrome extension: capture the current page, a link or all tabs of a window: https://docs.webresourceledger.com/chrome-extension/
 - Sites: your captures grouped by website and page, each page's history of versions, a daily sitemap check for new pages, and a publish hook that captures pages when you deploy or publish
 - Captures a public page as a visitor without an account sees it. Public Telegram channels (https://t.me/s/name), subreddits and Bluesky profiles work. X refuses WRL's browser, and Instagram, Facebook and TikTok show a login instead of posts: https://docs.webresourceledger.com/limits/#sites-that-refuse-wrl-or-ask-for-a-login
 - 200 free captures/month, usage-based pricing after

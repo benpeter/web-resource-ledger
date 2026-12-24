@@ -4753,8 +4753,8 @@ components:
                 type: string
                 enum: [pass, partial, skip, fail]
                 description: >
-                  `partial` means that some captures were deleted or closed since and
-                  the others match. `skip` means there is nothing to check, for example
+                  `partial` means that some captures are no longer available, because
+                  WRL withheld or deleted them, and the others match. `skip` means there is nothing to check, for example
                   no timestamp. Neither makes `verified` false.
               detail:
                 type: string
@@ -7415,7 +7415,7 @@ paths:
         With the ID of a crawl (`crl_...`) it checks the signed list of the crawl and
         compares the hash of each capture in it with the capture WRL has now. The JSON
         is a `CrawlVerification`, and the page needs no JavaScript. This check runs at
-        most every 5 minutes, so a capture that was deleted can still count until then.
+        most every 5 minutes, so a capture that WRL withholds can still count until then.
       tags: [verification]
       security: []
       parameters:
@@ -7497,7 +7497,7 @@ paths:
                       - {name: signature, status: pass}
                       - {name: timestamp, status: pass}
                 crawl:
-                  summary: Signed list of a crawl, with one capture deleted since
+                  summary: Signed list of a crawl, with one capture no longer available
                   value:
                     verified: true
                     crawl:
