@@ -428,6 +428,17 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+/* What is known about a site before it is captured, under the URL field */
+.capture-site-note {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  margin: 0;
+}
+
+.capture-site-note:not(:empty) {
+  margin-top: var(--space-2);
+}
+
 /* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
 .qualified-row {
   display: flex;
@@ -593,6 +604,8 @@ input, select, textarea {
 
 .capture-badge {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
   align-items: center;
 }
 

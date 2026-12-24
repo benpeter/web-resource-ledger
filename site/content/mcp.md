@@ -174,6 +174,8 @@ Use get_capture to check status. Captures typically complete in 20-60 seconds.
 Status URL: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/status
 ```
 
+For a site WRL knows will refuse or show something else, the answer has a `Note:` line, for example "X refuses WRL's browser, so this capture will probably fail." The capture still runs. See [Sites that refuse WRL or ask for a login](/limits/#sites-that-refuse-wrl-or-ask-for-a-login).
+
 ---
 
 #### `batch_capture`
@@ -287,6 +289,7 @@ Found 2 capture(s) (57 total):
   Created: 2026-03-22T10:30:00.000Z
   Completed: 2026-03-22T10:30:36.210Z
   Render quality: full
+  HTTP status: 200
 
   ID: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
   URL: https://example.com/slow
@@ -298,7 +301,7 @@ Found 2 capture(s) (57 total):
 Next page: pass offset=2 to list_captures for the next page.
 ```
 
-A failed capture shows `Failed:` and `Error:` instead of `Completed:` and `Render quality:`.
+A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`.
 
 ---
 

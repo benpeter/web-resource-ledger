@@ -424,6 +424,15 @@ components:
         caseId:
           $ref: '#/components/schemas/CaseId'
           description: The case the capture is in. Only when the request named one.
+        siteNote:
+          type: string
+          description: >
+            What is known about this site before the capture runs, for people to
+            read. Present for addresses of X (x.com, twitter.com), which refuses
+            WRL's browser, and for the address of a single Telegram post
+            (t.me/channel/123), which shows only a card. The capture runs anyway.
+          examples:
+            - X refuses WRL's browser, so this capture will probably fail. Failed captures are not counted or billed.
 
     BatchCaptureRequest:
       type: object
@@ -543,6 +552,15 @@ components:
           type: string
           format: uri
           description: Present when status is "complete". URL to retrieve capture metadata and artifact links.
+        httpStatus:
+          type: integer
+          minimum: 100
+          maximum: 599
+          description: >
+            Present when status is "complete". The status the site answered with,
+            the same as `render.httpStatus` on the capture. With 400 or higher
+            the capture shows the site's error answer. Absent on captures made
+            before 15 November 2026.
         error:
           type: string
           description: Present when status is "failed". Human-readable failure reason.
@@ -2081,7 +2099,8 @@ components:
         or other internal fields.
 
         Always present: id, status, url, createdAt.
-        Additional fields when status is "complete": completedAt.
+        Additional fields when status is "complete": completedAt, renderQuality,
+        httpStatus.
         Additional fields when status is "failed": failedAt, error, retryable.
         No additional fields when status is "pending".
 
@@ -2114,6 +2133,15 @@ components:
             Present when status is "complete". Indicates whether the page fully rendered
             or was captured after a navigation timeout or with its requests past
             the 2000-request cap blocked.
+        httpStatus:
+          type: integer
+          minimum: 100
+          maximum: 599
+          description: >
+            Present when status is "complete". The status the site answered with,
+            the same as `render.httpStatus` on the capture. With 400 or higher
+            the capture shows the site's error answer. Absent on captures made
+            before 15 November 2026.
         failedAt:
           type: string
           format: date-time
@@ -5446,6 +5474,7 @@ paths:
                     id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     status: complete
                     captureUrl: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    httpStatus: 200
                 failed:
                   summary: Capture failed after all attempts
                   value:

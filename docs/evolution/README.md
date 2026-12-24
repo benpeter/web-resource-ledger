@@ -307,3 +307,4 @@ software development.
 | [0301-cases-report](0301-cases-report/) | A signed and timestamped report of a case: a ZIP with a PDF, the record of the captures and the owner's notes |
 | [0305-follow-page-moves](0305-follow-page-moves/) | A page that moves to another host by script or meta refresh is followed after a check; an error page is never signed as complete |
 | [0302-cases-share](0302-cases-share/) | A link to a read-only page of a case, on the verify host, that the owner turns on and off |
+| [0306-say-why-sites-refuse](0306-say-why-sites-refuse/) | A refusal is named as one, sites known to refuse are named before the capture, and the list shows error answers |
