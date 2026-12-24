@@ -12,6 +12,13 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- Crawls, over the API: `POST /v1/crawls` captures a website by following its links from an address you give, or a list of up to 10,000 pages. You set the page limit (100 by default, at most 10,000), the hosts, a path and a depth. A crawl reads the sitemap, keeps to robots.txt, and starts at most 10 pages a minute on a host. `POST /v1/crawls/estimate` says before the start what it costs at most and how long it takes. `GET /v1/crawls/{crawlId}/pages` lists each page that was found, with its capture or the reason why there is none. When the free captures run out, the crawl waits up to 7 days for new ones. `POST /v1/crawls/{crawlId}/cancel` ends it. The dashboard doesn't show crawls yet.
+- `GET /v1/captures` can be filtered by `crawl_id`, and with `changed=true` returns only captures whose page text differs from the capture before.
+- `POST /v1/schedules/estimate` says how many captures a schedule makes in the next 30 days and what it adds to the price of a month, without saving it. `POST` and `PATCH` of a schedule return the same `estimate`. The dashboard form shows it while you fill it in, and with a payment method the button names the amount.
+- MCP `create_schedule` and `update_schedule` have `max_cost_eur`. If a schedule costs something, the tool names the cost and saves nothing until the user has agreed to it.
+- `urlCount` in schedules, and `lastRun.endReason`, which says why a run ended. The dashboard and MCP `list_schedules` show the last run of each schedule.
+- WRL says before a capture what it knows about the site. X refuses WRL's browser, and the address of a single Telegram post shows only a card. The dashboard shows this under the URL field, `POST /v1/captures` in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs.
+- `httpStatus`, the status the site answered with, is in `GET /v1/captures`, in `GET /v1/captures/{id}/status` and in MCP `list_captures`. The dashboard's list shows an error status as a badge, so a "not found" or a block page is easy to spot.
 - A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
 - Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
 - Cases: named groups of your captures about one subject, with a description and a note per capture. `POST /v1/cases` makes one, `POST /v1/cases/{caseId}/captures` adds captures you have, by ID or by time, and `caseId` on `POST /v1/captures` and `POST /v1/captures/batch` (MCP `case_id` on `capture_url` and `batch_capture`) puts new captures into it. A capture can be in several cases and has a number of its own in each. Deleting a case keeps its captures. Cases are free: 200 per account, 500 captures per case.
@@ -38,6 +45,10 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- The content policy says who starts a crawl and what limits it.
+- A schedule can run every minute (it was once an hour) and have up to 10,000 URLs (it was 100), and there is no limit to the number of schedules (it was 10). `limit` in `GET /v1/schedules` is `null` unless the operator has set a limit for the account.
+- `GET /v1/schedules` returns the first 100 URLs of each schedule. `GET /v1/schedules/{id}` returns all of them.
+- A schedule with a list of URLs on one host needs one DNS lookup when it is saved, not one per URL.
 - A run of a schedule starts up to 10 captures a minute, and at most 10 a minute on one host, so a long list is spread over some minutes. The next run starts only when all pages of the run before have been started.
 - A run that doesn't fit into the monthly quota captures the first URLs of its list and leaves out the rest. It used to be skipped as a whole. Captures in progress count as used, also for site checks.
 - Pausing or deleting a schedule stops the pages of its current run that haven't been started.
@@ -47,6 +58,15 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A site that refuses WRL's browser is named as the reason: "The site refused WRL's browser (HTTP 403)" instead of "The browser showed an error page instead of the site".
+- An address with `http://` whose site has no working https fails once, with that reason. Chrome no longer opens such sites by itself, and WRL tried four times and said "Could not navigate to the target URL".
+- Cloudflare's block page ("Sorry, you have been blocked") fails the capture, as its bot check does. It was signed as a complete capture.
+- WRL's browser names its own version in the user agent. It named Chrome 119, a version from 2023, whatever browser ran.
+- A sitemap that is written to be slow to read can no longer hold up a site check or `POST /v1/sitemap`. A file of 5 MB takes less than a tenth of a second.
+- A page whose own script or meta refresh goes on to another host is followed there and captured, with that address in `render.finalUrl`. Until now WRL blocked the move, and the capture failed with "The browser showed an error page instead of the site". When the page moved some seconds after it had loaded, WRL signed the browser's error page as a complete capture; a page that ends at an error page now always fails.
+- A redirect to another host ends only where a URL to capture may point: a private address, or one on Google's list of dangerous sites, fails with "The URL redirects to an address WRL does not capture".
+- When a page moves on while WRL works on it, the screenshot is taken again, so it shows the page the HTML is from.
+- WRL no longer takes a link such as "User Agreement" for the accept button of a cookie banner. On reddit.com the capture said that WRL had accepted cookies when it had only opened that link and come back.
 - `@w-r-l/verify` shows the signing time from the signed manifest. It used to show a field that the signature does not cover, so a changed date went unnoticed unless you compared it with the timestamp. A ZIP with two entries of the same name now fails, and files that the manifest of a capture does not list are mentioned.
 - A capture ends as failed, with the reason, when its host no longer resolves or resolves to a private address. It used to stay pending for a day.
 - The dashboard no longer says "Please wait 60 seconds and try again" when the monthly quota is used up. The message with the reset date stays.

@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import worker from '../src/index.js';
 import { createCrawl, advanceCrawls, choosePages } from '../src/crawls.js';
 import { quotaRoom, checkQuota, FREE_CAPTURE_LIMIT } from '../src/quotas.js';
-import { computePeriod, deleteSchedule, updateSchedule } from '../src/db.js';
+import { computePeriod, deleteSchedule, getDueSchedules, updateSchedule } from '../src/db.js';
 import {
   seedApiKey, seedCapture, seedSchedule, seedUsageCounter, seedWebhook, cleanDb, TEST_TENANT_KEY, TEST_SCHEDULE_ID,
 } from './fixtures.js';
@@ -148,6 +148,26 @@ describe('a due schedule', () => {
     expect(await crawls()).toMatchObject([{ status: 'complete', end_reason: 'all_pages_done' }]);
     expect(JSON.parse((await crawls())[0].counts)).toEqual({ found: 25, queued: 0, capturing: 0, captured: 25, failed: 0, leftOut: 0 });
     expect((await crawls())[0].finished_at).toBe(new Date(T0 + 3 * MINUTE).toISOString());
+  });
+});
+
+describe('many due schedules', () => {
+  // An account can have any number of schedules since phase 0288, and each may be a long list
+  it('accounts take turns, so one with many schedules cannot hold up another', async () => {
+    const id = (n) => 'sch_' + String(n).padStart(32, '0');
+    const at = (seconds) => new Date(T0 - seconds * 1000).toISOString();
+    for (let n = 1; n <= 6; n++) await seedDue(id(n), { nextRunAt: at(100 - n) });
+    await seedDue(id(7), { tenantId: 'someone-else', nextRunAt: at(10) });
+    await seedDue(id(8), { tenantId: 'someone-else', nextRunAt: at(5) });
+    const due = await getDueSchedules(env.DB, new Date(T0).toISOString(), 4);
+    expect(due.map((s) => s.id)).toEqual([id(1), id(7), id(2), id(8)]);
+  });
+
+  it('a run has all pages of a long list', async () => {
+    await seedDue(TEST_SCHEDULE_ID, { urls: urlsOn('example.com', 3000), cron: '0 0 1 1 *' });
+    await tick(0);
+    expect((await crawls())[0].max_pages).toBe(3000);
+    expect(await states()).toEqual({ capturing: 10, queued: 2990 });
   });
 });
 
@@ -634,6 +654,7 @@ describe('lastRun in the schedule', () => {
       startedAt: new Date(T0).toISOString(),
       finishedAt: null,
       counts: { found: 15, queued: 0, capturing: 15, captured: 0, failed: 0, leftOut: 0 },
+      endReason: null,
       changed: 0,
       skippedStarts: 1,
     });
@@ -646,6 +667,7 @@ describe('lastRun in the schedule', () => {
     expect(done).toMatchObject({
       crawlId,
       status: 'complete',
+      endReason: 'all_pages_done',
       finishedAt: new Date(T0 + 2 * MINUTE).toISOString(),
       counts: { found: 15, queued: 0, capturing: 0, captured: 15, failed: 0, leftOut: 0 },
       changed: 2,

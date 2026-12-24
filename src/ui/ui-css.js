@@ -428,6 +428,17 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+/* What is known about a site before it is captured, under the URL field */
+.capture-site-note {
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  margin: 0;
+}
+
+.capture-site-note:not(:empty) {
+  margin-top: var(--space-2);
+}
+
 /* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
 .qualified-row {
   display: flex;
@@ -593,6 +604,8 @@ input, select, textarea {
 
 .capture-badge {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
   align-items: center;
 }
 
@@ -1415,12 +1428,35 @@ input, select, textarea {
   margin-top: calc(-1 * var(--space-1));
 }
 
+/* Below the focus ring of its field */
+#schedule-cron-hint {
+  margin-top: var(--space-2);
+}
+
+/* What a schedule costs, one line per sentence. Not display: none while it is empty,
+   because screen readers would then miss the first text. */
+
+.schedule-cost {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-text);
+  white-space: pre-line;
+}
+
+.schedule-cost:empty {
+  position: absolute;
+}
+
+.schedule-edit-form .schedule-cost {
+  grid-column: 1 / -1;
+}
+
 /* Shared column layout for header row and items */
 
 .schedule-header-row,
 .schedule-item {
   display: grid;
-  grid-template-columns: 1fr 9rem 9rem 20rem;
+  grid-template-columns: 1fr 8rem 7.5rem 18.5rem;
   gap: var(--space-3);
   align-items: center;
   padding: var(--space-3) var(--space-4);
@@ -1430,6 +1466,7 @@ input, select, textarea {
 
 .schedule-edit-form {
   grid-column: 1 / -1;
+  order: 2;
   display: grid;
   grid-template-columns: 1fr 2fr 1fr;
   gap: var(--space-3);
@@ -1566,6 +1603,14 @@ input, select, textarea {
   white-space: nowrap;
 }
 
+/* Under the four columns; on a narrow screen it comes before the buttons */
+.schedule-last-run {
+  grid-column: 1 / -1;
+  order: 1;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
 .schedule-badges {
   display: flex;
   flex-wrap: wrap;
@@ -1580,7 +1625,6 @@ input, select, textarea {
 .schedule-col-next {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-  white-space: nowrap;
 }
 
 /* Actions cell */
@@ -1615,9 +1659,8 @@ input, select, textarea {
     grid-column: 1;
   }
 
-  .schedule-col-freq,
-  .schedule-col-next {
-    white-space: normal;
+  .schedule-last-run {
+    order: 0;
   }
 
   .schedule-actions {

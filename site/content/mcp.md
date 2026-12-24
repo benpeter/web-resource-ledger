@@ -178,6 +178,8 @@ Use get_capture to check status. Captures typically complete in 20-60 seconds.
 Status URL: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/status
 ```
 
+For a site WRL knows will refuse or show something else, the answer has a `Note:` line, for example "X refuses WRL's browser, so this capture will probably fail." The capture still runs. See [Sites that refuse WRL or ask for a login](/limits/#sites-that-refuse-wrl-or-ask-for-a-login).
+
 ---
 
 #### `batch_capture`
@@ -291,6 +293,7 @@ Found 2 capture(s) (57 total):
   Created: 2026-03-22T10:30:00.000Z
   Completed: 2026-03-22T10:30:36.210Z
   Render quality: full
+  HTTP status: 200
 
   ID: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
   URL: https://example.com/slow
@@ -302,7 +305,7 @@ Found 2 capture(s) (57 total):
 Next page: pass offset=2 to list_captures for the next page.
 ```
 
-A failed capture shows `Failed:` and `Error:` instead of `Completed:` and `Render quality:`.
+A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`.
 
 ---
 
@@ -741,7 +744,7 @@ With a payment method on file, both limits read `unlimited`. When the account is
 
 #### `list_schedules`
 
-List all scheduled captures registered for this account, including their URL, cron expression, whether they are paused, and the next run time. Use `create_schedule` to add a schedule, `update_schedule` to change or pause one, and `delete_schedule` to remove one. The first line says how many schedules the account has and how many it can have.
+List all scheduled captures registered for this account, including their URL, cron expression, whether they are paused, and the next run time. Use `create_schedule` to add a schedule, `update_schedule` to change or pause one, and `delete_schedule` to remove one. The first line says how many schedules the account has.
 
 **Requires:** `capture` scope
 
@@ -750,35 +753,37 @@ List all scheduled captures registered for this account, including their URL, cr
 **Example output:**
 
 ```
-2 of 10 schedules:
+2 schedules:
 
   ID:       sch_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
   Name:     Daily homepage check
   URL:      https://example.com
   Cron:     0 9 * * *
   Status:   active
-  Next run: 2025-06-02T09:00:00.000Z
+  Next run: 2025-06-03T09:00:00.000Z
+  Last run: 2025-06-02T09:00:00.000Z, complete: 1 captured, 0 failed
   Created:  2025-06-01T08:00:00.000Z
   eIDAS qualified ts: account setting
 ```
 
-A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its URLs, one per line. The `eIDAS qualified ts` line reads `account setting`, `always` or `never`.
+A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its first 10 URLs, one per line. `Last run` is missing until the first run. If the operator has set a limit for the account, the first line reads "2 of 5 schedules". The `eIDAS qualified ts` line reads `account setting`, `always` or `never`.
 
 ---
 
 #### `create_schedule`
 
-Register a recurring capture schedule for a URL, or for a watch list of up to 100 URLs, using a cron expression. Minimum interval is hourly. Returns the new schedule ID and next scheduled run time.
+Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs, using a cron expression. A schedule can run every minute. WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. Returns the new schedule ID, the next scheduled run time and the cost.
 
 **Requires:** `capture` scope
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `url` | string | one of `url` and `urls` | The URL to capture on each run (`http://` or `https://`) |
-| `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 100 URLs, each captured on every run and counted against the monthly capture limit |
+| `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 10,000 URLs, each captured on every run and counted against the monthly capture limit. A call can have 256 KB, about 2,500 URLs; for longer lists use `POST /v1/schedules` |
 | `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
-| `cron` | string | yes | Cron expression (e.g. `0 * * * *` for hourly). Minimum interval: 1 hour. |
+| `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `max_cost_eur` | number | only if the schedule costs something | The highest cost in euros a month that the user has agreed to. It is checked in this call and is not a spending limit |
 
 **Example output:**
 
@@ -789,10 +794,19 @@ Name:     Daily homepage check
 URL:      https://example.com
 Cron:     0 9 * * *
 Next run: 2025-06-02T09:00:00.000Z
+Cost:     free (about 30 captures a month)
 eIDAS qualified ts: account setting
 
 Use list_schedules to view all schedules or delete_schedule to remove this one.
 ```
+
+When the account has a payment method and the schedule costs something, the tool creates nothing at first and names the cost:
+
+```
+This schedule costs about €140.00 a month (3,000 captures). Ask the user. Then call create_schedule again with max_cost_eur set to at least 140.
+```
+
+The [examples in Scheduled Captures](/schedules/#what-a-schedule-costs) show what common schedules cost.
 
 ---
 
@@ -807,10 +821,11 @@ Change a schedule: rename it, point it at a different URL or list of URLs, chang
 | `schedule_id` | string | yes | The schedule to change (`sch_` followed by 32 hex characters) |
 | `name` | string | no | New name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
 | `url` | string | no | New URL to capture (`http://` or `https://`, public address); replaces a watch list with this one URL |
-| `urls` | string[] | no | New watch list of 1 to 100 URLs, replacing the current URL or list; not together with `url` |
-| `cron` | string | no | New 5-field cron expression in UTC, at most hourly |
+| `urls` | string[] | no | New watch list of 1 to 10,000 URLs, replacing the current URL or list; not together with `url` |
+| `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
 | `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
+| `max_cost_eur` | number | only if the change costs more | The highest cost in euros a month that the user has agreed to, as in `create_schedule` |
 
 **Example output:**
 
@@ -978,4 +993,4 @@ The page produced a WACZ bundle larger than 100 MB. Verification is not availabl
 
 ### "Schedule limit reached"
 
-Each account can have 10 schedules, paused ones included. Delete an existing schedule with `delete_schedule` before creating a new one; see [Schedule Limit](/limits/#schedule-limit).
+This appears only if the operator has limited how many schedules your account can have. Paused schedules count. Delete a schedule with `delete_schedule` before creating a new one; see [Schedules](/limits/#schedules).

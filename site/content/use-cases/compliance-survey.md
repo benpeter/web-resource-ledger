@@ -40,7 +40,7 @@ Look at the screenshots before you rely on them. Some sites show a bot check or 
 
 ## Step 4: Repeat the survey
 
-To show whether pages changed, run the same list again later and compare. For a few pages you watch over time, a [schedule](/schedules/) captures each one on a cron cadence (at most hourly) without a script. You can then list a page's captures with `GET /v1/captures?url=...` and see each version with its date.
+To show whether pages changed, run the same list again later and compare. A [schedule](/schedules/) can do that without a script: it takes the same list, up to 10,000 URLs, and captures it at the times you set. You can then list a page's captures with `GET /v1/captures?url=...` and see each version with its date.
 
 ## How much it costs
 

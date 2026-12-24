@@ -21,8 +21,8 @@ WRL (Web Resource Ledger) is an API. Software, a script or an AI agent sends it 
 | Affidavit or testimony | No | Yes |
 | Court track record | New | More than ten documented federal cases |
 | Format | WACZ (WARC inside), an open web archive format | Proprietary, PDF |
-| Social media | Public pages only | Six platforms |
-| Recurring captures | Schedules, hourly or slower | Recurring captures (since 2025) |
+| Social media | [Public pages only](/limits/#sites-that-refuse-wrl-or-ask-for-a-login), not X, Instagram, Facebook or TikTok | Six platforms |
+| Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs | Recurring captures (since 2025) |
 | API | REST API and MCP server | None |
 
 Facts about Page Vault were checked against its public pages in November 2026; see [How WRL compares](/compare/) for the full table.
@@ -35,7 +35,7 @@ The case is in a US court and the other side is likely to fight the evidence. Pa
 
 You want a capture service rather than a tool. With Page Vault On Demand, Page Vault's team captures the pages for you. WRL expects you, or your software, to send the URLs.
 
-The evidence is on social media. Page Vault captures six social platforms. WRL captures public web pages and cannot capture what only a signed-in user sees.
+The evidence is on social media. Page Vault captures six social platforms. WRL captures public web pages. It can't capture what only a signed-in user sees, X refuses its browser, and Instagram, Facebook and TikTok show it a login.
 
 ## Where WRL is different
 

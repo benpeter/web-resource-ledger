@@ -114,13 +114,50 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 
 ---
 
-## Schedule Limit
+## Schedules
 
-Each account can have 10 [schedules](/schedules/); paused schedules count toward the limit. One schedule can capture up to 100 URLs (a watch list). Creating one more answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+| Limit | Value |
+|---|---|
+| [Schedules](/schedules/) per account | No limit |
+| Shortest interval | 1 minute |
+| URLs per schedule | 10,000 |
+| Request body with a list of URLs | 1 MB (256 KB in MCP) |
+| Captures a run starts | 10 a minute for an account, over all its schedules |
+| Captures started on one host | 10 a minute, over all accounts |
+| Longest run | 7 days, then the remaining pages are left out |
 
-- "Schedule limit reached (10). Delete an existing schedule to create a new one."
+Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
 
-There is no `Retry-After` header because waiting doesn't free a slot; deleting a schedule does. `GET /v1/schedules` returns your limit as `limit`, and MCP `list_schedules` shows it as "2 of 10 schedules". Each scheduled run uses one capture per URL from the monthly quota. A run starts up to 10 captures a minute, and at most 10 a minute on one host over all accounts. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out.
+An operator can limit the number of schedules of one account. If yours has a limit, `GET /v1/schedules` returns it as `limit`, which is `null` otherwise. Creating one schedule too many answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+
+- "Schedule limit reached (5). Delete an existing schedule to create a new one."
+
+Paused schedules count. There is no `Retry-After` header because waiting doesn't help; deleting a schedule does.
+
+---
+
+## Crawls
+
+A crawl captures a website by following its links, or a list of pages (`POST /v1/crawls` in the [API Reference](/api-reference/)).
+
+| Limit | Value |
+|---|---|
+| Pages per crawl | 100 unless you set `maxPages`, at most 10,000 |
+| Start addresses | 100 |
+| Pages in a list (`"scope": "list"`) | 10,000 |
+| Request body | 1 MB |
+| Crawls at the same time | No limit. They share the pace of the account |
+| Pages started | 10 a minute for an account, together with its schedules |
+| Pages started on one host | 10 a minute, over all accounts. Fewer when robots.txt has a `Crawl-delay`, or when the site answers 429 or 503. No limit on hosts you have [verified](/site-ownership/) |
+| Links read on one page | 5,000 |
+| Query strings on one path | 50 |
+| Hosts in one crawl | 1,000 |
+| Sitemap | 5,000 URLs from up to 50 files, each at most 5 MB |
+| Longest crawl | 7 days, or 14 days when it had to wait for captures |
+
+Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`.
+
+If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, or no answer), the crawl captures nothing more there.
 
 ---
 
@@ -191,8 +228,10 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 
 | What | Default per tenant |
 |---|---|
-| Captures (each URL in a batch counts) and file records | 10 a minute |
+| Captures (each URL in a batch counts), file records and started crawls (each counts once) | 10 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
+| Cost estimates of schedules (`POST /v1/schedules/estimate`) | 60 a minute |
+| Cost estimates of crawls (`POST /v1/crawls/estimate`) | 10 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 
@@ -254,6 +293,10 @@ A failed capture has an `error` that says why, in the API status response, the c
 |---|---|---|
 | The site showed a Cloudflare bot check instead of the page | The site answered with a bot check ("Just a moment...") that didn't clear within a few seconds. WRL doesn't get around these checks. | No |
 | The site showed a DataDome bot check instead of the page | The site answered with DataDome's captcha page, usually with HTTP 403. nytimes.com and etsy.com do this for WRL's browser. Until November 2026 these captures failed as a blank page. | No |
+| The site showed a Cloudflare block page instead of the page | The site answered with Cloudflare's "Sorry, you have been blocked". Until December 2026 WRL signed that page as a complete capture. | No |
+| The site refused WRL's browser (HTTP 403) | The site answered with HTTP 401, 403 or 451 and nothing else. X does this, see [Sites that refuse WRL or ask for a login](#sites-that-refuse-wrl-or-ask-for-a-login). | No |
+| The site answered HTTP 404 with an empty page | The site answered with another error status (the number varies) and nothing else. | Only for 429 and 5xx |
+| This site has no working https, and the browser WRL uses refuses such sites | The address starts with `http://` and the site doesn't work over https. Since version 154, Chrome opens such a public site only after a click on a warning, and WRL doesn't click it. | No |
 | The site did not respond, possibly because it blocks automated visits or this region | The site sent nothing back at all. | No |
 | Page did not finish loading within 20 seconds | The page didn't load in time. | Yes |
 | The site's address could not be found (DNS) | The domain doesn't resolve. | Yes |
@@ -262,6 +305,7 @@ A failed capture has an `error` that says why, in the API status response, the c
 | The page loaded but showed nothing (blank page) | The browser loaded the page but nothing appeared. | No |
 | The site answered HTTP 403 and the page showed nothing (blank page) | The site answered with an error status (the number varies) and an empty page. Sites that block automated visitors do this. | No |
 | The browser showed an error page instead of the site | The browser couldn't open the page and showed its own error page. | No |
+| The URL redirects to an address WRL does not capture | The redirect ended at a private address, or at one on Google's list of dangerous sites (Web Risk). The message names the reason. | Only when the host name could not be looked up |
 | The browser could not take a screenshot of this page | The page loaded, but the browser couldn't capture it, the screenshot wasn't done after 90 seconds, or the page didn't answer for 30 seconds when WRL measured its height for the screenshot. This happens on some pages with heavy animation or many ads. | Yes |
 | The browser tab crashed on this page, often because the page needs too much memory | The browser tab running the page crashed, usually while it took the screenshot of a page with very many ads or videos. Until November 2026 this said "Capture could not be completed". | Yes |
 | The page stopped answering while WRL checked it | The page loaded, but it didn't answer the browser for 15 seconds when WRL checked that it is the site's page and not an error page or a bot check. Pages with very many ads do this. | Yes |
@@ -279,9 +323,30 @@ After repeated attempts the message ends with "WRL tried 4 times." Failed captur
 
 A page that times out after its HTML has loaded doesn't fail, and neither does a page that makes more than 2000 requests. WRL captures it as it stands and marks it `"renderQuality": "partial"`; it is signed, timestamped and counted like any other capture. A page that answers with an error status and has content (a 404 page, a block page) doesn't fail either: the capture shows that answer and `render.httpStatus` has the status (see [Captures of an error answer](/verification/#captures-of-an-error-answer)). See [Partial captures](/verification/#partial-captures).
 
+## Sites that refuse WRL or ask for a login
+
+WRL opens a page as a visitor who isn't signed in, with a browser in a Cloudflare data center. Some sites refuse that browser, and many social networks show such a visitor a login instead of the page. This is what captures showed in December 2026:
+
+| Site | What a capture shows |
+|---|---|
+| Telegram, public channels | The posts, at `https://t.me/s/channel` for a channel and `https://t.me/s/channel/123` for one post. The address the app copies, `https://t.me/channel/123`, shows only a card of the channel. |
+| Reddit | Subreddits on `www.reddit.com`, with their posts. `old.reddit.com` shows a login page. |
+| Bluesky | Profiles, with their posts. |
+| YouTube, LinkedIn, Threads | Part of the page, with a sign-in notice or dialog over the rest. |
+| Instagram | The login page. |
+| Facebook | A login dialog and no posts. |
+| TikTok | A login dialog over a video. A profile has no list of videos. |
+| X (`x.com`, `twitter.com`) | Nothing. X answers HTTP 403 and the capture fails. |
+
+X refuses every request with the `Signature-Agent` header, which Cloudflare's browser sends to say that it is automated. WRL can't take that header out and doesn't hide what it is, so another attempt ends the same way.
+
+The dashboard says so when you type an address of X or of a single Telegram post. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
+
+WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. Open the screenshot before you rely on a capture.
+
 ## Custom Quotas (Operators)
 
-Operators can override the default tier quotas, the schedule limit and the capture rate limit for individual tenants via the admin API. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
+Operators can override the default tier quotas and the capture rate limit for individual tenants via the admin API, and limit how many schedules a tenant can have. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
 
 ```bash
 curl -X PUT https://api.webresourceledger.com/v1/admin/tenants/acme-corp/config \
@@ -314,7 +379,7 @@ Request fields:
 |---|---|---|
 | `quotas.capturesPerMonth` | integer | Override for monthly capture limit. Replaces the tier default. |
 | `quotas.storageBytes` | integer | Override for storage limit in bytes. Replaces the tier default. |
-| `schedules.maxSchedules` | integer | Maximum number of schedules, 1 to 100. Replaces the default of 10. |
+| `schedules.maxSchedules` | integer | Maximum number of schedules. Without it there is no limit. |
 | `rateLimit.capture.limit` | integer | Captures per window for this tenant. Replaces the default of 10; values above 100 are treated as 100. |
 | `rateLimit.capture.period` | integer | Window length in seconds, `10` or `60`. Defaults to 60. |
 

@@ -111,9 +111,10 @@ const EXCLUDED_OPERATIONS = {
   getUnsubscribePage: 'UI/settings concern (user-facing web flow)',
   processUnsubscribe: 'UI/settings concern (user-facing web flow)',
 
-  // Other -- list_schedules already returns full schedule objects, so a
-  // separate single-schedule getter is redundant in the MCP surface.
-  getSchedule: 'redundant (list_schedules returns full objects; single getter adds no agent value)',
+  // Other -- list_schedules shows the same fields, so a separate
+  // single-schedule getter is redundant in the MCP surface.
+  getSchedule: 'redundant (list_schedules has the same fields; single getter adds no agent value)',
+  estimateSchedule: 'redundant (create_schedule and update_schedule name the cost before they save)',
   getSite: 'redundant (list_site_pages starts with the same site totals)',
   // Site settings and the hook URL are set up once by a person (dashboard or
   // API); the hook itself is called by deploy platforms, not agents.
@@ -136,6 +137,14 @@ const EXCLUDED_OPERATIONS = {
   shareCase: 'sharing concern (a person decides to make a case public)',
   unshareCase: 'sharing concern (a person turns the link off)',
   getSharedCase: 'public page behind a link; agents of the owner read the case itself',
+
+  // Crawls -- REST only in phase 0292
+  createCrawl: 'MCP tools follow in a later PR',
+  estimateCrawl: 'MCP tools follow in a later PR',
+  listCrawls: 'MCP tools follow in a later PR',
+  getCrawl: 'MCP tools follow in a later PR',
+  listCrawlPages: 'MCP tools follow in a later PR',
+  cancelCrawl: 'MCP tools follow in a later PR',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {
