@@ -52,7 +52,7 @@ function start(caseId, query, vars = {}) {
   return { response, done: () => waitOnExecutionContext(ctx) };
 }
 
-const event = (name) => logs.map((entry) => JSON.stringify(entry)).filter((entry) => entry.includes(name));
+const event = (name) => logs.flatMap((body) => JSON.parse(body)).map((entry) => entry.text).filter((entry) => entry.includes(name));
 
 beforeEach(async () => {
   await cleanDb(env.DB);
@@ -132,7 +132,7 @@ describe('GET /v1/cases/{caseId}/export', () => {
       `1,${cap(1)},complete,https://Example.com/page-1,2026-12-23T09:01:38.544Z,${hash('b1')},${hash(1)},${names[0]}`,
       `2,${cap(2)},failed,"https://shop.test/a,b",,,,`,
       `3,${cap(3)},complete,https://Example.com/page-3,2026-12-23T09:01:38.544Z,${hash('b3')},${hash(3)},${names[1]}`,
-      `4,${cap(4)},quarantined,https://Example.com/page-4,,,,`,
+      `4,${cap(4)},quarantined,https://Example.com/page-4,2026-12-23T09:01:38.544Z,,,`,
       '',
     ].join('\r\n'));
     expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify FILE.wacz --origin ${ORIGIN}`);
@@ -160,9 +160,7 @@ describe('GET /v1/cases/{caseId}/export', () => {
     const { byteLength } = await (await response).arrayBuffer();
     await done();
     const [entry] = event('case.exported');
-    expect(entry).toContain(id);
-    expect(entry).toContain(`\\"bytes\\":${byteLength}`);
-    expect(entry).toContain('\\"captures\\":2');
+    expect(JSON.parse(entry)).toMatchObject({ caseId: id, from: 1, to: 2, captures: 2, bytes: byteLength });
     expect(entry).not.toMatch(/Northwind|example\.com|Private/i);
   });
 

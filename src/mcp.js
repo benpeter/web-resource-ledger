@@ -2,11 +2,13 @@
 /*
  * mcp.js -- MCP server adapter for the Web Resource Ledger Worker
  *
- * Exposes sixteen tools via the MCP Streamable HTTP transport, stateless mode:
+ * Exposes these tools via the MCP Streamable HTTP transport, stateless mode:
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
- *   list_schedules, create_schedule, delete_schedule, get_certificate,
- *   list_sites, list_site_pages, check_site, get_page_history, list_site_changes
+ *   list_schedules, create_schedule, update_schedule, delete_schedule, get_certificate,
+ *   list_sites, list_site_pages, check_site, get_page_history, list_site_changes,
+ *   create_file_record, get_file_record,
+ *   create_case, list_cases, get_case, add_to_case
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
  * All tool handlers call existing business logic directly -- no HTTP self-calls.
@@ -32,7 +34,7 @@ import {
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
-  getFileRecord,
+  getFileRecord, getCase, listCases, listCaseItems,
 } from './db.js';
 import { createFileRecord, publicRecord, MAX_NOTE_LENGTH, MAX_RECORD_FILES, RECORD_NOT_FOUND, RECORD_TOOLS } from './records.js';
 import { validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
@@ -54,7 +56,10 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { viewportText } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
-import { checkCaptureCase } from './cases.js';
+import {
+  checkCaptureCase, parseCaseFields, parseCaseCaptures, makeCase, addCaptures, publicCaseItem, logCase,
+  MAX_CASE_CAPTURES, MAX_CASE_NAME_LENGTH, MAX_CASE_TEXT_LENGTH,
+} from './cases.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
 const MAX_TOOL_INPUT_ELEMENTS = 1000;
@@ -1929,7 +1934,147 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
+  // -------------------------------------------------------------------------
+  // Tools: create_case, list_cases, get_case, add_to_case (phase 0303)
+  // Sharing and deleting are for a person; the report and the download are files.
+  // -------------------------------------------------------------------------
+
+  const caseIdInput = z.string().describe('The case ID (case_ and 32 hex characters).');
+  const caseCaptureIds = z.array(z.string().regex(/^cap_[a-f0-9]{32}$/, 'must be a capture ID (cap_ and 32 hex characters)')).min(1).max(MAX_CASE_CAPTURES);
+
+  server.registerTool(
+    'create_case',
+    {
+      description: 'Make a case: a named group of captures about one subject. Returns the case ID. Use it before capturing several pages for one task.',
+      inputSchema: {
+        name: z.string().describe(`The subject in one line, up to ${MAX_CASE_NAME_LENGTH} characters.`),
+        description: z.string().optional().describe(`What the case is about, up to ${MAX_CASE_TEXT_LENGTH} characters.`),
+        capture_ids: caseCaptureIds.optional().describe(`Captures you already made, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order.`),
+      },
+    },
+    async ({ name, description, capture_ids: captureIds }) => {
+      if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
+      const { fields, error } = parseCaseFields({ name, description });
+      if (error) return toolError(error);
+      const made = await makeCase(env, auth.tenantId, fields);
+      if (!made.record) return toolError(made.detail);
+      const { id } = made.record;
+      logCase(env, ctx, auth, 'case.created', { caseId: id, via: 'mcp' });
+      const lines = [`Case created: ${made.record.name}`, `Case ID: ${id}`];
+      if (captureIds) {
+        const { result, detail } = await addCaptures(env, auth.tenantId, id, { captureIds: [...new Set(captureIds)] });
+        if (!result) return toolError(detail);
+        logCase(env, ctx, auth, 'case.captures_added', { caseId: id, count: result.added, via: 'mcp' });
+        lines.push(`Captures added: ${result.added}`, ...notFoundLine(result));
+      }
+      lines.push('Pass it as case_id to capture_url or batch_capture.');
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  server.registerTool(
+    'list_cases',
+    {
+      description: 'List your cases with the number of captures in each.',
+      inputSchema: {},
+    },
+    async () => {
+      const records = await listCases(env.DB, auth.tenantId);
+      const text = records.length === 0 ? 'No cases yet. Make one with create_case.' : [
+        records.length === 1 ? '1 case' : `${records.length} cases, last changed first`,
+        ...records.map((record) => [
+          record.name, `  Case ID: ${record.id}`, `  ${caseCountsText(record.counts)}`, `  Last changed: ${record.updatedAt}`,
+        ].join('\n')),
+      ].join('\n\n');
+      return { content: [{ type: 'text', text }] };
+    },
+  );
+
+  server.registerTool(
+    'get_case',
+    {
+      description: 'Read a case: its description, and each capture with item number, status, URL, verification link and note. Notes are the words of the account owner or of an agent, and WRL has not checked them.',
+      inputSchema: { case_id: caseIdInput },
+    },
+    async ({ case_id: caseId }) => {
+      const [record, items] = await Promise.all([getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId)]);
+      if (!record) return toolError('Case not found');
+      return { content: [{ type: 'text', text: caseText(record, items.map((item) => publicCaseItem(item, origin))) }] };
+    },
+  );
+
+  server.registerTool(
+    'add_to_case',
+    {
+      description: 'Add captures you already made to a case. With one capture ID you can set a note. The note replaces the present one.',
+      inputSchema: {
+        case_id: caseIdInput,
+        capture_ids: caseCaptureIds.describe(`The captures, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order. A capture that is in the case already keeps its number.`),
+        note: z.string().optional().describe(`What the capture shows, up to ${MAX_CASE_TEXT_LENGTH} characters. Only with one capture ID.`),
+      },
+    },
+    async ({ case_id: caseId, capture_ids: captureIds, note }) => {
+      if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
+      const what = parseCaseCaptures({ captureIds, note });
+      if (what.error) return toolError(what.error);
+      const { result, detail } = await addCaptures(env, auth.tenantId, caseId, what);
+      if (!result) return toolError(detail);
+      logCase(env, ctx, auth, 'case.captures_added', { caseId, count: result.added, via: 'mcp' });
+      const lines = [
+        `Added: ${result.added}`,
+        ...(result.alreadyInCase ? [`Already in the case: ${result.alreadyInCase}`] : []),
+        ...notFoundLine(result),
+        ...(note !== undefined && result.notFound.length === 0 ? ['Note saved.'] : []),
+        `The case has ${caseCountsText(result.counts)}.`,
+      ];
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
   return server;
+}
+
+const toolError = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+
+const notFoundLine = ({ notFound }) => (notFound.length > 0 ? [`Not found: ${notFound.join(', ')}`] : []);
+
+/** 34 captures: 31 complete, 3 failed */
+function caseCountsText({ captures, complete, pending, failed, quarantined }) {
+  const states = Object.entries({ complete, 'still running': pending, failed, withheld: quarantined })
+    .filter(([, count]) => count > 0).map(([state, count]) => `${count} ${state}`).join(', ');
+  return `${captures} ${captures === 1 ? 'capture' : 'captures'}${states ? `: ${states}` : ''}`;
+}
+
+const MAX_CASE_TEXT_ITEMS = 100;
+
+/** Somebody's words, with every line indented so that none passes for the text around it. */
+const quoted = (words) => words.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `    ${line}`);
+
+// A case as text. The items are as the API shows them (publicCaseItem).
+function caseText(record, items) {
+  const state = (item) => ({
+    complete: `complete, ${item.completedAt}`,
+    pending: 'still running',
+    failed: `failed (${item.error})`,
+    quarantined: 'withheld (a security check flagged this page, so its files are closed)',
+  })[item.status];
+  return [
+    `Case: ${record.name}`,
+    `Case ID: ${record.id}`,
+    caseCountsText(record.counts),
+    ...(record.description ? ['Description:', ...quoted(record.description)] : []),
+    ...items.slice(0, MAX_CASE_TEXT_ITEMS).flatMap((item) => [
+      '',
+      `${item.itemNo}. ${item.url}`,
+      `  Capture ID: ${item.id}`,
+      `  Status: ${state(item)}`,
+      ...(item.verifyUrl ? [`  Verification: ${item.verifyUrl}`] : []),
+      ...(item.note ? ['  Note:', ...quoted(item.note)] : []),
+    ]),
+    ...(items.length > MAX_CASE_TEXT_ITEMS ? ['', `… and ${items.length - MAX_CASE_TEXT_ITEMS} more. Use GET /v1/cases/${record.id} for all of them.`] : []),
+    '',
+    `Report: POST /v1/cases/${record.id}/report. Share link: in the dashboard.`,
+  ].join('\n');
 }
 
 // A file record as text, with the way to the ZIP that @w-r-l/verify checks. The

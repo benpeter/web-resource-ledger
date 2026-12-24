@@ -36,7 +36,7 @@ const item = (itemNo, over = {}) => ({
   createdAt: '2026-12-24T09:01:00.000Z', completedAt: '2026-12-24T10:01:00.000Z', ...over,
 });
 
-const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, sites.SITES_JS, poll.POLL_JS, CASES_JS, submit.SUBMIT_VIEW_JS, detail.DETAIL_VIEW_JS].join('\n');
+const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, sites.SITES_JS, poll.POLL_JS, settings.SETTINGS_JS, CASES_JS, submit.SUBMIT_VIEW_JS, detail.DETAIL_VIEW_JS].join('\n');
 
 const EXPOSED = [
   'renderCases', 'mountCases', 'renderNewCase', 'mountNewCase', 'renderCase', 'mountCase', 'renderCaptures', 'mountCaptures',
@@ -482,8 +482,8 @@ describe('#/cases/{caseId}', () => {
     it('is one plain link when the case fits into one file', async () => {
       const page = await start([200, answer([part(1, 34, 31, 53_120_500)])]);
       expect(page.panel.textContent).toContain('The signed bundles (WACZ) of this case, 53.1 MB.');
-      expect(page.links().map((a) => [a.textContent, a.getAttribute('href'), a.hasAttribute('download')]))
-        .toEqual([['Items 1 to 34 (53.1 MB)', `https://worker.test/v1/cases/${CASE}/export?from=1&to=34`, true]]);
+      expect(page.links().map((a) => [a.textContent, a.getAttribute('href'), a.getAttribute('download')]))
+        .toEqual([['Items 1 to 34 (53.1 MB)', `https://worker.test/v1/cases/${CASE}/export?from=1&to=34`, '']]);
       expect(page.panel.textContent).toContain('If a download stops, start that file again.');
       expect(page.panel.textContent).not.toContain('curl');
       expect(page.document.activeElement).toBe(page.links()[0]);
