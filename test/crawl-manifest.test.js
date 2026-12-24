@@ -635,9 +635,9 @@ describe('the webhook event crawl.complete', () => {
     await tick(2);
     await tick(3);
     expect(JSON.parse(hooks[1].payload).data).toMatchObject({
-      crawlId: second, compared: { previousCrawlId: first, previousStartedAt: iso(-60), newPages: 1, changedPages: 0, gonePages: 1 },
+      crawlId: second, compared: { previousCrawlId: first, previousStartedAt: iso(-60), newPages: 1, changedPages: 0, gonePages: 2 },
     });
-    // The page no link leads to is not a page of this run
+    // The pages no link leads to are not pages of this run
     const record = recordOf(await getList(second));
     expect(record.counts).toEqual({ found: 2, captured: 2, failed: 0, leftOut: 0 });
     expect(record.leftOut).toEqual([]);
