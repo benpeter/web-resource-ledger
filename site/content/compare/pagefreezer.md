@@ -16,7 +16,7 @@ WRL (Web Resource Ledger) captures single pages when you ask, through an API. Ea
 |---|---|---|
 | What it archives | Web pages you send it, one URL at a time or in batches of up to 20 | Whole websites, social media accounts, collaboration tools |
 | Recurring captures | Up to 10 schedules, hourly or slower | Daily or more frequent crawls |
-| Social media | Public pages only | More than eight platforms, through their APIs |
+| Social media | [Public pages only](/limits/#sites-that-refuse-wrl-or-ask-for-a-login), not X, Instagram, Facebook or TikTok | More than eight platforms, through their APIs |
 | Signature on each capture | Ed25519, over a SHA-256 hash of every file | SHA-256 digital signature |
 | Timestamp | RFC 3161 from DigiCert; eIDAS-qualified as an option | From a time stamp authority synchronized with a Stratum-1 time server |
 | Checking a capture | Public verification page, or `npx @w-r-l/verify` on your own machine | Inside the PageFreezer platform |
@@ -30,7 +30,7 @@ Facts about PageFreezer were checked against its public pages in November 2026; 
 
 You have to keep a record of everything you publish. Financial firms, public bodies and regulated companies often must archive their own websites and social media in full. PageFreezer crawls whole sites on a schedule and archives social accounts and collaboration tools through their APIs, with compliance dashboards and reports for the people who answer to regulators. WRL captures the pages you name and offers small schedules, at most ten, hourly or slower.
 
-You need social media and chat archived as data. PageFreezer pulls posts, comments, edits and deletions from more than eight social platforms, and messages from Teams, Slack and Workplace. WRL captures public web pages only and cannot capture what a signed-in user sees.
+You need social media and chat archived as data. PageFreezer pulls posts, comments, edits and deletions from more than eight social platforms, and messages from Teams, Slack and Workplace. WRL captures public web pages only. It can't capture what a signed-in user sees, X refuses its browser, and Instagram, Facebook and TikTok show it a login.
 
 Your procurement asks for certifications. PageFreezer is FedRAMP authorized for website archiving and SOC 2 certified. WRL has neither; its [security pages](/security/) describe what it does instead.
 

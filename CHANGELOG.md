@@ -12,6 +12,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- WRL says before a capture what it knows about the site. X refuses WRL's browser, and the address of a single Telegram post shows only a card. The dashboard shows this under the URL field, `POST /v1/captures` in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs.
+- `httpStatus`, the status the site answered with, is in `GET /v1/captures`, in `GET /v1/captures/{id}/status` and in MCP `list_captures`. The dashboard's list shows an error status as a badge, so a "not found" or a block page is easy to spot.
 - A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
 - `@w-r-l/verify` 0.7.0 checks file records, WRL's signature and timestamp over the hashes of files that stay with you, such as a chat export. `--without-files` checks a record that is passed on without its files, and large ZIPs without compression are no longer refused.
 - Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
@@ -32,6 +34,10 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A site that refuses WRL's browser is named as the reason: "The site refused WRL's browser (HTTP 403)" instead of "The browser showed an error page instead of the site".
+- An address with `http://` whose site has no working https fails once, with that reason. Chrome no longer opens such sites by itself, and WRL tried four times and said "Could not navigate to the target URL".
+- Cloudflare's block page ("Sorry, you have been blocked") fails the capture, as its bot check does. It was signed as a complete capture.
+- WRL's browser names its own version in the user agent. It named Chrome 119, a version from 2023, whatever browser ran.
 - A page whose own script or meta refresh goes on to another host is followed there and captured, with that address in `render.finalUrl`. Until now WRL blocked the move, and the capture failed with "The browser showed an error page instead of the site". When the page moved some seconds after it had loaded, WRL signed the browser's error page as a complete capture; a page that ends at an error page now always fails.
 - A redirect to another host ends only where a URL to capture may point: a private address, or one on Google's list of dangerous sites, fails with "The URL redirects to an address WRL does not capture".
 - When a page moves on while WRL works on it, the screenshot is taken again, so it shows the page the HTML is from.
