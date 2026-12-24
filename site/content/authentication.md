@@ -65,6 +65,7 @@ Because `capture` implies `read`, a key with `capture` scope can do everything a
 | `PATCH /v1/webhooks/{id}` | `capture` |
 | `POST /v1/webhooks/{id}/redeliver` | `capture` |
 | `POST /v1/schedules` | `capture` |
+| `POST /v1/schedules/estimate` | `read` |
 | `GET /v1/schedules` | `capture` |
 | `GET /v1/schedules/{id}` | `capture` |
 | `PATCH /v1/schedules/{id}` | `capture` |

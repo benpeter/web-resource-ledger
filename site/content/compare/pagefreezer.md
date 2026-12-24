@@ -15,7 +15,7 @@ WRL (Web Resource Ledger) captures single pages when you ask, through an API. Ea
 | | WRL | PageFreezer |
 |---|---|---|
 | What it archives | Web pages you send it, one URL at a time or in batches of up to 20 | Whole websites, social media accounts, collaboration tools |
-| Recurring captures | Up to 10 schedules, hourly or slower | Daily or more frequent crawls |
+| Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs | Daily or more frequent crawls |
 | Social media | Public pages only | More than eight platforms, through their APIs |
 | Signature on each capture | Ed25519, over a SHA-256 hash of every file | SHA-256 digital signature |
 | Timestamp | RFC 3161 from DigiCert; eIDAS-qualified as an option | From a time stamp authority synchronized with a Stratum-1 time server |
@@ -28,7 +28,7 @@ Facts about PageFreezer were checked against its public pages in November 2026; 
 
 ## Where PageFreezer is the better choice
 
-You have to keep a record of everything you publish. Financial firms, public bodies and regulated companies often must archive their own websites and social media in full. PageFreezer crawls whole sites on a schedule and archives social accounts and collaboration tools through their APIs, with compliance dashboards and reports for the people who answer to regulators. WRL captures the pages you name and offers small schedules, at most ten, hourly or slower.
+You have to keep a record of everything you publish. Financial firms, public bodies and regulated companies often must archive their own websites and social media in full. PageFreezer crawls whole sites on a schedule and archives social accounts and collaboration tools through their APIs, with compliance dashboards and reports for the people who answer to regulators. WRL captures the pages you name, on a schedule if you want.
 
 You need social media and chat archived as data. PageFreezer pulls posts, comments, edits and deletions from more than eight social platforms, and messages from Teams, Slack and Workplace. WRL captures public web pages only and cannot capture what a signed-in user sees.
 

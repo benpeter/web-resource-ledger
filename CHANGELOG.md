@@ -12,6 +12,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- `POST /v1/schedules/estimate` says how many captures a schedule makes in the next 30 days and what it adds to the price of a month, without saving it. `POST` and `PATCH` of a schedule return the same `estimate`. The dashboard form shows it while you fill it in, and with a payment method the button names the amount.
+- MCP `create_schedule` and `update_schedule` have `max_cost_eur`. If a schedule costs something, the tool names the cost and saves nothing until the user has agreed to it.
+- `urlCount` in schedules, and `lastRun.endReason`, which says why a run ended. The dashboard and MCP `list_schedules` show the last run of each schedule.
 - Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
 - `@w-r-l/verify` 0.7.0 checks file records, WRL's signature and timestamp over the hashes of files that stay with you, such as a chat export. `--without-files` checks a record that is passed on without its files, and large ZIPs without compression are no longer refused.
 - Qualified (eIDAS) timestamps can be chosen per capture, schedule and site, not only for the whole account: `qualifiedTimestamp` on `POST /v1/captures`, `POST /v1/captures/batch`, `POST /v1/schedules`, `PATCH /v1/schedules/{id}`, `PUT /v1/sites/{host}` and `POST /v1/sites/{host}/check`, and `qualified_timestamp` on the MCP tools `capture_url`, `batch_capture`, `create_schedule`, `update_schedule` and `check_site`. `true` and `false` win over the account setting, `null` follows it. Schedules and site settings return the stored value. The dashboard has the choice on the capture form, the list import, the schedule forms and the site settings. The price is the same.
@@ -26,6 +29,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- A schedule can run every minute (it was once an hour) and have up to 10,000 URLs (it was 100), and there is no limit to the number of schedules (it was 10). `limit` in `GET /v1/schedules` is `null` unless the operator has set a limit for the account.
+- `GET /v1/schedules` returns the first 100 URLs of each schedule. `GET /v1/schedules/{id}` returns all of them.
+- A schedule with a list of URLs on one host needs one DNS lookup when it is saved, not one per URL.
 - A run of a schedule starts up to 10 captures a minute, and at most 10 a minute on one host, so a long list is spread over some minutes. The next run starts only when all pages of the run before have been started.
 - A run that doesn't fit into the monthly quota captures the first URLs of its list and leaves out the rest. It used to be skipped as a whole. Captures in progress count as used, also for site checks.
 - Pausing or deleting a schedule stops the pages of its current run that haven't been started.

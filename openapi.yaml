@@ -2539,13 +2539,20 @@ components:
             type: string
             format: uri
           minItems: 1
-          maxItems: 100
+          maxItems: 10000
           description: >
             Every URL the schedule captures on each run, in order: one entry for a
-            single-URL schedule, up to 100 for a watch list. Each URL gets its own
-            capture, and change detection compares each with earlier captures of
-            the same URL.
+            single-URL schedule, up to 10,000 for a watch list. `GET /v1/schedules`
+            has only the first 100 of each schedule; `urlCount` is the number of all.
+            Each URL gets its own capture, and change detection compares each with
+            earlier captures of the same URL.
           example: ['https://example.com', 'https://example.com/pricing']
+        urlCount:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          description: Number of URLs the schedule captures on each run.
+          example: 2
         name:
           type: string
           maxLength: 128
@@ -2554,7 +2561,7 @@ components:
         cron:
           type: string
           maxLength: 128
-          description: 'Standard 5-field cron expression. Minimum interval: 1 hour.'
+          description: 'Standard 5-field cron expression in UTC. The shortest interval is 1 minute (`* * * * *`).'
           example: '0 0 * * *'
         paused:
           type: boolean
@@ -2591,6 +2598,9 @@ components:
             - $ref: '#/components/schemas/ScheduleRun'
             - type: 'null'
           description: The newest run with its pages. Null when the schedule has not run yet, and for runs that ended more than 30 days ago.
+        estimate:
+          $ref: '#/components/schemas/ScheduleEstimate'
+          description: What the schedule captures and costs in the next 30 days. Only in the answers to creating and changing a schedule.
         changeSummary:
           oneOf:
             - $ref: '#/components/schemas/ChangeSummary'
@@ -2615,7 +2625,7 @@ components:
         account and at most 10 a minute on one host, so a long list is captured over
         several minutes. The next run starts only when all pages of this one
         have been started.
-      required: [crawlId, status, startedAt, finishedAt, counts, changed, skippedStarts]
+      required: [crawlId, status, startedAt, finishedAt, counts, endReason, changed, skippedStarts]
       properties:
         crawlId:
           type: string
@@ -2661,6 +2671,13 @@ components:
             leftOut:
               type: integer
               description: Pages that were not captured, for example because the monthly quota was used up.
+        endReason:
+          type: ['string', 'null']
+          enum: [all_pages_done, cancelled, quota, account, time_limit, null]
+          description: >
+            Why the run ended. quota: the monthly quota was used up. account: the
+            account can't capture. time_limit: the run took 7 days. cancelled: the
+            schedule was paused. Null while the run is going.
         changed:
           type: integer
           description: Captures of this run whose page text differs from the previous capture of the same URL.
@@ -2673,8 +2690,111 @@ components:
         startedAt: '2026-12-26T09:00:00.000Z'
         finishedAt: null
         counts: {found: 40, queued: 20, capturing: 8, captured: 11, failed: 1, leftOut: 0}
+        endReason: null
         changed: 2
         skippedStarts: 0
+
+    ScheduleEstimate:
+      type: object
+      description: >
+        What a schedule captures and costs in the next 30 days. An account without
+        a payment method is never charged: its schedules stop capturing when the
+        free captures of the month are used up.
+      required: [days, runs, capturesPerRun, captures, atMost, minutesPerRun, cost, allSchedules, free, hasPaymentMethod, freeCapturesLastUntil, nextRuns, notes]
+      properties:
+        days:
+          type: integer
+          const: 30
+          description: Length of the time the estimate covers.
+        runs:
+          type: integer
+          description: >
+            Runs in that time. Starts that will be skipped because the run before
+            still has pages waiting are not counted.
+        capturesPerRun:
+          type: integer
+          description: Captures of one run, one for each URL.
+        captures:
+          type: integer
+          description: Captures of all runs.
+        atMost:
+          type: boolean
+          description: True when `captures` is an upper limit. Always false for a schedule with a fixed list of URLs.
+        minutesPerRun:
+          type: integer
+          description: About how long a run takes to start all its pages, at the account's captures per minute.
+        cost:
+          type: object
+          required: [currency, amount, qualifiedTimestamps]
+          description: >
+            What the schedule adds to the price of a month: the price of all active
+            schedules including this one, minus the price without it.
+          properties:
+            currency:
+              type: string
+              const: EUR
+            amount:
+              type: number
+              description: Captures and qualified timestamps together.
+            qualifiedTimestamps:
+              type: number
+              description: The part of `amount` for eIDAS qualified timestamps (EUR 0.10 each after 50 a month).
+        allSchedules:
+          type: object
+          required: [captures, amount]
+          description: All active schedules of the account, this one included. Captures made in other ways are not counted.
+          properties:
+            captures:
+              type: integer
+            amount:
+              type: number
+              description: Price in EUR.
+        free:
+          type: object
+          required: [perMonth, leftThisMonth]
+          properties:
+            perMonth:
+              type: integer
+              description: Free captures a month.
+            leftThisMonth:
+              type: integer
+              description: Free captures left in this month. Captures in progress count as used.
+        hasPaymentMethod:
+          type: boolean
+          description: Whether the account has a payment method, so that captures beyond the free ones are charged.
+        freeCapturesLastUntil:
+          type: ['string', 'null']
+          format: date-time
+          description: >
+            Without a payment method, the time when the schedules of the account use
+            the last free capture of a month. Null when the free captures are enough
+            for the 30 days, and for accounts with a payment method.
+        nextRuns:
+          type: array
+          maxItems: 3
+          items:
+            type: string
+            format: date-time
+          description: The next three times the cron expression matches.
+        notes:
+          type: array
+          items:
+            type: string
+          description: 'Sentences about the schedule, for example "A run of 100 pages takes about 10 minutes, so it can start about every 10 minutes, not every 5."'
+      example:
+        days: 30
+        runs: 2880
+        capturesPerRun: 2
+        captures: 5760
+        atMost: false
+        minutesPerRun: 1
+        cost: {currency: EUR, amount: 278.00, qualifiedTimestamps: 0}
+        allSchedules: {captures: 5760, amount: 278.00}
+        free: {perMonth: 200, leftThisMonth: 140}
+        hasPaymentMethod: false
+        freeCapturesLastUntil: '2026-12-27T02:30:00.000Z'
+        nextRuns: ['2026-12-26T09:15:00.000Z', '2026-12-26T09:30:00.000Z', '2026-12-26T09:45:00.000Z']
+        notes: []
 
     ScheduleCreate:
       type: object
@@ -2697,11 +2817,13 @@ components:
             type: string
             format: uri
           minItems: 1
-          maxItems: 100
+          maxItems: 10000
           description: >
-            A watch list: 1 to 100 public http or https URLs, each captured on every
-            run and checked like `url`. A URL listed twice is refused. Every URL
-            counts against the monthly capture limit on each run.
+            A watch list: 1 to 10,000 public http or https URLs, each captured on
+            every run. A URL listed twice is refused. Every URL counts against the
+            monthly capture limit on each run. The hosts of a list are looked up when
+            it is saved, up to 100 of them; WRL checks every URL again before its
+            capture. The request body can have up to 1 MB.
         name:
           type: string
           maxLength: 128
@@ -2709,7 +2831,7 @@ components:
         cron:
           type: string
           maxLength: 128
-          description: 'Standard 5-field cron expression. Minimum interval: 1 hour.'
+          description: 'Standard 5-field cron expression in UTC. The shortest interval is 1 minute (`* * * * *`).'
         qualifiedTimestamp:
           $ref: '#/components/schemas/QualifiedTimestampChoice'
           description: >
@@ -2727,12 +2849,12 @@ components:
           items:
             $ref: '#/components/schemas/Schedule'
         limit:
-          type: integer
+          type: ['integer', 'null']
           minimum: 1
           description: >
-            How many schedules the tenant can have, paused ones included (10 unless
-            an operator changed it). Creating one more answers 429 with
-            `limitType: 'schedules'`.
+            Null: there is no limit to how many schedules the tenant can have. A
+            number when the operator has set a limit for it, paused schedules
+            included. Creating one more then answers 429 with `limitType: 'schedules'`.
 
     ScheduleDeleted:
       type: object
@@ -3028,8 +3150,7 @@ components:
             maxSchedules:
               type: integer
               minimum: 1
-              maximum: 100
-              description: Maximum number of schedules, paused ones included. Replaces the default of 10.
+              description: Maximum number of schedules, paused ones included. Without it there is no limit.
         rateLimit:
           type: ['object', 'null']
           properties:
@@ -3264,6 +3385,33 @@ components:
             atCapacity:
               summary: Service is at capacity
               value: {type: about:blank, status: 503, title: Service Unavailable, detail: Service is at capacity. Retry in 10 seconds.}
+
+    ScheduleBodyTooLarge:
+      description: The request body is larger than 1 MB, or its URLs are too long to be stored as one list.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          example:
+            type: about:blank
+            status: 413
+            title: Content Too Large
+            detail: Request body is larger than 1 MB
 
     QualifiedNotConfigured:
       description: >
@@ -7442,7 +7590,7 @@ paths:
                 type: about:blank
                 status: 400
                 title: Bad Request
-                detail: "schedules.maxSchedules cannot exceed 100"
+                detail: "schedules.maxSchedules must be a positive integer"
         '401':
           $ref: '#/components/responses/Problem401'
         '415':
@@ -7878,9 +8026,16 @@ paths:
         at the cadence defined by the cron expression. Each run submits a new capture
         for the given URL, or for every URL of a watch list (`urls`), and each
         capture counts against the tenant's monthly quota. When the quota left
-        can't cover every URL of the run, the whole run is skipped.
+        can't cover every URL of the run, WRL captures the first ones of the list
+        and leaves the rest out.
 
-        Minimum interval is 1 hour. Schedules are active immediately after creation.
+        A schedule can run up to every minute. WRL starts about 10 captures a minute
+        per account, so a run of 100 pages takes about 10 minutes; a run that is due
+        while pages of the one before still wait is skipped. The answer has the
+        number of captures and the cost of the next 30 days in `estimate`. To see
+        them before saving, use `POST /v1/schedules/estimate`.
+
+        Schedules are active immediately after creation.
       tags: [schedules]
       security:
         - bearerAuth: []
@@ -7954,15 +8109,32 @@ paths:
                     lastRunAt: null
                     lastCaptureId: null
                     lastCaptureStatus: null
+                    lastRun: null
                     createdAt: '2026-03-23T10:00:00.000Z'
+                    estimate:
+                      days: 30
+                      runs: 30
+                      capturesPerRun: 1
+                      captures: 30
+                      atMost: false
+                      minutesPerRun: 1
+                      cost: {currency: EUR, amount: 0, qualifiedTimestamps: 0}
+                      allSchedules: {captures: 30, amount: 0}
+                      free: {perMonth: 200, leftThisMonth: 200}
+                      hasPaymentMethod: false
+                      freeCapturesLastUntil: null
+                      nextRuns: ['2026-03-24T00:00:00.000Z', '2026-03-25T00:00:00.000Z', '2026-03-26T00:00:00.000Z']
+                      notes: []
         '400':
           $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
+        '413':
+          $ref: '#/components/responses/ScheduleBodyTooLarge'
         '429':
           description: >
-            Schedule limit reached: the tenant already has its maximum number of
-            schedules (10 by default; paused schedules count). The response body
+            Schedule limit reached. This happens only when the operator has set a
+            limit for the tenant; paused schedules count. The response body
             carries `limitType: 'schedules'`. Delete a schedule to free a slot;
             waiting does not help, so there is no `Retry-After` header.
           headers:
@@ -7991,14 +8163,16 @@ paths:
                     type: about:blank
                     status: 429
                     title: Too Many Requests
-                    detail: Schedule limit reached (10). Delete an existing schedule to create a new one.
+                    detail: Schedule limit reached (5). Delete an existing schedule to create a new one.
                     limitType: schedules
         '503':
           $ref: '#/components/responses/QualifiedNotConfigured'
     get:
       operationId: listSchedules
       summary: List schedules
-      description: Returns all schedules for the authenticated tenant.
+      description: >
+        Returns all schedules for the authenticated tenant, newest first, each with
+        the first 100 of its URLs. `GET /v1/schedules/{scheduleId}` has all of them.
       tags: [schedules]
       security:
         - bearerAuth: []
@@ -8034,7 +8208,7 @@ paths:
                   summary: No schedules configured
                   value:
                     data: []
-                    limit: 10
+                    limit: null
                 withSchedules:
                   summary: Tenant with two active schedules
                   value:
@@ -8064,14 +8238,114 @@ paths:
                           startedAt: '2026-03-23T10:00:00.000Z'
                           finishedAt: '2026-03-23T10:01:00.000Z'
                           counts: {found: 1, queued: 0, capturing: 0, captured: 1, failed: 0, leftOut: 0}
+                          endReason: all_pages_done
                           changed: 0
                           skippedStarts: 0
                         createdAt: '2026-03-15T08:30:00.000Z'
-                    limit: 10
+                    limit: null
         '401':
           $ref: '#/components/responses/Problem401'
         '429':
           $ref: '#/components/responses/Problem429'
+
+  /v1/schedules/estimate:
+    post:
+      operationId: estimateSchedule
+      summary: Estimate captures and cost
+      description: >
+        Says how many captures a schedule makes in the next 30 days and what it adds
+        to the price of a month, without saving anything. It takes the body of
+        `POST /v1/schedules`; the name is optional, and `urlCount` can stand in for
+        the URLs. With `scheduleId` it estimates a change to that schedule: what the
+        body leaves out comes from the schedule. A key with the `read` scope is
+        enough. Up to 60 requests a minute per account.
+      tags: [schedules]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Give one of `url`, `urls` and `urlCount`, and `cron`. With `scheduleId` both are optional.
+              properties:
+                url:
+                  type: string
+                  format: uri
+                urls:
+                  type: array
+                  items:
+                    type: string
+                    format: uri
+                  minItems: 1
+                  maxItems: 10000
+                urlCount:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000
+                  description: Number of URLs, instead of the URLs themselves.
+                cron:
+                  type: string
+                  maxLength: 128
+                  description: 5-field cron expression in UTC, at most once a minute.
+                name:
+                  type: string
+                  maxLength: 128
+                qualifiedTimestamp:
+                  $ref: '#/components/schemas/QualifiedTimestampChoice'
+                scheduleId:
+                  type: ['string', 'null']
+                  pattern: '^sch_[a-f0-9]{32}$'
+                  description: The schedule to change.
+            examples:
+              list:
+                summary: Two pages every 15 minutes
+                value:
+                  urlCount: 2
+                  cron: '*/15 * * * *'
+              change:
+                summary: Run an existing schedule every hour
+                value:
+                  scheduleId: 'sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4'
+                  cron: '0 * * * *'
+      responses:
+        '200':
+          description: The estimate.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleEstimate'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '413':
+          $ref: '#/components/responses/ScheduleBodyTooLarge'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '503':
+          $ref: '#/components/responses/QualifiedNotConfigured'
 
   /v1/schedules/{scheduleId}:
     parameters:
@@ -8138,12 +8412,14 @@ paths:
         Changes a schedule's name, URL or URLs, cron expression, or paused state.
         Send only the fields to change; at least one is required. `url`, `urls`
         and `cron` are checked the same way as on create (public http(s)
-        addresses, at most hourly). `url` makes the schedule capture that one
-        page; `urls` replaces the list. Resuming a paused schedule, or changing its cron, sets
-        `nextRunAt` to the next matching time from now, so missed runs are not
-        caught up. Pausing also stops the run that is going: captures in progress
-        finish, and pages that have not been started are left out. Changing the URL starts change detection afresh: the next
-        capture is compared only with earlier captures of the new URL.
+        addresses, at most once a minute). `url` makes the schedule capture that
+        one page; `urls` replaces the list. Resuming a paused schedule, or changing
+        its cron, sets `nextRunAt` to the next matching time from now, so missed
+        runs are not caught up. Pausing also stops the run that is going: captures
+        in progress finish, and pages that have not been started are left out.
+        Changing the URL starts change detection afresh: the next capture is
+        compared only with earlier captures of the new URL. The answer has the
+        number of captures and the cost of the next 30 days in `estimate`.
       tags: [schedules]
       security:
         - bearerAuth: []
@@ -8170,11 +8446,11 @@ paths:
                     type: string
                     format: uri
                   minItems: 1
-                  maxItems: 100
+                  maxItems: 10000
                   description: New watch list, replacing the current URL or list. Not together with `url`.
                 cron:
                   type: string
-                  description: 5-field cron expression in UTC, at most hourly.
+                  description: 5-field cron expression in UTC, at most once a minute.
                 paused:
                   type: boolean
                 qualifiedTimestamp:
@@ -8238,6 +8514,8 @@ paths:
           $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/Problem404'
+        '413':
+          $ref: '#/components/responses/ScheduleBodyTooLarge'
         '429':
           $ref: '#/components/responses/Problem429'
         '503':
