@@ -97,7 +97,7 @@ When a page changed in each of its last five captures, the email says so and lin
 
 **Once a day** sends one email at 07:00 UTC with the changes of all schedules, sites and pages you set to it. On a day without changes there is no email.
 
-**As it happens** sends an email when the run that found the changes is finished. For a capture outside a run, such as a publish hook call, WRL waits 10 minutes, so that the pages of one release come in one email. You get at most one email an hour for each schedule, site or page. Changes in between wait and come together in the next one.
+**As it happens** sends an email when the run that found the changes is finished. WRL captures about 10 pages a minute, so with a schedule of 1,000 pages the email comes about 100 minutes after the start. For a capture outside a run, such as a publish hook call, WRL waits 10 minutes, so that the pages of one release come in one email. You get at most one email an hour for each schedule, site or page. Changes in between wait and come together in the next one.
 
 An email lists up to 20 pages and links to the rest. A page that changed more than once is listed once, with the comparison from its first version to its last.
 

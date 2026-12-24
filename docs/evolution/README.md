@@ -299,3 +299,4 @@ software development.
 | [0288-flexible-schedules](0288-flexible-schedules/) | Schedules up to every minute, lists of 10,000 URLs, any number, with the cost shown before saving |
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |
 | [0310-change-notifications](0310-change-notifications/) | Which changes of a page are reported, per schedule, site and page, and the webhook event `capture.changed` |
+| [0311-change-emails](0311-change-emails/) | Emails about page changes, off until turned on for a schedule, a site or a page, with the dashboard and an MCP tool |
