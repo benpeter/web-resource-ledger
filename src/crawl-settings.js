@@ -6,7 +6,7 @@
  * Tests: test/crawl-settings.test.js
  */
 
-import { validateUrl, resolveOnce } from './url-validation.js';
+import { checkUrlForm, checkHost } from './url-validation.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { urlKey, cleanPathPrefix } from './crawl-urls.js';
 import { NAME_RE } from './schedules.js';
@@ -15,7 +15,9 @@ export const MAX_CRAWL_PAGES = 10_000;
 export const DEFAULT_CRAWL_PAGES = 100;
 const MAX_START_URLS = 100;
 const MAX_PATH_PREFIX_CHARS = 1024;
-const URLS_AT_ONCE = 50;
+// Hosts looked up when a crawl starts, as for a schedule (schedules.js). The tick and
+// the queue consumer check every address again before its capture.
+const MAX_HOSTS_CHECKED = 100;
 
 const FIELDS = ['url', 'urls', 'scope', 'pathPrefix', 'maxDepth', 'maxPages', 'sitemap', 'robots', 'qualifiedTimestamp', 'name'];
 /** What a crawl that captures a list of pages can't have. */
@@ -100,7 +102,7 @@ export async function validateCrawlSettings(body, env, { resolvers } = {}) {
   };
 }
 
-/** The addresses of a body, each checked by validateUrl(). */
+/** The addresses of a body. The form of each is checked, and the DNS of the first hosts. */
 async function checkAddresses(body, max, resolvers) {
   const fail = (detail, status = 400) => ({ ok: false, status, detail });
   const one = Object.hasOwn(body, 'url');
@@ -112,17 +114,18 @@ async function checkAddresses(body, max, resolvers) {
   const bad = given.findIndex((url) => typeof url !== 'string');
   if (bad !== -1) return fail(`Field 'urls[${bad}]' must be a string`);
 
-  const once = resolveOnce(resolvers);
+  // SECURITY: WRL reads robots.txt and the sitemap only of hosts that start addresses
+  // name. At most 100 of those exist, so each of them is looked up here.
+  const refused = (i, { status, detail }) => fail(one ? detail : `urls[${i}]: ${detail}`, status);
   const urls = [];
-  for (let i = 0; i < given.length; i += URLS_AT_ONCE) {
-    // SECURITY: no address starts a capture or a request without this check
-    const checks = await Promise.all(given.slice(i, i + URLS_AT_ONCE).map((url) => validateUrl(url, once)));
-    const refused = checks.findIndex((check) => !check.ok);
-    if (refused !== -1) {
-      const { status, detail } = checks[refused];
-      return fail(one ? detail : `urls[${i + refused}]: ${detail}`, status);
-    }
-    urls.push(...checks.map((check) => check.url));
+  const hosts = new Map(); // host name -> place of its first address
+  for (const [i, raw] of given.entries()) {
+    const form = checkUrlForm(raw);
+    if (!form.ok) return refused(i, form);
+    urls.push(form.url);
+    if (!form.ip && !hosts.has(form.hostname)) hosts.set(form.hostname, i);
   }
-  return { ok: true, urls };
+  const checks = await Promise.all([...hosts].slice(0, MAX_HOSTS_CHECKED).map(async ([hostname, i]) => [i, await checkHost(hostname, resolvers)]));
+  const failed = checks.find(([, check]) => !check.ok);
+  return failed ? refused(...failed) : { ok: true, urls };
 }

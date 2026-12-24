@@ -9,7 +9,6 @@
 
 import { getTenantConfig } from './db.js';
 import { getEffectiveLimit } from './rate-limits.js';
-import { minutesFor } from './crawl-estimate.js';
 import { MAX_QUERIES_PER_PATH } from './crawl-urls.js';
 
 const MINUTE_MS = 60 * 1000;
@@ -159,6 +158,19 @@ export function hostPace({ ownHost = false, slowUntil = null, crawlDelay = null 
   if (crawlDelay > 60) return { limit: 1, seconds: crawlDelay };
   const asked = crawlDelay ? Math.floor(60 / crawlDelay) : HOST_STARTS_PER_MINUTE;
   return { limit: slowed ? 1 : Math.min(HOST_STARTS_PER_MINUTE, asked), seconds: 60 };
+}
+
+/**
+ * How long starting the pages takes: the account's pace for all of them, and
+ * for each host the pace of the host.
+ *
+ * @param {{ pages: number, perMinute: number }[]} hosts  perMinute: Infinity without a limit
+ * @param {number} accountPerMinute
+ * @returns {number}  Minutes, at least 1
+ */
+export function minutesFor(hosts, accountPerMinute) {
+  const all = hosts.reduce((n, host) => n + host.pages, 0) / accountPerMinute;
+  return Math.max(1, Math.ceil(Math.max(all, ...hosts.map((host) => host.pages / host.perMinute))));
 }
 
 /** Captures the account may start in a minute, and the hosts it has verified. */

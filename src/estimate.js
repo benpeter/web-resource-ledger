@@ -2,7 +2,8 @@
 /*
  * estimate.js -- what a schedule captures and costs in the next 30 days
  * (phase 0288). The form, the API and the MCP tools show it before a schedule
- * is saved, because a schedule can run every minute.
+ * is saved, because a schedule can run every minute. And what a crawl costs at
+ * most (phase 0292).
  */
 
 import { Cron } from 'croner';
@@ -95,8 +96,7 @@ export async function estimateSchedule(db, tenantId, { cron, urlCount, qualified
   ]);
 
   const hasPaymentMethod = usage?.hasPaymentMethod ?? false;
-  const perMonth = hasPaymentMethod ? FREE_CAPTURE_LIMIT : (usage?.quota.capturesPerMonth ?? FREE_CAPTURE_LIMIT);
-  const leftThisMonth = Math.max(0, perMonth - (usage?.captureCount ?? 0) - (usage?.pendingCount ?? 0));
+  const { perMonth, leftThisMonth } = freeCaptures(usage);
   // Only freeCapturesLastUntil() needs the times, and not more of them than there are
   // free captures in the 3 months that 30 days can touch
   const keep = hasPaymentMethod ? 0 : leftThisMonth + 2 * perMonth + 1;
@@ -135,6 +135,40 @@ export async function estimateSchedule(db, tenantId, { cron, urlCount, qualified
     nextRuns: paused ? [] : new Cron(cron, { legacyMode: false }).nextRuns(3, now).map((run) => run.toISOString()),
     notes: tooOftenNotes(cron, urlCount, mine, now),
   };
+}
+
+/**
+ * Estimates a crawl that is about to start. The cost is what its captures add to
+ * the bill of this month.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ captures: number, atMost: boolean, minutes: number, qualifiedTimestamp: boolean|null }} crawl
+ * @returns {Promise<object>}  CrawlEstimate in openapi.yaml
+ */
+export async function estimateCrawl(db, tenantId, { captures, atMost, minutes, qualifiedTimestamp }) {
+  const usage = await readTenantUsage(db, tenantId);
+  const used = (usage?.captureCount ?? 0) + (usage?.pendingCount ?? 0);
+  const qualifiedUsed = usage?.eidasCaptureCount ?? 0;
+  const qualified = qualifiedTimestamp ?? usage?.eidasQualified ?? false;
+  return {
+    captures,
+    atMost,
+    minutes,
+    cost: {
+      currency: 'EUR',
+      amount: cents(calculateCharges(used + captures).amount - calculateCharges(used).amount),
+      qualifiedTimestamps: qualified ? cents(calculateEidasCharge(qualifiedUsed + captures) - calculateEidasCharge(qualifiedUsed)) : 0,
+    },
+    free: freeCaptures(usage),
+    hasPaymentMethod: usage?.hasPaymentMethod ?? false,
+  };
+}
+
+/** The free captures of an account and how many are left. Captures in progress count as used. */
+function freeCaptures(usage) {
+  const perMonth = usage?.hasPaymentMethod ? FREE_CAPTURE_LIMIT : (usage?.quota.capturesPerMonth ?? FREE_CAPTURE_LIMIT);
+  return { perMonth, leftThisMonth: Math.max(0, perMonth - (usage?.captureCount ?? 0) - (usage?.pendingCount ?? 0)) };
 }
 
 /** Captures and price of some schedules, by the monthly tiers. */

@@ -12,21 +12,21 @@ import { verifySession } from './session.js';
 import { problemResponse, jsonResponse } from './responses.js';
 import { log } from './log.js';
 import { SCHEDULE_ID_RE, incrementUsage } from './db.js';
-import { FREE_CAPTURE_LIMIT, quotaRoom, readTenantUsage, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData } from './quotas.js';
+import { quotaRoom, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData } from './quotas.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { rateLimitCounter } from './kv.js';
 import { dispatchNotification } from './email-dispatch.js';
 import { hostOf } from './host.js';
-import { readCapped } from './sitemap.js';
+import { readBodyCapped } from './sites.js';
 import { fetchRobots, parseRobots } from './robots.js';
 import { crawlScope } from './crawl-urls.js';
 import { validateCrawlSettings } from './crawl-settings.js';
-import { estimateCost, minutesFor } from './crawl-estimate.js';
+import { estimateCrawl } from './estimate.js';
 import { createCrawl, cancelCrawl } from './crawls.js';
 import { readSitemaps, sortLinks, startAllowed } from './crawl-discovery.js';
 import {
-  CRAWL_STATUSES, PAGE_STATES, PAGE_REASONS, accountPace, describeCrawls, getCrawlRow, hostPace, listCrawlPages, listCrawlRows,
+  CRAWL_STATUSES, PAGE_STATES, PAGE_REASONS, accountPace, describeCrawls, getCrawlRow, hostPace, listCrawlPages, listCrawlRows, minutesFor,
 } from './crawl-store.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -204,10 +204,10 @@ async function checkRequest(request, env, ctx, group) {
     };
   }
 
-  const bytes = await readCapped(request, MAX_BODY_BYTES);
-  if (bytes === null) return { response: problemResponse(413, 'Request body is larger than 1 MB') };
+  const text = await readBodyCapped(request, MAX_BODY_BYTES);
+  if (text === null) return { response: problemResponse(413, 'Request body is larger than 1 MB') };
   try {
-    return { tenantId, body: JSON.parse(new TextDecoder().decode(bytes)) };
+    return { tenantId, body: JSON.parse(text) };
   } catch (err) {
     if (!(err instanceof SyntaxError)) throw err;
     return { response: problemResponse(400, 'Request body must be valid JSON') };
@@ -251,28 +251,15 @@ function refuseWithoutRoom(env, ctx, tenantId, quota) {
  */
 async function estimate(env, tenantId, settings, crawlDelays, now) {
   const isList = settings.scope === 'list';
-  const [account, usage, row] = await Promise.all([
-    accountPace(env.DB, tenantId),
-    readTenantUsage(env.DB, tenantId),
-    env.DB.prepare("SELECT eidas_qualified AS qualified, (SELECT COUNT(*) FROM captures WHERE tenant_id = tenants.id AND status = 'pending') AS pending FROM tenants WHERE id = ?")
-      .bind(tenantId).first(),
-  ]);
-  const captureCount = usage?.captureCount ?? 0;
-  const pendingCount = row?.pending ?? 0;
-
+  const account = await accountPace(env.DB, tenantId);
   const starts = Map.groupBy(settings.startUrls, hostOf);
   const hosts = [...starts].map(([host, urls]) => {
     const { limit, seconds } = hostPace({ ownHost: account.ownHosts.has(host), crawlDelay: crawlDelays.get(host) ?? null }, now);
     return { pages: isList ? urls.length : settings.maxPages / starts.size, perMinute: (limit * 60) / seconds };
   });
-  return {
-    captures: settings.maxPages,
-    atMost: !isList,
-    minutes: minutesFor(hosts, account.perMinute),
-    cost: estimateCost(settings.maxPages, { captureCount, pendingCount, qualifiedCount: usage?.eidasCaptureCount ?? 0 }, settings.qualifiedTimestamp ?? row?.qualified === 1),
-    free: { perMonth: FREE_CAPTURE_LIMIT, leftThisMonth: Math.max(0, FREE_CAPTURE_LIMIT - captureCount - pendingCount) },
-    hasPaymentMethod: usage?.hasPaymentMethod ?? false,
-  };
+  return estimateCrawl(env.DB, tenantId, {
+    captures: settings.maxPages, atMost: !isList, minutes: minutesFor(hosts, account.perMinute), qualifiedTimestamp: settings.qualifiedTimestamp,
+  });
 }
 
 /** The pages in scope that the sitemaps list, or null when none can be read. */

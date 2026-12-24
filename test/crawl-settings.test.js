@@ -3,9 +3,12 @@
 // crawl can have, the messages for the wrong ones, and what a crawl costs.
 
 import { env } from 'cloudflare:test';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { validateCrawlSettings } from '../src/crawl-settings.js';
-import { estimateCost, minutesFor } from '../src/crawl-estimate.js';
+import { estimateCrawl } from '../src/estimate.js';
+import { minutesFor } from '../src/crawl-store.js';
+import { seedUsageCounter, seedTenantWithTier, cleanDb } from './fixtures.js';
+import { computePeriod } from '../src/db.js';
 
 const PUBLIC = { resolve4: async () => ['93.184.216.34'], resolve6: async () => [] };
 const check = (body, resolvers = PUBLIC) => validateCrawlSettings(body, env, { resolvers });
@@ -136,21 +139,36 @@ describe('validateCrawlSettings', () => {
   });
 });
 
-describe('estimateCost', () => {
-  const usage = (captureCount, extra = {}) => ({ captureCount, pendingCount: 0, qualifiedCount: 0, ...extra });
+describe('estimateCrawl', () => {
+  beforeEach(async () => {
+    await cleanDb(env.DB);
+    await seedTenantWithTier(env.DB, 'default');
+  });
+  afterEach(() => cleanDb(env.DB));
 
-  it('is what the captures add to the bill of this month', () => {
-    expect(estimateCost(300, usage(0), false)).toEqual({ currency: 'EUR', amount: 5, qualifiedTimestamps: 0 });
-    expect(estimateCost(500, usage(0), false).amount).toBe(15);
-    expect(estimateCost(100, usage(100), false).amount).toBe(0);
-    expect(estimateCost(100, usage(200), false).amount).toBe(5);
-    expect(estimateCost(100, usage(150, { pendingCount: 50 }), false).amount).toBe(5);
-    expect(estimateCost(10_000, usage(5_000), false).amount).toBe(425);
+  const cost = async (captures, { captureCount = 0, eidasCaptureCount = 0, qualifiedTimestamp = null } = {}) => {
+    await env.DB.prepare('DELETE FROM usage_counters').run();
+    await seedUsageCounter(env.DB, { period: computePeriod(), captureCount, eidasCaptureCount });
+    return (await estimateCrawl(env.DB, 'default', { captures, atMost: true, minutes: 1, qualifiedTimestamp })).cost;
+  };
+
+  it('is what the captures add to the bill of this month', async () => {
+    expect(await cost(300)).toEqual({ currency: 'EUR', amount: 5, qualifiedTimestamps: 0 });
+    expect((await cost(500)).amount).toBe(15);
+    expect((await cost(100, { captureCount: 100 })).amount).toBe(0);
+    expect((await cost(100, { captureCount: 200 })).amount).toBe(5);
+    expect((await cost(10_000, { captureCount: 5_000 })).amount).toBe(425);
   });
 
-  it('adds qualified timestamps after the 50 free ones', () => {
-    expect(estimateCost(300, usage(0), true)).toEqual({ currency: 'EUR', amount: 5, qualifiedTimestamps: 25 });
-    expect(estimateCost(20, usage(0, { qualifiedCount: 40 }), true).qualifiedTimestamps).toBe(1);
+  it('adds qualified timestamps after the 50 free ones', async () => {
+    expect(await cost(300, { qualifiedTimestamp: true })).toEqual({ currency: 'EUR', amount: 5, qualifiedTimestamps: 25 });
+    expect((await cost(20, { qualifiedTimestamp: true, eidasCaptureCount: 40 })).qualifiedTimestamps).toBe(1);
+  });
+
+  it('follows the account setting for qualified timestamps when the crawl has no choice of its own', async () => {
+    await env.DB.prepare("UPDATE tenants SET eidas_qualified = 1 WHERE id = 'default'").run();
+    expect((await cost(300)).qualifiedTimestamps).toBe(25);
+    expect((await cost(300, { qualifiedTimestamp: false })).qualifiedTimestamps).toBe(0);
   });
 });
 
