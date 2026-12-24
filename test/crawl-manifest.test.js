@@ -573,6 +573,15 @@ describe('when a list is signed', () => {
     expect(emails).toHaveLength(2);
   });
 
+  it('signs a crawl from before there were lists without telling its account again', async () => {
+    await seedWebhook(env.DB, 'whk_' + 'a'.repeat(32), { tenantId: 'default', events: ['crawl.complete'] });
+    const id = await seedCrawl();
+    await env.DB.prepare("UPDATE crawls SET status = 'complete', end_reason = 'all_pages_done', finished_at = ?, counts = '{\"found\":6,\"captured\":3,\"failed\":1,\"leftOut\":2,\"reasons\":{\"robots\":1,\"duplicate\":1}}' WHERE id = ?").bind(iso(-121), id).run();
+    await tick();
+    expect((await verify(id)).verified).toBe(true);
+    expect([emails, hooks]).toEqual([[], []]);
+  });
+
   it('puts the link into the email', async () => {
     const id = await seedCrawl();
     await tick();
