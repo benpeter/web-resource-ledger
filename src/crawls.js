@@ -571,7 +571,7 @@ async function startPage(env, ctx, account, crawl, page, { now, slots, dns }) {
     "UPDATE crawl_pages SET state = 'left_out', reason = ? WHERE crawl_id = ? AND n = ? AND state = 'queued'",
   ).bind(reason, crawl.id, page.n).run();
   // SECURITY: right before the start, because DNS can change after the page was found.
-  // The addresses of a list were named by the user; performCapture() checks them, and these, once more.
+  // The addresses of a list were named by the user. The queue consumer checks all of them once more.
   const refused = crawl.scope === 'list' ? null : await refusedAddress(page.url, dns);
   if (refused) {
     await leaveOutPage(refused);
