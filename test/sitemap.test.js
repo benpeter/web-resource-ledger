@@ -44,6 +44,16 @@ function fakeFetch(routes) {
 }
 
 describe('parseSitemap', () => {
+  it('reads a file made to be slow in no time', () => {
+    // Small enough that the test ends when this is wrong: the time grew with the square of the size, or worse
+    const slow = ['<loc>'.repeat(4000), `<loc>${' '.repeat(3000)}`, '<url>'.repeat(4000), `<url><loc>x</loc><lastmod>${' '.repeat(3000)}</url>`];
+    for (const part of slow) {
+      const start = performance.now();
+      parseSitemap(`<urlset>${part}`);
+      expect(performance.now() - start).toBeLessThan(100);
+    }
+  });
+
   it('reads <loc> entries of a urlset and ignores image locations', () => {
     const r = parseSitemap(urlset(['https://example.com/a', 'https://example.com/b']));
     expect(r.type).toBe('urlset');
