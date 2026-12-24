@@ -3,16 +3,17 @@
  * change-watches.js -- the settings for change notifications (phase 0310).
  *
  * The code calls such a setting a watch. It belongs to a schedule, a site (host) or
- * a page (URL) and says which changes are reported. For one capture the most specific
- * watch applies. src/change-notifications.js uses it to report a change.
+ * a page (URL) and says which changes are reported, and whether an email goes out. For
+ * one capture the most specific watch applies. src/change-notifications.js uses it to
+ * report a change, src/change-emails.js to send the emails.
  *
- * Tests: test/change-notifications.test.js
+ * Tests: test/change-notifications.test.js, test/page-change-emails.test.js
  */
 
 import { jsonResponse, problemResponse } from './responses.js';
 import { checkUrlForm } from './url-validation.js';
 import { parseHost } from './host.js';
-import { deleteWatchStatements } from './db.js';
+import { deleteWatchStatements, getNotificationPreferences } from './db.js';
 import { log } from './log.js';
 import { verifyAuth, readBodyCapped } from './sites.js';
 
@@ -22,7 +23,8 @@ const MAX_MIN_WORDS = 10_000;
 const MAX_SELECTORS = 10;
 const MAX_SELECTOR_CHARS = 200;
 const MAX_BODY_BYTES = 16 * 1024;
-const FIELDS = ['minWords', 'ignoreNumbers', 'ignoreSelectors', 'muted'];
+const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
+const FIELDS = ['email', 'minWords', 'ignoreNumbers', 'ignoreSelectors', 'muted'];
 
 /** An HTMLRewriter that removes the elements the selectors match. Throws on a selector it doesn't support. */
 export function selectorRemover(selectors) {
@@ -53,7 +55,8 @@ export function validateWatch(body, scope, prefix = '') {
   if (unknown.length > 0) {
     return fail(`Unknown field(s): ${unknown.map((field) => `'${prefix}${field}'`).join(', ')}. Allowed fields: ${FIELDS.join(', ')}`);
   }
-  const { minWords, ignoreNumbers, ignoreSelectors, muted } = body;
+  const { email, minWords, ignoreNumbers, ignoreSelectors, muted } = body;
+  if (email !== undefined && !EMAIL_CHOICES.includes(email)) return fail(`Field '${prefix}email' must be 'off', 'daily' or 'immediate'`);
   if (minWords !== undefined && !(Number.isInteger(minWords) && minWords >= 1 && minWords <= MAX_MIN_WORDS)) {
     return fail(`Field '${prefix}minWords' must be a whole number from 1 to ${MAX_MIN_WORDS}`);
   }
@@ -73,11 +76,15 @@ export function validateWatch(body, scope, prefix = '') {
   return { ok: true, fields: { ...body } };
 }
 
+const COLUMNS = "*, (SELECT name FROM schedules WHERE id = target AND scope = 'schedule') AS schedule_name";
+
 function rowToWatch(row) {
   return {
     id: row.id,
     scope: row.scope,
     target: row.target,
+    scheduleName: row.schedule_name,
+    email: row.email,
     minWords: row.min_words,
     ignoreNumbers: Boolean(row.ignore_numbers),
     ignoreSelectors: JSON.parse(row.ignore_selectors ?? '[]'),
@@ -87,20 +94,36 @@ function rowToWatch(row) {
   };
 }
 
+/**
+ * What keeps the emails about changes from an account, or null when nothing does.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<'no_address'|'not_verified'|'unsubscribed'|null>}
+ */
+export async function emailBlocked(db, tenantId) {
+  const prefs = await getNotificationPreferences(db, tenantId);
+  if (!prefs?.email) return 'no_address';
+  if (!prefs.emailVerified) return 'not_verified';
+  return prefs.notifications.page_changes ? null : 'unsubscribed';
+}
+
 /** A watch as the API shows it. */
-function publicWatch({ id, ...watch }) {
-  return watch;
+function publicWatch({ id, lastChangeAt, createdAt, ...watch }, blocked) {
+  return { ...watch, emailBlocked: blocked, lastChangeAt, createdAt };
 }
 
 /** The watch of a schedule as the schedule shows it; null when it has none. */
-export function scheduleWatch(watch) {
+export function scheduleWatch(watch, blocked) {
   if (!watch) return null;
-  const { minWords, ignoreNumbers, ignoreSelectors } = watch;
-  return { minWords, ignoreNumbers, ignoreSelectors };
+  const { email, minWords, ignoreNumbers, ignoreSelectors } = watch;
+  return { email, minWords, ignoreNumbers, ignoreSelectors, emailBlocked: blocked };
 }
 
 /**
- * Creates a watch, or changes the given fields of the one there is.
+ * Creates a watch, or changes the given fields of the one there is. Without emails
+ * from now on, the changes that wait for one are not sent any more. For a page these
+ * are the ones its schedule and its site found too, because its own watch goes first.
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -111,9 +134,9 @@ export function scheduleWatch(watch) {
  * @returns {Promise<object|null>} the watch, or null when the account has MAX_WATCHES others
  */
 export async function saveWatch(db, tenantId, scope, target, fields, now = new Date()) {
-  const columns = { minWords: 'min_words', ignoreNumbers: 'ignore_numbers', ignoreSelectors: 'ignore_selectors', muted: 'muted' };
+  const columns = { email: 'email', minWords: 'min_words', ignoreNumbers: 'ignore_numbers', ignoreSelectors: 'ignore_selectors', muted: 'muted' };
   const names = Object.keys(fields).map((field) => columns[field]);
-  const values = Object.values(fields).map((value) => (Array.isArray(value) ? JSON.stringify(value) : Number(value)));
+  const values = Object.values(fields).map((value) => (Array.isArray(value) ? JSON.stringify(value) : typeof value === 'boolean' ? Number(value) : value));
   const list = (items) => items.map((item) => `, ${item}`).join('');
   const [, { results }] = await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
@@ -122,8 +145,14 @@ export async function saveWatch(db, tenantId, scope, target, fields, now = new D
        SELECT ?1, ?2, ?3, ?4, ?5, ?5${list(names.map((_, i) => `?${i + 6}`))}
        WHERE (SELECT COUNT(*) FROM change_watches WHERE tenant_id = ?2 AND NOT (scope = ?3 AND target = ?4)) < ${MAX_WATCHES}
        ON CONFLICT (tenant_id, scope, target) DO UPDATE SET updated_at = excluded.updated_at${list(names.map((name) => `${name} = excluded.${name}`))}
-       RETURNING *`,
+       RETURNING ${COLUMNS}`,
     ).bind(`wat_${crypto.randomUUID().replace(/-/g, '')}`, tenantId, scope, target, now.toISOString(), ...values),
+    db.prepare(
+      `UPDATE change_events SET emailed_at = ?1
+       WHERE emailed_at IS NULL AND (?3 != 'page' OR url = ?4)
+         AND watch_id IN (SELECT id FROM change_watches WHERE tenant_id = ?2 AND (?3 = 'page' OR (scope = ?3 AND target = ?4)))
+         AND EXISTS (SELECT 1 FROM change_watches WHERE tenant_id = ?2 AND scope = ?3 AND target = ?4 AND (email = 'off' OR muted = 1))`,
+    ).bind(now.toISOString(), tenantId, scope, target),
   ]);
   return results.length > 0 ? rowToWatch(results[0]) : null;
 }
@@ -139,14 +168,21 @@ export async function deleteWatch(db, tenantId, scope, target) {
 /** The watches of an account in the order they were made, or only those of one scope. */
 export async function listWatches(db, tenantId, scope = null) {
   const { results } = await db.prepare(
-    'SELECT * FROM change_watches WHERE tenant_id = ?1 AND (?2 IS NULL OR scope = ?2) ORDER BY created_at, rowid',
+    `SELECT ${COLUMNS} FROM change_watches WHERE tenant_id = ?1 AND (?2 IS NULL OR scope = ?2) ORDER BY created_at, rowid`,
   ).bind(tenantId, scope).all();
   return results.map(rowToWatch);
 }
 
 export async function getWatch(db, tenantId, scope, target) {
-  const row = await db.prepare('SELECT * FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?').bind(tenantId, scope, target).first();
+  const row = await db.prepare(`SELECT ${COLUMNS} FROM change_watches WHERE tenant_id = ? AND scope = ? AND target = ?`).bind(tenantId, scope, target).first();
   return row && rowToWatch(row);
+}
+
+/** Watches by their ids. */
+export async function watchesById(db, ids) {
+  const { results } = await db.prepare(`SELECT ${COLUMNS} FROM change_watches WHERE id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(ids)).all();
+  return results.map(rowToWatch);
 }
 
 /**
@@ -180,6 +216,15 @@ function parseTarget(request, [, scope, raw]) {
     // Not a valid percent-encoding, such as %E0%A4%A
     return { detail: 'The target in the path is not URL-encoded correctly' };
   }
+  return normalizeTarget(scope, target);
+}
+
+/**
+ * The target of a watch in the form it is stored in.
+ *
+ * @returns {{ scope: string, target: string } | { detail: string }}
+ */
+export function normalizeTarget(scope, target) {
   if (scope === 'schedule') return { scope, target };
   if (scope === 'site') {
     const host = parseHost(target);
@@ -187,6 +232,28 @@ function parseTarget(request, [, scope, raw]) {
   }
   const form = checkUrlForm(target);
   return form.ok ? { scope, target: form.url } : { detail: form.detail };
+}
+
+/**
+ * Checks and saves the watch of a schedule, a site or a page, for the API and for MCP.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} scope
+ * @param {string} target  From normalizeTarget
+ * @param {object} body
+ * @returns {Promise<{ ok: true, watch: object, blocked: string|null, fields: string[] } | { ok: false, status: number, detail: string }>}
+ */
+export async function putWatch(db, tenantId, scope, target, body) {
+  const fail = (status, detail) => ({ ok: false, status, detail });
+  const check = validateWatch(body, scope);
+  if (!check.ok) return check;
+  if (scope === 'schedule' && !await db.prepare('SELECT 1 FROM schedules WHERE id = ? AND tenant_id = ?').bind(target, tenantId).first()) {
+    return fail(404, `Schedule '${target}' not found.`);
+  }
+  const watch = await saveWatch(db, tenantId, scope, target, check.fields);
+  if (!watch) return fail(409, WATCHES_FULL);
+  return { ok: true, watch, blocked: await emailBlocked(db, tenantId), fields: Object.keys(check.fields) };
 }
 
 function logRequest(env, ctx, auth, event, fields) {
@@ -197,9 +264,9 @@ function logRequest(env, ctx, auth, event, fields) {
 export async function handleListWatches(request, env, ctx) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
-  const watches = await listWatches(env.DB, auth.tenantId);
+  const [watches, blocked] = await Promise.all([listWatches(env.DB, auth.tenantId), emailBlocked(env.DB, auth.tenantId)]);
   logRequest(env, ctx, auth, 'change.settings_list', { count: watches.length, responseStatus: 200 });
-  return jsonResponse({ data: watches.map(publicWatch) });
+  return jsonResponse({ data: watches.map((watch) => publicWatch(watch, blocked)), emailBlocked: blocked });
 }
 
 /** PUT /v1/change-notifications/{scope}/{target} */
@@ -218,17 +285,10 @@ export async function handlePutWatch(request, env, ctx, match) {
     return problemResponse(400, 'Request body must be valid JSON');
   }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return problemResponse(400, 'Request body must be a JSON object');
-  const check = validateWatch(body, scope);
-  if (!check.ok) return problemResponse(check.status, check.detail);
-
-  if (scope === 'schedule') {
-    const schedule = await env.DB.prepare('SELECT 1 FROM schedules WHERE id = ? AND tenant_id = ?').bind(target, auth.tenantId).first();
-    if (!schedule) return problemResponse(404, `Schedule '${target}' not found.`);
-  }
-  const watch = await saveWatch(env.DB, auth.tenantId, scope, target, check.fields);
-  if (!watch) return problemResponse(409, WATCHES_FULL);
-  logRequest(env, ctx, auth, 'change.settings_saved', { scope, fields: Object.keys(check.fields), responseStatus: 200 });
-  return jsonResponse(publicWatch(watch));
+  const saved = await putWatch(env.DB, auth.tenantId, scope, target, body);
+  if (!saved.ok) return problemResponse(saved.status, saved.detail);
+  logRequest(env, ctx, auth, 'change.settings_saved', { scope, fields: saved.fields, responseStatus: 200 });
+  return jsonResponse(publicWatch(saved.watch, saved.blocked));
 }
 
 /** DELETE /v1/change-notifications/{scope}/{target} */

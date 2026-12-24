@@ -10,8 +10,9 @@
  *          when two captures in a row show one, because those often pass
  *   back   the page answers below 400 again
  *
- * A change goes into change_events if a setting covers the page (src/change-watches.js)
- * and to the webhooks that take capture.changed, which need no setting.
+ * A change goes into change_events if a setting covers the page (src/change-watches.js),
+ * from where src/change-emails.js sends it, and to the webhooks that take
+ * capture.changed, which need no setting.
  *
  * Tests: test/change-notifications.test.js, test/integration/change-notifications.test.js
  */
@@ -21,6 +22,7 @@ import { pageText } from './change-detection.js';
 import { diffText } from './diff.js';
 import { findWatch, selectorRemover } from './change-watches.js';
 import { buildChangePayload, enqueueWebhooks } from './webhook-dispatch.js';
+import { hostOf } from './host.js';
 import { log } from './log.js';
 
 const EVENT = 'capture.changed';
@@ -123,6 +125,48 @@ async function knownVersion(db, capture, watch, [previous, beforePrevious]) {
   if (!isTemporary(previous)) return previous;
   if (!beforePrevious) return null;
   return isError(beforePrevious) ? previous : beforePrevious;
+}
+
+/**
+ * How the text of a page differs between two captures, for a page that changed several
+ * times in one email.
+ *
+ * @param {object} env
+ * @param {string} baseId
+ * @param {string} targetId
+ * @param {{ ignoreNumbers: boolean, ignoreSelectors: string[] }} rules
+ * @returns {Promise<object|null|undefined>} null when the text is the same, undefined
+ *   when there is no version to compare with: it was deleted, or the page showed an error
+ */
+export async function compareVersions(env, baseId, targetId, rules) {
+  const { results } = await env.DB.prepare(`SELECT ${COLUMNS} FROM captures WHERE id IN (?, ?) AND ${VERSIONS}`).bind(baseId, targetId).all();
+  const [base, target] = [baseId, targetId].map((id) => results.find((capture) => capture.id === id));
+  if (!base || !target || isError(base) || isError(target)) return undefined;
+  return textDifference(env, base, target, rules);
+}
+
+const RESTLESS_CAPTURES = 5;
+
+/**
+ * Which of the pages showed another text in each of their last RESTLESS_CAPTURES captures.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {Array<{ watchId: string, url: string }>} pages
+ * @returns {Promise<Set<number>>} their places in the list
+ */
+export async function restlessPages(db, tenantId, pages) {
+  const { results } = await db.prepare(
+    `SELECT key FROM json_each(?1) WHERE (
+       SELECT COUNT(*) FROM change_events
+       WHERE watch_id = json_extract(value, '$.watchId') AND kind = 'text' AND capture_id IN (
+         SELECT id FROM captures
+         WHERE tenant_id = ?2 AND host IS json_extract(value, '$.host') AND url = json_extract(value, '$.url') AND ${VERSIONS}
+         ORDER BY created_at DESC LIMIT ${RESTLESS_CAPTURES}
+       )
+     ) = ${RESTLESS_CAPTURES}`,
+  ).bind(JSON.stringify(pages.map((page) => ({ ...page, host: hostOf(page.url) }))), tenantId).all();
+  return new Set(results.map(({ key }) => key));
 }
 
 /**

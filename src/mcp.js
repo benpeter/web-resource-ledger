@@ -2,10 +2,11 @@
 /*
  * mcp.js -- MCP server adapter for the Web Resource Ledger Worker
  *
- * Exposes sixteen tools via the MCP Streamable HTTP transport, stateless mode:
+ * Exposes these tools via the MCP Streamable HTTP transport, stateless mode:
  *   capture_url, get_capture, list_captures, verify_capture,
  *   batch_capture, read_sitemap, diff_captures, get_usage,
- *   list_schedules, create_schedule, delete_schedule, get_certificate,
+ *   list_schedules, create_schedule, update_schedule, delete_schedule,
+ *   set_change_notifications, get_certificate,
  *   list_sites, list_site_pages, check_site, get_page_history, list_site_changes
  *
  * Auth: Bearer API key is checked BEFORE the MCP transport is constructed.
@@ -33,7 +34,8 @@ import {
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
 } from './db.js';
-import { estimateUpdate, validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { estimateUpdate, updateChangeNotifications, validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
 import { estimateSchedule } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
@@ -224,6 +226,23 @@ function scheduleCostText({ cost, captures, hasPaymentMethod, allSchedules, free
   if (allSchedules.captures <= free.perMonth) return `free (about ${count(captures)} captures a month)`;
   const needs = allSchedules.captures > captures ? 'your schedules together need' : 'it needs';
   return `free, but ${needs} about ${count(allSchedules.captures)} captures a month and only ${count(free.perMonth)} are free. Without a payment method it captures nothing more once they are used.`;
+}
+
+const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
+const EMAIL_TEXTS = { off: 'off', daily: 'once a day', immediate: 'as it happens, at most one email an hour' };
+const changeEmailsParam = z.enum(EMAIL_CHOICES).optional().describe('Emails when a page of the schedule changed: "daily" is one email a day with all changes, "immediate" one email per run and at most one an hour, "off" none. Off by default. They go to the verified address of the account only. For a smallest change or parts to ignore use set_change_notifications.');
+
+const changeEmailsText = (watch) => EMAIL_TEXTS[watch?.email ?? 'off'];
+
+/** Why no email comes although a setting asks for one, as lines for the answer of a tool. */
+function noEmailLines(watch, blocked, origin) {
+  if (!watch || watch.email === 'off' || !blocked) return [];
+  const page = `${origin}/ui#/notifications`;
+  return ['', {
+    no_address: `No emails are sent yet: the account has no email address. The user can add one at ${page}`,
+    not_verified: `No emails are sent yet: the email address of the account is not verified. The user can verify it at ${page}`,
+    unsubscribed: `No emails are sent: emails about page changes are turned off for this account. The user can turn them on at ${page}`,
+  }[blocked]];
 }
 
 function lastRunText({ startedAt, status, endReason, counts }) {
@@ -1525,7 +1544,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_schedules',
-    'List all scheduled captures registered for this account, including their URL, cron expression, next scheduled run time and how the last run went. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
+    'List all scheduled captures registered for this account, including their URL, cron expression, next scheduled run time, how the last run went and whether change emails are on. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
     {},
     async () => {
       if (!hasScope(auth.scopes, 'capture')) {
@@ -1555,6 +1574,7 @@ function createMcpServer(env, ctx, auth, origin) {
         };
       }
 
+      const watches = new Map((await listWatches(env.DB, auth.tenantId, 'schedule')).map((watch) => [watch.target, watch]));
       const limit = getEffectiveScheduleLimit(await getTenantConfig(env.DB, auth.tenantId));
       if (records.length === 0) {
         return {
@@ -1579,6 +1599,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  Status:   ${r.paused ? 'paused' : 'active'}`);
         lines.push(`  Next run: ${r.paused ? '(paused)' : (r.nextRunAt ?? 'unknown')}`);
         if (r.lastRun) lines.push(`  Last run: ${lastRunText(r.lastRun)}`);
+        lines.push(`  Change emails: ${changeEmailsText(watches.get(r.id))}`);
         lines.push(`  Created:  ${r.createdAt}`);
         lines.push(`  eIDAS qualified ts: ${qualifiedChoiceText(r.qualifiedTimestamp)}`);
       }
@@ -1602,9 +1623,10 @@ function createMcpServer(env, ctx, auth, origin) {
       name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
       cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      change_emails: changeEmailsParam,
       max_cost_eur: maxCostParam,
     },
-    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur }) => {
+    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
       // Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -1677,7 +1699,13 @@ function createMcpServer(env, ctx, auth, origin) {
       const nextRunAt = nextRun(cronCheck.cron);
 
       let record;
+      let watch = null;
       try {
+        // Before the insert, as in the REST API: an account with too many settings gets no schedule
+        if (changeEmails && changeEmails !== 'off') {
+          watch = await saveWatch(env.DB, auth.tenantId, 'schedule', id, { email: changeEmails });
+          if (!watch) return { isError: true, content: [{ type: 'text', text: WATCHES_FULL }] };
+        }
         record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'schedule', {
@@ -1727,6 +1755,8 @@ function createMcpServer(env, ctx, auth, origin) {
             `Cost:     ${scheduleCostText(estimate)}`,
             ...estimate.notes,
             `eIDAS qualified ts: ${qualifiedChoiceText(record.qualifiedTimestamp)}`,
+            `Change emails: ${changeEmailsText(watch)}`,
+            ...noEmailLines(watch, watch && await emailBlocked(env.DB, auth.tenantId), origin),
             '',
             'Use list_schedules to view all schedules or delete_schedule to remove this one.',
           ].join('\n'),
@@ -1820,7 +1850,7 @@ function createMcpServer(env, ctx, auth, origin) {
   // -------------------------------------------------------------------------
   server.tool(
     'update_schedule',
-    'Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
+    'Change a schedule: rename it, point it at a different URL or list of URLs, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, turn emails about page changes on or off, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
     {
       schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
       name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
@@ -1829,9 +1859,10 @@ function createMcpServer(env, ctx, auth, origin) {
       cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
       paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
       qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
+      change_emails: changeEmailsParam,
       max_cost_eur: maxCostParam,
     },
-    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur, ...rest }) => {
+    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: 'Your API key does not have the capture scope required to change schedules.' }] };
       }
@@ -1844,7 +1875,8 @@ function createMcpServer(env, ctx, auth, origin) {
         return { isError: true, content: [{ type: 'text', text: `Schedule not found: ${scheduleId}` }] };
       }
 
-      const body = Object.fromEntries(Object.entries({ ...rest, qualifiedTimestamp }).filter(([, v]) => v !== undefined));
+      const changeNotifications = changeEmails && { email: changeEmails };
+      const body = Object.fromEntries(Object.entries({ ...rest, qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
       const checked = await validateScheduleUpdate(body, env);
       if (!checked.ok) {
         return { isError: true, content: [{ type: 'text', text: checked.detail }] };
@@ -1859,6 +1891,8 @@ function createMcpServer(env, ctx, auth, origin) {
         if (costRefusal) return costRefusal;
       }
 
+      const change = await updateChangeNotifications(env.DB, auth.tenantId, scheduleId, checked.fields.changeNotifications);
+      if (!change.ok) return { isError: true, content: [{ type: 'text', text: change.detail }] };
       const fields = withNextRun(checked.fields, existing);
       const updated = await updateSchedule(env.DB, scheduleId, auth.tenantId, fields);
       ctx.waitUntil(log(env, 3, 'schedule', {
@@ -1879,8 +1913,55 @@ function createMcpServer(env, ctx, auth, origin) {
         `Next run: ${updated.paused ? '(paused)' : updated.nextRunAt}`,
         ...(updated.paused ? [] : [`Cost: ${scheduleCostText(estimate)}`, ...estimate.notes]),
         `eIDAS qualified ts: ${qualifiedChoiceText(updated.qualifiedTimestamp)}`,
+        `Change emails: ${changeEmailsText(change.watch)}`,
+        ...noEmailLines(change.watch, change.watch && await emailBlocked(env.DB, auth.tenantId), origin),
       ];
       return { content: [{ type: 'text', text: lines.join('\n') }] };
+    },
+  );
+
+  // -------------------------------------------------------------------------
+  // Tool: set_change_notifications (phase 0311)
+  // -------------------------------------------------------------------------
+  server.tool(
+    'set_change_notifications',
+    "Turn emails about page changes on or off for a schedule, a site or one page. Emails go to the account's verified address only. Pass only the fields to change. For one capture the most specific setting applies: page, then schedule, then site. A page is compared when it is captured again, so it needs a schedule or a site check. The same rules apply to the webhook event capture.changed. Requires capture scope.",
+    {
+      scope: z.enum(['schedule', 'site', 'page']).describe('What the setting is for: the captures of a schedule, all pages of a site, or one page.'),
+      target: z.string().describe('The schedule ID (sch_ followed by 32 hex characters), the host (example.com), or the address of the page exactly as it is captured.'),
+      email: z.enum(EMAIL_CHOICES).optional().describe('"daily": one email a day at 07:00 UTC with all changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
+      min_words: z.number().int().optional().describe('Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1.'),
+      ignore_numbers: z.boolean().optional().describe('true: numbers do not count, for counters, clocks and dates. Price changes are then ignored too.'),
+      ignore_selectors: z.array(z.string()).optional().describe('Up to 10 CSS selectors of parts of the page to leave out, such as ".cookie-banner". Replaces the list there is.'),
+      muted: z.boolean().optional().describe('For a page only. true: no emails and no webhook events about this page, whatever its schedule or site says.'),
+    },
+    async ({ scope, target: rawTarget, email, min_words: minWords, ignore_numbers: ignoreNumbers, ignore_selectors: ignoreSelectors, muted }) => {
+      const fail = (text) => ({ isError: true, content: [{ type: 'text', text }] });
+      if (!hasScope(auth.scopes, 'capture')) return fail("Insufficient scope: API key does not grant 'capture' scope.");
+      const { target, detail } = normalizeTarget(scope, rawTarget);
+      if (detail) return fail(detail);
+      const body = Object.fromEntries(Object.entries({ email, minWords, ignoreNumbers, ignoreSelectors, muted }).filter(([, v]) => v !== undefined));
+      const saved = await putWatch(env.DB, auth.tenantId, scope, target, body);
+      if (!saved.ok) return fail(saved.detail);
+      const { watch, blocked } = saved;
+      ctx.waitUntil(log(env, 3, 'change', {
+        event: 'change.settings_saved', tenantId: auth.tenantId, keyName: auth.keyName, authMethod: auth.authMethod, scope, fields: saved.fields, via: 'mcp',
+      }) ?? Promise.resolve());
+
+      const rows = [
+        [{ schedule: 'Schedule', site: 'Site', page: 'Page' }[scope], watch.scheduleName ? `${watch.scheduleName} (${target})` : target],
+        ['Emails', changeEmailsText(watch)],
+        ['Smallest change', `${count(watch.minWords)} word${watch.minWords === 1 ? '' : 's'}`],
+        ['Ignore numbers', watch.ignoreNumbers ? 'yes' : 'no'],
+        ['Ignored parts', watch.ignoreSelectors.join(', ') || 'none'],
+        ...(watch.muted ? [['Muted', 'yes, no emails and no webhook events about this page']] : []),
+      ];
+      return {
+        content: [{
+          type: 'text',
+          text: ['Change notifications saved.', '', ...rows.map(([label, value]) => `${`${label}:`.padEnd(17)}${value}`), ...noEmailLines(watch, blocked, origin)].join('\n'),
+        }],
+      };
     },
   );
 

@@ -27,6 +27,7 @@ import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './r
 import { failStaleCaptures } from './stale-captures.js';
 import { reportFailedCapture } from './capture-failure.js';
 import { advanceCrawls } from './crawls.js';
+import { sendChangeEmails } from './change-emails.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
@@ -532,6 +533,11 @@ export default {
       event: 'crawl.tick_fail',
       errorMessage: String(err?.message ?? '').slice(0, 128),
     }));
+    // Emails about page changes, also of the runs that were done a minute ago (phase 0311)
+    ctx.waitUntil(sendChangeEmails(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'change', {
+      event: 'change.emails_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
     // Site checks that are due: requested by a publish hook, or daily (phase 0224)
     ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.checks_error',

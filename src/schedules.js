@@ -30,7 +30,7 @@ import { estimateSchedule } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { readBodyCapped } from './sites.js';
-import { validateWatch, saveWatch, deleteWatch, getWatch, listWatches, scheduleWatch, WATCHES_FULL } from './change-watches.js';
+import { validateWatch, saveWatch, deleteWatch, getWatch, listWatches, emailBlocked, scheduleWatch, WATCHES_FULL } from './change-watches.js';
 import {
   createSchedule,
   getSchedule,
@@ -147,8 +147,8 @@ export async function validateScheduleUrls(body, { lookup = true, resolvers } = 
 
 // A schedule as the API returns it: without the tenant_id the scheduler reads, with
 // its change notifications.
-function publicSchedule({ tenant_id, ...schedule }, watch) {
-  return { ...schedule, changeNotifications: scheduleWatch(watch) };
+function publicSchedule({ tenant_id, ...schedule }, watch, blocked) {
+  return { ...schedule, changeNotifications: scheduleWatch(watch, blocked) };
 }
 
 /**
@@ -295,7 +295,7 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
     }) ?? Promise.resolve());
   }
 
-  return jsonResponse({ ...publicSchedule(record, watch), estimate }, 201);
+  return jsonResponse({ ...publicSchedule(record, watch, await emailBlocked(env.DB, auth.tenantId)), estimate }, 201);
 }
 
 // ---------------------------------------------------------------------------
@@ -375,7 +375,9 @@ export async function handleListSchedules(request, env, ctx, _match) {
   const auth = await verifyAuth(request, env, { requiredScope: 'capture' });
   if (!auth.ok) return auth.response;
 
-  const [records, watches] = await Promise.all([listSchedules(env.DB, auth.tenantId), listWatches(env.DB, auth.tenantId, 'schedule')]);
+  const [records, watches, blocked] = await Promise.all([
+    listSchedules(env.DB, auth.tenantId), listWatches(env.DB, auth.tenantId, 'schedule'), emailBlocked(env.DB, auth.tenantId),
+  ]);
   const watchOf = new Map(watches.map((watch) => [watch.target, watch]));
   const limit = getEffectiveScheduleLimit(await getTenantConfig(env.DB, auth.tenantId));
 
@@ -388,7 +390,7 @@ export async function handleListSchedules(request, env, ctx, _match) {
     responseStatus: 200,
   }) ?? Promise.resolve());
 
-  return jsonResponse({ data: records.map((record) => publicSchedule(record, watchOf.get(record.id))), limit });
+  return jsonResponse({ data: records.map((record) => publicSchedule(record, watchOf.get(record.id), blocked)), limit });
 }
 
 // ---------------------------------------------------------------------------
@@ -421,7 +423,8 @@ export async function handleGetSchedule(request, env, ctx, match) {
     responseStatus: 200,
   }) ?? Promise.resolve());
 
-  return jsonResponse(publicSchedule(record, await getWatch(env.DB, auth.tenantId, 'schedule', scheduleId)));
+  const watch = await getWatch(env.DB, auth.tenantId, 'schedule', scheduleId);
+  return jsonResponse(publicSchedule(record, watch, await emailBlocked(env.DB, auth.tenantId)));
 }
 
 // ---------------------------------------------------------------------------
@@ -601,7 +604,7 @@ export async function handleUpdateSchedule(request, env, ctx, match) {
     responseStatus: 200,
   }) ?? Promise.resolve());
 
-  return jsonResponse({ ...publicSchedule(record, change.watch), estimate });
+  return jsonResponse({ ...publicSchedule(record, change.watch, await emailBlocked(env.DB, auth.tenantId)), estimate });
 }
 
 // ---------------------------------------------------------------------------

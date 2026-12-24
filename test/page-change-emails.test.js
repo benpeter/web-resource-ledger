@@ -139,7 +139,7 @@ describe('one page, as it happens', () => {
     expect(html).toContain('Offer &lt;img src=x onerror=alert(1)&gt; &amp; later');
     expect(html).not.toContain('<img');
 
-    const plain = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
+    const plain = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
     const shown = plain(html.replace(/<[^>]*>/g, ' '));
     const lines = text.split('\n---')[0].split('\n').filter((line) => line && !line.includes('https://') && !/^=+$/.test(line));
     for (const line of lines.slice(1)) expect(shown).toContain(plain(line));
@@ -171,7 +171,7 @@ describe('one page, as it happens', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].text).toContain('Before: Team plan $49 per month, billed yearly\nNow:    Team plan $69 per month, billed yearly');
     expect(sent[0].text).toContain(`/diff/${first}/${last}`);
-    expect(sent[0].text).toContain('Changed 2 times.');
+    expect(sent[0].text).toContain(`Page: ${PAGE} (changed 2 times)\n`);
   });
 
   it('says so when a page changed and has its old text again', async () => {
@@ -179,7 +179,7 @@ describe('one page, as it happens', () => {
     await change(day('09:00'), 'Team plan $59');
     await change(day('09:05'), 'Team plan $49');
     await tick('09:10');
-    expect(sent[0].text).toContain('Changed 2 times. The page has the text of 26 Dec 2026, 08:00 UTC again.');
+    expect(sent[0].text).toContain('The page has the text of 26 Dec 2026, 08:00 UTC again.');
     expect(sent[0].text).not.toMatch(/Before: |Now: /);
   });
 
@@ -190,7 +190,7 @@ describe('one page, as it happens', () => {
     expect(sent[0].text).not.toContain('last 5 captures');
     await change(day('06:00'), 'clock 6');
     await tick('06:10');
-    expect(sent[1].text).toContain('Changed in each of the last 5 captures. You can ignore a part of this page or mute it.');
+    expect(sent[1].text).toContain(`Changed in each of the last 5 captures. You can ignore a part of this page or mute it: ${UI}/sites/example.com/history?url=`);
   });
 
   it('two crons at the same time send one email', async () => {
@@ -391,7 +391,7 @@ describe('what stops the emails', () => {
     const { unsubscribeUrl } = sent[0];
     const token = new URL(unsubscribeUrl).searchParams.get('token');
     const page = await SELF.fetch(`https://example.com/v1/notifications/unsubscribe?token=${token}`);
-    expect(await page.text()).toContain('Emails about page changes');
+    expect(await page.text()).toContain('Unsubscribe from Page changes');
     const res = await SELF.fetch(`https://example.com/v1/notifications/unsubscribe?token=${token}`, {
       method: 'POST', body: new URLSearchParams({ 'List-Unsubscribe': 'One-Click' }),
     });

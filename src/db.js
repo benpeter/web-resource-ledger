@@ -1456,6 +1456,8 @@ export const NOTIFICATION_TYPES = [
   'site_check_problems',
   'site_ownership',
   'site_first_run',
+  // Only for the schedules, sites and pages that have it on (src/change-watches.js)
+  'page_changes',
 ];
 
 /**
@@ -1497,6 +1499,7 @@ function rowToNotificationPreferences(row) {
       site_check_problems: Boolean(row.notify_site_check_problems ?? 1),
       site_ownership: Boolean(row.notify_site_ownership ?? 1),
       site_first_run: Boolean(row.notify_site_first_run ?? 1),
+      page_changes: Boolean(row.notify_page_changes ?? 1),
     },
     pendingEmail: row.pending_email ?? null,
     verificationSentAt: row.verification_sent_at ?? null,
@@ -1584,6 +1587,7 @@ export async function upsertNotificationPreferences(db, tenantId, fields) {
       site_check_problems: 'notify_site_check_problems',
       site_ownership: 'notify_site_ownership',
       site_first_run: 'notify_site_first_run',
+      page_changes: 'notify_page_changes',
     };
     for (const [key, col] of Object.entries(colMap)) {
       if (Object.prototype.hasOwnProperty.call(fields.notifications, key)) {

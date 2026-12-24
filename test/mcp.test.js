@@ -1730,6 +1730,18 @@ describe('tool: set_change_notifications', () => {
     expect(await text({ email: 'off' })).not.toContain('No emails are sent');
   });
 
+  it('create_schedule turns them on for a new schedule', async () => {
+    const create = async (args) => {
+      const res = await mcpPost(toolCall('create_schedule', { url: 'https://93.184.216.34/', name: 'Pricing', cron: '0 0 * * *', ...args }));
+      return (await res.json()).result.content[0].text;
+    };
+    const text = await create({ change_emails: 'daily' });
+    expect(text).toContain('Change emails: once a day\n\nNo emails are sent yet: the account has no email address.');
+    expect(await getWatch(env.DB, 'default', 'schedule', /sch_[a-f0-9]{32}/.exec(text)[0])).toMatchObject({ email: 'daily' });
+    expect(await create({})).toContain('Change emails: off');
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM change_watches').first()).n).toBe(1);
+  });
+
   it('mutes a page, and changes only what it gets', async () => {
     await call({ scope: 'page', target: PAGE, email: 'daily', min_words: 5 });
     expect((await call({ scope: 'page', target: PAGE, muted: true })).content[0].text).toContain('Muted:           yes, no emails and no webhook events about this page');
