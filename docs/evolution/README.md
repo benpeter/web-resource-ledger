@@ -301,3 +301,4 @@ software development.
 | [0299-cases-api](0299-cases-api/) | Cases: named groups of captures with notes, over REST, and capturing into a case |
 | [0300-cases-dashboard](0300-cases-dashboard/) | Cases in the dashboard: list, page with notes, and a case select when capturing |
 | [0296-file-records-api](0296-file-records-api/) | `POST /v1/records` signs and timestamps the hashes of files the account has; the files never reach WRL |
+| [0297-file-records-ui](0297-file-records-ui/) | "Chat exports" in the dashboard: the browser hashes the files, WRL signs, the user downloads one ZIP |
