@@ -225,7 +225,7 @@
         "name": "How do OSINT investigators preserve web evidence?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The batch API handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in."
+          "text": "OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The batch API handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. Captures about one subject go into a case with notes, one signed report and one link."
         }
       },
       {
@@ -360,8 +360,8 @@
 
           <article class="card use-case-card" aria-labelledby="use-case-journalism">
             <h3 id="use-case-journalism">Journalism and Research</h3>
-            <p>Sources go offline. Pages get edited. WRL preserves the original with cryptographic proof of when it was captured. Share the verification link with editors, fact-checkers, or readers; the evidence speaks for itself.</p>
-            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/verification/">How verification works &rarr;</a></p>
+            <p>Sources go offline. Pages get edited. WRL preserves the original with cryptographic proof of when it was captured. Share the verification link with editors, fact-checkers, or readers; the evidence speaks for itself. Put the captures about one subject in a case, add notes, and share them with one link.</p>
+            <p class="use-case-cta"><a href="https://docs.webresourceledger.com/cases/">How cases work &rarr;</a></p>
           </article>
 
           <article class="card use-case-card" aria-labelledby="use-case-own-site">
@@ -633,6 +633,7 @@
                 </tbody>
               </table>
             </div>
+            <p class="pricing-card__description"><a href="https://docs.webresourceledger.com/cases/">Cases</a> with their reports, shared pages and downloads are free.</p>
 
             <p class="pricing-section-label">Qualified Timestamps (eIDAS)</p>
             <div class="pricing-table-wrapper">
@@ -708,7 +709,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do OSINT investigators preserve web evidence?</summary>
-            <p class="faq__answer">OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The <a href="https://docs.webresourceledger.com/batch/">batch API</a> handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. <a href="https://docs.webresourceledger.com/limits/#sites-that-refuse-wrl-or-ask-for-a-login">What a capture shows, site by site</a>.</p>
+            <p class="faq__answer">OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The <a href="https://docs.webresourceledger.com/batch/">batch API</a> handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. <a href="https://docs.webresourceledger.com/limits/#sites-that-refuse-wrl-or-ask-for-a-login">What a capture shows, site by site</a>. Captures about one subject go into a <a href="https://docs.webresourceledger.com/cases/">case</a> with notes, one signed report and one link.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I archive web pages for regulatory compliance?</summary>

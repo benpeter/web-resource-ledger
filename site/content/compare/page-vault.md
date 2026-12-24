@@ -18,6 +18,7 @@ WRL (Web Resource Ledger) is an API. Software, a script or an AI agent sends it 
 | Signature on each capture | Ed25519, over a SHA-256 hash of every file | SHA-256 hashing |
 | Timestamp | RFC 3161 from DigiCert, an independent authority; eIDAS-qualified as an option | Page Vault's own timestamps |
 | Checking a capture | Public verification page, or `npx @w-r-l/verify` on your own machine | Page Vault's expert witness service |
+| Grouping | [Cases](/cases/): captures from any website with notes, a signed report and a shared page | Folders in the portal, exported as one merged PDF and shared by email or public link; cases in Page Vault Review |
 | Affidavit or testimony | No | Yes |
 | Court track record | New | More than ten documented federal cases |
 | Format | WACZ (WARC inside), an open web archive format | Proprietary, PDF |
@@ -25,7 +26,7 @@ WRL (Web Resource Ledger) is an API. Software, a script or an AI agent sends it 
 | Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs | Recurring captures (since 2025) |
 | API | REST API and MCP server | None |
 
-Facts about Page Vault were checked against its public pages in November 2026; see [How WRL compares](/compare/) for the full table.
+Facts about Page Vault were checked against its public pages in November 2026, those about grouping in December 2026; see [How WRL compares](/compare/) for the full table.
 
 ## Where Page Vault is the better choice
 

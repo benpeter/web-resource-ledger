@@ -311,3 +311,4 @@ software development.
 | [0292-crawl-api](0292-crawl-api/) | Crawls over the API: WRL follows the links of a website, with robots.txt, a page limit and the cost before the start |
 | [0303-cases-export-mcp](0303-cases-export-mcp/) | Download of a case: its bundles in ZIP files of up to 500 MB, and four MCP tools for cases |
 | [0310-change-notifications](0310-change-notifications/) | Which changes of a page are reported, per schedule, site and page, and the webhook event `capture.changed` |
+| [0304-cases-guide](0304-cases-guide/) | `@w-r-l/verify` 0.8.0 checks case reports and their bundles; the guide and website texts for cases |
