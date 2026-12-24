@@ -541,7 +541,12 @@ function loadMoreCaptures() {
 // Form submission handler
 // ---------------------------------------------------------------------------
 
-function handleSubmit(urlInput, submitBtn, formErrorEl) {
+// The POST /v1/captures body; the qualified timestamp choice only when one was made.
+function submit_captureBody(url, qualified) {
+  return qualified === null ? { url: url } : { url: url, qualifiedTimestamp: qualified };
+}
+
+function handleSubmit(urlInput, submitBtn, formErrorEl, qualified) {
   var raw = urlInput.value.trim();
 
   // Clear previous error
@@ -564,7 +569,7 @@ function handleSubmit(urlInput, submitBtn, formErrorEl) {
   apiFetch('/v1/captures', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: safe }),
+    body: JSON.stringify(submit_captureBody(safe, qualified)),
   }).then(function(res) {
     submitBtn.disabled = false;
     submitBtn.textContent = 'Capture';
@@ -651,7 +656,13 @@ function bulk_nextStep(headers) {
   return { chunk: Math.min(remaining, BULK_MAX_BATCH), waitSeconds: 0 };
 }
 
-function bulk_run(urls, ui) {
+function bulk_batchBody(urls, qualified) {
+  var body = { urls: urls.map(function(u) { return { url: u }; }) };
+  if (qualified !== null) body.qualifiedTimestamp = qualified;
+  return body;
+}
+
+function bulk_run(urls, qualified, ui) {
   var index = 0;
   var accepted = 0;
   var failed = [];
@@ -690,7 +701,7 @@ function bulk_run(urls, ui) {
     apiFetch('/v1/captures/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ urls: part.map(function(u) { return { url: u }; }) }),
+      body: JSON.stringify(bulk_batchBody(part, qualified)),
     }).then(function(res) {
       return res.json().catch(function() { return null; }).then(function(data) {
         if (res.status === 429 && data && data.limitType === 'quota') {
@@ -798,6 +809,9 @@ function renderCaptures() {
 
   form.appendChild(inputRow);
 
+  var qualifiedSelect = qualified_select('capture-qualified', null);
+  form.appendChild(qualified_row(qualifiedSelect));
+
   var formErrorEl = document.createElement('div');
   formErrorEl.className = 'alert alert--error capture-form-error';
   formErrorEl.setAttribute('role', 'alert');
@@ -841,6 +855,9 @@ function renderCaptures() {
   sitemapBtn.textContent = 'Load sitemap';
   sitemapRow.appendChild(sitemapBtn);
   bulk.appendChild(sitemapRow);
+
+  var bulkQualified = qualified_select('bulk-qualified', null);
+  bulk.appendChild(qualified_row(bulkQualified));
 
   var bulkHint = document.createElement('p');
   bulkHint.className = 'bulk-capture__hint';
@@ -945,7 +962,7 @@ function renderCaptures() {
         announce(text);
       },
     };
-    bulk_run(parsed.urls, bulkUi);
+    bulk_run(parsed.urls, qualified_fromValue(bulkQualified.value), bulkUi);
   });
   bulkStop.addEventListener('click', function() {
     if (bulkUi && bulkUi.stop) bulkUi.stop();
@@ -1029,6 +1046,7 @@ function renderCaptures() {
   form._urlInput = urlInput;
   form._submitBtn = submitBtn;
   form._formErrorEl = formErrorEl;
+  form._qualifiedSelect = qualifiedSelect;
 
   h1.focus();
 }
@@ -1043,8 +1061,9 @@ function mountCaptures() {
 
   form.addEventListener('submit', function(e) {
     e.preventDefault();
-    handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl);
+    handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl, qualified_fromValue(form._qualifiedSelect.value));
   });
+  qualified_loadAccount();
 
   if (_moreBtn) {
     _moreBtn.addEventListener('click', loadMoreCaptures);

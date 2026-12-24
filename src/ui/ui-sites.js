@@ -550,6 +550,7 @@ function sites_pagesCsv(pages) {
 var _sitesLiveEl = null;
 var _sitesPages = [];
 var _sitesHost = '';
+var _sitesQualified = null;
 var _sitesFilter = 'all';
 var _sitesQuery = '';
 var _sitesTreeSeq = 0;
@@ -801,6 +802,7 @@ function mountSites() {
 function renderSite(host) {
   var view = sites_view(host);
   _sitesHost = host;
+  _sitesQualified = null;
   _sitesPages = [];
   _sitesFilter = 'all';
   _sitesQuery = '';
@@ -1035,7 +1037,8 @@ function sites_historyAnnouncement(h) {
 }
 
 // One capture of one page through POST /v1/captures: a site check would create
-// settings for a site that has none.
+// settings for a site that has none. It sends the site's qualified timestamp
+// choice, which that route doesn't look up (phase 0285).
 function sites_captureButton(url, label, statusEl) {
   var b = document.createElement('button');
   b.type = 'button';
@@ -1044,7 +1047,7 @@ function sites_captureButton(url, label, statusEl) {
   b.setAttribute('aria-label', label + ': ' + url);
   b.addEventListener('click', function() {
     b.disabled = true;
-    sites_send('/v1/captures', 'POST', { url: url }).then(function(r) {
+    sites_send('/v1/captures', 'POST', submit_captureBody(url, _sitesQualified)).then(function(r) {
       if (!r.res) { b.disabled = false; return; }
       if (!r.res.ok) {
         b.disabled = false;
@@ -1272,6 +1275,7 @@ function mountSite(host, tries) {
     sites_renderCurrent(result[0].settings, result[0].ownership || null);
     sites_applyCheckControls(result[0].settings, host);
     sites_pollWhileQueued(host, result[0].settings, tries || 0, result[0].states);
+    _sitesQualified = result[0].settings ? result[0].settings.qualifiedTimestamp : null;
     _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
     var lcNis = result[0].settings && result[0].settings.lastCheck;
     _sitesPages = sites_markNotInSitemap(_sitesPages, lcNis);
@@ -1639,6 +1643,7 @@ function renderSiteSettings(host) {
 }
 
 function mountSiteSettings(host) {
+  qualified_loadAccount();
   apiFetch('/v1/sites/' + encodeURIComponent(host)).then(function(res) {
     if (!res) return null;
     if (res.status === 404) return { host: host, settings: null, ownership: null };
@@ -1672,7 +1677,7 @@ function sites_buildSettings(host, settings, ownership) {
   body.textContent = '';
   body.removeAttribute('aria-busy');
   var path = '/v1/sites/' + encodeURIComponent(host);
-  var s = settings || { sitemapUrl: 'https://' + host + '/sitemap.xml', dailyCheck: false, maxCapturesPerCheck: 100, hookDelaySeconds: 60, hook: null, lastCheck: null, lastCheckAt: null };
+  var s = settings || { sitemapUrl: 'https://' + host + '/sitemap.xml', dailyCheck: false, maxCapturesPerCheck: 100, hookDelaySeconds: 60, qualifiedTimestamp: null, hook: null, lastCheck: null, lastCheckAt: null };
 
   var state = document.createElement('p');
   state.className = 'sites-current';
@@ -1739,6 +1744,9 @@ function sites_buildSettings(host, settings, ownership) {
   delay.value = String(s.hookDelaySeconds);
   row('site-delay', 'Wait before capturing a published page, in seconds', delay, 'Gives caches and CDNs time to serve the new page. 0 to 600.');
 
+  var qualified = qualified_select('site-qualified', s.qualifiedTimestamp);
+  row('site-qualified', QUALIFIED_LABEL, qualified, 'For the captures of checks and of the publish hook. ' + QUALIFIED_PRICE + '.');
+
   var save = document.createElement('button');
   save.type = 'submit';
   save.className = 'btn btn--primary btn--sm';
@@ -1761,6 +1769,7 @@ function sites_buildSettings(host, settings, ownership) {
       dailyCheck: daily.checked,
       maxCapturesPerCheck: Number(cap.value),
       hookDelaySeconds: Number(delay.value),
+      qualifiedTimestamp: qualified_fromValue(qualified.value),
     }).then(function(r) {
       save.disabled = false;
       if (!r.res) return;

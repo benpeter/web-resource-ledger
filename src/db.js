@@ -1847,6 +1847,10 @@ export async function deleteSessionsForUser(db, githubId) {
 /** Default maximum number of schedules per tenant (no config override present). */
 const DEFAULT_SCHEDULE_LIMIT = 10;
 
+// A qualified_timestamp column: NULL follows the account setting (phase 0285)
+const choiceFromRow = (value) => (value === null || value === undefined ? null : value === 1);
+const choiceToRow = (choice) => (choice === null || choice === undefined ? null : choice ? 1 : 0);
+
 /**
  * Transform a D1 schedules row into the canonical camelCase shape.
  * Converts paused INTEGER to boolean.
@@ -1865,6 +1869,7 @@ function rowToSchedule(row) {
     name: row.name,
     cron: row.cron,
     paused: Boolean(row.paused),
+    qualifiedTimestamp: choiceFromRow(row.qualified_timestamp),
     nextRunAt: row.next_run_at,
     lastRunAt: row.last_run_at ?? null,
     lastCaptureId: row.last_capture_id ?? null,
@@ -1888,15 +1893,16 @@ function rowToSchedule(row) {
  * @param {string} nextRunAt   ISO 8601 timestamp of first scheduled run
  * @param {string[]|null} [urls]  All URLs of a watch list (url is the first);
  *                               null or one entry for a single-URL schedule
+ * @param {boolean|null} [qualifiedTimestamp]  null follows the account setting
  * @returns {Promise<object>}  The created schedule record
  */
-export async function createSchedule(db, id, tenantId, url, name, cron, nextRunAt, urls = null) {
+export async function createSchedule(db, id, tenantId, url, name, cron, nextRunAt, urls = null, qualifiedTimestamp = null) {
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      `INSERT INTO schedules (id, tenant_id, url, urls, name, cron, next_run_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, tenantId, url, urls && urls.length > 1 ? JSON.stringify(urls) : null, name, cron, nextRunAt),
+      `INSERT INTO schedules (id, tenant_id, url, urls, name, cron, next_run_at, qualified_timestamp)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, tenantId, url, urls && urls.length > 1 ? JSON.stringify(urls) : null, name, cron, nextRunAt, choiceToRow(qualifiedTimestamp)),
   ]);
 
   const row = await db.prepare('SELECT * FROM schedules WHERE id = ?').bind(id).first();
@@ -1969,24 +1975,26 @@ export async function deleteSchedule(db, id, tenantId) {
 }
 
 /**
- * Update a schedule's name, url, urls, cron, paused flag and/or next run time, scoped
- * to tenantId (IDOR protection). Only the fields present in `fields` change.
+ * Update a schedule's name, url, urls, cron, paused flag, qualified timestamp choice
+ * and/or next run time, scoped to tenantId (IDOR protection). Only the fields present
+ * in `fields` change.
  * Returns the updated record, or null if not found or wrong tenant.
  *
  * @param {D1Database} db
  * @param {string} id
  * @param {string} tenantId
- * @param {{ name?: string, url?: string, urls?: string[]|null, cron?: string, paused?: boolean, nextRunAt?: string }} fields
+ * @param {{ name?: string, url?: string, urls?: string[]|null, cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, nextRunAt?: string }} fields
  * @returns {Promise<object|null>}
  */
 export async function updateSchedule(db, id, tenantId, fields) {
-  const columns = { name: 'name', url: 'url', urls: 'urls', cron: 'cron', paused: 'paused', nextRunAt: 'next_run_at' };
+  const columns = { name: 'name', url: 'url', urls: 'urls', cron: 'cron', paused: 'paused', qualifiedTimestamp: 'qualified_timestamp', nextRunAt: 'next_run_at' };
   const sets = [];
   const params = [];
   for (const [key, column] of Object.entries(columns)) {
     if (fields[key] === undefined) continue;
     sets.push(`${column} = ?`);
     if (key === 'paused') params.push(fields[key] ? 1 : 0);
+    else if (key === 'qualifiedTimestamp') params.push(choiceToRow(fields[key]));
     else if (key === 'urls') params.push(fields.urls && fields.urls.length > 1 ? JSON.stringify(fields.urls) : null);
     else params.push(fields[key]);
   }
@@ -2818,11 +2826,13 @@ function rowToSite(r) {
     dailyCheck: r.daily_check === 1,
     maxCapturesPerCheck: r.max_captures_per_check,
     hookDelaySeconds: r.hook_delay_seconds,
+    qualifiedTimestamp: choiceFromRow(r.qualified_timestamp),
     hook: r.hook_token_hash
       ? { createdAt: r.hook_created_at, lastCallAt: r.hook_last_call_at ?? null, lastCall: parseJson(r.hook_last_call) }
       : null,
     checkRequestedAt: r.check_requested_at ?? null,
     checkRequestMax: r.check_request_max ?? null,
+    checkRequestQualified: choiceFromRow(r.check_request_qualified),
     lastCheckAt: r.last_check_at ?? null,
     lastCheck: parseJson(r.last_check),
     createdAt: r.created_at,
@@ -2841,20 +2851,22 @@ export async function countSiteSettings(db, tenantId) {
 
 /**
  * Creates or changes a site's settings. Fields left undefined keep their
- * value (or the default for a new site).
+ * value (or the default for a new site). A null qualifiedTimestamp is a value:
+ * it goes back to the account setting.
  */
-export async function upsertSiteSettings(db, tenantId, host, { sitemapUrl, dailyCheck, maxCapturesPerCheck, hookDelaySeconds }) {
+export async function upsertSiteSettings(db, tenantId, host, { sitemapUrl, dailyCheck, maxCapturesPerCheck, hookDelaySeconds, qualifiedTimestamp }) {
   const now = new Date().toISOString();
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      `INSERT INTO sites (tenant_id, host, sitemap_url, daily_check, max_captures_per_check, hook_delay_seconds, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO sites (tenant_id, host, sitemap_url, daily_check, max_captures_per_check, hook_delay_seconds, qualified_timestamp, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (tenant_id, host) DO UPDATE SET
          sitemap_url = COALESCE(?, sitemap_url),
          daily_check = COALESCE(?, daily_check),
          max_captures_per_check = COALESCE(?, max_captures_per_check),
          hook_delay_seconds = COALESCE(?, hook_delay_seconds),
+         qualified_timestamp = CASE WHEN ? THEN ? ELSE qualified_timestamp END,
          updated_at = ?`,
     ).bind(
       tenantId, host,
@@ -2862,11 +2874,13 @@ export async function upsertSiteSettings(db, tenantId, host, { sitemapUrl, daily
       dailyCheck === undefined ? 0 : dailyCheck ? 1 : 0,
       maxCapturesPerCheck ?? 100,
       hookDelaySeconds ?? 60,
+      choiceToRow(qualifiedTimestamp),
       now, now,
       sitemapUrl ?? null,
       dailyCheck === undefined ? null : dailyCheck ? 1 : 0,
       maxCapturesPerCheck ?? null,
       hookDelaySeconds ?? null,
+      qualifiedTimestamp === undefined ? 0 : 1, choiceToRow(qualifiedTimestamp),
       now,
     ),
   ]);
@@ -2901,14 +2915,16 @@ export async function recordSiteHookCall(db, tenantId, host, at, summary) {
  * arrives while a check runs stays later than that check's start time and the
  * next check is due (sites PR 24). The 5-minute pace is in listSitesDueForCheck.
  */
-export async function requestSiteCheck(db, tenantId, host, at, maxCaptures = null) {
+export async function requestSiteCheck(db, tenantId, host, at, maxCaptures = null, qualifiedTimestamp = null) {
   // maxCaptures (sites PR 17): a cap for the next check only; a later request
-  // without one leaves an earlier one in place until a check has run.
+  // without one leaves an earlier one in place until a check has run. The same
+  // for qualifiedTimestamp (phase 0285).
   await db.prepare(
     `UPDATE sites SET check_requested_at = ?,
-       check_request_max = COALESCE(?, check_request_max)
+       check_request_max = COALESCE(?, check_request_max),
+       check_request_qualified = COALESCE(?, check_request_qualified)
      WHERE tenant_id = ? AND host = ?`,
-  ).bind(at, maxCaptures, tenantId, host).run();
+  ).bind(at, maxCaptures, choiceToRow(qualifiedTimestamp), tenantId, host).run();
 }
 
 /**
@@ -2933,8 +2949,9 @@ export async function listSitesDueForCheck(db, now, limit = 5) {
  * Stores a finished check. `usedMax` is the one-off cap the check ran with: it
  * is cleared, unless a request that came in during the check (later than `at`)
  * brought another number, which then stays for the next check (sites PR 24).
+ * `usedQualified` is the same for the one-off qualified timestamp choice.
  */
-export async function recordSiteCheck(db, tenantId, host, at, result, usedMax = null) {
+export async function recordSiteCheck(db, tenantId, host, at, result, usedMax = null, usedQualified = null) {
   // sitemap_failures counts the checks in a row that could not read the
   // sitemap, for the "Site check problems" email (sites PR 11).
   const row = await db.prepare(
@@ -2942,9 +2959,12 @@ export async function recordSiteCheck(db, tenantId, host, at, result, usedMax = 
        check_request_max = CASE
          WHEN check_requested_at > ? AND check_request_max IS NOT ? THEN check_request_max
          ELSE NULL END,
+       check_request_qualified = CASE
+         WHEN check_requested_at > ? AND check_request_qualified IS NOT ? THEN check_request_qualified
+         ELSE NULL END,
        sitemap_failures = CASE WHEN ? THEN sitemap_failures + 1 ELSE 0 END
      WHERE tenant_id = ? AND host = ? RETURNING sitemap_failures`,
-  ).bind(at, JSON.stringify(result), at, usedMax, result.error ? 1 : 0, tenantId, host).first();
+  ).bind(at, JSON.stringify(result), at, usedMax, at, choiceToRow(usedQualified), result.error ? 1 : 0, tenantId, host).first();
   return row?.sitemap_failures ?? 0;
 }
 

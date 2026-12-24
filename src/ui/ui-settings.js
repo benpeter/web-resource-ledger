@@ -421,17 +421,17 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
 
     var addonLabel = document.createElement('span');
     addonLabel.className = 'settings-addon-label';
-    addonLabel.textContent = 'Qualified Timestamps (eIDAS)';
+    addonLabel.textContent = QUALIFIED_LABEL;
     addonTextWrap.appendChild(addonLabel);
 
     var addonDesc = document.createElement('span');
     addonDesc.className = 'settings-addon-description';
-    addonDesc.textContent = 'Each capture receives a legally compliant qualified electronic timestamp under eIDAS regulation.';
+    addonDesc.textContent = 'Each capture receives a legally compliant qualified electronic timestamp under eIDAS regulation, unless the capture, its schedule or its site is set to Never. With this off, they can be set to Always.';
     addonTextWrap.appendChild(addonDesc);
 
     var addonCost = document.createElement('span');
     addonCost.className = 'settings-addon-cost';
-    addonCost.textContent = 'First 50/month free, then EUR 0.10/capture';
+    addonCost.textContent = QUALIFIED_PRICE;
     addonTextWrap.appendChild(addonCost);
 
     toggleWrap.appendChild(addonTextWrap);
