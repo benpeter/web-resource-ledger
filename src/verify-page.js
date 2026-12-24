@@ -380,6 +380,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     renderQuality:      'Page load',
     pageStatus:         'Site answer',
     paywall:            'Paywall',
+    loginWall:          'Login',
   };
 
   var CHECK_DESCS = {
@@ -544,6 +545,14 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         desc: 'The cookie consent banner offered no way to decline, so the capture accepted it. The page shows what a visitor who accepts cookies sees.',
         detail: captureSettings.consent.button ? 'Clicked: "' + captureSettings.consent.button + '"' : null,
       }]);
+    } else if (consentResult === 'paywall') {
+      // Declined, and the site shows an offer in place of the page (phase 0307)
+      checks = checks.concat([{
+        name: 'consentHandling',
+        status: 'skip',
+        desc: 'The capture declined cookies, and the site then covered the page with an offer to subscribe.',
+        detail: wallButtonText(captureSettings.consent),
+      }]);
     } else if (consentResult === 'failed') {
       checks = checks.concat([{
         name: 'consentHandling',
@@ -566,6 +575,15 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       checks = checks.concat([{ name: 'paywall', status: 'skip', desc: 'The page showed signs of a paywall: ' +
         paywallSignals.map(function(s) { return PAYWALL_SIGNAL_TEXT[s]; }).join(', ') +
         '. The capture shows what a visitor without a subscription saw.' }]);
+    }
+
+    // The page asks the visitor to log in (phase 0307)
+    var LOGIN_WALL_TEXT = {
+      dialog: 'A login dialog was open over the page. WRL does not sign in and did not close it, so the capture shows what a visitor without an account sees first.',
+      form: 'The page is a login form. WRL does not sign in, so the capture shows what a visitor without an account sees.',
+    };
+    if (render && Object.prototype.hasOwnProperty.call(LOGIN_WALL_TEXT, render.loginWall)) {
+      checks = checks.concat([{ name: 'loginWall', status: 'skip', desc: LOGIN_WALL_TEXT[render.loginWall] }]);
     }
 
     // The capture shows what the site answered, and that was an error status
@@ -784,7 +802,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           img.className = 'screenshot-img';
           var altDate = capture.completedAt ? fmtDate(capture.completedAt) : 'unknown date';
           var altUrl  = capturedUrl || 'unknown URL';
-          if (consentResult === 'success') {
+          if (consentResult === 'success' || consentResult === 'paywall') {
             img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate + ', after cookie consent dismissal';
           } else if (consentResult === 'accepted') {
             img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate + ', after accepting cookie consent';
@@ -814,6 +832,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       } else if (consentResult === 'accepted') {
         var acceptedCaptionEl = document.getElementById('screenshot-caption');
         if (acceptedCaptionEl) acceptedCaptionEl.textContent = 'Page after accepting cookie consent, since the banner offered no way to decline';
+      } else if (consentResult === 'paywall') {
+        var paywallCaptionEl = document.getElementById('screenshot-caption');
+        if (paywallCaptionEl) paywallCaptionEl.textContent = 'What the site showed after cookies were declined';
       }
 
       // Before screenshot (inside a <details> disclosure)
@@ -864,6 +885,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           }
         } else if (consent.result === 'accepted') {
           consentText = 'Accepted, no way to decline was offered'
+            + (consent.button ? ' ("' + consent.button + '")' : '');
+        } else if (consent.result === 'paywall') {
+          consentText = 'Declined, an offer to subscribe followed'
             + (consent.button ? ' ("' + consent.button + '")' : '');
         } else if (consent.result === 'notDetected') {
           consentText = 'Not detected';

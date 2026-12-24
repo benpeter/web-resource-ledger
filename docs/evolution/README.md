@@ -313,3 +313,4 @@ software development.
 | [0310-change-notifications](0310-change-notifications/) | Which changes of a page are reported, per schedule, site and page, and the webhook event `capture.changed` |
 | [0304-cases-guide](0304-cases-guide/) | `@w-r-l/verify` 0.8.0 checks case reports and their bundles; the guide and website texts for cases |
 | [0293-crawl-dashboard](0293-crawl-dashboard/) | Crawls in the dashboard, an email when a crawl is done or has to wait, and the docs page "Crawl a Website" |
+| [0307-login-wall-signal](0307-login-wall-signal/) | A capture says when the page asked for a login, open dialogs count as cover, and a declined banner that gives way to a paywall is no success |

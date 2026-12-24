@@ -24,6 +24,10 @@
   ?paywall     "Accept and continue" and "Settings"; the settings hold "Deny all"
                and "Save choices", and saving a refusal shows a pay wall with
                "Buy for 2,99 €" and "Accept and continue"
+  ?piano       "Accept all" and "Reject all"; refusing brings a pay wall over the
+               window whose buttons WRL can't read, as on corriere.it
+  ?popup       the same, but a newsletter popup comes up instead of the pay wall,
+               over an article with a small paywall box in it
   ?terms       no buttons; the text links to the terms on another host name, and
                the link is called "Accept our terms"
   ?page        "Accept all" and "Privacy settings", which opens consent-wall-settings.html,
@@ -103,6 +107,24 @@
       document.querySelector('#wall p').textContent = 'You refused cookies. Read with a subscription, or accept cookies and partners.';
       add('Buy for 2,99 €', subscribe);
       add('Accept and continue', () => close('wall-outcome:accepted-after-refusal'));
+    });
+  } else if (variant === 'piano' || variant === 'popup') {
+    add('Accept all', () => close('wall-outcome:accepted'));
+    add('Reject all', () => {
+      close('wall-outcome:declined');
+      const over = document.createElement('div');
+      over.style.cssText = 'position: fixed; inset: 0; background: #fff; z-index: 2000';
+      over.textContent = 'Read with a subscription.';
+      if (variant === 'piano') {
+        over.className = 'tp-modal';
+      } else {
+        over.textContent = 'Get our newsletter.';
+        const box = document.createElement('p');
+        box.className = 'article-paywall';
+        box.textContent = 'Subscribers can read on.';
+        document.getElementById('content').after(box);
+      }
+      document.body.append(over);
     });
   } else if (variant === 'terms') {
     const link = document.createElement('a');

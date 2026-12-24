@@ -713,6 +713,18 @@ describe('tool: get_capture -- overlays and paywall signals (#51)', () => {
   });
 });
 
+describe('tool: get_capture -- page that asks for a login (phase 0307)', () => {
+  afterEach(cleanupCaptures);
+
+  it('says so', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'x', html: 'y' }, null, 'full', { durationMs: 4000, loginWall: 'dialog' });
+    const text = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result.content[0].text;
+    expect(text).toContain('A login dialog was open over the page; WRL does not sign in and did not close it.');
+  });
+});
+
 describe('tool: get_capture -- site answered with an error status', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');

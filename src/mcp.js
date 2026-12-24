@@ -545,6 +545,15 @@ function createMcpServer(env, ctx, auth, origin) {
         ...(record.render?.paywallSignals?.length > 0
           ? [`Paywall signs: ${record.render.paywallSignals.map(paywallSignalText).join(', ')}.`]
           : []),
+        ...(record.render?.loginWall === 'dialog'
+          ? ['A login dialog was open over the page; WRL does not sign in and did not close it.']
+          : []),
+        ...(record.render?.loginWall === 'form'
+          ? ['The page is a login form; WRL does not sign in.']
+          : []),
+        ...(record.captureSettings?.consent?.result === 'paywall'
+          ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
+          : []),
         ...(record.render?.screenshotClipped
           ? [`Screenshot covers the top ${record.render.screenshotHeight} px of a ${record.render.pageHeight} px page; the HTML has the whole page.`]
           : []),

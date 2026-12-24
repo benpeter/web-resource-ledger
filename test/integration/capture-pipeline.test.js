@@ -389,6 +389,30 @@ describe('integration: consent wall autoconsent has no rule for', () => {
     expect(html).toContain('<p id="outcome">wall-outcome:accepted</p>');
     expect(html).not.toContain('<p id="outcome">wall-outcome:subscribed</p>');
   });
+
+  // corriere.it: WRL declined, and the site answered with an offer to subscribe
+  // over the whole window. That was recorded as a success.
+  it('records a pay wall that follows the refusal', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/consent-wall.html?piano`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent).toMatchObject({ library: 'wrl-consent-wall', action: 'optOut', route: 'decline', result: 'paywall', button: 'Reject all' });
+    expect(record.render.overlayCoverage).toBe(1);
+  });
+
+  it('keeps the success when something else covers the page then', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/consent-wall.html?popup`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent.result).toBe('success');
+    expect(record.render).toMatchObject({ overlayCoverage: 1, paywallSignals: ['paywall-element'] });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -862,6 +886,58 @@ describe('integration: overlays and paywall signals', () => {
 // ---------------------------------------------------------------------------
 // Caps: subresource count and page size (backlog #98)
 // ---------------------------------------------------------------------------
+
+describe('integration: pages that ask the visitor to log in', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b2';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function render(path) {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/${path}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    return record;
+  }
+
+  // Facebook, 2026-12-24: overlayCoverage was 0, because nothing there is
+  // position: fixed. The dialog's layer covers the window all the same.
+  it('notes a login dialog and what its layer covers', async () => {
+    const { render: r, artifacts } = await render('login-wall.html?dialog');
+    expect(r.loginWall).toBe('dialog');
+    expect(r.overlayCoverage).toBe(1);
+    // WRL closed nothing
+    expect(await (await env.BUCKET.get(artifacts.html)).text()).toContain('<h2>See more from Example</h2>');
+  });
+
+  it('notes a dialog that offers another account for the login', async () => {
+    expect((await render('login-wall.html?provider')).render.loginWall).toBe('dialog');
+  });
+
+  it('notes a page that is a login form, also inside a shadow root', async () => {
+    expect((await render('login-wall.html?form')).render.loginWall).toBe('form');
+    await cleanupCapture(captureId);
+    expect((await render('login-wall.html?shadow')).render.loginWall).toBe('form');
+  });
+
+  it('notes nothing when the page has a login form beside its content', async () => {
+    expect((await render('login-wall.html?header')).render.loginWall).toBe('none');
+    await cleanupCapture(captureId);
+    expect((await render('login-wall.html?sidebar')).render.loginWall).toBe('none');
+  });
+
+  // algemeiner.com: 15,000 characters of styles made the popup count as the page
+  it('counts a popup whose styles are long, and takes no newsletter for a login', async () => {
+    const { render: r } = await render('login-wall.html?newsletter');
+    expect(r.overlayCoverage).toBe(1);
+    expect(r.loginWall).toBe('none');
+  });
+});
 
 describe('integration: page over the subresource cap', () => {
   const captureId = 'cap_0000000000000000000000000000e5a9';

@@ -85,6 +85,7 @@ import { buildWacz } from './wacz.js';
 import { log } from './log.js';
 import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_VERSION } from './consent.js';
 import { dismissConsentWall, wallConsentSettings } from './consent-wall.js';
+import { inspectLoginWall } from './login-wall.js';
 import { softwareId } from './build-info.js';
 import { DEFAULT_VIEWPORT } from './viewport.js';
 import { validateUrl } from './url-validation.js';
@@ -302,7 +303,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       viewport: { width: viewport.width, height: viewport.height },
       ...(consent?.wall ? {
         // A wall autoconsent has no rule for, answered by WRL itself (backlog #104, #47)
-        consent: { ...wallConsentSettings(consent.wall.route), button: consent.wall.button },
+        consent: { ...wallConsentSettings(consent.wall.route, consent.paywall), button: consent.wall.button },
       } : consent ? {
         consent: {
           library: '@duckduckgo/autoconsent',
@@ -326,6 +327,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       ...(render?.requestsHeldBack !== undefined ? { requestsHeldBack: render.requestsHeldBack } : {}),
       ...(render?.overlayCoverage !== undefined ? { overlayCoverage: render.overlayCoverage } : {}),
       ...(render?.paywallSignals !== undefined ? { paywallSignals: render.paywallSignals } : {}),
+      ...(render?.loginWall !== undefined ? { loginWall: render.loginWall } : {}),
       ...(render?.httpStatus !== undefined ? { httpStatus: render.httpStatus } : {}),
       ...(render?.finalUrl !== undefined ? { finalUrl: render.finalUrl } : {}),
       ...(render?.screenshotClipped !== undefined ? {
@@ -1388,12 +1390,15 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // The page went on to an address that didn't answer, after the check for
     // Chromium's error page above
     if (pageUrl.startsWith('chrome-error:')) throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
-    // What still covered the window and what says the page is paywalled, as
-    // the screenshot shows it (backlog #51). Noted only, nothing is closed.
+    // What still covered the window, what says the page is paywalled and
+    // whether it asks for a login, as the screenshot shows it (backlog #51,
+    // phase 0307). Noted only, nothing is closed.
     let pageCover = null;
     try {
-      pageCover = await inspectPageCover(page);
-      logLine(3, { event: 'render.default.page_cover', url, captureId, overlayCoverage: pageCover.overlayCoverage, paywallSignals: pageCover.paywallSignals });
+      const [cover, loginWall] = await answerWithin(Promise.all([inspectPageCover(page), inspectLoginWall(page)]), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot');
+      pageCover = { ...cover, loginWall };
+      if (consent.status === 'dismissed' && cover.paywallCovers) consent.paywall = true;
+      logLine(3, { event: 'render.default.page_cover', url, captureId, overlayCoverage: cover.overlayCoverage, paywallSignals: cover.paywallSignals, paywallCovers: cover.paywallCovers, loginWall });
     } catch (err) {
       logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
     }
@@ -1421,7 +1426,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         settleMs: settle.settleMs,
         settleReason: settle.settleReason,
         lazyLoad: { imagesFilled, scrollCutShort },
-        ...(pageCover ? { overlayCoverage: pageCover.overlayCoverage, paywallSignals: pageCover.paywallSignals } : {}),
+        ...(pageCover ? { overlayCoverage: pageCover.overlayCoverage, paywallSignals: pageCover.paywallSignals, loginWall: pageCover.loginWall } : {}),
         stages: {
           sessionAcquireMs: tSession - renderStart,
           contextSetupMs: tContext - tSession,
@@ -1979,17 +1984,21 @@ const COVER_GRID = 10;
  *
  * overlayCoverage: the share (0 to 1, two decimals) of a 10 by 10 grid of
  * points in the window whose topmost element sits in a `position: fixed`
- * element: popups, their backdrops, fixed headers and banners. A fixed
- * element that holds a `main` or `article` element, or more than 2,000
- * characters, is the page itself (an app shell) and doesn't count.
+ * element or in the layer of an open dialog: popups, their backdrops, fixed
+ * headers and banners. An element that holds a `main` or `article` element, or
+ * shows more than 2,000 characters, is the page itself (an app shell) and
+ * doesn't count.
  *
  * paywallSignals, in this order when present:
  *   'isAccessibleForFree' -- schema.org JSON-LD says `isAccessibleForFree: false`
  *   'piano'               -- a visible Piano paywall element (.tp-modal, .tp-backdrop)
  *   'paywall-element'     -- a visible element with "paywall" in its id or class
  *
+ * paywallCovers: a visible paywall element is what covers half of the window
+ * or more. An offer over the whole page, not a box inside an article.
+ *
  * @param {import('@cloudflare/playwright').Page} page
- * @returns {Promise<{ overlayCoverage: number, paywallSignals: string[] }>}
+ * @returns {Promise<{ overlayCoverage: number, paywallSignals: string[], paywallCovers: boolean }>}
  */
 export async function inspectPageCover(page) {
   return page.evaluate((grid) => {
@@ -1999,22 +2008,44 @@ export async function inspectPageCover(page) {
       return typeof el.checkVisibility !== 'function'
         || el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
     };
-    const fixedAncestor = (el) => {
+    // An open dialog covers the page with its backdrop, and that need not be
+    // fixed: Facebook and Threads fix the page instead and lay the dialog over
+    // it. Its layer is the outermost element that says nothing else.
+    const layers = new Set();
+    for (const dialog of document.querySelectorAll('[aria-modal="true"], dialog[open]')) {
+      if (!visible(dialog)) continue;
+      const chars = (dialog.innerText || '').length;
+      let layer = dialog;
+      while (layer.parentElement && layer.parentElement !== document.body && (layer.parentElement.innerText || '').length <= chars + 20) {
+        layer = layer.parentElement;
+      }
+      layers.add(layer);
+    }
+    const coverOf = (el) => {
       for (let e = el; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
-        if (getComputedStyle(e).position === 'fixed') return e;
+        if (layers.has(e) || getComputedStyle(e).position === 'fixed') return e;
       }
       return null;
     };
-    const isShell = (el) => el.querySelector('main, article') !== null || (el.textContent || '').length > 2000;
+    // What shows as text: a popup can have thousands of characters of styles
+    const shells = new Map();
+    const isShell = (el) => {
+      if (!shells.has(el)) shells.set(el, el.querySelector('main, article') !== null || (el.innerText || '').length > 2000);
+      return shells.get(el);
+    };
+    const PAYWALL = '.tp-modal, .tp-backdrop, [id*="paywall" i], [class*="paywall" i]';
 
     const w = window.innerWidth;
     const h = window.innerHeight;
     let covered = 0;
+    let coveredByPaywall = 0;
     for (let i = 0; i < grid; i++) {
       for (let j = 0; j < grid; j++) {
         const el = document.elementFromPoint((i + 0.5) * w / grid, (j + 0.5) * h / grid);
-        const fixed = el ? fixedAncestor(el) : null;
-        if (fixed && !isShell(fixed)) covered++;
+        const cover = el ? coverOf(el) : null;
+        if (!cover || isShell(cover)) continue;
+        covered++;
+        if (cover.matches(PAYWALL) || [...cover.querySelectorAll(PAYWALL)].some(visible)) coveredByPaywall++;
       }
     }
 
@@ -2034,7 +2065,11 @@ export async function inspectPageCover(page) {
     if ([...document.querySelectorAll('.tp-modal, .tp-backdrop')].some(visible)) signals.push('piano');
     if ([...document.querySelectorAll('[id*="paywall" i], [class*="paywall" i]')].some(visible)) signals.push('paywall-element');
 
-    return { overlayCoverage: Math.round(covered * 100 / (grid * grid)) / 100, paywallSignals: signals };
+    return {
+      overlayCoverage: Math.round(covered * 100 / (grid * grid)) / 100,
+      paywallSignals: signals,
+      paywallCovers: coveredByPaywall * 2 >= grid * grid,
+    };
   }, COVER_GRID);
 }
 

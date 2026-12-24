@@ -23,6 +23,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - `POST /v1/schedules/estimate` says how many captures a schedule makes in the next 30 days and what it adds to the price of a month, without saving it. `POST` and `PATCH` of a schedule return the same `estimate`. The dashboard form shows it while you fill it in, and with a payment method the button names the amount.
 - MCP `create_schedule` and `update_schedule` have `max_cost_eur`. If a schedule costs something, the tool names the cost and saves nothing until the user has agreed to it.
 - `urlCount` in schedules, and `lastRun.endReason`, which says why a run ended. The dashboard and MCP `list_schedules` show the last run of each schedule.
+- A capture says when the page asked the visitor to log in. `render.loginWall` is `dialog` when a login dialog was open over the page and `form` when the page is a login form. The verification page and the dashboard show a "Login" row, MCP `get_capture` has a line, and the value is signed into the bundle as `captureQuality.loginWall`. WRL doesn't sign in and doesn't close login dialogs.
 - WRL says before a capture what it knows about the site. X refuses WRL's browser, and the address of a single Telegram post shows only a card. The dashboard shows this under the URL field, `POST /v1/captures` in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs.
 - `httpStatus`, the status the site answered with, is in `GET /v1/captures`, in `GET /v1/captures/{id}/status` and in MCP `list_captures`. The dashboard's list shows an error status as a badge, so a "not found" or a block page is easy to spot.
 - A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
@@ -66,6 +67,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- `render.overlayCoverage` counts open dialogs that lie over the page without being fixed to the window themselves. It was 0 on Facebook, on Threads and on news sites whose popup covers everything.
+- A cookie banner that was declined and then gave way to an offer to subscribe is no longer reported as `success`. `captureSettings.consent.result` is `paywall`, and the verification page and MCP `get_capture` say what happened.
 - A site that refuses WRL's browser is named as the reason: "The site refused WRL's browser (HTTP 403)" instead of "The browser showed an error page instead of the site".
 - An address with `http://` whose site has no working https fails once, with that reason. Chrome no longer opens such sites by itself, and WRL tried four times and said "Could not navigate to the target URL".
 - Cloudflare's block page ("Sorry, you have been blocked") fails the capture, as its bot check does. It was signed as a complete capture.
