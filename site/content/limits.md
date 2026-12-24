@@ -95,6 +95,10 @@ For example, if you have 5 captures remaining and submit a batch of 8 URLs, all 
 
 See [Batch Captures](/batch/) for full batch error handling patterns.
 
+### File Records and Quotas
+
+A file record (`POST /v1/records`) counts as one capture, whatever the number of files in it, and it uses no storage. A record can have up to 20 files, 500 MB together. WRL gets their hashes, not the files. If the timestamp service doesn't answer, the request returns `503` and nothing is counted.
+
 ### MCP Captures and Quotas
 
 The MCP tools `capture_url` and `batch_capture` check the same quota, and `batch_capture` checks it for the whole batch. Instead of a `429` they answer with a tool error whose text is the `detail` above, for example "Free tier limit reached (200/200). Add a payment method to continue capturing. Resets 2026-04-01T00:00:00.000Z."
@@ -183,7 +187,7 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 
 | What | Default per tenant |
 |---|---|
-| Captures (each URL in a batch counts) | 10 a minute |
+| Captures (each URL in a batch counts) and file records | 10 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).

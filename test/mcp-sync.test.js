@@ -93,6 +93,14 @@ const EXCLUDED_OPERATIONS = {
   updateWebhook: 'deferred (webhook support not yet implemented)',
   redeliverWebhook: 'deferred (webhook support not yet implemented)',
 
+  // File records -- create_file_record and get_file_record come with the docs
+  // page (phase 0298); listing, deleting and ZIP bytes stay out of MCP.
+  createFileRecord: 'deferred (tool comes in phase 0298)',
+  getFileRecord: 'deferred (tool comes in phase 0298)',
+  listFileRecords: 'dashboard and API only',
+  deleteFileRecord: 'dashboard and API only',
+  getFileRecordBundle: 'binary content (not suitable for MCP text response)',
+
   // UI / settings concern -- notification preferences and unsubscribe are
   // user-facing web UI flows, not AI agent actions.
   getNotificationPreferences: 'UI/settings concern (user-facing web flow)',

@@ -2963,12 +2963,74 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM usage_counters WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM sites WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM site_ownership WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM file_records WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM notification_sent WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM notification_preferences WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM github_users WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM email_users WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM tenants WHERE id = ?').bind(tenantId),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// File records (phase 0296). A record is visible to its account only: every
+// function here takes the tenant, and none finds a row without it.
+// ---------------------------------------------------------------------------
+
+/**
+ * @param {D1Database} db
+ * @param {object} row  All columns of file_records
+ * @returns {Promise<void>}
+ */
+export async function insertFileRecord(db, row) {
+  const columns = [
+    'id', 'tenant_id', 'created_at', 'tool', 'note', 'file_count', 'total_bytes', 'bundle_hash', 'key_id',
+    'timestamp_status', 'qualified_timestamp_status', 'datapackage', 'digest',
+  ];
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(row.tenant_id),
+    db.prepare(`INSERT INTO file_records (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+      .bind(...columns.map((column) => row[column])),
+  ]);
+}
+
+/**
+ * @param {D1Database} db
+ * @param {string} id
+ * @param {string} tenantId
+ * @returns {Promise<object|null>} The row, or null for an unknown id and for another tenant's
+ */
+export function getFileRecord(db, id, tenantId) {
+  return db.prepare('SELECT * FROM file_records WHERE id = ? AND tenant_id = ?').bind(id, tenantId).first();
+}
+
+/**
+ * A tenant's records, newest first. Records of the same millisecond are in id
+ * order, so a page can start after any of them.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ limit: number, after?: { createdAt: string, id: string }|null }} opts
+ * @returns {Promise<{ rows: object[], hasMore: boolean }>}
+ */
+export async function listFileRecords(db, tenantId, { limit, after }) {
+  const { results } = await db.prepare(
+    `SELECT * FROM file_records
+     WHERE tenant_id = ? ${after ? 'AND (created_at < ? OR (created_at = ? AND id > ?))' : ''}
+     ORDER BY created_at DESC, id LIMIT ?`,
+  ).bind(tenantId, ...(after ? [after.createdAt, after.createdAt, after.id] : []), limit + 1).all();
+  return { rows: results.slice(0, limit), hasMore: results.length > limit };
+}
+
+/**
+ * @param {D1Database} db
+ * @param {string} id
+ * @param {string} tenantId
+ * @returns {Promise<boolean>} false for an unknown id and for another tenant's
+ */
+export async function deleteFileRecord(db, id, tenantId) {
+  const { meta } = await db.prepare('DELETE FROM file_records WHERE id = ? AND tenant_id = ?').bind(id, tenantId).run();
+  return meta.changes > 0;
 }
 
 // ---------------------------------------------------------------------------
