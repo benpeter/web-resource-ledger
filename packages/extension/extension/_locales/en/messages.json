@@ -243,8 +243,16 @@
   "disconnectedRevoked": {
     "message": "Disconnected, and its key is revoked."
   },
+  "disconnectedOnlyKey": {
+    "message": "Disconnected. The extension has deleted its copy of the key \"$NAME$\". The key itself still works, because it is the only key of your account and WRL keeps one.",
+    "placeholders": {
+      "name": {
+        "content": "$1"
+      }
+    }
+  },
   "disconnectedKeyLeft": {
-    "message": "Disconnected. The key \"$NAME$\" still works, because you are not signed in to WRL. Sign in there and revoke it under Settings.",
+    "message": "Disconnected, but the key \"$NAME$\" still works, because WRL could not revoke it. Sign in to WRL and revoke it there under Settings.",
     "placeholders": {
       "name": {
         "content": "$1"
@@ -286,6 +294,9 @@
   },
   "busy": {
     "message": "WRL gets too many requests from your network right now. Try again in a minute."
+  },
+  "busyWaiting": {
+    "message": "WRL gets too many requests from your network right now. This page tries again in a minute."
   },
   "serverError": {
     "message": "WRL reported an error. Try again in a few minutes."

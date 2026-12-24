@@ -2,6 +2,7 @@
 // Capture the tabs of this window: first the list with the number, then how it
 // goes. The run is in the address, so that a reload shows the same results.
 import { createApi, verifyUrl } from './lib/api.js';
+import { API } from './lib/config.js';
 import { ask, byId, copy, el, localize, markSeen, showCaptures, watch } from './lib/page.js';
 import { DEFAULT_PER_MINUTE, minutesToSend, summarize } from './lib/queue.js';
 import { planTabs } from './lib/tab-plan.js';
@@ -30,7 +31,8 @@ async function choose() {
     showSection('permission');
     return;
   }
-  const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((tab) => !tab.url.startsWith(chrome.runtime.getURL('')));
+  const own = [chrome.runtime.getURL(''), `${API}/ui`];
+  const tabs = (await chrome.tabs.query({ currentWindow: true })).filter((tab) => !own.some((start) => tab.url.startsWith(start)));
   const plan = planTabs(tabs, { selected, items: state.queue?.items ?? [], now: Date.now() });
   byId('tabs').replaceChildren(...plan.map(tabRow));
   byId('qualified').hidden = state.qualified !== true;

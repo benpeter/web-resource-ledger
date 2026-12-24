@@ -74,11 +74,11 @@ export function createApi({ origin = API, fetch = globalThis.fetch.bind(globalTh
       return failure(status);
     },
 
-    // true when the key is revoked. Needs the WRL session, so it can fail.
+    // Needs the WRL session, so it can fail. WRL never revokes an account's last key.
     async revoke({ keyHash }) {
-      if (!keyHash) return false;
+      if (!keyHash) return 'pasted';
       const { status } = await tryCall(`/v1/account/keys/${keyHash}`, { method: 'DELETE', session: true });
-      return status === 200;
+      return { 200: 'revoked', 404: 'revoked', 409: 'onlyKey' }[status] ?? 'failed';
     },
 
     async send(key, urls, qualified) {

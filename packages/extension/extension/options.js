@@ -4,7 +4,7 @@
 // Signing in happens on the WRL page in another tab. WRL allows ten requests a
 // minute to its sign-in routes, so this page doesn't keep asking whether it is
 // done: it looks when a WRL page has loaded and when someone comes back here.
-import { createApi, dashboardUrl } from './lib/api.js';
+import { createApi } from './lib/api.js';
 import { API } from './lib/config.js';
 import { ask, byId, localize, watch } from './lib/page.js';
 import { t } from './lib/text.js';
@@ -62,10 +62,15 @@ function explain(status) {
 
 // Makes this browser's key if someone is signed in to WRL by now.
 async function connect() {
-  if (checking) return;
+  if (checking || connected) return;
   checking = true;
   const result = await api.connect();
   checking = false;
+  if (result.status === 'busy') {
+    say(t('busyWaiting'));
+    setTimeout(connect, 60_000);
+    return;
+  }
   if (result.status !== 'connected') {
     explain(result.status);
     return;
@@ -81,7 +86,7 @@ async function connect() {
 byId('connect').onclick = connect;
 
 byId('sign-in').onclick = async () => {
-  signInTab = await chrome.tabs.create({ url: dashboardUrl().split('#')[0] });
+  signInTab = await chrome.tabs.create({ url: `${API}/ui` });
   signInTab.fresh = true;
   say(t('waitingForSignIn'));
 };
@@ -108,13 +113,17 @@ byId('paste-form').onsubmit = async (event) => {
 };
 
 byId('disconnect').onclick = async () => {
-  const { keyHash, keyName } = account;
+  const { keyName } = account;
   // Pages still waiting must not go out later with someone else's account.
   await ask('stop');
-  const revoked = await api.revoke(account);
+  const result = await api.revoke(account);
   await local.remove('account');
-  if (revoked) say(t('disconnectedRevoked'));
-  else say(keyHash ? t('disconnectedKeyLeft', [keyName]) : t('disconnectedPasted'));
+  say({
+    revoked: () => t('disconnectedRevoked'),
+    onlyKey: () => t('disconnectedOnlyKey', [keyName]),
+    failed: () => t('disconnectedKeyLeft', [keyName]),
+    pasted: () => t('disconnectedPasted'),
+  }[result]());
   await lookForSession();
 };
 
