@@ -284,6 +284,9 @@ function route() {
 }
 
 window.addEventListener('hashchange', function () {
+  // The sign-in check, the sign-in, the terms and the welcome page have no view.
+  // renderAppShell() opens the address of that moment.
+  if (!document.getElementById('view')) return;
   // Stop all active capture polls before rendering the next view
   stopAllPolling();
   // Clear global error on navigation
