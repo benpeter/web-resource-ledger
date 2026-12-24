@@ -9,7 +9,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { resolveKey } from './key-resolver.js';
-import { extractSignedData, verifyWacz } from './verify.js';
+import { extractSignedData, printable, verifyWacz } from './verify.js';
 
 /**
  * Gives each capture of the report a status and a detail:
@@ -42,7 +42,7 @@ export async function checkBundles(report, folder, keyOptions, options) {
     const listed = captures.filter(c => c.bundleHash && c.bundleHash === signedData?.hash);
     if (listed.length === 0) {
       const named = captures.find(c => c.status === 'missing' && c.captureId && basename(path).includes(c.captureId));
-      if (named) Object.assign(named, { status: 'fail', detail: `${basename(path)} is not the bundle the report lists` });
+      if (named) Object.assign(named, { status: 'fail', detail: `${printable(basename(path))} is not the bundle the report lists` });
       continue;
     }
     const detail = await failedCheck(bytes, signedData, keys, keyOptions, options);
@@ -66,17 +66,14 @@ function waczFiles(folder) {
 
 /** The detail of the first check a bundle fails, or null. */
 async function failedCheck(bytes, signedData, keys, keyOptions, options) {
-  const self = signedData.signatures?.find?.(s => s?.type === 'self') ?? signedData;
-  const signer = `${self.keyId} ${self.publicKey}`;
-  let publicKeyBytes = keys.get(signer);
-  if (!publicKeyBytes) {
-    try {
-      ({ publicKeyBytes } = await resolveKey({ ...keyOptions, signedData }));
-    } catch (err) {
-      return err.message.split('\n')[0];
-    }
-    keys.set(signer, publicKeyBytes);
+  try {
+    const self = signedData.signatures?.find(s => s.type === 'self') ?? signedData;
+    const signer = `${self.keyId} ${self.publicKey}`;
+    if (!keys.has(signer)) keys.set(signer, (await resolveKey({ ...keyOptions, signedData })).publicKeyBytes);
+    const { verified, checks } = await verifyWacz(bytes, keys.get(signer), options);
+    return verified ? null : checks.find(check => check.status === 'fail').detail;
+  } catch (err) {
+    // No key for it, or a digest WRL never writes. The other bundles are still checked.
+    return printable(err.message.split('\n')[0]);
   }
-  const { verified, checks } = await verifyWacz(bytes, publicKeyBytes, options);
-  return verified ? null : checks.find(check => check.status === 'fail').detail;
 }

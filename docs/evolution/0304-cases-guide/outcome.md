@@ -16,7 +16,7 @@ list. The docs have a page on cases.
 
 ## Checked
 
-- The package's own tests: 320 pass, 25 of them new.
+- The package's own tests: 321 pass, 26 of them new.
 - 0.7.0 and 0.8.0 side by side on ten captures (among them one from production,
   changed ones, a ZIP bomb and garbage) and two file records, with two key sources
   and four formats: 96 outputs. 12 differ, all in one sentence of the legal report

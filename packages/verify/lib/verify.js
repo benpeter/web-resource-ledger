@@ -125,7 +125,8 @@ function readFileRecord(datapackage, files) {
   };
 }
 
-function printable(value, max = 500) {
+/** Text from an archive, without the control characters a terminal would act on. */
+export function printable(value, max = 500) {
   return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').slice(0, max) : null;
 }
 

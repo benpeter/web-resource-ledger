@@ -19,8 +19,10 @@
 - **Each bundle is checked with its own key.** With `--origin` the tool looks up
   the key ID of each bundle. A case can have captures from before WRL changed its
   key.
-- **A key that can't be found is a FAIL of that bundle, not a stop.** One foreign
-  file in the folder would otherwise hide the result of the others.
+- **A bundle without a known key, or with a digest the tool can't read, is a FAIL
+  of that bundle, not a stop.** One foreign file in the folder would otherwise hide
+  the result of the others. File names and IDs from the folder are printed without
+  control characters, like everything else from an archive.
 - **The report's bundles are only counted when `--captures` is missing.** The
   verdict says they were not checked and how to do it.
 - **The fallback to `/.well-known/signing-key` stays.** `GET
