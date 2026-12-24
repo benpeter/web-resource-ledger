@@ -31,6 +31,7 @@ const BODY = { tool: 'whatsapp', files: [FILE] };
 
 let testEnv;
 let logged;
+let tests = 0;
 
 beforeEach(async () => {
   await cleanDb(env.DB);
@@ -40,6 +41,7 @@ beforeEach(async () => {
   await seedApiKey(env.DB, OTHER_KEY, { tenantId: OTHER_TENANT });
   testEnv = { ...env, CORALOGIX_ENDPOINT: LOG_URL, CORALOGIX_SEND_KEY: 'test-send-key' };
   logged = [];
+  tests++;
   fetchMock.activate();
   fetchMock.disableNetConnect();
   fetchMock.get(new URL(LOG_URL).origin).intercept({ path: '/logs/v1/singles', method: 'POST' })
@@ -58,7 +60,8 @@ const events = () => logged.flatMap(body => JSON.parse(body)).map(entry => JSON.
 
 async function rest(method, path, { body, raw, key = KEY, cookie, contentType = 'application/json' } = {}) {
   const ctx = createExecutionContext();
-  const headers = { 'CF-Connecting-IP': '198.51.100.9' };
+  // An IP per test: 50 requests a minute per IP is a limit of its own
+  const headers = { 'CF-Connecting-IP': `198.51.100.${tests}` };
   if (body !== undefined || raw !== undefined) headers['Content-Type'] = contentType;
   if (cookie) headers.Cookie = cookie;
   else if (key) headers.Authorization = `Bearer ${key}`;
@@ -146,7 +149,7 @@ describe('POST /v1/records', () => {
 
     const good = await verifyWacz(zipWith(CONTENT), publicKeyBytes);
     expect(good.checks.map(c => [c.name, c.status])).toEqual([
-      ['artifactHashes', 'pass'], ['bundleHash', 'pass'], ['signature', 'pass'], ['timestamp', 'pass'], ['qualifiedTimestamp', 'skip'],
+      ['artifactHashes', 'pass'], ['bundleHash', 'pass'], ['signature', 'pass'], ['timestamp', 'pass'],
     ]);
     const changed = CONTENT.slice();
     changed[3] ^= 1;

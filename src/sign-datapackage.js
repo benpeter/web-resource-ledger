@@ -25,7 +25,9 @@ const enc = new TextEncoder();
  * @param {object} datapackage
  * @param {string} created ISO 8601 time, repeated in signedData
  * @param {{ SIGNING_KEY?: string, TSA_URL?: string, QUALIFIED_TSA_URL?: string, QUALIFIED_TSA_AUTH?: string }} env
- * @param {{ qualifiedTimestamps?: boolean }} [options]
+ * @param {{ qualifiedTimestamps?: boolean, requireTimestamp?: boolean }} [options]
+ *   requireTimestamp: without the standard timestamp there is no result but
+ *   timestampError, and the qualified authority, which costs money, isn't asked
  * @returns {Promise<{ datapackageText: string, digestText: string, bundleHash: string,
  *                     publicKeyBase64: string, keyId: string,
  *                     timestampStatus: 'present'|'skipped'|'error',
@@ -60,6 +62,7 @@ export async function signDatapackage(datapackage, created, env, options = {}) {
       signatures.push({ type: 'rfc3161', token, tsa });
       timestampStatus = 'present';
     } catch (err) {
+      if (options.requireTimestamp) return { timestampError: err };
       timestampStatus = 'error';
       timestampError = err;
     }

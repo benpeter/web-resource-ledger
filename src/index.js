@@ -4,7 +4,7 @@ import { validateUrl } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteSitemap, handleSiteHook, handleSiteHookMethodNotAllowed,
-  handleCreateSiteOwnership, handleCheckSiteOwnership, handleDeleteSiteOwnership,
+  handleCreateSiteOwnership, handleCheckSiteOwnership, handleDeleteSiteOwnership, readBodyCapped,
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
@@ -14,6 +14,7 @@ import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText }
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
+import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
 import { rateLimitCounter } from './kv.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
@@ -154,6 +155,12 @@ const routes = [
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/ownership\/check$/, handleCheckSiteOwnership],
   ['POST',   /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHook],
   ['GET',    /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHookMethodNotAllowed],
+  // File records (phase 0296): hashes of files the account has. No public route.
+  ['POST',   /^\/v1\/records$/, handleCreateFileRecord],
+  ['GET',    /^\/v1\/records$/, handleListFileRecords],
+  ['GET',    /^\/v1\/records\/(rec_[a-f0-9]{32})$/, handleGetFileRecord],
+  ['GET',    /^\/v1\/records\/(rec_[a-f0-9]{32})\/bundle$/, handleGetFileRecordBundle],
+  ['DELETE', /^\/v1\/records\/(rec_[a-f0-9]{32})$/, handleDeleteFileRecord],
   // Schedule routes
   ['POST',   /^\/v1\/schedules$/, handleCreateSchedule],
   ['GET',    /^\/v1\/schedules$/, handleListSchedules],
@@ -224,6 +231,7 @@ function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/admin/')) return 'admin';
   if (pathname === '/v1/captures' || pathname === '/v1/captures/batch') return 'capture';
   if (pathname.startsWith('/v1/schedules')) return 'capture';
+  if (pathname === '/v1/records' || pathname.startsWith('/v1/records/')) return 'capture';
   if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
   // Account and billing routes share AUTH_RATE_LIMITER with sign-in
   if (pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/')) return 'auth';
@@ -1374,6 +1382,46 @@ async function handleLinkCheckRun(request, env, ctx, match) {
   const run = await readRun(env.KV, match[1]);
   if (!run) return problemResponse(404, 'There is no run with that id');
   return jsonResponse(run, 200, { 'Cache-Control': 'public, max-age=300', 'X-Robots-Tag': 'noindex' });
+}
+
+/**
+ * POST /v1/records: signs and timestamps the hashes of files the account has
+ * (src/records.js). One record counts as one capture, with the same checks. The
+ * global capture limiter is left out: a record needs no browser.
+ */
+async function handleCreateFileRecord(request, env, ctx) {
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const cip = await computeCip(env, clientIp);
+
+  if (!(request.headers.get('Content-Type') || '').includes('application/json')) {
+    return problemResponse(415, 'Content-Type must be application/json');
+  }
+  const auth = await verifyAuth(request, env, { requiredScope: 'capture' });
+  if (!auth.ok) {
+    ctx.waitUntil(log(env, 5, 'security', { event: 'security.auth_fail', reason: auth.reason, keyHashPrefix: auth.keyHashPrefix || null, responseStatus: auth.response.status, cip }) ?? Promise.resolve());
+    return auth.response;
+  }
+  ctx.waitUntil(
+    incrementUsage(env.DB, auth.tenantId, { apiCalls: 1 })
+      .catch((err) => log(env, 4, 'usage', { event: 'usage.increment_fail', tenantId: auth.tenantId, errorMessage: String(err?.message ?? '').slice(0, 128) })),
+  );
+  const admission = await admitCapture(env, ctx, auth, clientIp, cip);
+  if (admission.response) return admission.response;
+  const { rlHeaders, quotaCheck } = admission;
+
+  const text = await readBodyCapped(request, 16 * 1024);
+  if (text === null) return problemResponse(413, 'The body is larger than 16 KB. Send hashes, not files.', rlHeaders);
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not logged: the parser's message repeats a part of the body
+    return problemResponse(400, 'Request body must be valid JSON', rlHeaders);
+  }
+
+  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false);
+  if (result.error) return problemResponse(result.status, result.error, rlHeaders);
+  return jsonResponse(result.record, 201, { 'Cache-Control': 'private, no-store', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
 
 async function handleBatchCapture(request, env, ctx) {
