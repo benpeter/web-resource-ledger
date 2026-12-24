@@ -361,13 +361,16 @@ describe('keyless discovery', () => {
 
   it('allows 60 keyless requests a minute per IP', async () => {
     const ip = { 'CF-Connecting-IP': '10.0.7.1' };
+    // the limiter counts per clock minute: do not start right before one ends
+    const left = 60_000 - (Date.now() % 60_000);
+    if (left < 5_000) await new Promise((resolve) => setTimeout(resolve, left));
     for (let i = 0; i < 60; i++) {
       expect((await mcpPost(TOOLS_LIST, null, ip)).status).toBe(200);
     }
     const res = await mcpPost(TOOLS_LIST, null, ip);
     expect(res.status).toBe(429);
     expect(res.headers.get('Retry-After')).toBe('60');
-  });
+  }, 15_000);
 });
 
 // ---------------------------------------------------------------------------
