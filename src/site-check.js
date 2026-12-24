@@ -29,7 +29,7 @@ import { dispatchNotification } from './email-dispatch.js';
 import {
   createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
   listLatestCaptureTimes, listSiteUrls, listRecentlyCapturedUrls, setSiteRunReport, listSiteRunReports, countCaptureStatuses } from './db.js';
-import { checkQuota } from './quotas.js';
+import { quotaRoom } from './quotas.js';
 import { validateUrl } from './url-validation.js';
 import { checkUrl } from './threat-check.js';
 import { readSitemap } from './sitemap.js';
@@ -176,18 +176,13 @@ export async function capturePages(env, ctx, { tenantId, host, urls, source, del
   }
   if (todo.length === 0) return result;
 
-  let quota = await checkQuota(env.DB, tenantId, todo.length);
-  if (!quota.allowed && (quota.reason === 'capture_limit' || quota.reason === 'payment_required')) {
-    const room = Math.max(0, (quota.limit ?? 0) - (quota.used ?? 0));
-    const reason = quotaReason(quota);
+  const { room, quota } = await quotaRoom(env.DB, tenantId);
+  if (room < todo.length) {
+    // With some room left, only the number of captures can be the reason
+    const reason = quotaReason(quota.allowed ? { reason: 'capture_limit' } : quota);
     for (const url of todo.slice(room)) result.leftOut.push({ url, reason });
     todo = todo.slice(0, room);
-    quota = room > 0 ? await checkQuota(env.DB, tenantId, room) : quota;
-  }
-  if (!quota.allowed) {
-    const reason = quotaReason(quota);
-    for (const url of todo) result.leftOut.push({ url, reason });
-    return result;
+    if (todo.length === 0) return result;
   }
 
   const rate = getEffectiveLimit(await getTenantConfig(env.DB, tenantId), 'capture');

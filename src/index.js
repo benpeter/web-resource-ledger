@@ -1,6 +1,6 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
 import { verifyApiKey, verifyAdminKey } from './auth.js';
-import { validateUrl } from './url-validation.js';
+import { validateUrl, UNRESOLVED_HOST } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteSitemap, handleSiteHook, handleSiteHookMethodNotAllowed,
@@ -14,6 +14,10 @@ import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText }
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
+import {
+  checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
+  handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
+} from './cases.js';
 import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
 import { rateLimitCounter } from './kv.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
@@ -24,6 +28,8 @@ import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
 import { failStaleCaptures } from './stale-captures.js';
+import { reportFailedCapture } from './capture-failure.js';
+import { advanceCrawls } from './crawls.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
@@ -155,6 +161,15 @@ const routes = [
   ['POST',   /^\/v1\/sites\/([^/]{1,260})\/ownership\/check$/, handleCheckSiteOwnership],
   ['POST',   /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHook],
   ['GET',    /^\/v1\/hooks\/site\/(wrlh_[A-Za-z0-9_-]{43})$/, handleSiteHookMethodNotAllowed],
+  // Cases (phase 0299): named groups of captures with notes
+  ['POST',   /^\/v1\/cases$/, handleCreateCase],
+  ['GET',    /^\/v1\/cases$/, handleListCases],
+  ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})$/, handleGetCase],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})$/, handleUpdateCase],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})$/, handleDeleteCase],
+  ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures$/, handleAddCaseCaptures],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
   // File records (phase 0296): hashes of files the account has. No public route.
   ['POST',   /^\/v1\/records$/, handleCreateFileRecord],
   ['GET',    /^\/v1\/records$/, handleListFileRecords],
@@ -265,6 +280,13 @@ async function handleCaptureMessage(msg, env, ctx) {
     return;
   }
 
+  // Idempotency guard: skip if already terminal
+  const existing = await getCapture(env.DB, captureId);
+  if (existing && (existing.status === 'complete' || existing.status === 'failed' || existing.status === 'quarantined')) {
+    msg.ack();
+    return;
+  }
+
   // SSRF check on the URL from the queue message
   const urlCheck = await validateUrl(url);
   if (!urlCheck.ok) {
@@ -275,14 +297,18 @@ async function handleCaptureMessage(msg, env, ctx) {
       reason: 'url_validation_failed',
       detail: urlCheck.detail,
     }) ?? Promise.resolve());
+    // The capture has to end: a pending one holds a slot for runs and counts
+    // toward the quota (phase 0287). A failed lookup may pass, so it is retried
+    // and ends in the dead-letter queue; a refused address stays refused.
+    if (urlCheck.detail === UNRESOLVED_HOST) {
+      await recordAttemptError(env.DB, captureId, urlCheck.detail);
+      msg.retry({ delaySeconds: Math.min(10 * Math.pow(2, msg.attempts - 1), 300) });
+      return;
+    }
+    await failCapture(env.DB, captureId, urlCheck.detail);
     msg.ack();
-    return;
-  }
-
-  // Idempotency guard: skip if already terminal
-  const existing = await getCapture(env.DB, captureId);
-  if (existing && (existing.status === 'complete' || existing.status === 'failed' || existing.status === 'quarantined')) {
-    msg.ack();
+    ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
+    ctx.waitUntil(reportFailedCapture(env, captureId));
     return;
   }
 
@@ -429,26 +455,8 @@ async function handleCaptureMessage(msg, env, ctx) {
     // Already written to D1 as failed by performCapture
     msg.ack();
     ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
-    // Dispatch webhooks after ack -- must not block capture completion
-    ctx.waitUntil((async () => {
-      try {
-        const captureRecord = await getCapture(env.DB, captureId);
-        if (captureRecord) {
-          await dispatchWebhooks(env, tenantId, 'capture.failed', captureRecord);
-          const baseUrl = env.VERIFICATION_BASE_URL
-            ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
-            : 'https://api.webresourceledger.com';
-          await dispatchNotification(env, tenantId, 'capture_failure', {
-            url: captureRecord.url,
-            errorCategory: captureRecord.error,
-            failedAt: new Date().toISOString(),
-            captureDetailUrl: `${baseUrl}/v1/captures/${captureRecord.captureId}`,
-          }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId }));
-        }
-      } catch (err) {
-        log(env, 4, 'webhook', { event: 'webhook.dispatch_error', captureId, tenantId, errorCategory: 'unexpected', error: err.message });
-      }
-    })());
+    // After ack: must not block capture completion
+    ctx.waitUntil(reportFailedCapture(env, captureId));
   } else {
     const delay = Math.min(10 * Math.pow(2, msg.attempts - 1), 300);
     ctx.waitUntil(log(env, 4, 'capture', {
@@ -486,26 +494,8 @@ async function handleDlqMessage(msg, env, ctx) {
     if (typeof tenantId === 'string') {
       ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
     }
-    // Dispatch webhooks and email notification after failCapture -- must not block DLQ ack
-    ctx.waitUntil((async () => {
-      try {
-        const captureRecord = await getCapture(env.DB, captureId);
-        if (captureRecord) {
-          await dispatchWebhooks(env, tenantId, 'capture.failed', captureRecord);
-          const baseUrl = env.VERIFICATION_BASE_URL
-            ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
-            : 'https://api.webresourceledger.com';
-          await dispatchNotification(env, tenantId, 'capture_failure', {
-            url: captureRecord.url,
-            errorCategory: captureRecord.error,
-            failedAt: new Date().toISOString(),
-            captureDetailUrl: `${baseUrl}/v1/captures/${captureRecord.captureId}`,
-          }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId }));
-        }
-      } catch (err) {
-        log(env, 4, 'webhook', { event: 'webhook.dispatch_error', captureId, tenantId, errorCategory: 'unexpected', error: err.message });
-      }
-    })());
+    // Webhooks and email after failCapture -- must not block DLQ ack
+    ctx.waitUntil(reportFailedCapture(env, captureId));
   }
 
   msg.ack();
@@ -544,6 +534,11 @@ export default {
       return;
     }
     await handleScheduledTick(controller, env, ctx);
+    // Starts the pages of the runs, also of those the line above just created
+    await advanceCrawls(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'crawl', {
+      event: 'crawl.tick_fail',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    }));
     // Site checks that are due: requested by a publish hook, or daily (phase 0224)
     ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.checks_error',
@@ -1162,6 +1157,9 @@ async function handleCreateCapture(request, env, ctx) {
   if (!qualifiedCheck.ok) {
     return problemResponse(qualifiedCheck.status, qualifiedCheck.detail);
   }
+  // Optional caseId (phase 0299)
+  const caseCheck = await checkCaptureCase(env, tenantId, body.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1200,7 +1198,7 @@ async function handleCreateCapture(request, env, ctx) {
 
   // Step 8: Write pending record to KV (synchronously before returning 202)
   try {
-    await createCapture(env.DB, captureId, result.url, result.ip, tenantId);
+    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
   } catch (err) {
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.kv_create_fail',
@@ -1275,6 +1273,7 @@ async function handleCreateCapture(request, env, ctx) {
     id: captureId,
     statusUrl,
     note: 'Use GET /v1/captures to list and search your captures.',
+    ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
   }, 202, { 'Retry-After': '10', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
 
@@ -1474,6 +1473,9 @@ async function handleBatchCapture(request, env, ctx) {
   if (!qualifiedCheck.ok) {
     return problemResponse(qualifiedCheck.status, qualifiedCheck.detail);
   }
+  // Optional caseId for the whole batch (phase 0299)
+  const caseCheck = await checkCaptureCase(env, tenantId, body.caseId, body.urls.length);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
 
   // Step 5: Per-tenant rate limit (KV auth: upfront check for entire batch; legacy: single pre-check)
   const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture', body.urls.length);
@@ -1669,7 +1671,7 @@ async function handleBatchCapture(request, env, ctx) {
 
     // Write DB record
     try {
-      await createCapture(env.DB, captureId, result.url, result.ip, tenantId);
+      await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
     } catch (err) {
       ctx.waitUntil(log(env, 5, 'capture', {
         event: 'capture.kv_create_fail',
@@ -1753,7 +1755,11 @@ async function handleBatchCapture(request, env, ctx) {
   }) ?? Promise.resolve());
 
   // Step 10: Return 207
-  return jsonResponse({ items, summary: { total: items.length, accepted, failed } }, 207, { ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
+  return jsonResponse({
+    items,
+    summary: { total: items.length, accepted, failed },
+    ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
+  }, 207, { ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
 
 async function handleListCaptures(request, env, ctx) {

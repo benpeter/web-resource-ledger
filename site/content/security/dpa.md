@@ -75,6 +75,7 @@ All processing is performed solely on documented Customer instructions, which ar
 The categories of data subjects whose personal data may be processed under this DPA are:
 
 - Individuals whose personal data appears in the content of web pages submitted for capture by the Customer
+- Individuals named in the names, descriptions and notes of the Customer's cases
 - Individuals whose personal data appears in the Customer's notes on file records, or in the files whose hashes the Customer records
 
 The Customer is responsible for determining which URLs are submitted for capture and is therefore best placed to identify the data subjects whose personal data may be affected. WRL processes the captured content without knowledge of or control over the identity of those individuals.
@@ -89,6 +90,7 @@ The categories of personal data that may be processed under this DPA include:
 
 - **URLs submitted for capture**, which may contain personal data embedded in path segments or query parameters (for example, a URL containing a name, email address, or account identifier)
 - **Captured page content**, including rendered HTML, screenshots, and HTTP response headers, which may contain personal data present on the captured web page
+- **Cases**: names, descriptions and notes the Customer writes to group captures, which may contain personal data
 - **File records**: hashes, sizes and types of files the Customer records, and the Customer's note
 - **Pseudonymized requestor IP address**, derived by HMAC-SHA-256 with a daily rotating key; the original IP address is not stored or transmitted
 - **GitHub identity data** (GitHub user ID, GitHub username) if Customer personnel sign in to the web dashboard with GitHub

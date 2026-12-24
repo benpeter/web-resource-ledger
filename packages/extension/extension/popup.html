@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="extensionName"></title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body class="popup">
+  <main>
+    <section id="page" aria-labelledby="page-heading">
+      <div class="bar">
+        <h1 id="page-heading"></h1>
+        <button type="button" class="small" id="settings" data-i18n="settings"></button>
+      </div>
+      <p id="address" class="address"></p>
+      <p id="message" role="status"></p>
+      <p class="buttons">
+        <button type="button" class="primary" id="capture" hidden></button>
+        <button type="button" class="primary" id="sign-in" data-i18n="signIn" hidden></button>
+        <button type="button" id="cancel" data-i18n="cancel" hidden></button>
+      </p>
+      <p id="note" class="note" data-i18n="noteServers"></p>
+      <p id="qualified" class="note" data-i18n="noteQualified" hidden></p>
+      <p class="buttons"><button type="button" id="tabs" hidden></button></p>
+    </section>
+    <section id="captures" aria-labelledby="captures-heading" hidden>
+      <h2 id="captures-heading" data-i18n="recentCaptures"></h2>
+      <p id="waiting" hidden><span id="waiting-text"></span> <button type="button" class="small" id="stop" data-i18n="stop"></button></p>
+      <ul id="recent"></ul>
+      <p class="actions">
+        <a id="all" target="_blank" data-i18n="allCaptures"></a>
+        <button type="button" class="small" id="clear" data-i18n="clearList"></button>
+      </p>
+    </section>
+    <p id="announcer" class="hidden-text" aria-live="polite"></p>
+  </main>
+</body>
+</html>

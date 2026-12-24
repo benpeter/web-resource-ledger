@@ -259,6 +259,7 @@ function renderAppShell() {
   navLinks.className = 'nav-links';
 
   navLinks.appendChild(_makeLink('#/captures', 'Captures', 'nav-link'));
+  navLinks.appendChild(_makeLink('#/cases', 'Cases', 'nav-link'));
   navLinks.appendChild(_makeLink('#/sites', 'Sites', 'nav-link'));
 
   if (_authMethod === 'session') {
