@@ -125,6 +125,19 @@ export async function setup({ provide }) {
       return;
     }
 
+    // Redirects, to see where a capture ended up (phase 0291): on this host, to
+    // another host name of this server, and to a file
+    const redirects = {
+      '/moved': '/fast.html?from=moved',
+      '/moved-to-other-host': `http://localhost:${req.socket.localPort}/fast.html`,
+      '/moved-to-file': '/ping',
+    };
+    if (redirects[url.pathname]) {
+      res.writeHead(301, { Location: redirects[url.pathname], 'Content-Type': 'text/html; charset=utf-8' });
+      res.end();
+      return;
+    }
+
     const fixtureMap = {
       '/fast.html': 'fast.html',
       '/never-settle.html': 'never-settle.html',
@@ -138,6 +151,8 @@ export async function setup({ provide }) {
       '/lazy-images.html': 'lazy-images.html',
       '/lazy-placeholders.html': 'lazy-placeholders.html',
       '/overlay-paywall.html': 'overlay-paywall.html',
+      '/script-to-other-host.html': 'script-to-other-host.html',
+      '/script-to-same-host.html': 'script-to-same-host.html',
     };
 
     const filename = fixtureMap[url.pathname];

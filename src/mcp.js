@@ -475,6 +475,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const lines = [
         `Capture ${captureId} is complete.`,
         `URL: ${record.url}`,
+        ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
         `Created: ${record.createdAt}`,
         `Completed: ${record.completedAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
@@ -726,6 +727,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const lines = [
         `Verification ${verdict} for capture ${captureId}.`,
         `Captured URL: ${record.url}`,
+        ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
         `Captured: ${record.createdAt}`,
         `Completed: ${record.completedAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
