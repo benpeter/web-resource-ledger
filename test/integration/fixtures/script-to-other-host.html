@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html>
+<head><title>Script To Other Host Test</title></head>
+<body>
+  <h1 id="stayed-marker">This page tries to leave</h1>
+  <p>Its script sends the browser to another host name on the same server.</p>
+  <script>
+    const after = Number(new URLSearchParams(location.search).get('after'));
+    setTimeout(() => { location.href = `http://localhost:${location.port}/fast.html`; }, after);
+  </script>
+</body>
+</html>
