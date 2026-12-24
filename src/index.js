@@ -45,7 +45,7 @@ import { buildCacheKey, buildSimpleCacheKey, getCache, wantsHtml } from './cache
 import { htmlDashboard } from './ui/ui-shell.js';
 import { htmlAdminDashboard } from './admin/admin-shell.js';
 import { handleCreateWebhook, handleListWebhooks, handleDeleteWebhook, handlePingWebhook, handleUpdateWebhook, handleRedeliverWebhook } from './webhooks.js';
-import { handleCreateSchedule, handleListSchedules, handleGetSchedule, handleUpdateSchedule, handleDeleteSchedule } from './schedules.js';
+import { handleCreateSchedule, handleEstimateSchedule, handleListSchedules, handleGetSchedule, handleUpdateSchedule, handleDeleteSchedule } from './schedules.js';
 import { handleWebhookMessage, handleWebhookDlqMessage, dispatchWebhooks } from './webhook-dispatch.js';
 import { handleEmailMessage, handleEmailDlqMessage, dispatchNotification } from './email-dispatch.js';
 import { handleAuthLogin, handleAuthCallback, handleAuthLogout, handleAuthSession, handleFirstKey, handleFirstKeyAck } from './oauth.js';
@@ -181,6 +181,7 @@ const routes = [
   // Schedule routes
   ['POST',   /^\/v1\/schedules$/, handleCreateSchedule],
   ['GET',    /^\/v1\/schedules$/, handleListSchedules],
+  ['POST',   /^\/v1\/schedules\/estimate$/, handleEstimateSchedule],
   ['GET',    /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleGetSchedule],
   ['PATCH',  /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleUpdateSchedule],
   ['DELETE', /^\/v1\/schedules\/(sch_[a-f0-9]{32})$/, handleDeleteSchedule],
@@ -247,6 +248,7 @@ function getAllowedOrigin(request, env) {
 function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/admin/')) return 'admin';
   if (pathname === '/v1/captures' || pathname === '/v1/captures/batch') return 'capture';
+  if (pathname === '/v1/schedules/estimate') return 'estimate';
   if (pathname.startsWith('/v1/schedules')) return 'capture';
   if (pathname === '/v1/records' || pathname.startsWith('/v1/records/')) return 'capture';
   if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';

@@ -225,7 +225,7 @@ Deferred items with explicit activation triggers. Revisit when condition is met.
 | Item | Condition | Source |
 |------|-----------|--------|
 | ~~[consider] Scheduled captures (cron-style)~~ | ~~When a user requests recurring capture~~ -- DONE (Phase 0059): CRUD API, Cron Trigger fan-out, per-tenant limits, web UI panel, 55 tests (Issue #107) | MVP.md |
-| [consider] Watch lists / bulk monitoring | Requires scheduling (also parked) | MVP.md |
+| ~~[consider] Watch lists / bulk monitoring~~ | ~~Requires scheduling (also parked)~~ -- DONE (Phase 0288): a schedule has up to 10,000 URLs and can run every minute | MVP.md |
 | ~~[consider] Change detection / diffing~~ | ~~Requires multiple captures over time~~ -- DONE (Phase 0067): Diff API endpoint, HTML text diff (diff-match-patch-es), screenshot hash comparison + client-side pixel diff, header diff, change badges on schedules/captures, visual diff UI with 3 comparison modes, webhook enrichment (Issue #115) | MVP.md |
 | [consider] Diff unit/integration tests | Add test/diff.test.js for diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, plus integration test for handleDiffCaptures endpoint | Phase 0067, lucy |
 | ~~[consider] Pipeline diff stats optimization~~ | ~~Extract stats-only diffHtml variant~~ -- DROPPED 2026-10-23: no performance problem has shown up | Phase 0067, margo |

@@ -107,9 +107,10 @@ const EXCLUDED_OPERATIONS = {
   getUnsubscribePage: 'UI/settings concern (user-facing web flow)',
   processUnsubscribe: 'UI/settings concern (user-facing web flow)',
 
-  // Other -- list_schedules already returns full schedule objects, so a
-  // separate single-schedule getter is redundant in the MCP surface.
-  getSchedule: 'redundant (list_schedules returns full objects; single getter adds no agent value)',
+  // Other -- list_schedules shows the same fields, so a separate
+  // single-schedule getter is redundant in the MCP surface.
+  getSchedule: 'redundant (list_schedules has the same fields; single getter adds no agent value)',
+  estimateSchedule: 'redundant (create_schedule and update_schedule name the cost before they save)',
   getSite: 'redundant (list_site_pages starts with the same site totals)',
   // Site settings and the hook URL are set up once by a person (dashboard or
   // API); the hook itself is called by deploy platforms, not agents.

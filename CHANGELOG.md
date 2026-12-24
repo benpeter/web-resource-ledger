@@ -12,6 +12,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- `POST /v1/schedules/estimate` says how many captures a schedule makes in the next 30 days and what it adds to the price of a month, without saving it. `POST` and `PATCH` of a schedule return the same `estimate`. The dashboard form shows it while you fill it in, and with a payment method the button names the amount.
+- MCP `create_schedule` and `update_schedule` have `max_cost_eur`. If a schedule costs something, the tool names the cost and saves nothing until the user has agreed to it.
+- `urlCount` in schedules, and `lastRun.endReason`, which says why a run ended. The dashboard and MCP `list_schedules` show the last run of each schedule.
 - A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
 - Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
 - Cases: named groups of your captures about one subject, with a description and a note per capture. `POST /v1/cases` makes one, `POST /v1/cases/{caseId}/captures` adds captures you have, by ID or by time, and `caseId` on `POST /v1/captures` and `POST /v1/captures/batch` (MCP `case_id` on `capture_url` and `batch_capture`) puts new captures into it. A capture can be in several cases and has a number of its own in each. Deleting a case keeps its captures. Cases are free: 200 per account, 500 captures per case.
@@ -35,6 +38,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- A schedule can run every minute (it was once an hour) and have up to 10,000 URLs (it was 100), and there is no limit to the number of schedules (it was 10). `limit` in `GET /v1/schedules` is `null` unless the operator has set a limit for the account.
+- `GET /v1/schedules` returns the first 100 URLs of each schedule. `GET /v1/schedules/{id}` returns all of them.
+- A schedule with a list of URLs on one host needs one DNS lookup when it is saved, not one per URL.
 - A run of a schedule starts up to 10 captures a minute, and at most 10 a minute on one host, so a long list is spread over some minutes. The next run starts only when all pages of the run before have been started.
 - A run that doesn't fit into the monthly quota captures the first URLs of its list and leaves out the rest. It used to be skipped as a whole. Captures in progress count as used, also for site checks.
 - Pausing or deleting a schedule stops the pages of its current run that haven't been started.

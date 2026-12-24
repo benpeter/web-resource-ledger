@@ -452,6 +452,7 @@ For request/response schemas, see `openapi.yaml`.
 | PATCH | `/v1/webhooks/{webhookId}` | dual | — | public-api |
 | POST | `/v1/webhooks/{webhookId}/redeliver` | dual | — | public-api |
 | POST | `/v1/schedules` | dual | capture | public-api |
+| POST | `/v1/schedules/estimate` | dual | — | public-api |
 | GET | `/v1/schedules` | dual | — | public-api |
 | GET | `/v1/schedules/{scheduleId}` | dual | — | public-api |
 | PATCH | `/v1/schedules/{scheduleId}` | dual | — | public-api |
@@ -589,6 +590,8 @@ Webhook and email deliveries work differently: they retry on a fixed schedule of
 
 Starting a run (`startRun`):
 
+`getDueSchedules` takes the accounts in turns, so an account with many due schedules doesn't make the others wait. For each schedule:
+
 1. `claimDueSchedule` moves `next_run_at` to the next match, only if it still has the value that was read. So one tick wins, and an error after this can't start the run every minute.
 2. `skipStartIfWaiting`: if pages of the run before are still `queued`, this start is skipped and counted in `skipped_starts`. Pages in progress don't block.
 3. If `quotaRoom` has no room, the schedule gets `last_capture_status = 'skipped'` and the `limit_reached` email goes out, once a month.
@@ -622,6 +625,7 @@ One tick of `advanceCrawls`:
 |---|---|---|
 | `capture` | 10 req/60s | Yes (ceiling: `BINDING_CEILING = 100`) |
 | `sitemap` | 10 req/60s | No |
+| `estimate` | 60 req/60s | No |
 
 `RATE_LIMITS.verify` (60), `.admin` (30) and `.auth` (10) have no KV counter. They only set `X-RateLimit-Limit` on responses that don't carry their own rate-limit headers, and must equal the binding limits above; `test/rate-limits-sync.test.js` checks them against `wrangler.toml`. Account and billing routes report the `auth` group, because they share `AUTH_RATE_LIMITER` with sign-in.
 

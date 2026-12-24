@@ -15,6 +15,7 @@ import {
 } from './fixtures.js';
 import { computePeriod } from '../src/db.js';
 import { FREE_CAPTURE_LIMIT } from '../src/quotas.js';
+import { validateScheduleUrls } from '../src/schedules.js';
 
 // IP-literal URLs pass SSRF validation without a DNS lookup.
 const URL_A = 'https://93.184.216.34/a';
@@ -99,14 +100,41 @@ describe('POST /v1/schedules -- urls', () => {
   it('returns 400 for an empty urls array', async () => {
     const res = await send('POST', '/v1/schedules', { urls: [], cron: '0 6 * * *', name: 'x' });
     expect(res.status).toBe(400);
-    expect((await res.json()).detail).toContain('1 to 100');
+    expect((await res.json()).detail).toBe("Field 'urls' must be an array of 1 to 10000 URLs");
   });
 
-  it('returns 400 for more than 100 URLs', async () => {
-    const urls = Array.from({ length: 101 }, (_, i) => `https://93.184.216.34/p${i}`);
+  it('takes 10,000 URLs, and returns 400 for one more', async () => {
+    const urls = Array.from({ length: 10001 }, (_, i) => `https://93.184.216.34/${'p'.repeat(60)}/${i}`);
+    const created = await send('POST', '/v1/schedules', { urls: urls.slice(1), cron: '0 6 * * *', name: 'x' });
+    expect(created.status).toBe(201);
+    const body = await created.json();
+    expect(body.urlCount).toBe(10000);
+    expect(body.urls).toHaveLength(10000);
+    expect(JSON.parse((await scheduleRow(body.id)).urls)).toEqual(urls.slice(1));
+
+    const refused = await send('POST', '/v1/schedules', { urls, cron: '0 6 * * *', name: 'x' });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).detail).toBe("Field 'urls' must be an array of 1 to 10000 URLs");
+  });
+
+  it('returns 413 for a body over 1 MB, on create and on edit', async () => {
+    const urls = Array.from({ length: 1000 }, (_, i) => `https://93.184.216.34/${i}?${'q'.repeat(1050)}`);
+    const created = await send('POST', '/v1/schedules', { urls, cron: '0 6 * * *', name: 'x' });
+    expect(created.status).toBe(413);
+    expect((await created.json()).detail).toBe('Request body is larger than 1 MB');
+
+    await seedSchedule(env.DB, TEST_SCHEDULE_ID, { url: URL_A });
+    expect((await send('PATCH', `/v1/schedules/${TEST_SCHEDULE_ID}`, { urls })).status).toBe(413);
+    expect((await scheduleRow(TEST_SCHEDULE_ID)).url).toBe(URL_A);
+  });
+
+  it('returns 413 when the encoded addresses are too long for one database value', async () => {
+    // One euro sign is 3 bytes in the body and 9 in the stored address
+    const urls = Array.from({ length: 500 }, (_, i) => `https://93.184.216.34/${i}?${'\u20ac'.repeat(660)}`);
+    expect(new TextEncoder().encode(JSON.stringify({ urls })).length).toBeLessThan(1024 * 1024);
     const res = await send('POST', '/v1/schedules', { urls, cron: '0 6 * * *', name: 'x' });
-    expect(res.status).toBe(400);
-    expect((await res.json()).detail).toContain('1 to 100');
+    expect(res.status).toBe(413);
+    expect((await res.json()).detail).toBe('The URLs are too long to be stored as one list. Split them into two schedules.');
   });
 
   it('returns 400 when urls is not an array of strings', async () => {
@@ -134,6 +162,63 @@ describe('POST /v1/schedules -- urls', () => {
     });
     const body = await res.json();
     expect(body.data[0].urls).toEqual([URL_A, URL_B]);
+    expect(body.data[0].urlCount).toBe(2);
+  });
+
+  it('the list answer has the first 100 URLs of a longer list; the schedule itself has all', async () => {
+    const urls = Array.from({ length: 101 }, (_, i) => `https://93.184.216.34/p${i}`);
+    const { id } = await (await send('POST', '/v1/schedules', { urls, cron: '0 6 * * *', name: 'Long' })).json();
+    const get = async (path) => (await SELF.fetch(`https://worker.test${path}`, {
+      headers: { Authorization: `Bearer ${TEST_TENANT_KEY}`, 'CF-Connecting-IP': nextIp() },
+    })).json();
+    const [listed] = (await get('/v1/schedules')).data;
+    expect(listed.urls).toEqual(urls.slice(0, 100));
+    expect(listed.urlCount).toBe(101);
+    expect((await get(`/v1/schedules/${id}`)).urls).toEqual(urls);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// validateScheduleUrls: DNS lookups of a long list
+// ---------------------------------------------------------------------------
+
+describe('validateScheduleUrls -- DNS lookups', () => {
+  function countingResolvers(answers = {}) {
+    const asked = [];
+    return {
+      asked,
+      resolve4: async (host) => { asked.push(host); return answers[host] ?? ['93.184.216.34']; },
+      resolve6: async () => [],
+    };
+  }
+
+  it('looks a host up once, however many of its pages are listed', async () => {
+    const resolvers = countingResolvers();
+    const urls = Array.from({ length: 200 }, (_, i) => `https://example.com/${i}`);
+    expect((await validateScheduleUrls({ urls }, { resolvers })).ok).toBe(true);
+    expect(resolvers.asked).toEqual(['example.com']);
+  });
+
+  it('names the first page of a host that is refused', async () => {
+    const resolvers = countingResolvers({ 'intranet.example': ['10.0.0.5'] });
+    const check = await validateScheduleUrls({
+      urls: ['https://example.com/', 'https://intranet.example/a', 'https://intranet.example/b'],
+    }, { resolvers });
+    expect(check).toMatchObject({ ok: false, status: 422, detail: 'urls[1]: Host resolves to a private IP address' });
+  });
+
+  it('looks up at most 100 hosts; the others are checked before their capture', async () => {
+    const resolvers = countingResolvers();
+    const urls = Array.from({ length: 300 }, (_, i) => `https://host-${i}.example/`);
+    expect((await validateScheduleUrls({ urls }, { resolvers })).ok).toBe(true);
+    expect(resolvers.asked).toHaveLength(100);
+  });
+
+  it('refuses a private address in the list without any lookup, wherever it is', async () => {
+    const resolvers = countingResolvers();
+    const urls = [...Array.from({ length: 300 }, (_, i) => `https://host-${i}.example/`), 'http://169.254.169.254/'];
+    expect(await validateScheduleUrls({ urls }, { resolvers })).toMatchObject({ ok: false, status: 422 });
+    expect(resolvers.asked).toEqual([]);
   });
 });
 
