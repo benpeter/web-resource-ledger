@@ -183,6 +183,14 @@ describe('verifyWacz -- capture quality', () => {
     }
   });
 
+  it('keeps the screenshot fallback only when it is one it knows', async () => {
+    for (const [value, expected] of [['earlier', { screenshotFallback: 'earlier' }], ['window', { screenshotFallback: 'window' }], ['<b>', null]]) {
+      const { waczBytes } = await buildTestWaczV2(privA, pubA, { captureQuality: { screenshotFallback: value } });
+      const result = await verifyWacz(waczBytes, pubA);
+      assert.deepStrictEqual(result.capture.quality, expected);
+    }
+  });
+
   it('capture.quality is null when the archive records none', async () => {
     const { waczBytes } = await buildTestWaczV2(privA, pubA);
     const result = await verifyWacz(waczBytes, pubA);

@@ -99,6 +99,11 @@ import { checkUrl } from './threat-check.js';
 // the way: Guardian 865 requests, Yahoo Finance 1193, NYT 1208,
 // Merriam-Webster 1739 (docs/evolution/0178-subresource-cap-partial/outcome.md).
 const MAX_SUBRESOURCES = 2000;
+// A request WRL refuses fails at once, and some pages ask for it again at once.
+// Thousands of these messages kept the connection to the browser so busy that a
+// screenshot took a minute (phase 0308). Past this many refusals a page gets no
+// answer to a refused request any more, which ends such a loop.
+const MAX_REFUSALS = 500;
 /** Addresses on other hosts one capture follows its page to. */
 const MAX_MOVES = 10;
 const MAX_PAGE_BYTES = 50 * 1024 * 1024; // 50 MB
@@ -176,6 +181,18 @@ function answerWithin(call, maxMs, message) {
     }),
   ]).finally(() => clearTimeout(timer));
 }
+// The window as high as the page (phase 0308). Images that start to load then
+// get WINDOW_SETTLE_MAX_MS. The window goes back to its usual height when the page
+// grows at once by more than MAX_WINDOW_GROWTH of the screenshot, because
+// its sections are sized to the window, or when something fixed to the window
+// covers MAX_TALL_COVER of it, which would lay the backdrop of a popup over the
+// whole page.
+const WINDOW_SETTLE_MAX_MS = 2000;
+const MAX_WINDOW_GROWTH = 0.05;
+const MAX_TALL_COVER = 0.5;
+// How long the screenshot of the visible window may take, once the one of the
+// whole page has failed.
+const WINDOW_SCREENSHOT_MAX_MS = 10000;
 // How long to watch for a reload after a cookie banner was dismissed. Sites
 // that reload themselves on the choice (theguardian.com) start within this.
 const POST_CONSENT_NAV_WAIT_MS = 2000;
@@ -335,6 +352,8 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
         screenshotHeight: render.screenshotHeight,
         screenshotClipped: render.screenshotClipped,
       } : {}),
+      ...(render?.windowHeight !== undefined ? { windowHeight: render.windowHeight } : {}),
+      ...(render?.screenshotFallback !== undefined ? { screenshotFallback: render.screenshotFallback } : {}),
     };
 
     // WACZ bundling (optional -- degrades gracefully if signing key is absent)
@@ -969,6 +988,10 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     let subresourceLimitReached = false;
     let sizeLimitReached = false;
     let blockedRequests = 0;
+    let refusals = 0;
+    const refuse = async (route) => {
+      if (++refusals <= MAX_REFUSALS) await route.abort('blockedbyclient');
+    };
     // On while WRL takes the screenshots (backlog #105): see holdsBackRequest()
     let networkFrozen = false;
     let requestsHeldBack = 0;
@@ -1033,7 +1056,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
 
       if (sizeLimitReached || subresourceLimitReached) {
         blockedRequests++;
-        await route.abort('blockedbyclient');
+        await refuse(route);
         return;
       }
 
@@ -1046,7 +1069,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         }
         if (holdsBackRequest({ frozen: networkFrozen, isMainFrameNavigation })) {
           requestsHeldBack++;
-          await route.abort('blockedbyclient');
+          await refuse(route);
           return;
         }
         networkFrozen = frozenAfterRequest({ frozen: networkFrozen, isMainFrameNavigation });
@@ -1056,7 +1079,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         subresourceLimitReached = true;
         blockedRequests++;
         logLine(3, { event: 'render.default.subresource_limit', url, captureId, subresourceCount, totalBytes });
-        await route.abort('blockedbyclient');
+        await refuse(route);
         return;
       }
       subresourceCount++;
@@ -1245,18 +1268,68 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const tScroll = Date.now();
     logLine(3, { event: 'render.default.lazy_load_complete', url, captureId, scrollMs, scrollSteps, scrollCutShort, imagesFilled });
 
+    // A page that is still loading can hold page.content() back, so the
+    // timed-out path gives it one second. The length is read in the page
+    // first, so HTML too large for the Worker never gets there.
+    const checkedContent = async () => {
+      const htmlChars = await page.evaluate(() => document.documentElement?.outerHTML.length ?? 0);
+      if (htmlChars > MAX_HTML_CHARS) {
+        logLine(3, { event: 'render.default.html_limit', url, captureId, htmlChars });
+        throw new Error('Page HTML exceeded 15 MB size limit');
+      }
+      return page.content();
+    };
+    const readHtml = () => {
+      if (!timedOut) return answerWithin(checkedContent(), PAGE_READ_MAX_MS, 'The page stopped answering while it was checked');
+      const remainingMs = partialDeadline - Date.now();
+      if (remainingMs < 200) throw new Error('Deadline exceeded before partial capture could complete');
+      return answerWithin(checkedContent(), Math.min(PARTIAL_CONTENT_TIMEOUT_MS, remainingMs), 'Content extraction timeout');
+    };
+    // The network is open while the window changes, so that sections new in the
+    // window load their images, and frozen while the screenshot is taken
+    const takeScreenshot = async () => {
+      networkFrozen = false;
+      const shot = await takePageScreenshot(page, {
+        ready: () => { networkFrozen = true; },
+        logLine: (severity, data) => logLine(severity, { ...data, url, captureId }),
+      });
+      if (shot.capped) {
+        logLine(3, { event: 'render.default.screenshot_capped', url, captureId, originalHeight: shot.pageHeight, cappedHeight: shot.heightCap });
+      }
+      return shot;
+    };
+    // What WRL does next in the page, it does in the usual window
+    const resetWindow = async () => {
+      if (page.viewportSize()?.height === viewport.height) return;
+      try {
+        await setWindowHeight(page, viewport, viewport.height);
+      } catch (err) {
+        logLine(4, { event: 'render.default.window_reset_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+      }
+    };
+
     // Before-screenshot MUST be taken before injecting autoconsent
-    networkFrozen = true;
     const documentInShot = mainResponse;
-    const shotBefore = await takeCappedScreenshot(page);
+    const shotBefore = await takeScreenshot();
+    const screenshotBefore = shotBefore.screenshot;
+    const tShotBefore = Date.now();
+    // The HTML of the same moment. It is the capture's HTML when the consent step
+    // changes nothing, and what the capture falls back to when the page stops
+    // answering afterwards (phase 0308). When it can't be read now, it is read
+    // after the consent step.
+    let htmlBefore = null;
+    try {
+      htmlBefore = await readHtml();
+    } catch (err) {
+      logLine(3, { event: 'render.default.html_before_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+    }
+    const pageBefore = { shot: shotBefore, html: htmlBefore, pageUrl: page.url(), httpStatus };
+    const tHtmlBefore = Date.now();
+    await resetWindow();
     // The consent step may load what it needs, and a site may reload
     networkFrozen = false;
-    const screenshotBefore = shotBefore.screenshot;
-    if (shotBefore.capped) {
-      logLine(3, { event: 'render.default.screenshot_capped', url, captureId, originalHeight: shotBefore.pageHeight, cappedHeight: shotBefore.heightCap });
-    }
     const tPreConsent = Date.now();
-    logLine(3, { event: 'render.default.screenshot_before', url, captureId, screenshotMs: tPreConsent - tScroll, screenshotBytes: screenshotBefore.byteLength });
+    logLine(3, { event: 'render.default.screenshot_before', url, captureId, screenshotMs: tShotBefore - tScroll, contentMs: tHtmlBefore - tShotBefore, screenshotBytes: screenshotBefore.byteLength, windowHeight: shotBefore.windowHeight });
 
     // A site may reload itself once the visitor has chosen
     let mainFrameNavigations = 0;
@@ -1299,48 +1372,25 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const tConsent = Date.now();
     logLine(3, { event: 'render.default.consent_result', url, captureId, colo: browserLocation?.colo ?? null, status: consent.status, cmp: consent.cmp, popupFound: consent.popupFound ?? false, consentMs: tConsent - tPreConsent, errorName: consent._error?.name || null });
 
-    // A page that is still loading can hold page.content() back, so the
-    // timed-out path gives it one second. The length is read in the page
-    // first, so HTML too large for the Worker never gets there.
-    const checkedContent = async () => {
-      const htmlChars = await page.evaluate(() => document.documentElement?.outerHTML.length ?? 0);
-      if (htmlChars > MAX_HTML_CHARS) {
-        logLine(3, { event: 'render.default.html_limit', url, captureId, htmlChars });
-        throw new Error('Page HTML exceeded 15 MB size limit');
-      }
-      return page.content();
-    };
-    const readHtml = () => {
-      if (!timedOut) return checkedContent();
-      const remainingMs = partialDeadline - Date.now();
-      if (remainingMs < 200) throw new Error('Deadline exceeded before partial capture could complete');
-      return Promise.race([
-        checkedContent(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Content extraction timeout')), Math.min(PARTIAL_CONTENT_TIMEOUT_MS, remainingMs))),
-      ]);
-    };
-
     // After-screenshot only when consent was successfully dismissed, a consent
     // wall WRL clicked on changed the page, or the page moved on by itself
     // since the screenshot, which then shows another page than the HTML
-    let screenshot = screenshotBefore;
-    let shot = shotBefore;
-    let html;
+    let result = pageBefore;
     const consentChangedPage = consent.status === 'dismissed' || consent.pageChanged === true;
     let tookAfterScreenshot = consentChangedPage;
     let postConsentMs = 0;
     let afterScreenshotMs = 0;
-    let contentMs = 0;
-    if (!tookAfterScreenshot && mainResponse === documentInShot) {
+    let contentMs = tHtmlBefore - tShotBefore;
+    if (!tookAfterScreenshot && mainResponse === documentInShot && result.html === null) {
       const tRead = Date.now();
       try {
-        html = await readHtml();
+        result = { ...pageBefore, html: await readHtml() };
       } catch (err) {
         if (!isNavigating(err)) throw err;
       }
-      contentMs = Date.now() - tRead;
+      contentMs += Date.now() - tRead;
     }
-    if (mainResponse !== documentInShot || html === undefined) tookAfterScreenshot = true;
+    if (mainResponse !== documentInShot || result.html === null) tookAfterScreenshot = true;
     // The page changes once the banner is gone, and some sites reload. Let it
     // come to rest first, so the screenshot doesn't show it halfway there. A
     // reload that starts later, while the screenshot is taken or the HTML is
@@ -1348,6 +1398,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     for (let pass = 1; tookAfterScreenshot; pass++) {
       const tPass = Date.now();
       networkFrozen = false;
+      await resetWindow();
       // Navigations from here on are the ones the screenshot and the HTML
       // read have to be done over for. The count is taken as soon as the wait
       // is over, before anything else is awaited: a reload that commits
@@ -1363,15 +1414,15 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       }
       const tSettled = Date.now();
       postConsentMs += tSettled - tPass;
-      networkFrozen = true;
 
       let tShot = tSettled;
       let failure = null;
       try {
-        shot = await takeCappedScreenshot(page);
-        ({ screenshot } = shot);
+        const shot = await takeScreenshot();
         tShot = Date.now();
-        html = await readHtml();
+        const html = await readHtml();
+        // Read with nothing awaited since the HTML, so it is that document's address
+        result = { shot, html, pageUrl: page.url(), httpStatus };
       } catch (err) {
         failure = err;
       }
@@ -1380,46 +1431,58 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
 
       const navigated = mainFrameNavigations > navigationsBefore || isNavigating(failure);
       if (pass === 1 && navigated) continue;
-      if (failure) throw failure;
+      if (failure) {
+        if (pageBefore.html === null || String(failure.message).includes('HTML exceeded')) throw failure;
+        // The page doesn't answer any more, but WRL has the screenshot and the
+        // HTML of the moment before (cnn.com, phase 0308)
+        logLine(4, { event: 'render.default.earlier_kept', url, captureId, errorMessage: String(failure?.message ?? '').slice(0, 256), consentResult: consentResult(consent), button: consent.wall?.button ?? null });
+        result = { ...pageBefore, shot: { ...shotBefore, fallback: 'earlier' } };
+      }
       break;
     }
     page.off('framenavigated', countNavigation);
-    // Read with nothing awaited since the HTML, so it is that document's address
-    const pageUrl = page.url();
+    const { shot, html, pageUrl } = result;
+    const { screenshot } = shot;
+    const keptEarlier = shot.fallback === 'earlier';
     const finalUrl = finalAddress(url, pageUrl);
     // The page went on to an address that didn't answer, after the check for
-    // Chromium's error page above
-    if (pageUrl.startsWith('chrome-error:')) throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
+    // Chromium's error page above. pageUrl can be the address from before that
+    if (page.url().startsWith('chrome-error:')) throw new Error(errorPageReason(navigationError) ?? ERROR_PAGE);
     // What still covered the window, what says the page is paywalled and
     // whether it asks for a login, as the screenshot shows it (backlog #51,
-    // phase 0307). Noted only, nothing is closed.
+    // phase 0307). Noted only, nothing is closed. An earlier screenshot shows
+    // another moment, so there is nothing to note about it.
     let pageCover = null;
-    try {
-      const [cover, loginWall] = await answerWithin(Promise.all([inspectPageCover(page), inspectLoginWall(page)]), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot');
-      pageCover = { ...cover, loginWall };
-      if (consent.status === 'dismissed' && cover.paywallCovers) consent.paywall = true;
-      logLine(3, { event: 'render.default.page_cover', url, captureId, overlayCoverage: cover.overlayCoverage, paywallSignals: cover.paywallSignals, paywallCovers: cover.paywallCovers, loginWall });
-    } catch (err) {
-      logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+    if (!keptEarlier) {
+      try {
+        await resetWindow();
+        const [cover, loginWall] = await answerWithin(Promise.all([inspectPageCover(page), inspectLoginWall(page)]), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot');
+        pageCover = { ...cover, loginWall };
+        if (consent.status === 'dismissed' && cover.paywallCovers) consent.paywall = true;
+        logLine(3, { event: 'render.default.page_cover', url, captureId, overlayCoverage: cover.overlayCoverage, paywallSignals: cover.paywallSignals, paywallCovers: cover.paywallCovers, loginWall });
+      } catch (err) {
+        logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+      }
     }
     const move = await mayMoveTo(pageUrl);
     if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
-    logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength });
+    logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength, windowHeight: shot.windowHeight, fallback: shot.fallback });
     const tContent = Date.now();
     logLine(3, { event: 'render.default.content_extracted', url, captureId, contentMs, htmlLength: html.length });
 
-    logLine(3, { event: timedOut ? 'render.default.partial_complete' : 'render.default.complete', url, captureId, durationMs: tContent - renderStart, partial: timedOut || subresourceLimitReached || sizeLimitReached, httpStatus, subresourceCount, blockedRequests, requestsHeldBack, totalBytes });
+    const partial = timedOut || subresourceLimitReached || sizeLimitReached || shot.fallback !== null;
+    logLine(3, { event: timedOut ? 'render.default.partial_complete' : 'render.default.complete', url, captureId, durationMs: tContent - renderStart, partial, httpStatus: result.httpStatus, subresourceCount, blockedRequests, requestsHeldBack, totalBytes });
     return {
       screenshot,
       html,
-      partial: timedOut || subresourceLimitReached || sizeLimitReached,
+      partial,
       render: {
         waitUntilReached: readyState === 'complete' ? 'load' : 'domcontentloaded',
         timedOut,
         subresourceLimitReached,
         sizeLimitReached,
         requestsHeldBack,
-        ...(httpStatus !== null ? { httpStatus } : {}),
+        ...(result.httpStatus !== null ? { httpStatus: result.httpStatus } : {}),
         ...(finalUrl !== null ? { finalUrl } : {}),
         durationMs: tContent - renderStart,
         ...screenshotCoverage(shot),
@@ -1435,12 +1498,12 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
           scrollMs: tScroll - tSettle,
           consentMs: tConsent - tPreConsent,
           ...(tookAfterScreenshot ? { postConsentMs } : {}),
-          screenshotMs: (tPreConsent - tScroll) + afterScreenshotMs,
+          screenshotMs: (tShotBefore - tScroll) + afterScreenshotMs,
           contentMs,
         },
       },
       consent,
-      screenshotBefore: consentChangedPage ? screenshotBefore : null,
+      screenshotBefore: consentChangedPage && !keptEarlier ? screenshotBefore : null,
       ...(browserLocation ? { browserLocation } : {}),
     };
   } catch (err) {
@@ -1568,10 +1631,20 @@ export function summarizeOpenRequests(requests, max = 8) {
  * stored rather than derived from the cap, so a later change of the cap
  * doesn't misstate older captures.
  *
- * @param {{ pageHeight: number, capped: boolean, heightCap: number }} shot
+ * windowHeight says how high the browser window was, because a page can look
+ * different in a high one, and screenshotFallback which screenshot took the
+ * place of the last one of the whole page: 'window' or 'earlier' (phase 0308).
+ *
+ * @param {{ pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|'earlier'|null }} shot
  */
-function screenshotCoverage({ pageHeight, capped, heightCap }) {
-  return { pageHeight, screenshotHeight: Math.min(pageHeight, heightCap), screenshotClipped: capped };
+function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallback }) {
+  return {
+    ...(pageHeight !== null ? { pageHeight } : {}),
+    screenshotHeight: Math.min(pageHeight ?? heightCap, heightCap),
+    screenshotClipped: capped,
+    windowHeight,
+    ...(fallback ? { screenshotFallback: fallback } : {}),
+  };
 }
 
 /**
@@ -1582,16 +1655,18 @@ function screenshotCoverage({ pageHeight, capped, heightCap }) {
  * 11,000 px failed with "Unable to capture screenshot". A clip measured against
  * the document does limit it. The rendered HTML still holds the whole page.
  *
+ * Cloudflare's browser sends 32 MiB at most. A page with a drawing or a photo all
+ * the way down can be more than that (webrecorder.net). It gets one pixel per CSS
+ * pixel instead of DEVICE_SCALE_FACTOR, which still shows all of the page.
+ *
  * @param {import('@cloudflare/playwright').Page} page
  * @param {number} [timeout] - screenshot timeout in ms
+ * @param {(severity: number, data: object) => void} [logLine]
  * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number, capped: boolean, heightCap: number }>}
  * @throws {Error} When the page does not answer the height measurement within PAGE_READ_MAX_MS
  */
-export async function takeCappedScreenshot(page, timeout = 90000) {
-  const pageHeight = await answerWithin(page.evaluate(() => Math.max(
-    document.body?.scrollHeight ?? 0,
-    document.documentElement?.scrollHeight ?? 0,
-  )), PAGE_READ_MAX_MS, 'The page stopped answering before the screenshot');
+export async function takeCappedScreenshot(page, timeout = 90000, logLine = () => {}) {
+  const pageHeight = await readPageHeight(page);
   const width = page.viewportSize()?.width ?? 1280;
   const heightCap = screenshotHeightCap(width);
   const capped = pageHeight > heightCap;
@@ -1599,8 +1674,131 @@ export async function takeCappedScreenshot(page, timeout = 90000) {
   if (capped) {
     options.clip = { x: 0, y: 0, width, height: heightCap };
   }
-  const screenshot = await page.screenshot(options);
-  return { screenshot, pageHeight, capped, heightCap };
+  const shot = { pageHeight, capped, heightCap };
+  try {
+    return { screenshot: await page.screenshot(options), ...shot };
+  } catch (err) {
+    if (!String(err?.message).includes('exceeds 32 MiB')) throw err;
+    logLine(3, { event: 'render.default.screenshot_too_large', pageHeight });
+  }
+  return { screenshot: await page.screenshot({ ...options, scale: 'css' }), ...shot };
+}
+
+/**
+ * The height of the document in CSS pixels.
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @returns {Promise<number>}
+ */
+function readPageHeight(page) {
+  return answerWithin(page.evaluate(() => Math.max(
+    document.body?.scrollHeight ?? 0,
+    document.documentElement?.scrollHeight ?? 0,
+  )), PAGE_READ_MAX_MS, 'The page stopped answering before the screenshot');
+}
+
+/**
+ * Sets the height of the window. A page that keeps the browser busy can leave
+ * this unanswered too.
+ */
+function setWindowHeight(page, { width }, height) {
+  return answerWithin(page.setViewportSize({ width, height }), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+}
+
+/**
+ * The share of the window in which something fixed to it lies on top. Runs in
+ * the page. Unlike overlayCoverage it counts everything fixed, also with a long
+ * text or in a shadow root, as many cookie banners are.
+ *
+ * @param {number} grid  points per row and column
+ * @returns {number} 0 to 1
+ */
+export function fixedShareOfWindow(grid) {
+  let fixed = 0;
+  for (let i = 0; i < grid * grid; i++) {
+    const x = (i % grid + 0.5) * innerWidth / grid;
+    const y = (Math.floor(i / grid) + 0.5) * innerHeight / grid;
+    let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    for (; el; el = el.parentElement ?? el.getRootNode().host) {
+      if (getComputedStyle(el).position === 'fixed') {
+        fixed++;
+        break;
+      }
+    }
+  }
+  return fixed / (grid * grid);
+}
+
+/**
+ * Makes the window as high as the page, up to the height of the screenshot.
+ * Many pages draw a section only while it is in the window: they fade it in
+ * (aljazeera.net), take it out of the document (Mastodon) or use
+ * content-visibility (webrecorder.net). In a window of 720 px the rest of the
+ * screenshot was blank.
+ *
+ * A page that looks different in a high window keeps its usual one: see
+ * MAX_WINDOW_GROWTH and MAX_TALL_COVER. A list that loads more entries grows as
+ * well, but not in the moment the window changes.
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {{ width: number, height: number }} usual  the window the page was loaded in
+ * @param {number} pageHeight
+ */
+async function fitWindowToPage(page, usual, pageHeight) {
+  const height = Math.min(pageHeight, screenshotHeightCap(usual.width));
+  if (height <= usual.height) return;
+  await setWindowHeight(page, usual, height);
+  const growth = await readPageHeight(page) - pageHeight;
+  const cover = await answerWithin(page.evaluate(fixedShareOfWindow, COVER_GRID), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+  if (growth > height * MAX_WINDOW_GROWTH || cover >= MAX_TALL_COVER) {
+    await setWindowHeight(page, usual, usual.height);
+  }
+  // For the images of the sections that are in the window now, and half a second
+  // at least for the browser to draw them
+  await waitForSettle(page, WINDOW_SETTLE_MAX_MS);
+}
+
+/**
+ * The screenshot of the page: the whole page down to the height cap, in a window
+ * as high as that where the page allows it. When the browser can't take it, the
+ * part in the usual window, which often still works on a page that is too heavy
+ * for a large screenshot (asahi.com, ynet.co.il). The window can be higher than
+ * usual afterwards, so that the HTML can be read as the screenshot shows it.
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {{ ready?: () => void, logLine?: (severity: number, data: object) => void }} [options]
+ *   ready is called right before a screenshot is taken
+ * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|null }>}
+ *   pageHeight is null when the page did not say it
+ * @throws {Error} Why the first screenshot failed, when the second one failed too
+ */
+export async function takePageScreenshot(page, { ready = () => {}, logLine = () => {} } = {}) {
+  const usual = page.viewportSize() ?? DEFAULT_VIEWPORT;
+  let pageHeight = null;
+  try {
+    pageHeight = await readPageHeight(page);
+    await fitWindowToPage(page, usual, pageHeight);
+    ready();
+    const shot = await takeCappedScreenshot(page, undefined, logLine);
+    return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null };
+  } catch (err) {
+    if (isNavigating(err)) throw err;
+    logLine(4, { event: 'render.default.screenshot_fail', errorMessage: String(err?.message ?? '').slice(0, 256) });
+    try {
+      if (page.viewportSize()?.height !== usual.height) await setWindowHeight(page, usual, usual.height);
+      ready();
+      const screenshot = await page.screenshot({ type: 'png', timeout: WINDOW_SCREENSHOT_MAX_MS });
+      return { screenshot, pageHeight, capped: true, heightCap: usual.height, windowHeight: usual.height, fallback: 'window' };
+    } catch (windowErr) {
+      logLine(4, { event: 'render.default.window_screenshot_fail', errorMessage: String(windowErr?.message ?? '').slice(0, 256) });
+      throw err;
+    }
+  }
 }
 
 /**

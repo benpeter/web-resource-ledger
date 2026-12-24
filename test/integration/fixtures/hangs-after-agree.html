@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html><head><title>WRL Integration Test - Hangs After Agree</title>
+<style>
+  body { margin: 0; }
+  section { height: 600px; background: rgb(0, 128, 0); }
+  #wall { position: fixed; bottom: 0; left: 0; right: 0; height: 200px; background: #fff; }
+</style>
+</head>
+<body>
+<!--
+  A wall that offers only "Agree", as cnn.com shows in the United States. Once it
+  is clicked the page's script keeps the browser busy for four minutes, so
+  neither a screenshot nor the HTML can be had any more.
+-->
+<h1 id="hang-marker">The page before the click</h1>
+<section></section><section></section><section></section>
+<div id="wall">By using this site you agree to our cookies and our privacy policy. <button id="agree">Agree</button></div>
+<script>
+  document.getElementById('agree').addEventListener('click', () => {
+    document.getElementById('wall').remove();
+    document.getElementById('hang-marker').textContent = 'The page after the click';
+    setTimeout(() => { const end = Date.now() + 240000; while (Date.now() < end); }, 1000);
+  });
+</script>
+</body></html>

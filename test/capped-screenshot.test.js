@@ -90,6 +90,31 @@ describe('takeCappedScreenshot', () => {
     expect(page.calls.screenshot[0].timeout).toBe(30000);
   });
 
+  // Cloudflare's browser answers with 32 MiB at most. webrecorder.net, 5300 px
+  // of drawn gradients, is more than that at two pixels per CSS pixel (phase 0308).
+  it('takes one pixel per CSS pixel when the screenshot is too large for the connection', async () => {
+    const page = fakePage({ bodyHeight: 9000 });
+    const { screenshot } = page;
+    page.screenshot = async (options) => {
+      await screenshot(options);
+      if (options.scale !== 'css') throw new Error('page.screenshot: Protocol error (Page.captureScreenshot): CDP message exceeds 32 MiB limit');
+      return PNG;
+    };
+    const result = await takeCappedScreenshot(page);
+    expect(result).toEqual({ screenshot: PNG, pageHeight: 9000, capped: true, heightCap: MAX_PAGE_HEIGHT });
+    expect(page.calls.screenshot).toEqual([
+      { fullPage: true, type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: MAX_PAGE_HEIGHT } },
+      { fullPage: true, type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: MAX_PAGE_HEIGHT }, scale: 'css' },
+    ]);
+  });
+
+  it('does not try again after another error', async () => {
+    const page = fakePage({ bodyHeight: 100 });
+    page.screenshot = async (options) => { page.calls.screenshot.push(options); throw new Error('Unable to capture screenshot'); };
+    await expect(takeCappedScreenshot(page)).rejects.toThrow('Unable to capture screenshot');
+    expect(page.calls.screenshot).toHaveLength(1);
+  });
+
   // On a page that keeps the browser busy the height measurement, one small
   // call before the screenshot, had no limit of its own (backlog #105).
   it('fails when the page does not answer the height measurement within 30 seconds', async () => {

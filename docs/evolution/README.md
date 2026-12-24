@@ -317,3 +317,4 @@ software development.
 | [0311-change-emails](0311-change-emails/) | Emails about page changes, off until turned on for a schedule, a site or a page, with the dashboard and an MCP tool |
 | [0315-landing-december](0315-landing-december/) | One update of the landing page for everything new in December: a feature row for collecting evidence, corrected sentences, and a header that fits on a phone |
 | [0294-crawl-manifest](0294-crawl-manifest/) | Each crawl ends with a signed list of its captures, with a page that checks it, a ZIP and the webhook event `crawl.complete` |
+| [0308-blank-lower-screenshot](0308-blank-lower-screenshot/) | The window is as high as the page for the screenshot, and a page that hangs or is too heavy gives a partial capture instead of none |

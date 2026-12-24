@@ -152,6 +152,8 @@ WRL captures a page as it stands, instead of failing, when one of these happens:
 - The page has not finished loading after 20 seconds but its HTML has (the browser fired `DOMContentLoaded`).
 - The page made more than 2000 requests. WRL lets the first 2000 through and blocks the rest (see [Requests and Page Size](/limits/#requests-and-page-size)).
 - The page's responses added up to more than 50 MB. WRL blocks the requests after that point (see the same section).
+- The browser could not take a screenshot of the whole page. The screenshot then shows only the part in the window.
+- The page stopped answering after WRL answered the cookie banner, or after the page changed by itself. WRL then keeps the screenshot and the HTML from before that.
 
 In each case the capture has `"renderQuality": "partial"`. Images, fonts or content that would have loaded later may be missing from the screenshot and the HTML.
 
@@ -168,6 +170,10 @@ A partial capture is signed and timestamped like a full one, and every check abo
 ```
 
 A page that hit the request cap records `"subresourceLimitReached": true`; when it finished loading otherwise, `"waitUntilReached"` is `"load"` and `"timedOut"` is `false`. Captures made before 15 November 2026 don't have that field. A page whose responses added up to more than 50 MB records `"sizeLimitReached": true` in the same way; captures made before 25 November 2026 don't have it.
+
+`screenshotFallback` says that another screenshot stands in for the last one of the whole page: `window` when it shows only the part in the window, `earlier` when the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed. With `earlier`, `captureSettings.consent` still says what WRL did with the banner, but the screenshot shows the page before that. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so. Both captures are partial. Captures made before 25 December 2026 don't have the field; such pages failed then.
+
+`windowHeight` is how high the window was for the screenshot, in CSS pixels. WRL makes it as high as the page where the page allows it (see [Screenshot Size](/limits/#screenshot-size)).
 
 `lazyLoad` says what WRL did to load lazy images before the screenshot: `imagesFilled` counts the images inside the screenshot whose `data-src` or `data-srcset` WRL used as their `src` or `srcset`, as a lazy-load library such as lazysizes does once an image scrolls into view (on spiegel.de these showed as empty boxes before 26 November 2026), and `scrollCutShort` is `true` when WRL stopped scrolling after 10 seconds, before the bottom of the page. Images below the screenshot are left alone.
 
@@ -192,6 +198,8 @@ After the page has loaded and been scrolled, WRL takes a screenshot. Then it run
 | `failed` | A banner was found but could not be declined. `failureReason` says why: `timeout` when declining took longer than 10 seconds, `optOutFailed` when the banner or wall stayed after WRL declined, `error` when the consent step failed in the browser, for example because WRL could not start looking for a banner within 15 seconds, which can happen on a page with hundreds of ad frames. Captures made before 26 November 2026 have no `failureReason`. | One. A banner that was showing is in it. |
 | `accepted` | A wall offered no way to decline, only "Accept" or "Reject and subscribe", so WRL accepted it. The page shows what a visitor who accepts cookies sees. The verification page says so under the checks. | Two, as for `success`. |
 | `paywall` | The banner was declined, and the site then covered half of the window or more with an offer to subscribe. `render.paywallSignals` says how WRL recognized it. Captures made before 25 December 2026 say `success` there. | Two: `artifacts.screenshot` shows the offer, `artifacts.screenshotBefore` the page with the banner. |
+
+When the page stops answering after its banner was answered, there is one screenshot, the one with the banner, and `render.screenshotFallback` is `earlier` (see [Partial captures](/verification/#partial-captures)).
 
 Some sites build their own wall, which autoconsent has no rule for (lemonde.fr, corriere.it, nu.nl and kleinanzeigen.de do). When a wall is still on screen after autoconsent, WRL reads its buttons itself. It counts only buttons inside an overlay (a fixed or sticky element, or a dialog) whose text is about cookies, consent, privacy or partners, so a "Subscribe" link in the page is never read. Then it tries, in this order: a decline button ("Reject all", "Tout refuser", "Rifiuta"); the banner's settings, where it unticks every choice and saves; and only when the wall has neither, its accept button. It never clicks a button that declines by taking out a subscription or costs money, such as "Rifiuta e abbonati", "S'abonner" or "Acquista". Some sites answer a refusal with a pay wall ("read with a subscription, or accept"); WRL then accepts, and the capture says so. When a banner's settings are a page of their own (kleinanzeigen.de/gdpr), WRL declines there and, if that page doesn't send it back, opens the captured URL again, so the capture is of the page that was asked for. WRL clicks for up to 15 seconds. `captureSettings.consent` then has `"library": "wrl-consent-wall"`, a `route` (`decline`, `settings` or `accept`) and the `button` WRL clicked last:
 
@@ -242,7 +250,7 @@ You cannot choose the place. When the browser could not read the trace page, the
 
 ### The viewport
 
-A page can look different in a narrow window: a phone layout, a menu folded into a button, other images. Each capture records the window it was rendered in as `captureSettings.viewport`, in CSS pixels (`{"width": 390, "height": 844}`), signed into the WACZ bundle with the rest of `captureSettings`. The verification page shows it under "Capture details" ("Viewport: 390 x 844 CSS pixels"), and so do the dashboard, the certification PDF and MCP `get_capture`. Captures made before 26 November 2026 don't record it; they were all rendered at 1,280 by 720.
+A page can look different in a narrow window: a phone layout, a menu folded into a button, other images. Each capture records the window it was rendered in as `captureSettings.viewport`, in CSS pixels (`{"width": 390, "height": 844}`), signed into the WACZ bundle with the rest of `captureSettings`. The verification page shows it under "Capture details" ("Viewport: 390 x 844 CSS pixels"), and so do the dashboard, the certification PDF and MCP `get_capture`. Captures made before 26 November 2026 don't record it; they were all rendered at 1,280 by 720. While WRL takes the screenshot, the window can be as high as the page, which the signed `captureQuality.windowHeight` says.
 
 ### Captures of a file
 

@@ -783,6 +783,26 @@ describe('performCapture -- full capture quality in the WACZ', () => {
     });
   });
 
+  it('signs how high the window was, and which screenshot stands in for the last one (phase 0308)', async () => {
+    const fallbackRenderer = async (...args) => {
+      const result = await consentNotDetectedRenderer(...args);
+      return { ...result, partial: true, render: { ...result.render, windowHeight: 5295, screenshotFallback: 'earlier' } };
+    };
+    mockHeaderFetch();
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, fallbackRenderer);
+
+    const record = await getCapture(env.DB, TEST_ID);
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality).toEqual({
+      renderQuality: 'partial',
+      waitUntilReached: 'load',
+      timedOut: false,
+      windowHeight: 5295,
+      screenshotFallback: 'earlier',
+    });
+  });
+
   it('records a page that hit the subresource cap as partial (backlog #98)', async () => {
     const overCapRenderer = async (...args) => {
       const result = await consentNotDetectedRenderer(...args);

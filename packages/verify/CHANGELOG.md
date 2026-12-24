@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Say when another screenshot stands in for the last one of the whole page: only the part in the window, or the one from before the cookie banner was answered, when the page stopped answering afterwards. A note in the output and in the `--legal` report, and `capture.quality.screenshotFallback` (`window` or `earlier`) in `--json` and `--legal --json`. WRL records it since 25 December 2026
+
 ## v0.8.0 (2026-12-24)
 
 - Check case reports: the ZIP that WRL makes for a case, a named group of captures. The output names the case and says how many captures it lists. `--legal` has its own text for a case report. `--json` and `--legal --json` have `report` in place of `capture`

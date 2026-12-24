@@ -3,7 +3,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { signBytes } from './signing.js';
 import { browserLocationText } from './browser-location.js';
-import { viewportText } from './viewport.js';
+import { viewportText, screenshotFallbackText } from './viewport.js';
 
 // ---------------------------------------------------------------------------
 // Layout constants
@@ -350,6 +350,11 @@ export async function generateCertificate(capture, signingKeys, origin, operator
   if (viewport) {
     gap(2);
     drawKV('Viewport:', viewport, { indent: 12, labelWidth: 120 });
+  }
+  const fallback = screenshotFallbackText(capture.render);
+  if (fallback) {
+    gap(2);
+    drawText(`Screenshot: ${fallback}`, { indent: 12 });
   }
 
   // 3.2 Hash Integrity
