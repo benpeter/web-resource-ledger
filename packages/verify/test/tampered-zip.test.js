@@ -1,7 +1,7 @@
 // tva
 /**
- * What someone can change in a signed archive without breaking the signature,
- * and what the tool says about it.
+ * What the tool says about a signed archive: which parts someone can change
+ * without breaking the signature, and where a redirect ended.
  */
 
 import { describe, it, before } from 'node:test';
@@ -58,6 +58,18 @@ describe('signing time', () => {
     const result = await verifyWacz(waczBytes, keys.publicKeyBytes);
     assert.strictEqual(result.verified, true);
     assert.strictEqual(result.capture.signedAt, CREATED);
+  });
+});
+
+describe('final address of a redirect', () => {
+  it('is in the output and the legal report', async () => {
+    const { waczBytes } = await buildTestWaczV2(keys.privateKey, keys.publicKeyBytes, {
+      mainPageUrl: 'https://example.com/old',
+      captureQuality: { httpStatus: 200, finalUrl: 'https://example.com/new/' },
+    });
+    const result = await verifyWacz(waczBytes, keys.publicKeyBytes);
+    assert.ok(printed(formatHuman, result).includes('Page https://example.com/old Final https://example.com/new/'));
+    assert.ok(printed(formatLegal, result).includes('Captured page: https://example.com/old Final address: https://example.com/new/'));
   });
 });
 
