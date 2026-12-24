@@ -80,6 +80,26 @@ function buildSchedules(count) {
 }
 
 // ---------------------------------------------------------------------------
+// all templates
+// ---------------------------------------------------------------------------
+
+describe('inline styles', () => {
+  it.each([
+    ['capture failure', () => captureFailureEmail(CAPTURE_FAILURE_DATA)],
+    ['approaching limit', () => approachingLimitEmail(APPROACHING_LIMIT_DATA)],
+    ['limit reached', () => limitReachedEmail(LIMIT_REACHED_DATA)],
+    ['invoice', () => invoiceGeneratedEmail(INVOICE_GENERATED_DATA)],
+    ['payment failure', () => paymentFailureEmail(PAYMENT_FAILURE_DATA)],
+    ['weekly digest', () => weeklyDigestEmail(WEEKLY_DIGEST_DATA)],
+  ])('%s: a quote in the font list does not end the style attribute', (_, render) => {
+    const { html } = render();
+    const cut = [...html.matchAll(/style="([^"]*)"([^\s>])/g)].map(([, style]) => style);
+    expect(cut).toEqual([]);
+    expect(html).toMatch(/<a href="[^"]*" style="[^"]*font-family:[^"]*;[^"]*color:/);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // capture-failure
 // ---------------------------------------------------------------------------
 
