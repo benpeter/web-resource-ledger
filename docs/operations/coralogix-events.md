@@ -88,11 +88,16 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |
 | 3 | `render.default.screenshot_capped` | Page taller than 8000 px; the screenshot covers the top 8000 px (originalHeight, cappedHeight). Logged after the screenshot succeeds. Called `viewport_capped` before phase 0117 |
-| 3 | `render.default.screenshot_before` | Pre-consent screenshot taken (screenshotMs, screenshotBytes) |
+| 3 | `render.default.screenshot_before` | Pre-consent screenshot taken and the HTML read (screenshotMs, contentMs, screenshotBytes, windowHeight) |
+| 3 | `render.default.html_before_fail` | The HTML could not be read after the pre-consent screenshot; it is read after the consent step instead (errorMessage) |
+| 4 | `render.default.screenshot_fail` | The browser could not take a screenshot of the whole page; WRL tries the part in the window next, for 10 s (errorMessage) |
+| 4 | `render.default.window_screenshot_fail` | That failed too, and the error of the first try is thrown (errorMessage) |
+| 4 | `render.default.window_reset_fail` | The window could not be set back to its usual height after a screenshot; the capture goes on (errorMessage) |
 | 3 | `render.default.consent_result` | Cookie consent outcome (colo, status, cmp, popupFound, consentMs, errorName); `colo` is the session's data center, which changes what banners show (backlog #108). `status: timeout` with `popupFound: false` means a consent tool was detected but showed no banner within 5 s (the capture says `notDetected`); with `popupFound: true` the banner showed and declining it took longer than 10 s (`failed`) |
 | 3 | `render.default.post_consent` | After a banner was dismissed the page came to rest before the second screenshot (postConsentMs, reloaded, pass). reloaded is true when the site reloaded itself on the choice, in the 2 seconds WRL watches for it or during the settle after them; the page then got the load wait, the settle and the scroll again. `pass: 2` means the reload came while the second screenshot was taken or the HTML was read, and both were done over |
 | 4 | `render.default.post_consent_fail` | That wait threw; the capture goes on to the second screenshot (errorMessage) |
-| 3 | `render.default.screenshot_after` | Post-consent screenshot taken or reused (screenshotMs, tookAfterScreenshot, screenshotBytes) |
+| 4 | `render.default.earlier_kept` | The page stopped answering after the consent step or after it changed; the capture keeps the screenshot and the HTML from before and ends as partial (errorMessage, consentResult, button). `button` is what the wall step clicked last |
+| 3 | `render.default.screenshot_after` | Post-consent screenshot taken or reused (screenshotMs, tookAfterScreenshot, screenshotBytes, windowHeight, fallback). `fallback` is `window` or `earlier` when another screenshot stands in for the last one, else null |
 | 3 | `render.default.content_extracted` | HTML content extracted (contentMs, htmlLength) |
 | 3 | `render.default.complete` | Full render pipeline finished (durationMs, partial, httpStatus, subresourceCount, blockedRequests, totalBytes). blockedRequests counts requests refused past the 2000-request cap |
 | 4 | `render.default.cleanup_fail` | Browser context/session cleanup failed (errorMessage) |

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Say when another screenshot stands in for the last one of the whole page: only the part in the window, or the one from before the cookie banner was answered, when the page stopped answering afterwards. A note in the output and in the `--legal` report, and `capture.quality.screenshotFallback` (`window` or `earlier`) in `--json` and `--legal --json`. WRL records it since 25 December 2026
+
 ## v0.7.0 (2026-12-24)
 
 - Check file records: ZIPs with WRL's signature and timestamp over the SHA-256 hashes of files that stayed with the user, such as a chat export. The output names the app the account holder selected, lists the files, and says what a record shows and what it does not. `--legal` has its own text for file records. `--json` and `--legal --json` have `record` in place of `capture`

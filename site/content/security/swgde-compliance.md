@@ -81,11 +81,12 @@ WRL's capture pipeline addresses this through its isolated browser architecture.
 
 The pipeline uses headless Chromium with no extensions installed. There is no translator plugin to modify displayed text, no ad blocker to hide page elements, and no password manager to inject credentials. The browser presents the target URL as an unauthenticated visitor with a standard Chromium user agent.
 
-WRL does act on the page in three ways, and each one shows in the capture:
+WRL does act on the page in four ways, and each one shows in the capture:
 
 - **It scrolls.** Once from top to bottom, 12,000 px and 10 seconds at most, and back to the top, so that content which loads when it comes into view is there. `render.stages.scrollMs` has the time it took.
 - **It loads lazy images.** Images marked `loading="lazy"` are told to load at once. In the stored HTML those images read `loading="eager"`, and a lazy image that kept its address in `data-src` has it in `src`. WRL changes nothing else in the page's markup.
 - **It declines cookies.** After the first screenshot, WRL runs the open-source `@duckduckgo/autoconsent` library, which looks for a cookie consent banner and declines it, by the banner's "Reject" button or, where there is none, by opening its settings, unticking what is ticked and saving. A wall autoconsent has no rule for gets the same treatment from WRL itself (since 26 November 2026): its decline button, else its settings, and only when it offers neither, its accept button. When a banner was dismissed, WRL waits for the page to come to rest (a site that reloads itself on the choice is scrolled again) and takes a second screenshot, so the capture shows the page both with and without the banner, and `captureSettings` in `datapackage.json` records the outcome. Both screenshots and the settings are covered by the signature. See [Cookie banners](/verification/#cookie-banners).
+- **It makes the window higher.** For each screenshot the window gets as high as the page, 8,000 px at most, because many pages draw a section only while it is in the window. A page that changes its layout in a high window keeps the usual one. `captureQuality.windowHeight` has the height, signed. See [Screenshot Size](/limits/#screenshot-size).
 
 WRL accepts cookies only on a wall that offers no way to decline, and then records `"result": "accepted"` in `captureSettings.consent` and says so on the verification page. It never fills in a form or clicks anything outside the cookie banner, and does not answer a bot check: a page that shows one fails. The first screenshot is the page after the scroll and before the cookie step.
 
@@ -104,7 +105,7 @@ SWGDE 21-F-001 Section 4.1 requires that the capture device be equipped with app
 WRL's pipeline provides a standardized, fixed configuration for every capture:
 
 - Headless Chromium with no extensions, no plugins, and no user data directory
-- A 1280 × 720 viewport at device scale factor 2, unless the request names another size; the capture records the size it used, signed, as `captureSettings.viewport`
+- A 1280 × 720 viewport at device scale factor 2, unless the request names another size; the capture records the size it used, signed, as `captureSettings.viewport`. For the screenshot the window can be higher, see Section 3.4 above
 - No cookies or cached data from prior sessions
 - Standard Chromium user agent string, with the version of the browser that ran. Until December 2026 it named Chrome 119 whatever version ran
 - Google Web Risk threat screening before each capture

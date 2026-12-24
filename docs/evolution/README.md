@@ -299,3 +299,4 @@ software development.
 | [0305-follow-page-moves](0305-follow-page-moves/) | A page that moves to another host by script or meta refresh is followed after a check; an error page is never signed as complete |
 | [0306-say-why-sites-refuse](0306-say-why-sites-refuse/) | A refusal is named as one, sites known to refuse are named before the capture, and the list shows error answers |
 | [0307-login-wall-signal](0307-login-wall-signal/) | A capture says when the page asked for a login, open dialogs count as cover, and a declined banner that gives way to a paywall is no success |
+| [0308-blank-lower-screenshot](0308-blank-lower-screenshot/) | The window is as high as the page for the screenshot, and a page that hangs or is too heavy gives a partial capture instead of none |

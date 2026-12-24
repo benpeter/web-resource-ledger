@@ -268,7 +268,8 @@ components:
         Browser viewport in CSS pixels, rendered at 2x device scale. Default
         1280 by 720. The screenshot covers at most 8000 px of the page's height
         up to 1280 px wide and less past it (5333 px at 1920 wide), so it never
-        holds more pixels. In `captureSettings` it is signed into the WACZ
+        holds more pixels. For the screenshot the window can be higher than this
+        (`render.windowHeight`). In `captureSettings` it is signed into the WACZ
         bundle; captures made before 26 November 2026 don't record it and were
         all 1280 by 720.
       required: [width, height]
@@ -856,6 +857,34 @@ components:
             True when the page was taller than the screenshot, so the screenshot
             shows only the top screenshotHeight pixels. The rendered HTML holds
             the whole page. Absent on captures made before November 2026.
+        windowHeight:
+          type: integer
+          minimum: 0
+          description: >
+            Height of the browser window while the screenshot was taken, in CSS
+            pixels. WRL makes the window as high as the page, up to the height
+            cap of the screenshot, because many pages draw a section only while
+            it is in the window. It is the height of
+            `captureSettings.viewport` on a page that changes its layout in a
+            higher window, and on one where a popup covers half of the window or
+            more. Signed into the WACZ bundle's captureQuality. Absent on
+            captures made before 25 December 2026 and on file captures.
+          examples:
+            - 8000
+        screenshotFallback:
+          type: string
+          enum: [window, earlier]
+          description: >
+            Which screenshot stands in for the last one of the whole page.
+            `window`: the browser could not take the whole page, so the
+            screenshot shows only the part in the window. `earlier`: the page
+            stopped answering after the cookie banner was answered or after the
+            page changed, so the screenshot and the HTML are from before that,
+            and `captureSettings.consent` says what WRL then did with the
+            banner. The capture is partial in both cases. Signed into the WACZ
+            bundle's captureQuality. Absent when the screenshot is the last one
+            of the whole page, and on captures made before 25 December 2026.
+          examples: [earlier]
         stages:
           $ref: '#/components/schemas/RenderStages'
           description: >
@@ -1015,7 +1044,9 @@ components:
             3s). 'partial' when the capture was taken after a navigation timeout
             but DOMContentLoaded had fired, or when the page made more than 2000
             requests or loaded more than 50 MB and WRL blocked the rest
-            (`render.subresourceLimitReached`, `render.sizeLimitReached`).
+            (`render.subresourceLimitReached`, `render.sizeLimitReached`), or
+            when another screenshot stands in for the last one of the whole page
+            (`render.screenshotFallback`).
             A page that timed out still gets the settle, scroll and consent
             steps, and fails like any other page when it is blank or shows a
             bot check.
