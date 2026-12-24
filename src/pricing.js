@@ -80,6 +80,17 @@ export function calculateCharges(captureCount) {
 }
 
 /**
+ * Compute the charge for a period's qualified (eIDAS) timestamps: the first
+ * EIDAS_FREE_LIMIT are free, the rest cost EIDAS_UNIT_PRICE_EUR each.
+ *
+ * @param {number} count - Qualified timestamps in the billing period.
+ * @returns {number} Charge in EUR, rounded to 2 decimal places.
+ */
+export function calculateEidasCharge(count) {
+  return Math.round(Math.max(0, count - EIDAS_FREE_LIMIT) * EIDAS_UNIT_PRICE_EUR * 100) / 100;
+}
+
+/**
  * Compute the number of captures that have not yet been reported to Stripe.
  *
  * @param {number} captureCount         - Current total captures this period.
