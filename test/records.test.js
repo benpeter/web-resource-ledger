@@ -132,6 +132,13 @@ describe('POST /v1/records', () => {
     expect(JSON.parse(record.signatureFiles['datapackage-digest.json']).signedData).toMatchObject({ hash: bundleHash, version: '0.2.0' });
   });
 
+  it('publishes the key it signed with, so a record can be checked before the first capture', async () => {
+    stubStandard();
+    const { keyId } = await create();
+    const { keys } = await (await rest('GET', '/.well-known/signing-keys')).json();
+    expect(keys.map((k) => k.keyId)).toEqual([keyId]);
+  });
+
   it('leaves the note out of the signed files', async () => {
     stubStandard();
     const record = await create({ ...BODY, note: NOTE });
