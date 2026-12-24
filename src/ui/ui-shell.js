@@ -10,6 +10,7 @@ import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
 import { CASES_JS } from './ui-cases.js';
+import { RECORDS_JS } from './ui-records.js';
 import { BILLING_JS } from './ui-billing.js';
 import { NOTIFICATIONS_JS } from './ui-notifications.js';
 import { SUBMIT_VIEW_JS } from './ui-submit.js';
@@ -75,6 +76,9 @@ ${SITES_JS}
 
 // === CASES ===
 ${CASES_JS}
+
+// === RECORDS ===
+${RECORDS_JS}
 
 // === POLL ===
 ${POLL_JS}
@@ -179,6 +183,13 @@ function route() {
     updateNavCurrent('/sites');
     renderSites();
     mountSites();
+    return;
+  }
+  // /records (phase 0297); read scope, so API-key sign-ins too
+  if (path === '/records') {
+    updateNavCurrent('/records');
+    renderRecords();
+    mountRecords();
     return;
   }
   // "Set up this site" on a site page opens Add a site with the host filled in

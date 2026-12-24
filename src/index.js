@@ -1,10 +1,10 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
 import { verifyApiKey, verifyAdminKey } from './auth.js';
-import { validateUrl } from './url-validation.js';
+import { validateUrl, UNRESOLVED_HOST } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
   handleCreateSiteHook, handleDeleteSiteHook, handleSiteCheck, handleSiteSitemap, handleSiteHook, handleSiteHookMethodNotAllowed,
-  handleCreateSiteOwnership, handleCheckSiteOwnership, handleDeleteSiteOwnership,
+  handleCreateSiteOwnership, handleCheckSiteOwnership, handleDeleteSiteOwnership, readBodyCapped,
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
@@ -20,6 +20,7 @@ import {
   handleCaseReport, handleShareCase, handleUnshareCase,
 } from './cases.js';
 import { sharedCaseResponse } from './shared-case.js';
+import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
 import { rateLimitCounter } from './kv.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
@@ -29,6 +30,8 @@ import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
 import { failStaleCaptures } from './stale-captures.js';
+import { reportFailedCapture } from './capture-failure.js';
+import { advanceCrawls } from './crawls.js';
 import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
@@ -174,6 +177,12 @@ const routes = [
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleUnshareCase],
   // Any address under it, so a cut off link gets a page that says so
   ['GET',    /^\/v1\/shared-cases\/([^/]+)$/, handleSharedCase],
+  // File records (phase 0296): hashes of files the account has. No public route.
+  ['POST',   /^\/v1\/records$/, handleCreateFileRecord],
+  ['GET',    /^\/v1\/records$/, handleListFileRecords],
+  ['GET',    /^\/v1\/records\/(rec_[a-f0-9]{32})$/, handleGetFileRecord],
+  ['GET',    /^\/v1\/records\/(rec_[a-f0-9]{32})\/bundle$/, handleGetFileRecordBundle],
+  ['DELETE', /^\/v1\/records\/(rec_[a-f0-9]{32})$/, handleDeleteFileRecord],
   // Schedule routes
   ['POST',   /^\/v1\/schedules$/, handleCreateSchedule],
   ['GET',    /^\/v1\/schedules$/, handleListSchedules],
@@ -245,6 +254,7 @@ function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/admin/')) return 'admin';
   if (pathname === '/v1/captures' || pathname === '/v1/captures/batch') return 'capture';
   if (pathname.startsWith('/v1/schedules')) return 'capture';
+  if (pathname === '/v1/records' || pathname.startsWith('/v1/records/')) return 'capture';
   if (pathname.startsWith('/v1/verify/') || pathname.startsWith('/v1/shared-cases/') || pathname.startsWith('/.well-known/signing-key')) return 'verify';
   // Account and billing routes share AUTH_RATE_LIMITER with sign-in
   if (pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/')) return 'auth';
@@ -278,6 +288,13 @@ async function handleCaptureMessage(msg, env, ctx) {
     return;
   }
 
+  // Idempotency guard: skip if already terminal
+  const existing = await getCapture(env.DB, captureId);
+  if (existing && (existing.status === 'complete' || existing.status === 'failed' || existing.status === 'quarantined')) {
+    msg.ack();
+    return;
+  }
+
   // SSRF check on the URL from the queue message
   const urlCheck = await validateUrl(url);
   if (!urlCheck.ok) {
@@ -288,14 +305,18 @@ async function handleCaptureMessage(msg, env, ctx) {
       reason: 'url_validation_failed',
       detail: urlCheck.detail,
     }) ?? Promise.resolve());
+    // The capture has to end: a pending one holds a slot for runs and counts
+    // toward the quota (phase 0287). A failed lookup may pass, so it is retried
+    // and ends in the dead-letter queue; a refused address stays refused.
+    if (urlCheck.detail === UNRESOLVED_HOST) {
+      await recordAttemptError(env.DB, captureId, urlCheck.detail);
+      msg.retry({ delaySeconds: Math.min(10 * Math.pow(2, msg.attempts - 1), 300) });
+      return;
+    }
+    await failCapture(env.DB, captureId, urlCheck.detail);
     msg.ack();
-    return;
-  }
-
-  // Idempotency guard: skip if already terminal
-  const existing = await getCapture(env.DB, captureId);
-  if (existing && (existing.status === 'complete' || existing.status === 'failed' || existing.status === 'quarantined')) {
-    msg.ack();
+    ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
+    ctx.waitUntil(reportFailedCapture(env, captureId));
     return;
   }
 
@@ -442,26 +463,8 @@ async function handleCaptureMessage(msg, env, ctx) {
     // Already written to D1 as failed by performCapture
     msg.ack();
     ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
-    // Dispatch webhooks after ack -- must not block capture completion
-    ctx.waitUntil((async () => {
-      try {
-        const captureRecord = await getCapture(env.DB, captureId);
-        if (captureRecord) {
-          await dispatchWebhooks(env, tenantId, 'capture.failed', captureRecord);
-          const baseUrl = env.VERIFICATION_BASE_URL
-            ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
-            : 'https://api.webresourceledger.com';
-          await dispatchNotification(env, tenantId, 'capture_failure', {
-            url: captureRecord.url,
-            errorCategory: captureRecord.error,
-            failedAt: new Date().toISOString(),
-            captureDetailUrl: `${baseUrl}/v1/captures/${captureRecord.captureId}`,
-          }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId }));
-        }
-      } catch (err) {
-        log(env, 4, 'webhook', { event: 'webhook.dispatch_error', captureId, tenantId, errorCategory: 'unexpected', error: err.message });
-      }
-    })());
+    // After ack: must not block capture completion
+    ctx.waitUntil(reportFailedCapture(env, captureId));
   } else {
     const delay = Math.min(10 * Math.pow(2, msg.attempts - 1), 300);
     ctx.waitUntil(log(env, 4, 'capture', {
@@ -499,26 +502,8 @@ async function handleDlqMessage(msg, env, ctx) {
     if (typeof tenantId === 'string') {
       ctx.waitUntil(trackCaptureEvent(env, 'Capture Failed', msg.body) ?? Promise.resolve());
     }
-    // Dispatch webhooks and email notification after failCapture -- must not block DLQ ack
-    ctx.waitUntil((async () => {
-      try {
-        const captureRecord = await getCapture(env.DB, captureId);
-        if (captureRecord) {
-          await dispatchWebhooks(env, tenantId, 'capture.failed', captureRecord);
-          const baseUrl = env.VERIFICATION_BASE_URL
-            ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
-            : 'https://api.webresourceledger.com';
-          await dispatchNotification(env, tenantId, 'capture_failure', {
-            url: captureRecord.url,
-            errorCategory: captureRecord.error,
-            failedAt: new Date().toISOString(),
-            captureDetailUrl: `${baseUrl}/v1/captures/${captureRecord.captureId}`,
-          }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId }));
-        }
-      } catch (err) {
-        log(env, 4, 'webhook', { event: 'webhook.dispatch_error', captureId, tenantId, errorCategory: 'unexpected', error: err.message });
-      }
-    })());
+    // Webhooks and email after failCapture -- must not block DLQ ack
+    ctx.waitUntil(reportFailedCapture(env, captureId));
   }
 
   msg.ack();
@@ -557,6 +542,11 @@ export default {
       return;
     }
     await handleScheduledTick(controller, env, ctx);
+    // Starts the pages of the runs, also of those the line above just created
+    await advanceCrawls(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'crawl', {
+      event: 'crawl.tick_fail',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    }));
     // Site checks that are due: requested by a publish hook, or daily (phase 0224)
     ctx.waitUntil(runDueSiteChecks(env, ctx, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.checks_error',
@@ -1023,6 +1013,95 @@ function buildQuotaHeaders(quotaCheck) {
   };
 }
 
+/**
+ * Rate limit and monthly quota for one capture or one file record, which
+ * counts as one capture.
+ *
+ * @returns {Promise<{ response: Response } | { rlHeaders: object, quotaCheck: object|null }>}
+ *   quotaCheck is null for the legacy key, which has no tenant settings
+ */
+async function admitCapture(env, ctx, auth, clientIp, cip) {
+  const { tenantId, keyName, keyHashPrefix, authMethod } = auth;
+
+  // Per-tenant rate limit (dual-layer for KV auth, IP-only for legacy)
+  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture');
+  if (rl.exceeded) {
+    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'capture_per_tenant';
+    ctx.waitUntil(log(env, 4, 'security', { event: 'security.rate_limit', limiter, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 429, cip }) ?? Promise.resolve());
+    if (rl.writePromise) ctx.waitUntil(rl.writePromise);
+    const retryAfter = String(rl.resetIn || 60);
+    const headers = { 'Retry-After': retryAfter };
+    if (rl.limit !== undefined) {
+      headers['X-RateLimit-Limit'] = String(rl.limit);
+      headers['X-RateLimit-Remaining'] = '0';
+      headers['X-RateLimit-Reset'] = retryAfter;
+    }
+    if (rl.type === 'tenant') {
+      return { response: problemResponse(429, 'Per-tenant rate limit exceeded.', headers, { limitType: 'tenant' }) };
+    }
+    return { response: problemResponse(429, 'Rate limit exceeded. Try again later.', headers) };
+  }
+  if (rl.writePromise) ctx.waitUntil(rl.writePromise);
+  const rlHeaders = {};
+  if (rl.limit !== undefined) {
+    rlHeaders['X-RateLimit-Limit'] = String(rl.limit);
+    rlHeaders['X-RateLimit-Remaining'] = String(rl.remaining);
+    rlHeaders['X-RateLimit-Reset'] = String(rl.resetIn);
+  }
+
+  // Monthly quota check (KV auth only -- legacy auth has no D1 tenant record)
+  let quotaCheck = null;
+  if (authMethod !== 'legacy') {
+    quotaCheck = await checkQuota(env.DB, tenantId);
+    const refusal = quotaCheck.allowed ? null : accountRefusalDetail(quotaCheck);
+    if (refusal) {
+      ctx.waitUntil(log(env, 4, 'security', {
+        event: 'security.account_refused', tenantId, keyName, keyHashPrefix, authMethod,
+        reason: quotaCheck.reason, responseStatus: 403, cip,
+      }) ?? Promise.resolve());
+      return { response: problemResponse(403, refusal, rlHeaders) };
+    }
+    if (!quotaCheck.allowed) {
+      ctx.waitUntil(log(env, 4, 'security', {
+        event: 'security.quota_exceeded',
+        tenantId, keyName, keyHashPrefix, authMethod,
+        reason: quotaCheck.reason,
+        limit: quotaCheck.limit,
+        used: quotaCheck.used,
+        responseStatus: 429,
+        cip,
+      }) ?? Promise.resolve());
+
+      const retryAfterDate = new Date(quotaCheck.resetsAt).toUTCString();
+      const quotaHeaders = {
+        'Retry-After': retryAfterDate,
+        ...rlHeaders,
+      };
+      const isCaptureLimit = quotaCheck.reason === 'capture_limit' || quotaCheck.reason === 'payment_required';
+      const detail = quotaLimitDetail(quotaCheck);
+
+      // Notify tenant when free tier limit is reached
+      const limitEmail = limitReachedEmailData(env, quotaCheck);
+      if (limitEmail) {
+        ctx.waitUntil(dispatchNotification(env, tenantId, 'limit_reached', limitEmail)
+          .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId })));
+      }
+
+      return { response: problemResponse(429, detail, quotaHeaders, {
+        limitType: 'quota',
+        quota: {
+          limit: quotaCheck.limit,
+          used: quotaCheck.used,
+          resource: isCaptureLimit ? 'captures' : 'storage',
+          resetsAt: quotaCheck.resetsAt,
+        },
+      }) };
+    }
+  }
+
+  return { rlHeaders, quotaCheck };
+}
+
 async function handleCreateCapture(request, env, ctx) {
   const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
   const cip = await computeCip(env, clientIp);
@@ -1048,81 +1127,10 @@ async function handleCreateCapture(request, env, ctx) {
       })
   );
 
-  // Step 3: Per-tenant rate limit (dual-layer for KV auth, IP-only for legacy)
-  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture');
-  if (rl.exceeded) {
-    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'capture_per_tenant';
-    ctx.waitUntil(log(env, 4, 'security', { event: 'security.rate_limit', limiter, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 429, cip }) ?? Promise.resolve());
-    if (rl.writePromise) ctx.waitUntil(rl.writePromise);
-    const retryAfter = String(rl.resetIn || 60);
-    const headers = { 'Retry-After': retryAfter };
-    if (rl.limit !== undefined) {
-      headers['X-RateLimit-Limit'] = String(rl.limit);
-      headers['X-RateLimit-Remaining'] = '0';
-      headers['X-RateLimit-Reset'] = retryAfter;
-    }
-    if (rl.type === 'tenant') {
-      return problemResponse(429, 'Per-tenant rate limit exceeded.', headers, { limitType: 'tenant' });
-    }
-    return problemResponse(429, 'Rate limit exceeded. Try again later.', headers);
-  }
-  if (rl.writePromise) ctx.waitUntil(rl.writePromise);
-  const rlHeaders = {};
-  if (rl.limit !== undefined) {
-    rlHeaders['X-RateLimit-Limit'] = String(rl.limit);
-    rlHeaders['X-RateLimit-Remaining'] = String(rl.remaining);
-    rlHeaders['X-RateLimit-Reset'] = String(rl.resetIn);
-  }
-
-  // Step 3b: Monthly quota check (KV auth only -- legacy auth has no D1 tenant record)
-  let quotaCheck = null;
-  if (authMethod !== 'legacy') {
-    quotaCheck = await checkQuota(env.DB, tenantId);
-    const refusal = quotaCheck.allowed ? null : accountRefusalDetail(quotaCheck);
-    if (refusal) {
-      ctx.waitUntil(log(env, 4, 'security', {
-        event: 'security.account_refused', tenantId, keyName, keyHashPrefix, authMethod,
-        reason: quotaCheck.reason, responseStatus: 403, cip,
-      }) ?? Promise.resolve());
-      return problemResponse(403, refusal, rlHeaders);
-    }
-    if (!quotaCheck.allowed) {
-      ctx.waitUntil(log(env, 4, 'security', {
-        event: 'security.quota_exceeded',
-        tenantId, keyName, keyHashPrefix, authMethod,
-        reason: quotaCheck.reason,
-        limit: quotaCheck.limit,
-        used: quotaCheck.used,
-        responseStatus: 429,
-        cip,
-      }) ?? Promise.resolve());
-
-      const retryAfterDate = new Date(quotaCheck.resetsAt).toUTCString();
-      const quotaHeaders = {
-        'Retry-After': retryAfterDate,
-        ...rlHeaders,
-      };
-      const isCaptureLimit = quotaCheck.reason === 'capture_limit' || quotaCheck.reason === 'payment_required';
-      const detail = quotaLimitDetail(quotaCheck);
-
-      // 3c: Notify tenant when free tier limit is reached
-      const limitEmail = limitReachedEmailData(env, quotaCheck);
-      if (limitEmail) {
-        ctx.waitUntil(dispatchNotification(env, tenantId, 'limit_reached', limitEmail)
-          .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId })));
-      }
-
-      return problemResponse(429, detail, quotaHeaders, {
-        limitType: 'quota',
-        quota: {
-          limit: quotaCheck.limit,
-          used: quotaCheck.used,
-          resource: isCaptureLimit ? 'captures' : 'storage',
-          resetsAt: quotaCheck.resetsAt,
-        },
-      });
-    }
-  }
+  // Steps 3 and 3b: Per-tenant rate limit and monthly quota
+  const admission = await admitCapture(env, ctx, auth, clientIp, cip);
+  if (admission.response) return admission.response;
+  const { rlHeaders, quotaCheck } = admission;
 
   // Global rate limit check (service capacity protection)
   if (env.GLOBAL_CAPTURE_LIMITER) {
@@ -1382,6 +1390,46 @@ async function handleLinkCheckRun(request, env, ctx, match) {
   const run = await readRun(env.KV, match[1]);
   if (!run) return problemResponse(404, 'There is no run with that id');
   return jsonResponse(run, 200, { 'Cache-Control': 'public, max-age=300', 'X-Robots-Tag': 'noindex' });
+}
+
+/**
+ * POST /v1/records: signs and timestamps the hashes of files the account has
+ * (src/records.js). One record counts as one capture, with the same checks. The
+ * global capture limiter is left out: a record needs no browser.
+ */
+async function handleCreateFileRecord(request, env, ctx) {
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  const cip = await computeCip(env, clientIp);
+
+  if (!(request.headers.get('Content-Type') || '').includes('application/json')) {
+    return problemResponse(415, 'Content-Type must be application/json');
+  }
+  const auth = await verifyAuth(request, env, { requiredScope: 'capture' });
+  if (!auth.ok) {
+    ctx.waitUntil(log(env, 5, 'security', { event: 'security.auth_fail', reason: auth.reason, keyHashPrefix: auth.keyHashPrefix || null, responseStatus: auth.response.status, cip }) ?? Promise.resolve());
+    return auth.response;
+  }
+  ctx.waitUntil(
+    incrementUsage(env.DB, auth.tenantId, { apiCalls: 1 })
+      .catch((err) => log(env, 4, 'usage', { event: 'usage.increment_fail', tenantId: auth.tenantId, errorMessage: String(err?.message ?? '').slice(0, 128) })),
+  );
+  const admission = await admitCapture(env, ctx, auth, clientIp, cip);
+  if (admission.response) return admission.response;
+  const { rlHeaders, quotaCheck } = admission;
+
+  const text = await readBodyCapped(request, 16 * 1024);
+  if (text === null) return problemResponse(413, 'The body is larger than 16 KB. Send hashes, not files.', rlHeaders);
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // Not logged: the parser's message repeats a part of the body
+    return problemResponse(400, 'Request body must be valid JSON', rlHeaders);
+  }
+
+  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false);
+  if (result.error) return problemResponse(result.status, result.error, rlHeaders);
+  return jsonResponse(result.record, 201, { 'Cache-Control': 'private, no-store', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
 
 async function handleBatchCapture(request, env, ctx) {

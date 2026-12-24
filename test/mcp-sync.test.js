@@ -43,6 +43,8 @@ const TOOL_TO_OPERATION = {
   check_site: 'checkSite',
   get_page_history: 'getPageHistory',
   list_site_changes: 'listSiteChanges',
+  create_file_record: 'createFileRecord',
+  get_file_record: 'getFileRecord',
 };
 
 // OperationIds intentionally not exposed as MCP tools, with the reason why.
@@ -92,6 +94,11 @@ const EXCLUDED_OPERATIONS = {
   pingWebhook: 'deferred (webhook support not yet implemented)',
   updateWebhook: 'deferred (webhook support not yet implemented)',
   redeliverWebhook: 'deferred (webhook support not yet implemented)',
+
+  // File records -- an agent makes one and reads it back (phase 0298)
+  listFileRecords: 'dashboard and API only',
+  deleteFileRecord: 'dashboard and API only',
+  getFileRecordBundle: 'binary content (not suitable for MCP text response)',
 
   // UI / settings concern -- notification preferences and unsubscribe are
   // user-facing web UI flows, not AI agent actions.
@@ -171,7 +178,7 @@ describe('MCP tool surface / OpenAPI spec sync', () => {
 describe('MCP tool surface / docs sync', () => {
   const source = readFileSync(mcpSourcePath, 'utf8');
   const docs = readFileSync(mcpDocsPath, 'utf8');
-  const registered = [...source.matchAll(/server\.tool\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
+  const registered = [...source.matchAll(/server\.(?:tool|registerTool)\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
 
   it('every tool registered in src/mcp.js is in TOOL_TO_OPERATION', () => {
     expect(registered.filter((name) => !(name in TOOL_TO_OPERATION))).toEqual([]);

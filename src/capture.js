@@ -126,6 +126,9 @@ const HEADER_FETCH_TIMEOUT_MS = 10000;
 // A file is held whole in Worker memory to be signed, hence the size limit.
 export const MAX_FETCH_BYTES = 10 * 1024 * 1024; // 10 MB
 const FETCH_PROBE_MS = 3000;
+// The longest URL WRL captures (url-validation.js). A script can give its page
+// a much longer address, and the final address is stored and signed.
+const MAX_FINAL_URL_CHARS = 2048;
 const FETCH_TIMEOUT_MS = 60000;
 const KEEP_ALIVE_MS = 120000; // 2 minutes
 const PARTIAL_BUDGET_MS = 120000;
@@ -318,6 +321,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       ...(render?.overlayCoverage !== undefined ? { overlayCoverage: render.overlayCoverage } : {}),
       ...(render?.paywallSignals !== undefined ? { paywallSignals: render.paywallSignals } : {}),
       ...(render?.httpStatus !== undefined ? { httpStatus: render.httpStatus } : {}),
+      ...(render?.finalUrl !== undefined ? { finalUrl: render.finalUrl } : {}),
       ...(render?.screenshotClipped !== undefined ? {
         pageHeight: render.pageHeight,
         screenshotHeight: render.screenshotHeight,
@@ -405,6 +409,38 @@ export function isFetchCapture(answer) {
   if (!answer || answer.status < 200 || answer.status > 299) return false;
   const type = String(answer.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase();
   return type !== '' && type !== 'text/html' && type !== 'application/xhtml+xml';
+}
+
+/**
+ * Where the page ended up, when that is not the requested URL: after a
+ * redirect, or after the page's own script moved it. Relative links in the
+ * page start from here. A fragment alone doesn't count, and neither do
+ * characters the browser writes percent-encoded and the request didn't.
+ *
+ * @param {string} requestedUrl
+ * @param {string} pageUrl  what the browser says the page's address is
+ * @returns {string | null} null when the page is at the requested URL, or its
+ *   address is no http(s) URL or longer than a capture URL may be
+ */
+export function finalAddress(requestedUrl, pageUrl) {
+  if (!URL.canParse(pageUrl)) return null;
+  const final = new URL(pageUrl);
+  if (final.protocol !== 'http:' && final.protocol !== 'https:') return null;
+  final.username = '';
+  final.password = '';
+  if (final.href.length > MAX_FINAL_URL_CHARS) return null;
+  return comparableAddress(final) === comparableAddress(new URL(requestedUrl)) ? null : final.href;
+}
+
+function comparableAddress(address) {
+  const url = new URL(address);
+  url.hash = '';
+  try {
+    return decodeURI(url.href);
+  } catch (err) {
+    if (!(err instanceof URIError)) throw err;
+    return url.href; // a stray % in the address
+  }
 }
 
 /**
@@ -528,7 +564,7 @@ async function performFetchCapture(env, url, captureId, tenantId, cip, attempt, 
  * by the browser: stores it as the resource artifact with its headers, signs
  * its bytes into the WACZ and marks the capture complete.
  *
- * @param {object} file  { status, statusText, headers, contentType, bytes }
+ * @param {object} file  { status, statusText, headers, contentType, bytes, finalUrl }
  * @param {object} settings  extra captureSettings, e.g. { fetchedBy: 'browser', browserLocation }
  */
 async function completeFileCapture(env, url, captureId, tenantId, cip, qualifiedTimestamps, start, file, settings) {
@@ -541,8 +577,9 @@ async function completeFileCapture(env, url, captureId, tenantId, cip, qualified
   ]);
   const artifacts = { resource: `${prefix}/resource`, headers: `${prefix}/headers.json` };
   const captureSettings = { version: 1, method: 'fetch', ...settings };
-  const render = { httpStatus: file.status, contentType: file.contentType, bytes: file.bytes.byteLength, durationMs: Date.now() - start };
-  const captureQuality = { renderQuality: 'full', httpStatus: file.status };
+  const finalUrl = file.finalUrl ? { finalUrl: file.finalUrl } : {};
+  const render = { httpStatus: file.status, ...finalUrl, contentType: file.contentType, bytes: file.bytes.byteLength, durationMs: Date.now() - start };
+  const captureQuality = { renderQuality: 'full', httpStatus: file.status, ...finalUrl };
 
   const waczInfo = await signIntoWacz(env, url, captureId, tenantId, cip, {
     resource: { bytes: file.bytes, contentType: file.contentType },
@@ -1087,6 +1124,7 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
             headers: fileHeaders,
             contentType: fileHeaders['content-type'],
             bytes: new Uint8Array(bytes),
+            finalUrl: finalAddress(url, fileResponse.url()),
           },
           browserLocation,
         };
@@ -1278,6 +1316,8 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
       break;
     }
     page.off('framenavigated', countNavigation);
+    // Read with nothing awaited since the HTML, so it is that document's address
+    const finalUrl = finalAddress(url, page.url());
     // What still covered the window and what says the page is paywalled, as
     // the screenshot shows it (backlog #51). Noted only, nothing is closed.
     let pageCover = null;
@@ -1303,6 +1343,7 @@ async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPOR
         sizeLimitReached,
         requestsHeldBack,
         ...(httpStatus !== null ? { httpStatus } : {}),
+        ...(finalUrl !== null ? { finalUrl } : {}),
         durationMs: tContent - renderStart,
         ...screenshotCoverage(shot),
         settleMs: settle.settleMs,

@@ -61,6 +61,7 @@ WRL performs the following processing activities on behalf of the Customer:
 - Accepting URLs submitted by the Customer via API call and initiating headless browser capture of the requested pages
 - Storing capture artifacts (screenshot, rendered HTML, HTTP response headers, signed WACZ bundle) in object storage attributed to the Customer's tenant
 - Generating cryptographic integrity signatures and RFC 3161 timestamps for capture bundles
+- Signing and timestamping SHA-256 hashes of files the Customer records (file records); WRL does not receive the files
 - Providing Customer access to capture artifacts and metadata via authenticated API and web interface
 - Routing capture requests through URL threat screening before processing
 - Sending transactional notifications to the Customer contact on events such as capture failures or quota alerts
@@ -75,6 +76,7 @@ The categories of data subjects whose personal data may be processed under this 
 
 - Individuals whose personal data appears in the content of web pages submitted for capture by the Customer
 - Individuals named in the names, descriptions and notes of the Customer's cases
+- Individuals whose personal data appears in the Customer's notes on file records, or in the files whose hashes the Customer records
 
 The Customer is responsible for determining which URLs are submitted for capture and is therefore best placed to identify the data subjects whose personal data may be affected. WRL processes the captured content without knowledge of or control over the identity of those individuals.
 
@@ -89,6 +91,7 @@ The categories of personal data that may be processed under this DPA include:
 - **URLs submitted for capture**, which may contain personal data embedded in path segments or query parameters (for example, a URL containing a name, email address, or account identifier)
 - **Captured page content**, including rendered HTML, screenshots, and HTTP response headers, which may contain personal data present on the captured web page
 - **Cases**: names, descriptions and notes the Customer writes to group captures, which may contain personal data
+- **File records**: hashes, sizes and types of files the Customer records, and the Customer's note
 - **Pseudonymized requestor IP address**, derived by HMAC-SHA-256 with a daily rotating key; the original IP address is not stored or transmitted
 - **GitHub identity data** (GitHub user ID, GitHub username) if Customer personnel sign in to the web dashboard with GitHub
 - **Email addresses** of Customer personnel who sign in with an emailed link, and the address that receives account notifications (by default the primary verified address GitHub returns at sign-in)
@@ -253,11 +256,11 @@ Date: ___________________________
 
 | Field | Details |
 |---|---|
-| **Purpose of processing** | Providing the WRL web capture service: capturing web pages on Customer instruction, storing capture artifacts, generating cryptographic integrity signatures and timestamps, and providing Customer access to those artifacts |
+| **Purpose of processing** | Providing the WRL web capture service: capturing web pages on Customer instruction, storing capture artifacts, generating cryptographic integrity signatures and timestamps, signing hashes of files the Customer records, and providing Customer access to those artifacts and records |
 | **Duration** | For the term of the service agreement, plus the 30-day post-termination grace period described in Section 11 |
-| **Categories of personal data** | URLs (potentially containing PII), captured page content (HTML, screenshots, HTTP headers), pseudonymized requestor IP address, GitHub identity data or sign-in email address for dashboard users, notification email address |
-| **Categories of data subjects** | Individuals whose personal data appears in web pages captured on Customer instruction; Customer personnel who access WRL via the web dashboard |
-| **Processing operations** | Receiving capture requests via API; URL threat screening; headless browser rendering; artifact storage; integrity signing and timestamping; artifact retrieval; transactional notification; operational logging (pseudonymized) |
+| **Categories of personal data** | URLs (potentially containing PII), captured page content (HTML, screenshots, HTTP headers), hashes, sizes and types of files the Customer records, and the Customer's note, pseudonymized requestor IP address, GitHub identity data or sign-in email address for dashboard users, notification email address |
+| **Categories of data subjects** | Individuals whose personal data appears in web pages captured on Customer instruction, in files the Customer records or in its notes on them; Customer personnel who access WRL via the web dashboard |
+| **Processing operations** | Receiving capture requests via API; URL threat screening; headless browser rendering; artifact storage; integrity signing and timestamping, also of file hashes; artifact retrieval; transactional notification; operational logging (pseudonymized) |
 | **Sub-processors** | See Annex C |
 | **Transfer mechanisms** | See Annex D |
 
