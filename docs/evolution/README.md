@@ -298,3 +298,4 @@ software development.
 | [0287-run-engine](0287-run-engine/) | Runs of schedules wait in D1 and start their pages a few at a time |
 | [0290-chrome-extension](0290-chrome-extension/) | Chrome extension: capture pages, links and whole windows of tabs, with sign-in instead of a pasted key |
 | [0295-verify-file-records](0295-verify-file-records/) | `@w-r-l/verify` 0.7.0 checks file records, WRL's signature over the hashes of the user's own files |
+| [0299-cases-api](0299-cases-api/) | Cases: named groups of captures with notes, over REST, and capturing into a case |

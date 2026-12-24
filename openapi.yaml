@@ -36,6 +36,8 @@ tags:
     description: Scheduled recurring captures (cron-style)
   - name: sites
     description: Your captures grouped by website (host) and page
+  - name: cases
+    description: Named groups of your captures about one subject, with a note per capture
 
 components:
   securitySchemes:
@@ -389,6 +391,20 @@ components:
               format: date-time
               description: When the capture was quarantined.
 
+    ProblemCaseLimit:
+      description: A 409 problem response. A case or the account holds as many as it can.
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetail'
+        - type: object
+          properties:
+            limitType:
+              type: string
+              enum: [case_captures, cases]
+              description: >
+                Which limit refused the request: `case_captures` (500 captures
+                per case) or `cases` (200 cases per account). Nothing was added
+                or captured.
+
     CaptureAccepted:
       type: object
       description: Acknowledged capture request. The capture is queued; poll the status URL.
@@ -403,6 +419,9 @@ components:
         note:
           type: string
           description: Advisory message about related API capabilities.
+        caseId:
+          $ref: '#/components/schemas/CaseId'
+          description: The case the capture is in. Only when the request named one.
 
     BatchCaptureRequest:
       type: object
@@ -431,6 +450,8 @@ components:
             Whether the captures of this batch get an eIDAS qualified timestamp:
             true or false for every URL of the batch. Left out or null, the
             account setting decides.
+        caseId:
+          $ref: '#/components/schemas/CaseIdChoice'
 
     BatchCaptureItemSuccess:
       type: object
@@ -501,6 +522,9 @@ components:
               - $ref: '#/components/schemas/BatchCaptureItemError'
         summary:
           $ref: '#/components/schemas/BatchCaptureSummary'
+        caseId:
+          $ref: '#/components/schemas/CaseId'
+          description: The case the accepted captures are in. Only when the request named one.
 
     CaptureStatus:
       type: object
@@ -1053,6 +1077,243 @@ components:
             Summary of what changed compared to the previous complete capture of
             the same URL in your account, whether it was made by hand, by a
             schedule or through MCP. Absent for the first capture of a URL.
+
+    CaseId:
+      type: string
+      pattern: '^case_[a-f0-9]{32}$'
+      description: Unique case identifier.
+      examples:
+        - case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+
+    CaseIdChoice:
+      type: ['string', 'null']
+      pattern: '^case_[a-f0-9]{32}$'
+      description: >
+        Put every accepted capture into this case of your account, at the moment
+        it is accepted. An unknown case answers 404, and a case without enough
+        room answers 409. In both nothing is captured. Left out or null, the
+        captures go into no case.
+      examples:
+        - case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+
+    CaseName:
+      type: string
+      minLength: 1
+      maxLength: 120
+      description: What the case is called, on one line. Spaces at the start and end are dropped.
+      examples:
+        - Shop X, copied photos
+
+    CaseDescription:
+      type: string
+      maxLength: 2000
+      description: What the case is about, as plain text.
+      examples:
+        - Photos of ours that shop-x.example uses without a license.
+
+    CaseNote:
+      type: string
+      maxLength: 2000
+      description: >
+        Your note on a capture in this case, as plain text. A capture has one
+        note per case. Empty when there is none.
+      examples:
+        - 'Our photo from 12 March 2025, second row.'
+
+    CaseCounts:
+      type: object
+      description: The captures of a case by their state. A quarantined capture counts only as quarantined.
+      required: [captures, complete, pending, failed, quarantined]
+      properties:
+        captures:
+          type: integer
+          minimum: 0
+          maximum: 500
+          description: All captures of the case.
+        complete:
+          type: integer
+          minimum: 0
+        pending:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        quarantined:
+          type: integer
+          minimum: 0
+      example: {captures: 12, complete: 11, pending: 0, failed: 1, quarantined: 0}
+
+    Case:
+      type: object
+      required: [id, name, description, createdAt, updatedAt, counts]
+      properties:
+        id:
+          $ref: '#/components/schemas/CaseId'
+        name:
+          $ref: '#/components/schemas/CaseName'
+        description:
+          $ref: '#/components/schemas/CaseDescription'
+        createdAt:
+          type: string
+          format: date-time
+          description: When the case was made.
+        updatedAt:
+          type: string
+          format: date-time
+          description: >
+            When you last changed the case, its captures or a note. A capture
+            that finishes doesn't change it.
+        counts:
+          $ref: '#/components/schemas/CaseCounts'
+
+    CaseWithCaptures:
+      allOf:
+        - $ref: '#/components/schemas/Case'
+        - type: object
+          required: [captures]
+          properties:
+            captures:
+              type: array
+              description: The captures of the case by item number.
+              items:
+                $ref: '#/components/schemas/CaseCapture'
+
+    CaseCapture:
+      type: object
+      description: >
+        A capture in a case. The fields after `createdAt` depend on its status.
+        A complete capture has `completedAt`, `renderQuality`, `httpStatus` and
+        `verifyUrl`, and with a WACZ bundle also `bundleHash`, `waczBytes` and
+        `timestamps`. A failed one has `failedAt`, `error` and `retryable`, a
+        quarantined one `quarantinedAt`.
+      required: [itemNo, note, addedAt, id, status, url, createdAt]
+      properties:
+        itemNo:
+          type: integer
+          minimum: 1
+          description: >
+            The number of the capture in this case. Numbers start at 1, go up
+            and are not used again, so a number you quoted keeps its meaning
+            after another capture was taken out.
+        note:
+          $ref: '#/components/schemas/CaseNote'
+        addedAt:
+          type: string
+          format: date-time
+          description: When the capture was put into the case.
+        id:
+          $ref: '#/components/schemas/CaptureId'
+        status:
+          type: string
+          enum: [pending, complete, failed, quarantined]
+        url:
+          type: string
+          format: uri
+          description: The URL that was captured.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the capture was submitted.
+        completedAt:
+          type: string
+          format: date-time
+          description: When the capture completed.
+        renderQuality:
+          type: string
+          enum: [full, partial]
+          description: As in `CaptureRecord`.
+        httpStatus:
+          type: ['integer', 'null']
+          description: The HTTP status the page answered with. Null when it was not recorded.
+        finalUrl:
+          type: string
+          format: uri
+          description: >
+            Address of the page the capture shows. Only when it was recorded
+            and is not `url`, for example after a redirect.
+        bundleHash:
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: The hash of the signed bundle, as in `WaczInfo`.
+        waczBytes:
+          type: integer
+          minimum: 0
+          description: Size of the WACZ bundle in bytes.
+        timestamps:
+          $ref: '#/components/schemas/CaptureTimestamps'
+        verifyUrl:
+          type: string
+          format: uri
+          description: The public page that checks this capture.
+        failedAt:
+          type: string
+          format: date-time
+          description: When the capture failed.
+        error:
+          type: string
+          description: Why the capture failed.
+        retryable:
+          type: boolean
+          description: Whether a new capture of the URL may work.
+        quarantinedAt:
+          type: string
+          format: date-time
+          description: When the capture was blocked because its URL is on a threat list.
+
+    CaseCapturesAdd:
+      description: >
+        Either `captureIds`, or `createdAfter` with an optional `createdBefore`
+        and `host`. Not both.
+      type: object
+      additionalProperties: false
+      properties:
+        captureIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/CaptureId'
+          description: Captures to add. They get their item numbers in this order.
+        note:
+          $ref: '#/components/schemas/CaseNote'
+          description: >
+            Note for the capture. Only with exactly one capture ID. Replaces the
+            note of a capture the case holds already.
+        createdAfter:
+          type: string
+          format: date-time
+          description: Add your captures submitted at or after this time, oldest first.
+        createdBefore:
+          type: string
+          format: date-time
+          description: Only captures submitted before this time.
+        host:
+          type: string
+          maxLength: 260
+          description: Only captures of this host, with a port only when it isn't the default.
+          examples:
+            - example.com
+
+    CaseCapturesAdded:
+      type: object
+      required: [added, alreadyInCase, notFound, counts]
+      properties:
+        added:
+          type: integer
+          minimum: 0
+          description: Captures that are in the case now and were not before.
+        alreadyInCase:
+          type: integer
+          minimum: 0
+          description: Captures the case held already. They keep their item number.
+        notFound:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureId'
+          description: Capture IDs your account has no capture of.
+        counts:
+          $ref: '#/components/schemas/CaseCounts'
 
     SiteListItem:
       type: object
@@ -3142,6 +3403,113 @@ components:
                 title: Not Found
                 detail: Capture not found.
 
+    CaseNotFound:
+      description: Your account has no such case. Another account's case gets the same answer.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            unknownCase:
+              summary: No such case
+              value: {type: about:blank, status: 404, title: Not Found, detail: Case not found}
+
+    CaseCaptureNotFound:
+      description: Your account has no such case, or the capture is not in it.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            unknownCase:
+              summary: No such case
+              value: {type: about:blank, status: 404, title: Not Found, detail: Case not found}
+            notInCase:
+              summary: The capture is not in the case
+              value: {type: about:blank, status: 404, title: Not Found, detail: Capture not in this case}
+
+    CaseFull:
+      description: The case has no room for all of the captures. None was added or captured.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemCaseLimit'
+          examples:
+            caseFull:
+              summary: The case holds 490 captures
+              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added.", limitType: case_captures}
+
+    CaseBodyTooLarge:
+      description: The body is larger than 64 KB.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            tooLarge:
+              summary: A body over 64 KB
+              value: {type: about:blank, status: 413, title: Content Too Large, detail: Request body is too large}
+
     Problem401:
       description: Unauthorized — missing, malformed, or invalid Authorization header.
       headers:
@@ -3704,6 +4072,8 @@ paths:
                   description: >
                     Whether this capture gets an eIDAS qualified timestamp. Left
                     out or null, the account setting decides.
+                caseId:
+                  $ref: '#/components/schemas/CaseIdChoice'
             examples:
               basic:
                 summary: Capture a public page
@@ -3714,6 +4084,9 @@ paths:
               qualified:
                 summary: Capture with an eIDAS qualified timestamp
                 value: {url: 'https://example.com', qualifiedTimestamp: true}
+              intoCase:
+                summary: Capture into a case
+                value: {url: 'https://example.com', caseId: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0}
       responses:
         '202':
           description: Capture accepted and queued.
@@ -3865,6 +4238,10 @@ paths:
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
         '415':
           description: Unsupported Media Type — Content-Type is not application/json.
           headers:
@@ -4089,6 +4466,13 @@ paths:
                     - url: https://example.com
                     - url: https://example.org/page
                   qualifiedTimestamp: true
+              intoCase:
+                summary: Capture two URLs into a case
+                value:
+                  urls:
+                    - url: https://example.com
+                    - url: https://example.org/page
+                  caseId: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
       responses:
         '207':
           description: >
@@ -4241,6 +4625,10 @@ paths:
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
         '415':
           description: Unsupported Media Type — Content-Type is not application/json.
           headers:
@@ -8301,6 +8689,513 @@ paths:
           $ref: '#/components/responses/Problem404'
         '429':
           $ref: '#/components/responses/Problem429'
+  /v1/cases:
+    post:
+      operationId: createCase
+      summary: Make a case
+      description: >
+        Makes an empty case: a named group of your captures about one subject.
+        Cases are free and private to your account. An account can keep 200.
+        Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  $ref: '#/components/schemas/CaseName'
+                description:
+                  $ref: '#/components/schemas/CaseDescription'
+            example:
+              name: Shop X, copied photos
+              description: Photos of ours that shop-x.example uses without a license.
+      responses:
+        '201':
+          description: The new case.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+              example:
+                id: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+                name: Shop X, copied photos
+                description: Photos of ours that shop-x.example uses without a license.
+                createdAt: '2026-12-24T09:00:00.000Z'
+                updatedAt: '2026-12-24T09:00:00.000Z'
+                counts: {captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0}
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '409':
+          description: The account has 200 cases already.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemCaseLimit'
+              example: {type: about:blank, status: 409, title: Conflict, detail: "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again.", limitType: cases}
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+    get:
+      operationId: listCases
+      summary: List cases
+      description: >
+        All cases of your account with their counts, the one changed last first.
+        With `capture_id`, only the cases that hold this capture.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: capture_id
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CaptureId'
+          description: Only the cases that hold this capture.
+      responses:
+        '200':
+          description: The account's cases.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Case'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+  /v1/cases/{caseId}:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+    get:
+      operationId: getCase
+      summary: Get a case
+      description: >
+        The case with all its captures and notes, by item number. There is no
+        paging, because a case holds up to 500 captures.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The case.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseWithCaptures'
+              example:
+                id: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+                name: Shop X, copied photos
+                description: Photos of ours that shop-x.example uses without a license.
+                createdAt: '2026-12-24T09:00:00.000Z'
+                updatedAt: '2026-12-24T10:12:45.000Z'
+                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0}
+                captures:
+                  - itemNo: 1
+                    note: 'Our photo from 12 March 2025, second row.'
+                    addedAt: '2026-12-24T09:02:00.000Z'
+                    id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    status: complete
+                    url: https://shop-x.example/shoes
+                    createdAt: '2026-12-24T09:02:00.000Z'
+                    completedAt: '2026-12-24T09:02:41.000Z'
+                    renderQuality: full
+                    httpStatus: 200
+                    bundleHash: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+                    waczBytes: 4204800
+                    timestamps: {standard: true, qualified: false}
+                    verifyUrl: https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                  - itemNo: 3
+                    note: ''
+                    addedAt: '2026-12-24T10:12:45.000Z'
+                    id: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
+                    status: failed
+                    url: https://shop-x.example/bags
+                    createdAt: '2026-12-24T10:11:00.000Z'
+                    failedAt: '2026-12-24T10:12:00.000Z'
+                    error: The page did not load in time.
+                    retryable: true
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+    patch:
+      operationId: updateCase
+      summary: Rename or describe a case
+      description: >
+        Changes the name, the description or both. Only the fields you send
+        change. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name:
+                  $ref: '#/components/schemas/CaseName'
+                description:
+                  $ref: '#/components/schemas/CaseDescription'
+            example:
+              name: Shop X, copied photos
+      responses:
+        '200':
+          description: The case after the change.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Case'
+              example:
+                id: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
+                name: Shop X, copied photos
+                description: Photos of ours that shop-x.example uses without a license.
+                createdAt: '2026-12-24T09:00:00.000Z'
+                updatedAt: '2026-12-24T10:12:45.000Z'
+                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0}
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+    delete:
+      operationId: deleteCase
+      summary: Delete a case
+      description: >
+        Deletes the case with its notes. The captures stay in your account.
+        Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Deleted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+  /v1/cases/{caseId}/captures:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+    post:
+      operationId: addCaseCaptures
+      summary: Add captures to a case
+      description: >
+        Adds captures your account already has, by their IDs or by the time they
+        were submitted. A capture can be in several cases. Captures the case
+        holds already are left as they are. A case can hold 500 captures. A call
+        that would go past that adds none. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseCapturesAdd'
+            examples:
+              byId:
+                summary: One capture with a note
+                value:
+                  captureIds: [cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6]
+                  note: 'Our photo from 12 March 2025, second row.'
+              byTime:
+                summary: Every capture of one host on one day
+                value:
+                  createdAfter: '2026-12-24T00:00:00Z'
+                  createdBefore: '2026-12-25T00:00:00Z'
+                  host: shop-x.example
+      responses:
+        '200':
+          description: What was added, and the counts of the case.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseCapturesAdded'
+              example:
+                added: 34
+                alreadyInCase: 2
+                notFound: []
+                counts: {captures: 48, complete: 46, pending: 1, failed: 1, quarantined: 0}
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+  /v1/cases/{caseId}/captures/{captureId}:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+      - name: captureId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaptureId'
+        description: The capture's ID.
+    patch:
+      operationId: updateCaseCapture
+      summary: Write the note of a capture
+      description: >
+        Replaces the note this case has on the capture. An empty note removes it.
+        Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              additionalProperties: false
+              properties:
+                note:
+                  $ref: '#/components/schemas/CaseNote'
+            example:
+              note: 'Our photo from 12 March 2025, second row.'
+      responses:
+        '200':
+          description: The capture as the case shows it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseCapture'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseCaptureNotFound'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+    delete:
+      operationId: removeCaseCapture
+      summary: Take a capture out of a case
+      description: >
+        Removes the capture and its note from the case. The capture stays in your
+        account and in its other cases. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Removed.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseCaptureNotFound'
   /v1/sites:
     get:
       operationId: listSites
