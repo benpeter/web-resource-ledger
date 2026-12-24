@@ -232,9 +232,11 @@ describe('POST /v1/cases/{caseId}/report', () => {
     const res = await report(id);
     const fileName = res.headers.get('Content-Disposition').match(/"(.*)"/)[1];
     const readme = text((await filesOf(res))['README.txt']);
-    const command = `npx @w-r-l/verify ${fileName} --origin https://api.wrl.test`;
+    const command = `npx @w-r-l/verify@latest ${fileName} --origin https://api.wrl.test`;
     expect(readme).toContain(command);
-    expect(readme).toContain('Any other file in this ZIP was\nadded by someone else.');
+    expect(readme).toContain('It fails when a file in this ZIP was changed or added.');
+    expect(readme).toContain(`${command} --captures FOLDER`);
+    expect(plain(pages[0].html)).toContain(`${command} --captures FOLDER`);
     expect(plain(pages[0].html)).toContain(command);
   });
 

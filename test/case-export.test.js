@@ -135,7 +135,8 @@ describe('GET /v1/cases/{caseId}/export', () => {
       `4,${cap(4)},quarantined,https://Example.com/page-4,2026-12-23T09:01:38.544Z,,,`,
       '',
     ].join('\r\n'));
-    expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify FILE.wacz --origin ${ORIGIN}`);
+    expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify@latest FILE.wacz --origin ${ORIGIN}`);
+    expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify@latest REPORT.zip --origin ${ORIGIN} --captures FOLDER`);
     expect(text(bytes)).not.toContain('Private words');
   });
 
