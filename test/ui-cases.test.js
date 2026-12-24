@@ -53,6 +53,7 @@ function open(answers, hash = '#/cases') {
   const sent = [];
   const timers = [];
   const saved = []; // files the view saved, as [name, content]
+  const copied = [];
   class FileURL extends URL {
     static createObjectURL(content) { saved.push([undefined, content]); return `blob:${saved.length}`; }
     static revokeObjectURL() {}
@@ -72,16 +73,16 @@ function open(answers, hash = '#/cases') {
     return Promise.resolve({ ok: status < 400, status, headers: new Headers(headers), json: () => Promise.resolve(data), blob: () => Promise.resolve(data) });
   };
   // eslint-disable-next-line no-new-func
-  const ui = new Function('document', 'location', 'window', 'request', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'URL', `${SOURCE}
+  const ui = new Function('document', 'location', 'window', 'request', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'URL', 'navigator', `${SOURCE}
     apiFetch = request;
     _authMethod = 'session';
     return { ${EXPOSED.join(', ')} };`)(
     document, location, { addEventListener() {} }, request,
-    (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {}, FileURL,
+    (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {}, FileURL, { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } },
   );
   const view = document.getElementById('view');
   return {
-    ui, document, view, sent, saved, location, timers,
+    ui, document, view, sent, saved, copied, location, timers,
     text: () => view.textContent,
     button: (label) => view.querySelectorAll('button').find((b) => b.textContent === label),
     link: (label) => view.querySelectorAll('a').find((a) => a.textContent === label),
@@ -400,7 +401,7 @@ describe('#/cases/{caseId}', () => {
     it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
       const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
       expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
-        .toEqual(['Make report', 'Edit', 'Delete']);
+        .toEqual(['Make report', 'Share', 'Edit', 'Delete']);
       page.button('Make report').click();
       const panel = page.document.getElementById('case-panel');
       expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');
@@ -460,6 +461,84 @@ describe('#/cases/{caseId}', () => {
       expect(panel.textContent).toContain('1 capture is still running. The report will list it as not captured.');
       await next();
       expect(panel.textContent).not.toContain('still running');
+    });
+  });
+
+  describe('Share', () => {
+    const SHARE = `/v1/cases/${CASE}/share`;
+    const url = 'https://verify.webresourceledger.com/v1/shared-cases/wrlc_' + 'a'.repeat(43);
+    const link = (notes = false) => ({ url, notes, sharedAt: '2026-12-24T10:20:00.000Z' });
+    const show = async (share, more) => {
+      const page = await openCase(caseOf({ share }), [], more);
+      page.button('Share').click();
+      return page;
+    };
+
+    it('makes a link, without the notes unless they are ticked', async () => {
+      const page = await show(null, { [`PUT ${SHARE}`]: [[500, null], [200, link()]] });
+      expect(page.text()).toContain('Sharing is off. A link opens a read-only page with the case name and its captures. No account is needed to open it.');
+      const notes = page.byLabel('Show my description and notes');
+      expect(notes.checked).toBe(false);
+      expect(page.document.activeElement).toBe(notes);
+      page.button('Create link').click();
+      expect(page.button('Creating link...').disabled).toBe(true);
+      await page.settle();
+      expect(page.text()).toContain('The link was not created. Try again.');
+      page.button('Create link').click();
+      await page.settle();
+      expect(page.sent.at(-1)).toEqual(['PUT', SHARE, { notes: false }]);
+      expect(page.byLabel('Link to this case').value).toBe(url);
+      expect(page.document.activeElement).toBe(page.byLabel('Link to this case'));
+      expect(page.text()).toContain('Anyone with this link can open the page. It always shows the case as it is now, so captures you add later appear too. Search engines are told not to list it.');
+      expect(page.text()).not.toContain('Sharing is off');
+      page.button('Copy link').click();
+      await page.settle();
+      expect(page.copied).toEqual([url]);
+      expect(page.button('Copied')).toBeDefined();
+    });
+
+    it('changes whether the notes show, and keeps the choice when that fails', async () => {
+      const page = await show(link(), { [`PUT ${SHARE}`]: [[200, link(true)], [500, null]] });
+      const notes = page.byLabel('Show my description and notes');
+      notes.checked = true;
+      notes.dispatch('change');
+      await page.settle();
+      expect(page.sent.at(-1)).toEqual(['PUT', SHARE, { notes: true }]);
+      expect(page.text()).toContain('The page now shows your description and notes.');
+      notes.checked = false;
+      notes.dispatch('change');
+      await page.settle();
+      expect(notes.checked).toBe(true);
+      expect(page.text()).toContain('The change was not saved. Try again.');
+    });
+
+    it('turns the link off after a question that says what stays open', async () => {
+      const page = await show(link(true), { [`DELETE ${SHARE}`]: [204, null] });
+      expect(page.byLabel('Show my description and notes').checked).toBe(true);
+      page.button('Turn off link').click();
+      expect(page.text()).toContain('Turn off this link? The page closes at once. Each capture keeps its own link, so someone who saved one can still open that capture.');
+      expect(page.document.activeElement).toBe(page.button('Keep it'));
+      page.button('Keep it').click();
+      expect(page.document.activeElement).toBe(page.button('Turn off link'));
+      page.button('Turn off link').click();
+      page.button('Turn off').click();
+      await page.settle();
+      expect(page.sent.at(-1)).toEqual(['DELETE', SHARE]);
+      expect(page.text()).toContain('The link is off. A new link will have a new address.');
+      expect(page.byLabel('Show my description and notes').checked).toBe(false);
+      expect(page.button('Create link')).toBeDefined();
+
+      // Closed and opened again, it is still off, and Delete doesn't speak of a link
+      page.button('Delete').click();
+      expect(page.text()).toContain('Delete this case? Your notes are deleted.');
+      page.button('Share').click();
+      expect(page.text()).toContain('Sharing is off.');
+    });
+
+    it('is named in the question before the case is deleted', async () => {
+      const page = await show(link());
+      page.button('Delete').click();
+      expect(page.text()).toContain('Delete this case? Your notes and the share link are deleted.');
     });
   });
 

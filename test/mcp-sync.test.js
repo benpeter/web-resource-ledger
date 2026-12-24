@@ -133,6 +133,9 @@ const EXCLUDED_OPERATIONS = {
   updateCaseCapture: 'editing concern (a person edits notes in the dashboard or API)',
   removeCaseCapture: 'destructive (a person takes captures out in the dashboard or API)',
   createCaseReport: 'binary file (a ZIP with a PDF)',
+  shareCase: 'sharing concern (a person decides to make a case public)',
+  unshareCase: 'sharing concern (a person turns the link off)',
+  getSharedCase: 'public page behind a link; agents of the owner read the case itself',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {
