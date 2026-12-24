@@ -1,6 +1,7 @@
 // tva
 /**
- * crawl.test.js -- a crawl of a small site, end to end (phase 0292)
+ * crawl.test.js -- a crawl of a small site, end to end (phase 0292), and one that a
+ * schedule repeats (phase 0312)
  *
  * The Worker's own handlers do everything: POST /v1/crawls, the minute cron, the
  * queue consumer with a real browser, and the pages of the crawl over the API.
@@ -29,9 +30,11 @@ async function ensureBrowserSession() {
   await (await connect(env.BROWSER, session.sessionId)).close();
 }
 
-async function api(method, path, body) {
+const api = (method, path, body) => call(method, `/v1/crawls${path}`, body);
+
+async function call(method, path, body) {
   const ctx = createExecutionContext();
-  const response = await worker.fetch(new Request(`https://api.example.test/v1/crawls${path}`, {
+  const response = await worker.fetch(new Request(`https://api.example.test${path}`, {
     method,
     headers: { Authorization: `Bearer ${TEST_TENANT_KEY}`, 'Content-Type': 'application/json' },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -126,5 +129,44 @@ describe('a crawl', () => {
     const { verified, checks } = await answer.json();
     expect(verified).toBe(true);
     expect(checks.at(-1)).toEqual({ name: 'captures', status: 'pass', detail: '8 of 8 captures have the hash given in the list' });
+  }, 240_000);
+});
+
+describe('a schedule that crawls', () => {
+  it('captures the site again and says what is new, changed or gone', async () => {
+    const weekly = site.replace(/site$/, 'weekly');
+    const { status, json: schedule } = await call('POST', '/v1/schedules', {
+      url: `${weekly}/`, name: 'Harbour weekly', cron: '0 0 1 1 *', crawl: { pathPrefix: '/weekly/', maxPages: 20, sitemap: false },
+    });
+    expect([status, schedule.detail]).toEqual([201, undefined]);
+
+    const start = Date.now();
+    async function run(minutes) {
+      const time = start + minutes * 60_000;
+      await env.DB.prepare('UPDATE schedules SET next_run_at = ? WHERE id = ?').bind(new Date(time).toISOString(), schedule.id).run();
+      for (let i = 0; i < 7; i++) await minute(time + i * 60_000);
+      const { json } = await call('GET', `/v1/schedules/${schedule.id}`);
+      const { json: crawl } = await api('GET', `/${json.lastRun.crawlId}`);
+      return { lastRun: json.lastRun, crawl };
+    }
+
+    const first = await run(0);
+    expect(first.lastRun).toMatchObject({ status: 'complete', endReason: 'all_pages_done', compared: null, counts: { captured: 5, failed: 0 } });
+    expect(first.crawl).toMatchObject({ scheduleId: schedule.id, name: 'Harbour weekly', scope: 'host', compared: null });
+
+    await globalThis.fetch(`${weekly}/?edition=2`);
+    const second = await run(10);
+    const compared = { previousCrawlId: first.crawl.id, previousStartedAt: first.crawl.createdAt, newPages: 1, changedPages: 1, gonePages: 2 };
+    expect(second.lastRun).toMatchObject({ status: 'complete', compared, counts: { captured: 5, leftOut: 0 } });
+    expect(second.crawl.compared).toEqual(compared);
+    const pages = async (query) => (await api('GET', `/${second.crawl.id}/pages${query}`)).json.data.map((p) => [p.url.slice(weekly.length), p.change, p.reason ?? p.httpStatus]);
+    expect(await pages('')).toEqual([['/', null, 200], ['/news', 'changed', 200], ['/staff', null, 200], ['/old', 'gone', 404], ['/launch', 'new', 200]]);
+    expect(await pages('?change=gone')).toEqual([['/old', 'gone', 404], ['/lost', 'gone', 'not_linked']]);
+
+    // Each run has its own signed list
+    for (const { crawl } of [first, second]) {
+      const { json: list } = await call('GET', `/v1/verify/${crawl.id}`);
+      expect(list.verified).toBe(true);
+    }
   }, 240_000);
 });
