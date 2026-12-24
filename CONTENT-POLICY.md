@@ -1,6 +1,6 @@
 # Content Moderation Policy
 
-**Effective: 2026-03-16**
+**Effective: 2026-12-24**
 
 ## What WRL Stores
 
@@ -9,9 +9,12 @@ a full-page screenshot, rendered HTML, HTTP response headers, and a
 cryptographically signed WACZ bundle. These artifacts are retained
 indefinitely unless removed by the operator.
 
-WRL does not crawl the web. Every capture is initiated by an authenticated
-API request. The operator does not select, curate, or endorse the content
-at captured URLs.
+WRL does not crawl the web on its own. Each capture and each crawl is
+started by an account holder. For a crawl, the account holder gives the
+address to start from, the part of the site to cover and the largest number
+of pages. Crawls follow the site's robots.txt, unless the account holder has
+proved that the site is theirs. The operator does not select, curate, or
+endorse the content at captured URLs.
 
 ## Content Standards
 
