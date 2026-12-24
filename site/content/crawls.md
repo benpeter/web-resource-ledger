@@ -74,7 +74,7 @@ Links to other websites are counted and not followed. Some addresses on the site
 - addresses of more than 2,048 characters, with more than 20 folders, or with the same folder three times
 - query strings on one path after the first 50, which is what a calendar or a filter list produces
 
-PDF and office files are captured, as files of up to 10 MB. The list of pages names each address that was left out, with the reason.
+PDF and office files are captured, as files of up to 25 MB. The list of pages names each address that was left out, with the reason.
 
 ## Which addresses count as the same page
 

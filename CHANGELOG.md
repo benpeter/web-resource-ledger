@@ -63,6 +63,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- Files such as PDFs can be up to 25 MB. The limit was 10 MB. WRL holds the file in memory once while it signs and packs it, and no longer several times over.
 - Landing page: crawls, schedules with change emails, the Chrome extension, cases and chat exports have their own feature row, and a new question covers chat exports. Two sentences said more than WRL does (a capture has no stylesheets and images, and the process is not "deterministic"). On a phone the header menu no longer runs into the page, and links in texts have the site's color.
 - The content policy says who starts a crawl and what limits it.
 - A schedule can run every minute (it was once an hour) and have up to 10,000 URLs (it was 100), and there is no limit to the number of schedules (it was 10). `limit` in `GET /v1/schedules` is `null` unless the operator has set a limit for the account.
@@ -77,8 +78,13 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
+- WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.
+- The HTML of a capture no longer has WRL's own `data-wrl-wall` attributes on buttons that stayed on screen after a cookie wall was answered.
+- A PDF that only the browser gets, because the site turns WRL's own request away, reaches WRL in slices. It came as one long text that took many times the size of the file in memory.
 - Sections that a page draws only while they are in the window are in the screenshot. WRL makes the window as high as the page, up to 8,000 px, before it takes the screenshot. On aljazeera.net everything below the first screen was blank. `render.windowHeight` says how high the window was.
 - A page that is too heavy for a screenshot of the whole page is captured as partial with a screenshot of the part in the window. A page that stops answering after its cookie banner was answered keeps the screenshot and the HTML from before that. Both failed after four attempts until now. `render.screenshotFallback` says which one it is, on the verification page, in the dashboard, in the certification PDF, in MCP `get_capture` and in the signed bundle.
+- A second or later attempt at a page takes the screenshot at one pixel per CSS pixel. At two, a page with many ads could crash the browser's tab on every attempt, and the capture failed. On merriam-webster.com that happened in 4 of 5 captures.
 - A page that asks again at once for each request WRL blocks no longer keeps the browser busy for minutes.
 - `render.overlayCoverage` counts open dialogs that lie over the page without being fixed to the window themselves. It was 0 on Facebook, on Threads and on news sites whose popup covers everything.
 - A cookie banner that was declined and then gave way to an offer to subscribe is no longer reported as `success`. `captureSettings.consent.result` is `paywall`, and the verification page and MCP `get_capture` say what happened.

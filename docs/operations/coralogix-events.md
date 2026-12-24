@@ -85,6 +85,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.html_limit` | The rendered HTML is longer than 15 million characters; the capture fails before the HTML is read (htmlChars) |
 | 3 | `render.default.settle_complete` | Network settlement finished (settleMs, settleReason, pendingAtCap) |
 | 3 | `render.default.nav_refused` | The navigation ended at Chromium's error page and WRL can say why: an empty answer of 400 or higher, or a site without https (navigationMs, httpStatus, networkError) |
+| 3 | `render.default.file` | The browser received a file, not a page; its bytes are signed (contentType, bytes) |
+| 4 | `render.default.file_body_fail` | The browser received a file, but its bytes did not arrive; the capture goes on with what the page shows (errorMessage) |
 | 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |
 | 3 | `render.default.screenshot_capped` | Page taller than 8000 px; the screenshot covers the top 8000 px (originalHeight, cappedHeight). Logged after the screenshot succeeds. Called `viewport_capped` before phase 0117 |
@@ -93,6 +95,7 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 4 | `render.default.screenshot_fail` | The browser could not take a screenshot of the whole page; WRL tries the part in the window next, for 10 s (errorMessage) |
 | 4 | `render.default.window_screenshot_fail` | That failed too, and the error of the first try is thrown (errorMessage) |
 | 4 | `render.default.window_reset_fail` | The window could not be set back to its usual height after a screenshot; the capture goes on (errorMessage) |
+| 3 | `render.default.consent_wall` | A cookie wall autoconsent didn't decline, and what WRL's own step did with it (status, route, button, clicks, wallMs, errorName). `clicks` lists every click in order as `kind:label`, for example `settings:Manage`, `save:Save preferences`. `close:Escape` and `close:<label>` mean that WRL opened the settings, couldn't save them and closed them again; status is `failed` then |
 | 3 | `render.default.consent_result` | Cookie consent outcome (colo, status, cmp, popupFound, consentMs, errorName); `colo` is the session's data center, which changes what banners show (backlog #108). `status: timeout` with `popupFound: false` means a consent tool was detected but showed no banner within 5 s (the capture says `notDetected`); with `popupFound: true` the banner showed and declining it took longer than 10 s (`failed`) |
 | 3 | `render.default.post_consent` | After a banner was dismissed the page came to rest before the second screenshot (postConsentMs, reloaded, pass). reloaded is true when the site reloaded itself on the choice, in the 2 seconds WRL watches for it or during the settle after them; the page then got the load wait, the settle and the scroll again. `pass: 2` means the reload came while the second screenshot was taken or the HTML was read, and both were done over |
 | 4 | `render.default.post_consent_fail` | That wait threw; the capture goes on to the second screenshot (errorMessage) |

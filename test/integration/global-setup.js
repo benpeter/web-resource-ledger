@@ -39,6 +39,21 @@ export async function setup({ provide }) {
       return;
     }
 
+    // A file that only a browser gets, as on a site with a bot check (phase 0309)
+    if (url.pathname === '/browser-only-file') {
+      if (!/Mozilla/.test(req.headers['user-agent'] ?? '')) {
+        res.writeHead(403, { 'Content-Type': 'text/html' });
+        res.end('blocked');
+        return;
+      }
+      const file = Buffer.alloc(Number(url.searchParams.get('mb')) * 1024 * 1024, 'WRL-');
+      file.write(url.searchParams.get('type') === 'image/png' ? '\x89PNG\r\n\x1a\n' : '%PDF-1.7\n', 'latin1');
+      file.write('end', file.length - 3);
+      res.writeHead(200, { 'Content-Type': url.searchParams.get('type'), 'Content-Length': file.length });
+      res.end(file);
+      return;
+    }
+
     // Says which of the /hit/ addresses were asked for, to show that something loads nothing
     if (url.pathname.startsWith('/hit/')) {
       hits.push(url.pathname.slice('/hit/'.length));
@@ -233,6 +248,7 @@ export async function setup({ provide }) {
       '/consent-cookiehub.html': 'consent-cookiehub.html',
       '/consent-wall.html': 'consent-wall.html',
       '/consent-wall-settings.html': 'consent-wall-settings.html',
+      '/consent-wall-dialog.html': 'consent-wall-dialog.html',
       '/with-iframe.html': 'with-iframe.html',
       '/error-page.html': 'error-page.html',
       '/lazy-images.html': 'lazy-images.html',

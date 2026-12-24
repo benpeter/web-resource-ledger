@@ -7,7 +7,7 @@
  *   3. Assembles datapackage.json with SHA-256 hashes
  *   4. Signs and timestamps it, which makes datapackage-digest.json
  *      (sign-datapackage.js)
- *   5. Zips all files with fflate (STORE mode, level 0)
+ *   5. Zips all files without compression (stored-zip.js)
  *
  * Graceful degradation: returns null if signing key is unavailable.
  * TSA timestamps are optional -- capture succeeds without them.
@@ -15,10 +15,10 @@
  * Tests: test/wacz.test.js
  */ // tva
 
-import { zipSync } from 'fflate';
 import { signDatapackage } from './sign-datapackage.js';
 import { buildWarc, sha256 } from './warc.js';
 import { buildCdxj } from './cdxj.js';
+import { storedZip, byteLength } from './stored-zip.js';
 import { log } from './log.js';
 import { softwareId } from './build-info.js';
 
@@ -29,21 +29,22 @@ const enc = new TextEncoder();
 // ---------------------------------------------------------------------------
 
 /**
- * Builds a signed WACZ file from capture artifacts.
+ * Builds a signed WACZ file from capture artifacts, as a list of byte arrays. The
+ * artifacts' own bytes are in the list, not copies of them (phase 0309).
  *
  * @param {string} url Captured URL
  * @param {string} captureDate ISO 8601 capture timestamp
  * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null }} artifacts
  * @param {{ SIGNING_KEY?: string, TSA_URL?: string, QUALIFIED_TSA_URL?: string, QUALIFIED_TSA_AUTH?: string }} env
  * @param {{ qualifiedTimestamps?: boolean }} [options]
- * @returns {Promise<{ waczBytes: Uint8Array, waczHash: string, bundleHash: string,
+ * @returns {Promise<{ waczParts: Uint8Array[], waczHash: string, bundleHash: string,
  *                     publicKeyBase64: string, keyId: string,
  *                     timestampStatus: 'present'|'skipped'|'error',
  *                     qualifiedTimestampStatus: 'present'|'skipped'|'error' } | null>}
  */
 export async function buildWacz(url, captureDate, artifacts, env, options = {}) {
   // Step 1: Build WARC
-  const { warcBytes, recordMeta } = await buildWarc(url, captureDate, artifacts);
+  const { warcParts, recordMeta } = await buildWarc(url, captureDate, artifacts);
 
   // Step 2: Build CDXJ index
   const cdxjString = buildCdxj(recordMeta, 'data.warc');
@@ -58,7 +59,7 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
 
   // Step 4: Compute SHA-256 hash of each file
   const [warcHash, cdxjHash, pagesHash] = await Promise.all([
-    sha256(warcBytes),
+    sha256(warcParts),
     sha256(cdxjBytes),
     sha256(pagesBytes),
   ]);
@@ -75,7 +76,7 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
     ...(artifacts.captureSettings ? { captureSettings: artifacts.captureSettings } : {}),
     ...(artifacts.captureQuality ? { captureQuality: artifacts.captureQuality } : {}),
     resources: [
-      { name: 'data.warc', path: 'archive/data.warc', hash: warcHash, bytes: warcBytes.byteLength },
+      { name: 'data.warc', path: 'archive/data.warc', hash: warcHash, bytes: byteLength(warcParts) },
       { name: 'index.cdxj', path: 'indexes/index.cdxj', hash: cdxjHash, bytes: cdxjBytes.byteLength },
       { name: 'pages.jsonl', path: 'pages/pages.jsonl', hash: pagesHash, bytes: pagesBytes.byteLength },
     ],
@@ -91,20 +92,20 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
   if (timestampError) await logTimestampFailure(env, 'capture.tsa_fail', env.TSA_URL, timestampError);
   if (qualifiedTimestampError) await logTimestampFailure(env, 'capture.qtsa_fail', env.QUALIFIED_TSA_URL, qualifiedTimestampError);
 
-  // Step 7: Create ZIP using fflate with STORE mode (level 0) for all files
-  const waczBytes = zipSync({
-    'datapackage.json': [enc.encode(signed.datapackageText), { level: 0 }],
-    'datapackage-digest.json': [enc.encode(signed.digestText), { level: 0 }],
-    'archive/data.warc': [warcBytes, { level: 0 }],
-    'indexes/index.cdxj': [cdxjBytes, { level: 0 }],
-    'pages/pages.jsonl': [pagesBytes, { level: 0 }],
-  });
+  // Step 7: Create the ZIP, without compression for all files
+  const waczParts = storedZip([
+    ['datapackage.json', [enc.encode(signed.datapackageText)]],
+    ['datapackage-digest.json', [enc.encode(signed.digestText)]],
+    ['archive/data.warc', warcParts],
+    ['indexes/index.cdxj', [cdxjBytes]],
+    ['pages/pages.jsonl', [pagesBytes]],
+  ]);
 
   // Step 8: Compute SHA-256 of the final WACZ bytes for content-addressed R2 key
-  const waczHash = await sha256(waczBytes);
+  const waczHash = await sha256(waczParts);
 
   return {
-    waczBytes, waczHash, bundleHash, publicKeyBase64, keyId,
+    waczParts, waczHash, bundleHash, publicKeyBase64, keyId,
     timestampStatus, qualifiedTimestampStatus,
   };
 }

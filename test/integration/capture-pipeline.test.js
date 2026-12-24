@@ -322,6 +322,18 @@ describe('integration: consent wall autoconsent has no rule for', () => {
     expect(html).not.toContain('<div id="wall">');
   });
 
+  it('leaves no marks of its own on the buttons in the HTML', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/consent-wall.html?reopen`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings.consent.result).toBe('success');
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    expect(html).toContain('<button>Cookie settings</button>');
+    expect(html).not.toContain('data-wrl-');
+  });
+
   it('unticks every choice in the settings and saves, without taking the subscription', async () => {
     const port = inject('testServerPort');
     const url = `http://127.0.0.1:${port}/consent-wall.html?settings`;
@@ -447,6 +459,48 @@ describe('integration: consent wall autoconsent has no rule for', () => {
     const record = await getCapture(env.DB, captureId);
     expect(record.captureSettings.consent.result).toBe('success');
     expect(record.render).toMatchObject({ overlayCoverage: 1, paywallSignals: ['paywall-element'] });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Settings dialog whose buttons are in a bar of their own (tradingview.com)
+// ---------------------------------------------------------------------------
+
+describe('integration: consent settings dialog with a bar of buttons', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c3';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/consent-wall-dialog.html${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    return { record, html: await (await env.BUCKET.get(record.artifacts.html)).text() };
+  };
+
+  it.each([['at once', ''], ['after 1.6 seconds', '?slow']])('unticks and saves in a dialog that fills %s', async (_, variant) => {
+    const { record, html } = await capture(variant);
+    expect(record.captureSettings.consent).toEqual({
+      library: 'wrl-consent-wall', action: 'optOut', route: 'settings', result: 'success', button: 'Save preferences',
+    });
+    expect(html).toContain('<p id="outcome">dialog-outcome:saved:none</p>');
+    expect(html).not.toContain('<div id="dialog">');
+    expect(record.render.overlayCoverage).toBe(0);
+  });
+
+  it.each([['the Escape key', '?icons'], ['its own button', '?noescape']])('closes a dialog it can not save with %s', async (_, variant) => {
+    const { record, html } = await capture(variant);
+    expect(record.captureSettings.consent.result).toBe('failed');
+    // The page as it was before the click: the notice, and no dialog over it
+    expect(html).toContain('<p id="outcome">dialog-outcome:closed</p>');
+    expect(html).toContain('<div id="toast">');
+    expect(html).not.toContain('<div id="dialog">');
+    expect(record.render.overlayCoverage).toBeLessThan(0.1);
   });
 });
 
@@ -1308,4 +1362,42 @@ describe('integration: final address of the page', () => {
     const { render } = await capturePath("/fast.html?q=a|b^c'd\"e&f=[g]&h=%7Ei~#part");
     expect(render).not.toHaveProperty('finalUrl');
   });
+});
+
+// ---------------------------------------------------------------------------
+// integration: file that only the browser gets (phase 0309)
+// ---------------------------------------------------------------------------
+
+describe('integration: file that only the browser gets', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c2';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  // Chromium hands over its viewer page for a PDF, and the file itself for an image
+  it.each([
+    ['application/pdf', '%PDF-1.7'],
+    ['image/png', '\u2030PNG'], // 0x89 in Windows-1252, which "latin1" means here
+  ])('signs a file of 24 MB, %s, byte for byte', async (type, start) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/browser-only-file?mb=24&type=${type}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.error).toBeFalsy();
+    expect(record.status).toBe('complete');
+    expect(record.captureSettings).toMatchObject({ method: 'fetch', fetchedBy: 'browser' });
+    const bytes = new Uint8Array(await (await env.BUCKET.get(record.artifacts.resource)).arrayBuffer());
+    expect(bytes).toHaveLength(24 * 1024 * 1024);
+    const text = (from, to) => new TextDecoder('latin1').decode(bytes.subarray(from, to));
+    expect(text(0, start.length)).toBe(start);
+    expect(text(-3)).toBe('end');
+    // Every byte in between, which the server repeats every four bytes
+    for (let at = 12; at < bytes.length - 4; at += 4) {
+      if (bytes[at] !== 0x57 || bytes[at + 1] !== 0x52 || bytes[at + 2] !== 0x4c || bytes[at + 3] !== 0x2d) throw new Error(`wrong bytes at ${at}`);
+    }
+  }, 90000);
 });

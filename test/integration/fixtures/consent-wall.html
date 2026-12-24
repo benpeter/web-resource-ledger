@@ -34,6 +34,8 @@
                a page of its own; its "Reject all and continue" comes back here
   ?seen        the same, but the settings page has no buttons and only marks the
                wall as seen, so it doesn't show again
+  ?reopen      "Accept all" and "Reject all"; a small box with "Cookie settings"
+               stays on screen afterwards
 -->
 <div id="wall">
   <p>We and our 307 partners use cookies to measure the audience and show ads.<span id="sentence"></span></p>
@@ -131,6 +133,12 @@
     link.href = `http://localhost:${location.port}/fast.html`;
     link.textContent = 'Accept our terms';
     document.getElementById('sentence').append(' ', link);
+  } else if (variant === 'reopen') {
+    add('Accept all', () => close('wall-outcome:accepted'));
+    add('Reject all', () => {
+      close('wall-outcome:declined');
+      document.body.insertAdjacentHTML('beforeend', '<div style="position: fixed; left: 0; bottom: 0">Cookies: <button>Cookie settings</button></div>');
+    });
   } else if (variant === 'accept') {
     add('Accept and continue', () => close('wall-outcome:accepted'));
     add('Subscribe', subscribe);
