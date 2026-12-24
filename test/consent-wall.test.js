@@ -106,4 +106,18 @@ describe('dismissConsentWall on a page that stops answering', () => {
     const error = await run(fakePage('Agree', 0));
     expect(error.message).toBe('The page stopped answering while WRL looked for a cookie wall');
   });
+
+  it('does not wait for a page that hangs while its settings are closed', async () => {
+    const scans = [['Cookie settings', 'Accept'], ['Close'], ['Close'], ['Close'], ['Close']];
+    const page = {
+      ...fakePage('', 0),
+      evaluate: async () => ({ buttons: scans.shift() }),
+      keyboard: { press: () => new Promise(() => {}) },
+    };
+    vi.useFakeTimers();
+    const result = dismissConsentWall(page);
+    await vi.advanceTimersByTimeAsync(20000);
+    const wall = await Promise.race([result, Promise.resolve('still waiting')]);
+    expect(wall).toMatchObject({ status: 'failed', route: null, clicks: ['settings:Cookie settings', 'close:Escape'] });
+  });
 });

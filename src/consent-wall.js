@@ -21,6 +21,8 @@
  * sticky, a dialog, or an aria-modal element, whose text talks about cookies,
  * consent, privacy or partners. A "Subscribe" link in the page itself is
  * never read.
+ *
+ * When WRL opened the settings and can't save them, it closes them again.
  */
 
 /** Longest button text that is read as a button label. */
@@ -35,7 +37,7 @@ const MAX_CLICKS = 5;
 /** How long the wall step may go on clicking. */
 export const WALL_MAX_MS = 15000;
 
-/** How often the buttons of a page a click opened are read again, a second apart. */
+/** How often the buttons of a page or settings a click opened are read again, a second apart. */
 const NEW_PAGE_RESCANS = 3;
 
 /** How long a page a click opened gets to load. */
@@ -43,6 +45,9 @@ const PAGE_LOAD_MS = 8000;
 
 /** How long the page gets to react to a click. */
 const AFTER_CLICK_MS = 1000;
+
+/** How long settings get to close on the Escape key. */
+const AFTER_ESCAPE_MS = 500;
 
 /**
  * How long one look at the page may take. A page can keep its script busy once
@@ -54,10 +59,11 @@ const NO_ANSWER = 'The page stopped answering while WRL looked for a cookie wall
 
 // A decline that costs money. Checked first: "Rifiuta e abbonati" is not a decline.
 const PAY = /abonn|abbonat|subscri|suscri|\babo\b|\bpur\b|werbefrei|ad-free|\bzahlen\b|acquist|kaufen|\bbuy\b|purchase|offert|€/i;
-const DECLINE = /\b(reject|decline|refuse|deny)\b|ablehnen|nicht (akzeptieren|zustimmen)|nur (notwendige|erforderliche|essenzielle|technisch)|only (necessary|essential|required)|(necessary|essential) only|rifiut|refuser|sans accepter|ne pas accepter|weiger|rechaz|continue without|weiter ohne|continua senza|do not accept|don['’]t accept/i;
+const DECLINE = /\b(reject|decline|refuse|deny)\b|ablehnen|nicht (akzeptieren|erlauben|zustimmen)|nur (notwendige|erforderliche|essenzielle|technisch)|only (necessary|essential|required)|(necessary|essential) only|rifiut|refuser|sans accepter|ne pas accepter|weiger|rechaz|continue without|weiter ohne|continua senza|do not accept|don['’]t accept/i;
 const ACCEPT = /\baccept(?!ab|anc)|akzept|accett|akkoord|\bagree(?!ment)|\ballow all\b|zustimm|einverstanden|acept|\bok\b|got it|alle(s)? (zulassen|erlauben|toestaan)|tout autoriser/i;
 const SAVE = /speichern|\bsave\b|salva|enregistr|opslaan|confirm|bestätigen|guardar|conferma|übernehmen/i;
-const SETTINGS = /settings|einstellungen|preferen|instellen|instellingen|gérer|gestion|gestisci|beheer|manage|option|personaliz|anpassen|customi|configur|paramètres|parametr|impostazioni/i;
+const CLOSE = /\bclose\b|schließen|fermer|chiudi|sluiten|cerrar|^[x×✕✖]$/i;
+const SETTINGS = /settings|einstellungen|preferen|instellen|instellingen|gérer|gestion|gestisci|beheer|manage|verwalten|option|personaliz|anpassen|customi|configur|paramètres|parametr|impostazioni/i;
 
 /**
  * Reads what a consent button does from its label.
@@ -105,17 +111,6 @@ export function wallConsentSettings(route, paywall = false) {
  */
 function scanWall({ untick, wholePage }) {
   const CONSENT_TEXT = /cookie|consent|privacy|privacidad|privée|datenschutz|données|dati personali|gegevens|partner|tracking|traceurs|tracciament/i;
-  const isOverlay = (el) => {
-    if (el.matches('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')) return true;
-    const position = getComputedStyle(el).position;
-    return position === 'fixed' || position === 'sticky';
-  };
-  const overlayOf = (el) => {
-    for (let node = el; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
-      if (isOverlay(node)) return node;
-    }
-    return null;
-  };
   const visible = (el) => {
     const rect = el.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return false;
@@ -132,6 +127,18 @@ function scanWall({ untick, wholePage }) {
     }
     return consentOverlays.get(overlay);
   };
+  // A bar of buttons that sticks to the edge of a dialog has no word about
+  // cookies in it (tradingview.com), so what is around it decides
+  const inConsentOverlay = (el) => {
+    for (let node = el; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
+      const dialog = node.matches('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]');
+      const position = getComputedStyle(node).position;
+      if (!dialog && position !== 'fixed' && position !== 'sticky') continue;
+      if (isConsentOverlay(node)) return true;
+      if (dialog || position === 'fixed') return false;
+    }
+    return false;
+  };
 
   document.querySelectorAll('[data-wrl-wall]').forEach((el) => el.removeAttribute('data-wrl-wall'));
   const selector = 'button, [role="button"], a, input[type="button"], input[type="submit"]';
@@ -139,10 +146,7 @@ function scanWall({ untick, wholePage }) {
   let unticked = 0;
   for (const el of document.querySelectorAll(selector)) {
     if (!visible(el)) continue;
-    if (!wholePage) {
-      const overlay = overlayOf(el);
-      if (!overlay || !isConsentOverlay(overlay)) continue;
-    }
+    if (!wholePage && !inConsentOverlay(el)) continue;
     // A link to another host is the terms or a partner, not an answer
     if (el.tagName === 'A' && /^https?:$/.test(el.protocol) && el.host !== location.host) continue;
     const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
@@ -176,13 +180,15 @@ export async function dismissConsentWall(page) {
   const startUrl = pageUrl();
   // A click may reload the page; the scan then runs again on the new document
   const answers = (buttons) => buttons.some((b) => b.kind === 'decline' || b.kind === 'accept' || b.kind === 'save');
-  const evaluate = (fn, arg) => {
+  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const answered = (call) => {
     let timer;
     return Promise.race([
-      page.evaluate(fn, arg),
+      call,
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(NO_ANSWER)), ANSWER_MAX_MS); }),
     ]).finally(() => clearTimeout(timer));
   };
+  const evaluate = (fn, arg) => answered(page.evaluate(fn, arg));
   const evaluateScan = async (options) => {
     try {
       return await evaluate(scanWall, options);
@@ -197,22 +203,24 @@ export async function dismissConsentWall(page) {
     if (!result || !Array.isArray(result.buttons)) return [];
     return result.buttons.map((text, index) => ({ text, index, kind: classifyConsentButton(text) }));
   };
-  // A settings page of its own may draw its buttons after its load event
+  // A settings page of its own may draw its buttons after its load event, and
+  // a settings dialog may load its content on the click
   const scan = async (untick = false) => {
     let buttons = await scanOnce(untick);
-    for (let tries = 0; tries < NEW_PAGE_RESCANS && pageUrl() !== startUrl && !answers(buttons); tries++) {
-      await new Promise((resolve) => setTimeout(resolve, AFTER_CLICK_MS));
+    const opened = () => pageUrl() !== startUrl || last?.kind === 'settings';
+    for (let tries = 0; tries < NEW_PAGE_RESCANS && opened() && !answers(buttons); tries++) {
+      await pause(AFTER_CLICK_MS);
       buttons = await scanOnce(untick);
     }
     return buttons;
   };
+  const locate = (button) => page.locator(`[data-wrl-wall="${button.index}"]`).first();
   const click = async (button) => {
-    const target = `[data-wrl-wall="${button.index}"]`;
     try {
-      await page.locator(target).first().click({ timeout: 2000 });
+      await locate(button).click({ timeout: 2000 });
     } catch {
       // Something covers the button or it moves: click it from inside the page
-      await evaluate((sel) => document.querySelector(sel)?.click(), target);
+      await evaluate((sel) => document.querySelector(sel)?.click(), `[data-wrl-wall="${button.index}"]`);
     }
     // The click may open another page (settings of their own) or reload this one
     const navigated = await page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: AFTER_CLICK_MS })
@@ -226,6 +234,18 @@ export async function dismissConsentWall(page) {
     if (pageUrl() === startUrl) return;
     await page.goto(startUrl, { waitUntil: 'load', timeout: PAGE_LOAD_MS }).catch(() => {});
   };
+  // Settings WRL opened on this page and couldn't save go away again, so the
+  // capture shows the page as it was before that click
+  const closeSettings = async (buttons) => {
+    if (!wallLabels || pageUrl() !== startUrl) return;
+    const close = buttons.find((b) => b.kind === null && CLOSE.test(b.text) && !wallLabels.has(b.text));
+    clicks.push('close:Escape');
+    await answered(page.keyboard.press('Escape'));
+    await pause(AFTER_ESCAPE_MS);
+    if (!close || !await answered(locate(close).isVisible())) return;
+    clicks.push(`close:${close.text.slice(0, 40)}`);
+    await click(close);
+  };
   const done = (status, route, button, clicks) => ({ status, route, button: button?.text?.slice(0, MAX_LABEL_CHARS) ?? null, clicks, durationMs: Date.now() - start });
 
   // Each round reads the buttons again, since a click can open the settings
@@ -237,16 +257,18 @@ export async function dismissConsentWall(page) {
   let declined = false;
   let route = null;
   let last = null;
+  // The labels of the wall before WRL opened its settings
+  let wallLabels = null;
   // The page stopped answering after a click. An accept is on record as one,
   // because WRL gave it; whether a refusal went through nobody can say.
   const unanswered = (err) => {
     if (clicks.length === 0 || err?.message !== NO_ANSWER) throw err;
     return route === 'accept' ? done('dismissed', route, last, clicks) : done('failed', null, null, clicks);
   };
+  let buttons;
   for (let round = 0; round <= MAX_CLICKS; round++) {
     // Gone when no button that answers the wall is left. A "Cookie
     // settings" link that some sites keep on screen afterwards doesn't count.
-    let buttons;
     try {
       buttons = await scan(inSettings);
     } catch (err) {
@@ -254,9 +276,10 @@ export async function dismissConsentWall(page) {
     }
     if (!answers(buttons)) {
       if (round === 0) return null;
-      await backToStart();
       // Gone after a settings click alone: nobody declined, so it isn't one
-      return last.kind === 'settings' ? done('failed', null, null, clicks) : done('dismissed', route, last, clicks);
+      if (last.kind === 'settings') break;
+      await backToStart();
+      return done('dismissed', route, last, clicks);
     }
     if (round === MAX_CLICKS || Date.now() - start >= WALL_MAX_MS) break;
     // "Preferenze" and "PREFERENZE" are the same button on two screens
@@ -278,6 +301,7 @@ export async function dismissConsentWall(page) {
     if (next.kind === 'accept') route = 'accept';
     else if (next.kind === 'decline') route = inSettings ? 'settings' : 'decline';
     else route = 'settings';
+    if (next.kind === 'settings') wallLabels ??= new Set(buttons.map((b) => b.text));
     last = next;
     try {
       await click(next);
@@ -286,6 +310,11 @@ export async function dismissConsentWall(page) {
     }
     if (next.kind === 'settings' || next.kind === 'decline') inSettings = true;
     if (next.kind === 'decline') declined = true;
+  }
+  try {
+    await closeSettings(buttons);
+  } catch (err) {
+    return unanswered(err);
   }
   await backToStart();
   return done('failed', null, null, clicks);
