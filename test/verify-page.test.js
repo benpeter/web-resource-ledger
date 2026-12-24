@@ -709,6 +709,54 @@ describe('verify page script -- pages that ask for a login (phase 0307)', () => 
   });
 });
 
+describe('verify page script -- another screenshot in place of the last one (phase 0308)', () => {
+  const page = (render, consent) => renderVerifyPage({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-26T10:00:00.000Z', renderQuality: 'partial' },
+    signing: {},
+    checks: PASSING_CHECKS,
+    ...(consent ? { captureSettings: { version: 1, consent } } : {}),
+  }, {
+    artifacts: { screenshot: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot' },
+    render,
+  });
+  const ACCEPTED = { library: 'wrl-consent-wall', action: 'acceptAll', route: 'accept', result: 'accepted', button: 'Agree' };
+
+  it('says that the browser could only take the visible window', async () => {
+    const out = await page({ screenshotFallback: 'window', screenshotClipped: true, screenshotHeight: 720, pageHeight: 5000 });
+    expect(out).toContain('The browser could not take a screenshot of the whole page, so this one shows only the part that was in the window.');
+    expect(out).toContain('Shows the top 720 px of a 5,000 px page. The HTML in the bundle has the whole page.');
+  });
+
+  it('gives no page height when the page did not say it', async () => {
+    const out = await page({ screenshotFallback: 'window', screenshotClipped: true, screenshotHeight: 720 });
+    expect(out).toContain('Shows the top 720 px of the page. The HTML in the bundle has the whole page.');
+    expect(out).not.toContain('NaN');
+  });
+
+  it('says that the screenshot and the HTML are from before the banner was answered', async () => {
+    const out = await page({ screenshotFallback: 'earlier' }, ACCEPTED);
+    expect(out).toContain('The page stopped answering after the cookie banner was gone, so the screenshot and the HTML are from the moment before.');
+    expect(out).toContain('The cookie consent banner offered no way to decline, so the capture accepted it. The screenshot and the HTML are from before that.');
+    // Nothing may say that this is the page after the choice
+    expect(out).not.toContain('The page shows what a visitor who accepts cookies sees');
+    expect(out).not.toContain('Page after accepting cookie consent');
+    expect(out).not.toContain('after accepting cookie consent');
+  });
+
+  it('says the same after a banner that was declined', async () => {
+    const out = await page({ screenshotFallback: 'earlier' }, { library: '@duckduckgo/autoconsent', action: 'optOut', result: 'success' });
+    expect(out).toContain('The capture declined the cookie consent banner. The screenshot and the HTML are from before that.');
+    expect(out).not.toContain('to reveal the page content');
+    expect(out).not.toContain('after cookie consent dismissal');
+  });
+
+  it('says that the page changed when there was no banner', async () => {
+    const out = await page({ screenshotFallback: 'earlier' });
+    expect(out).toContain('The page changed and then stopped answering, so the screenshot and the HTML are from the moment before.');
+  });
+});
+
 describe('verify page script -- requests held back during the screenshot', () => {
   it('captions a screenshot taken while WRL held requests back', async () => {
     const out = await renderVerifyPage({
