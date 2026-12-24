@@ -2352,11 +2352,21 @@ function sites_historyPath(host, url, at) {
 }
 
 function mountPageHistory(host, url) {
-  apiFetch(sites_historyPath(host, url, null)).then(function(res) {
+  Promise.all([
+    apiFetch(sites_historyPath(host, url, null)),
+    apiFetch('/v1/sites/' + encodeURIComponent(host)),
+  ]).then(function(responses) {
+    var res = responses[0];
+    var site = responses[1];
     if (!res) return null;
-    return res.json().catch(function() { return null; }).then(function(data) { return { res: res, data: data }; });
+    return Promise.all([
+      res.json().catch(function() { return null; }),
+      site && site.ok ? site.json().catch(function() { return null; }) : null,
+    ]).then(function(data) { return { res: res, data: data[0], site: data[1] }; });
   }).then(function(r) {
     if (!r) return;
+    // The Capture button sends the choice of this page's site (phase 0285).
+    _sitesQualified = r.site && r.site.settings ? r.site.settings.qualifiedTimestamp : null;
     var body = document.getElementById('page-history');
     if (!body) return;
     body.textContent = '';
