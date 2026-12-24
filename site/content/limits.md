@@ -95,9 +95,13 @@ For example, if you have 5 captures remaining and submit a batch of 8 URLs, all 
 
 See [Batch Captures](/batch/) for full batch error handling patterns.
 
+### File Records and Quotas
+
+A [file record](/chat-exports/) (`POST /v1/records`) counts as one capture, whatever the number of files in it, and it uses no storage. A record can have up to 20 files, 500 MB together. WRL gets their hashes, not the files. If the timestamp service doesn't answer, the request returns `503` and nothing is counted.
+
 ### MCP Captures and Quotas
 
-The MCP tools `capture_url` and `batch_capture` check the same quota, and `batch_capture` checks it for the whole batch. Instead of a `429` they answer with a tool error whose text is the `detail` above, for example "Free tier limit reached (200/200). Add a payment method to continue capturing. Resets 2026-04-01T00:00:00.000Z."
+The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the same quota, and `batch_capture` checks it for the whole batch. Instead of a `429` they answer with a tool error whose text is the `detail` above, for example "Free tier limit reached (200/200). Add a payment method to continue capturing. Resets 2026-04-01T00:00:00.000Z."
 
 ### Accounts That Can't Capture
 
@@ -110,13 +114,52 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 
 ---
 
-## Schedule Limit
+## Schedules
 
-Each account can have 10 [schedules](/schedules/); paused schedules count toward the limit. One schedule can capture up to 100 URLs (a watch list). Creating one more answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+| Limit | Value |
+|---|---|
+| [Schedules](/schedules/) per account | No limit |
+| Shortest interval | 1 minute |
+| URLs per schedule | 10,000 |
+| Request body with a list of URLs | 1 MB (256 KB in MCP) |
+| Captures a run starts | 10 a minute for an account, over all its schedules |
+| Captures started on one host | 10 a minute, over all accounts |
+| Longest run | 7 days, then the remaining pages are left out |
 
-- "Schedule limit reached (10). Delete an existing schedule to create a new one."
+Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
 
-There is no `Retry-After` header because waiting doesn't free a slot; deleting a schedule does. `GET /v1/schedules` returns your limit as `limit`, and MCP `list_schedules` shows it as "2 of 10 schedules". Each scheduled run uses one capture per URL from the monthly quota. A run starts up to 10 captures a minute, and at most 10 a minute on one host over all accounts. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out.
+An operator can limit the number of schedules of one account. If yours has a limit, `GET /v1/schedules` returns it as `limit`, which is `null` otherwise. Creating one schedule too many answers `429` with `limitType: "schedules"`, and the MCP `create_schedule` tool returns the same text as a tool error:
+
+- "Schedule limit reached (5). Delete an existing schedule to create a new one."
+
+Paused schedules count. There is no `Retry-After` header because waiting doesn't help; deleting a schedule does.
+
+---
+
+## Case Limits
+
+A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
+
+| What | Limit |
+|---|---|
+| Cases per account | 200 |
+| Captures per case | 500 |
+| Case name | 120 characters, one line |
+| Case description, and the note of a capture | 2,000 characters each |
+| Body of a request to `/v1/cases` | 64 KB |
+| Reports | 10 a minute per account |
+
+One case or capture too many answers `409`. For a case, `limitType` is `"cases"`:
+
+- "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again."
+
+For captures it is `"case_captures"`, and none of the captures in the call is added:
+
+- "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added."
+
+`POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
+
+Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
 ---
 
@@ -159,8 +202,9 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 
 | What | Default per tenant |
 |---|---|
-| Captures (each URL in a batch counts) | 10 a minute |
+| Captures (each URL in a batch counts) and file records | 10 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
+| Cost estimates of schedules (`POST /v1/schedules/estimate`) | 60 a minute |
 
 If you need a higher capture limit, email [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 
@@ -230,6 +274,7 @@ A failed capture has an `error` that says why, in the API status response, the c
 | The page loaded but showed nothing (blank page) | The browser loaded the page but nothing appeared. | No |
 | The site answered HTTP 403 and the page showed nothing (blank page) | The site answered with an error status (the number varies) and an empty page. Sites that block automated visitors do this. | No |
 | The browser showed an error page instead of the site | The browser couldn't open the page and showed its own error page. | No |
+| The URL redirects to an address WRL does not capture | The redirect ended at a private address, or at one on Google's list of dangerous sites (Web Risk). The message names the reason. | Only when the host name could not be looked up |
 | The browser could not take a screenshot of this page | The page loaded, but the browser couldn't capture it, the screenshot wasn't done after 90 seconds, or the page didn't answer for 30 seconds when WRL measured its height for the screenshot. This happens on some pages with heavy animation or many ads. | Yes |
 | The browser tab crashed on this page, often because the page needs too much memory | The browser tab running the page crashed, usually while it took the screenshot of a page with very many ads or videos. Until November 2026 this said "Capture could not be completed". | Yes |
 | The page stopped answering while WRL checked it | The page loaded, but it didn't answer the browser for 15 seconds when WRL checked that it is the site's page and not an error page or a bot check. Pages with very many ads do this. | Yes |
@@ -249,7 +294,7 @@ A page that times out after its HTML has loaded doesn't fail, and neither does a
 
 ## Custom Quotas (Operators)
 
-Operators can override the default tier quotas, the schedule limit and the capture rate limit for individual tenants via the admin API. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
+Operators can override the default tier quotas and the capture rate limit for individual tenants via the admin API, and limit how many schedules a tenant can have. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.
 
 ```bash
 curl -X PUT https://api.webresourceledger.com/v1/admin/tenants/acme-corp/config \
@@ -282,7 +327,7 @@ Request fields:
 |---|---|---|
 | `quotas.capturesPerMonth` | integer | Override for monthly capture limit. Replaces the tier default. |
 | `quotas.storageBytes` | integer | Override for storage limit in bytes. Replaces the tier default. |
-| `schedules.maxSchedules` | integer | Maximum number of schedules, 1 to 100. Replaces the default of 10. |
+| `schedules.maxSchedules` | integer | Maximum number of schedules. Without it there is no limit. |
 | `rateLimit.capture.limit` | integer | Captures per window for this tenant. Replaces the default of 10; values above 100 are treated as 100. |
 | `rateLimit.capture.period` | integer | Window length in seconds, `10` or `60`. Defaults to 60. |
 

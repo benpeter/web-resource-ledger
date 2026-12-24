@@ -15,7 +15,7 @@
  *   - Individual schedule failures are isolated; others continue.
  */
 
-import { getDueSchedules, claimDueSchedule, skipStartIfWaiting, markScheduleSkipped } from './db.js';
+import { getDueSchedules, getScheduleUrls, claimDueSchedule, skipStartIfWaiting, markScheduleSkipped } from './db.js';
 import { createCrawl } from './crawls.js';
 import { quotaRoom, limitReachedEmailData } from './quotas.js';
 import { dispatchNotification } from './email-dispatch.js';
@@ -119,7 +119,7 @@ async function startRun(env, ctx, schedule, now, rooms) {
     tenantId,
     scheduleId: schedule.id,
     scope: 'list',
-    urls: schedule.urls,
+    urls: await getScheduleUrls(env.DB, schedule.id),
     qualifiedTimestamp: schedule.qualifiedTimestamp,
     now,
   });

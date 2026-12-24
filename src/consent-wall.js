@@ -47,7 +47,7 @@ const AFTER_CLICK_MS = 1000;
 // A decline that costs money. Checked first: "Rifiuta e abbonati" is not a decline.
 const PAY = /abonn|abbonat|subscri|suscri|\babo\b|\bpur\b|werbefrei|ad-free|\bzahlen\b|acquist|kaufen|\bbuy\b|purchase|offert|€/i;
 const DECLINE = /\b(reject|decline|refuse|deny)\b|ablehnen|nicht (akzeptieren|zustimmen)|nur (notwendige|erforderliche|essenzielle|technisch)|only (necessary|essential|required)|(necessary|essential) only|rifiut|refuser|sans accepter|ne pas accepter|weiger|rechaz|continue without|weiter ohne|continua senza|do not accept|don['’]t accept/i;
-const ACCEPT = /\baccept|akzept|accett|akkoord|\bagree|\ballow all\b|zustimm|einverstanden|acept|\bok\b|got it|alle(s)? (zulassen|erlauben|toestaan)|tout autoriser/i;
+const ACCEPT = /\baccept(?!ab|anc)|akzept|accett|akkoord|\bagree(?!ment)|\ballow all\b|zustimm|einverstanden|acept|\bok\b|got it|alle(s)? (zulassen|erlauben|toestaan)|tout autoriser/i;
 const SAVE = /speichern|\bsave\b|salva|enregistr|opslaan|confirm|bestätigen|guardar|conferma|übernehmen/i;
 const SETTINGS = /settings|einstellungen|preferen|instellen|instellingen|gérer|gestion|gestisci|beheer|manage|option|personaliz|anpassen|customi|configur|paramètres|parametr|impostazioni/i;
 
@@ -134,6 +134,8 @@ function scanWall({ untick, wholePage }) {
       const overlay = overlayOf(el);
       if (!overlay || !isConsentOverlay(overlay)) continue;
     }
+    // A link to another host is the terms or a partner, not an answer
+    if (el.tagName === 'A' && /^https?:$/.test(el.protocol) && el.host !== location.host) continue;
     const text = (el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
     if (!text) continue;
     el.setAttribute('data-wrl-wall', String(found.length));

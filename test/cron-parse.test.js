@@ -29,20 +29,17 @@ describe('validateCron -- valid expressions', () => {
 });
 
 // ---------------------------------------------------------------------------
-// validateCron -- sub-hourly expressions (should reject)
+// validateCron -- more often than hourly (accepted since phase 0288)
 // ---------------------------------------------------------------------------
 
-describe('validateCron -- sub-hourly expressions', () => {
+describe('validateCron -- more often than hourly', () => {
   it.each([
+    ['* * * * *',     'every minute, the shortest interval'],
     ['*/5 * * * *',   'every 5 minutes'],
     ['0,30 * * * *',  'every 30 minutes via list'],
-    ['* * * * *',     'every minute'],
     ['*/15 * * * *',  'every 15 minutes'],
-  ])('rejects %s (%s) with minimum-interval detail', (expr) => {
-    const result = validateCron(expr);
-    expect(result.ok).toBe(false);
-    // The detail should mention interval / frequency
-    expect(result.detail).toMatch(/minute|interval|frequently/i);
+  ])('accepts %s (%s)', (expr) => {
+    expect(validateCron(expr)).toEqual({ ok: true, cron: expr });
   });
 });
 
@@ -51,6 +48,10 @@ describe('validateCron -- sub-hourly expressions', () => {
 // ---------------------------------------------------------------------------
 
 describe('validateCron -- malformed expressions', () => {
+  it('rejects an expression that never runs', () => {
+    expect(validateCron('0 0 31 2 *').ok).toBe(false);
+  });
+
   it('rejects empty string', () => {
     const result = validateCron('');
     expect(result.ok).toBe(false);
@@ -71,6 +72,10 @@ describe('validateCron -- malformed expressions', () => {
     const result = validateCron('0 * * * * *');
     expect(result.ok).toBe(false);
     expect(result.detail).toContain('5 fields');
+  });
+
+  it('rejects @hourly shorthand', () => {
+    expect(validateCron('@hourly').ok).toBe(false);
   });
 
   it('rejects @daily shorthand', () => {

@@ -74,7 +74,7 @@ export function publicSettings(site) {
 }
 
 /** Reads a request body as text, or null when it is larger than maxBytes. */
-async function readBodyCapped(request, maxBytes) {
+export async function readBodyCapped(request, maxBytes) {
   const declared = Number(request.headers.get('content-length'));
   if (declared > maxBytes) return null;
   if (!request.body) return '';

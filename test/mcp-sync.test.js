@@ -43,6 +43,8 @@ const TOOL_TO_OPERATION = {
   check_site: 'checkSite',
   get_page_history: 'getPageHistory',
   list_site_changes: 'listSiteChanges',
+  create_file_record: 'createFileRecord',
+  get_file_record: 'getFileRecord',
 };
 
 // OperationIds intentionally not exposed as MCP tools, with the reason why.
@@ -93,6 +95,11 @@ const EXCLUDED_OPERATIONS = {
   updateWebhook: 'deferred (webhook support not yet implemented)',
   redeliverWebhook: 'deferred (webhook support not yet implemented)',
 
+  // File records -- an agent makes one and reads it back (phase 0298)
+  listFileRecords: 'dashboard and API only',
+  deleteFileRecord: 'dashboard and API only',
+  getFileRecordBundle: 'binary content (not suitable for MCP text response)',
+
   // UI / settings concern -- notification preferences and unsubscribe are
   // user-facing web UI flows, not AI agent actions.
   getNotificationPreferences: 'UI/settings concern (user-facing web flow)',
@@ -100,9 +107,10 @@ const EXCLUDED_OPERATIONS = {
   getUnsubscribePage: 'UI/settings concern (user-facing web flow)',
   processUnsubscribe: 'UI/settings concern (user-facing web flow)',
 
-  // Other -- list_schedules already returns full schedule objects, so a
-  // separate single-schedule getter is redundant in the MCP surface.
-  getSchedule: 'redundant (list_schedules returns full objects; single getter adds no agent value)',
+  // Other -- list_schedules shows the same fields, so a separate
+  // single-schedule getter is redundant in the MCP surface.
+  getSchedule: 'redundant (list_schedules has the same fields; single getter adds no agent value)',
+  estimateSchedule: 'redundant (create_schedule and update_schedule name the cost before they save)',
   getSite: 'redundant (list_site_pages starts with the same site totals)',
   // Site settings and the hook URL are set up once by a person (dashboard or
   // API); the hook itself is called by deploy platforms, not agents.
@@ -115,6 +123,16 @@ const EXCLUDED_OPERATIONS = {
   deleteSiteOwnership: 'settings concern (set up once in the dashboard or API)',
   callSiteHook: 'called by deploy platforms and CMSes with its secret URL; agents use check_site',
   previewSiteSitemap: 'dashboard helper for Add a site; agents use read_sitemap',
+  // Cases (phase 0299). The capture tools take a case_id already.
+  createCase: 'MCP tools follow in a later PR',
+  listCases: 'MCP tools follow in a later PR',
+  getCase: 'MCP tools follow in a later PR',
+  addCaseCaptures: 'MCP tools follow in a later PR',
+  updateCase: 'editing concern (a person renames a case in the dashboard or API)',
+  deleteCase: 'destructive (a person deletes a case in the dashboard or API)',
+  updateCaseCapture: 'editing concern (a person edits notes in the dashboard or API)',
+  removeCaseCapture: 'destructive (a person takes captures out in the dashboard or API)',
+  createCaseReport: 'binary file (a ZIP with a PDF)',
 };
 
 describe('MCP tool surface / OpenAPI spec sync', () => {
@@ -161,7 +179,7 @@ describe('MCP tool surface / OpenAPI spec sync', () => {
 describe('MCP tool surface / docs sync', () => {
   const source = readFileSync(mcpSourcePath, 'utf8');
   const docs = readFileSync(mcpDocsPath, 'utf8');
-  const registered = [...source.matchAll(/server\.tool\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
+  const registered = [...source.matchAll(/server\.(?:tool|registerTool)\(\s*'([a-z_]+)'/g)].map((m) => m[1]);
 
   it('every tool registered in src/mcp.js is in TOOL_TO_OPERATION', () => {
     expect(registered.filter((name) => !(name in TOOL_TO_OPERATION))).toEqual([]);

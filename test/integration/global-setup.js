@@ -19,12 +19,26 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = join(__dirname, 'fixtures');
 
 export async function setup({ provide }) {
+  const hits = []; // requests to /hit/..., in order
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
 
     if (url.pathname === '/ping') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       res.end('pong');
+      return;
+    }
+
+    // Says which of the /hit/ addresses were asked for, to show that something loads nothing
+    if (url.pathname.startsWith('/hit/')) {
+      hits.push(url.pathname.slice('/hit/'.length));
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('hit');
+      return;
+    }
+    if (url.pathname === '/hits') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(hits));
       return;
     }
 

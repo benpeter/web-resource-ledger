@@ -145,6 +145,9 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Schedule', schedLink);
   }
 
+  // The account's cases with this capture (phase 0300)
+  if (data.id) addDataRow(grid, 'Cases', cases_captureCases(data.id));
+
   // Render quality
   if (data.renderQuality) {
     addDataRow(grid, 'Render Quality', data.renderQuality);

@@ -149,7 +149,7 @@ wideContent: true
       </tr>
       <tr>
         <th scope="row" class="comparison-sticky-col">Scheduled Bulk Monitoring</th>
-        <td class="comparison-highlight-col" data-tool="WRL"><span class="badge badge--skip">Hourly or slower (10 URLs)</span></td>
+        <td class="comparison-highlight-col" data-tool="WRL"><span class="badge badge--pass">Up to every minute (lists of 10,000 URLs)</span></td>
         <td data-tool="Manual + Notary"><span class="badge badge--fail">No</span></td>
         <td data-tool="Webrecorder"><span class="badge badge--pass">Browsertrix</span></td>
         <td data-tool="Wayback Machine"><span class="badge badge--skip">Automated crawls</span></td>
@@ -177,11 +177,11 @@ wideContent: true
       </tr>
       <tr>
         <th scope="row" class="comparison-sticky-col">Collaboration Tools (Slack, Teams)</th>
-        <td class="comparison-highlight-col" data-tool="WRL"><span class="badge badge--fail">No</span></td>
+        <td class="comparison-highlight-col" data-tool="WRL"><span class="badge badge--skip">Your export files, hash only</span></td>
         <td data-tool="Manual + Notary"><span class="badge badge--fail">No</span></td>
         <td data-tool="Webrecorder"><span class="badge badge--fail">No</span></td>
         <td data-tool="Wayback Machine"><span class="badge badge--fail">No</span></td>
-        <td data-tool="PageFreezer"><span class="badge badge--pass">Teams, Slack, Workplace</span></td>
+        <td data-tool="PageFreezer"><span class="badge badge--pass">Teams, Slack</span></td>
         <td data-tool="Hanzo"><span class="badge badge--pass">6+ platforms</span></td>
         <td data-tool="Page Vault"><span class="badge badge--fail">No</span></td>
         <td data-tool="ProofSnap"><span class="badge badge--skip">Chats via extension</span></td>
@@ -245,7 +245,7 @@ wideContent: true
   page carries a SHA-256 digital signature and a timestamp from a time stamp authority synchronized with a
   Stratum-1 time server. PageFreezer calls that authority "RFC 3136 compliant", which reads like a typo for
   RFC 3161, and does not say whether a third party runs it. Archives export as PDF, WARC and native files.
-  Strong in social media archiving (Teams, Workplace) which WRL does not offer; its WebPreserver browser
+  Strong in archiving social media and chat (Teams, Slack), which WRL does not offer; its WebPreserver browser
   extension also collects social media evidence. Verification is internal to their platform. Timestamp,
   export and extension details checked November 2026. <a href="/compare/pagefreezer/">WRL and PageFreezer side by side</a>.
 </p>
@@ -348,14 +348,14 @@ wideContent: true
   <dt>Open-source web archiving at scale</dt>
   <dd><a href="https://webrecorder.net">Webrecorder</a> created the WACZ format WRL uses. Their Browsertrix platform handles large-scale crawling, and everything is open source and self-hostable on Kubernetes. Backed by the IIPC, British Library, and Harvard.</dd>
 
-  <dt>Bulk compliance monitoring (thousands of URLs on a schedule)</dt>
-  <dd><a href="https://pagefreezer.com">PageFreezer</a> and <a href="https://www.redoak.com/archiving">MirrorWeb</a> (now part of Red Oak) offer continuous, enterprise-scale archiving with compliance dashboards, AI-powered surveillance, and regulatory reporting.</dd>
+  <dt>Compliance archiving for regulated companies</dt>
+  <dd><a href="https://pagefreezer.com">PageFreezer</a> and <a href="https://www.redoak.com/archiving">MirrorWeb</a> (now part of Red Oak) archive the websites and messages of companies that must keep records. You set how long records are kept and export them for audits. WRL can capture thousands of URLs on a schedule, but it captures web pages only and has no compliance reports.</dd>
 
   <dt>Social media archiving</dt>
   <dd><a href="https://hanzo.co">Hanzo</a> and <a href="https://pagefreezer.com">PageFreezer</a> integrate with platform APIs to capture posts, comments, reactions, edits, and deletions across 6-8+ social platforms.</dd>
 
   <dt>Collaboration tool capture (Slack, Teams, Google Workspace)</dt>
-  <dd><a href="https://hanzo.co">Hanzo</a> captures Slack, Teams, Google Workspace, Jira, Confluence, and Asana. <a href="https://www.redoak.com/archiving">MirrorWeb</a> adds email, SMS, WhatsApp, and Zoom. WRL captures web pages only.</dd>
+  <dd><a href="https://hanzo.co">Hanzo</a> captures Slack, Teams, Google Workspace, Jira, Confluence, and Asana. <a href="https://www.redoak.com/archiving">MirrorWeb</a> adds email, SMS, WhatsApp, and Zoom. WRL captures public web pages and does not connect to chat tools. It can <a href="/chat-exports/">sign and timestamp the hash of an export file</a> you already have.</dd>
 
   <dt>Passive capture of your entire browsing session</dt>
   <dd><a href="https://hunch.ly">Hunchly</a> (now part of <a href="https://maltego.com">Maltego</a>) captures every page you visit while investigating. It records what you see in your browser; WRL captures a URL on demand from a server. Different use cases, often complementary.</dd>
