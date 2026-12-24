@@ -115,10 +115,11 @@ byId('start').onclick = async () => {
   history.replaceState(null, '', `#${run}`);
 };
 
+const hasRun = () => run && state.queue?.items.some((item) => item.run === run);
 let known = null;
 await watch(['account', 'queue', 'qualified'], async (next) => {
   state = next;
-  if (run && state.queue?.items.some((item) => item.run === run)) {
+  if (hasRun()) {
     showProgress();
     markSeen();
   } else if (known !== state.account?.key) {
@@ -126,4 +127,4 @@ await watch(['account', 'queue', 'qualified'], async (next) => {
   }
   known = state.account?.key;
 });
-setInterval(() => { if (!byId('progress').hidden) showProgress(); }, 1000);
+setInterval(() => { if (hasRun()) showProgress(); }, 1000);

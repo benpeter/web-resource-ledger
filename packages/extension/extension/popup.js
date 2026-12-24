@@ -50,7 +50,8 @@ function showPage() {
   byId('sign-in').hidden = Boolean(connected);
   byId('note').hidden = !canCapture;
   byId('qualified').hidden = !(canCapture && qualified === true);
-  byId('tabs').hidden = !connected || Boolean(question) || tabs.length < 2;
+  // Chrome can't show the tabs page in an Incognito window.
+  byId('tabs').hidden = !connected || Boolean(question) || tabs.length < 2 || tabs[0].incognito;
 }
 
 function showList() {

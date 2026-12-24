@@ -37,7 +37,7 @@ export function zipExtension(options) {
   return zipSync(buildFiles(options), { level: 9, mtime: new Date(2026, 0, 1) });
 }
 
-if (import.meta.main) {
+if (process.argv[1] === import.meta.filename) {
   const { api } = parseArgs({ options: { api: { type: 'string' } } }).values;
   const { version } = JSON.parse(readFileSync(join(source, 'manifest.json'), 'utf8'));
   const name = `wrl-chrome-extension-${version}${api ? `-${new URL(api).host}` : ''}.zip`;
