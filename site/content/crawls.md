@@ -105,7 +105,7 @@ On hosts you have [verified as yours](/site-ownership/), WRL ignores `Crawl-dela
 
 ## While it runs
 
-You can close the page. When the crawl is done, WRL sends you an [email](/notifications/) if it took longer than 5 minutes. At 10 pages a minute, 300 pages take half an hour and 10,000 pages take about 17 hours. Crawls and [schedules](/schedules/) of one account share that pace.
+You can close the page. When the crawl is done, WRL sends you an [email](/notifications/) if it took longer than 5 minutes. A [webhook](/webhooks/#crawl-complete) can tell your own system. At 10 pages a minute, 300 pages take half an hour and 10,000 pages take about 17 hours. Crawls and [schedules](/schedules/) of one account share that pace.
 
 The page of the crawl in the dashboard shows the progress and lists the pages. Over the API:
 
@@ -130,6 +130,45 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 To stop a crawl, choose **Cancel crawl** or call `POST /v1/crawls/{crawlId}/cancel`. Captures in progress finish, and everything captured so far stays.
 
 If the page limit was too low, the page of the crawl has a button that captures the pages WRL found and didn't get to.
+
+## The signed list
+
+When a crawl ends, WRL signs a list of its pages. Each capture shows what one page said. The list shows which captures belong together, how the pages were chosen, and which pages failed or were left out, with the reason. A crawl that was cancelled or stopped gets one too.
+
+**Signed list** on the page of the crawl opens the page that checks it. The address is in the email and in the API (`verifyUrl`), and it works without an account:
+
+| Check | What it compares |
+|---|---|
+| List unchanged | The list and the SHA-256 hash that WRL signed |
+| Signature | The hash and WRL's public key |
+| Timestamp | The hash and the time an independent authority signed (RFC 3161) |
+| Captures match the list | The hash of each capture and the one in the list |
+
+If you delete a capture later, the last check says how many are no longer available, and the list stays valid.
+
+That page also has the list as a ZIP file. With Node.js you can check the file on your own computer:
+
+```bash
+curl -OJ https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/manifest
+
+npx @w-r-l/verify wrl-crawl-old-example-edu-20261228T092600Z.zip --origin https://api.webresourceledger.com
+```
+
+In the ZIP, `crawl.json` is the list:
+
+| Field | What it has |
+|---|---|
+| `crawl` | Start addresses, settings, times, how the crawl ended, and per host what `robots.txt` and the sitemap answered |
+| `counts` | Pages found, captured, failed and left out |
+| `captures` | For each captured page the address, the address after a redirect (`finalUrl`), the time, the HTTP status, the page that linked to it, `captureId`, `verifyUrl`, the `bundleHash` of the capture and the hash of its WACZ file (`waczSha256`) |
+| `failed` | The address and the error |
+| `leftOut` | The address and the reason, as in `GET /v1/crawls/{crawlId}/pages` |
+
+This command checks the list and not the captures behind it. To check one of them, run it with the `verifyUrl` of the capture.
+
+The list has the pages WRL found. A page that nothing links to is missing, and the list can't say so. The name you gave the crawl is not in it, but all addresses are: anyone who has the link can read them.
+
+If the timestamp authority doesn't answer, WRL tries for 10 minutes and then signs the list without a timestamp. When the captures of a crawl get [qualified timestamps](/legal-evidence/#turn-on-qualified-timestamps), the list gets one as well, at no charge.
 
 ## When the free captures run out
 

@@ -246,11 +246,13 @@ One run over a set of pages (added in 0031, phase 0287). Each run of a schedule 
 | `outside_links`, `not_listed` | INTEGER | NOT NULL, default `0` | Links outside the scope, and pages over the limit of stored pages (`max_pages` + 10,000) |
 | `skipped_starts` | INTEGER | NOT NULL, default `0` | Times the schedule was due while pages of this run waited |
 | `counts` | TEXT | nullable | JSON: pages by state, written when the run ends. Not for runs of schedules: the pages left out by reason, in `reasons` |
-| `manifest_state` | TEXT | nullable | `due` for each crawl that isn't a run of a schedule. Retention deletes only runs where it is NULL. The signed list itself doesn't exist yet |
+| `manifest_state` | TEXT | nullable | `due` for each crawl that isn't a run of a schedule, `done` when the [signed list](#the-signed-list-of-a-crawl) is stored, `failed` when WRL gave up. Retention deletes only runs where it is NULL |
+| `manifest_hash` | TEXT | nullable | What WRL signed: `sha256:` + 64 hex. Part of the R2 key of the list |
+| `list_tries` | INTEGER | NOT NULL, default `0` | migration 0037. Counted before each try to make the list |
 | `notified_at` | TEXT | nullable | When a crawl that a user started had to wait for the first time. The email about it goes out only then |
 | `created_at`, `finished_at` | TEXT | | ISO 8601, the times of the ticks |
 
-Not written yet: `compared`, `manifest_hash`.
+Not written yet: `compared`.
 
 Active runs are found with `idx_crawls_active`, a partial index. A query for them has to name it (`INDEXED BY`) and repeat its condition `status IN ('running', 'waiting')`, else SQLite reads all runs. `test/crawl-engine.test.js` checks the query plans of a tick.
 
@@ -452,7 +454,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 
 Special-case routes handled before the regex router: `POST /mcp`, `OPTIONS /mcp`, `OPTIONS /v1/captures`.
 
-`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}`, `/v1/shared-cases/{token}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
+`HEAD` runs as `GET` and drops the body on the paths in `HEAD_PATHS` (`src/index.js`): `/health`, `/favicon.ico`, `/ui`, `/v1/verify/{id}` (a capture or a crawl), `/v1/crawls/{id}/manifest`, `/v1/shared-cases/{token}`, `/v1/captures/{id}` with its status, certificate and artifacts, `/.well-known/signing-key(s)` and `/.well-known/security.txt`. Link checkers and uptime monitors send `HEAD`. Other paths answer `HEAD` with 404, so GET routes with side effects (the one-time first key, the emailed links) never run on it.
 
 `GET /v1/verify/{id}` serves the HTML page when `wantsHtml()` (`src/cache.js`) says so: the request accepts `text/html`, or it accepts anything and its user agent is a link-preview client (`LINK_PREVIEW_AGENTS`: Slack, X, Facebook, LinkedIn, Discord, WhatsApp, Telegram, Teams, Mastodon, Bluesky). The same function picks the cache key's `_fmt`, so a cached JSON answer never goes to a preview client. The page's Open Graph tags (`previewCardTags` in `src/verify-page.js`) name the captured URL and time and use the landing site's card image.
 
@@ -480,6 +482,7 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/captures/{captureId}/certificate` | none (optional dual) | — | public-api |
 | GET | `/v1/captures/{captureId}/diff/{baseId}` | dual | — | public-api |
 | GET | `/v1/verify/{captureId}` | none | verify | public-api |
+| GET | `/v1/verify/{crawlId}` | none | verify | public-api |
 | GET | `/.well-known/signing-key` | none | verify | public-api |
 | GET | `/.well-known/signing-keys` | none | verify | public-api |
 | GET | `/.well-known/security.txt` | none | — | infra |
@@ -516,6 +519,7 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/crawls/{crawlId}` | dual | — | public-api |
 | GET | `/v1/crawls/{crawlId}/pages` | dual | — | public-api |
 | POST | `/v1/crawls/{crawlId}/cancel` | dual | — | public-api |
+| GET | `/v1/crawls/{crawlId}/manifest` | none | verify | public-api |
 | POST | `/v1/cases` | dual | — | public-api |
 | GET | `/v1/cases` | dual | — | public-api |
 | GET | `/v1/cases/{caseId}` | dual | — | public-api |
@@ -608,6 +612,7 @@ For request/response schemas, see `openapi.yaml`.
 | `captures/{captureId}/rendered.html` | `text/plain` | Rendered HTML source (`Content-Disposition: attachment`) |
 | `captures/{captureId}/headers.json` | `application/json` | HTTP response headers from capture |
 | `captures/{waczHash}.wacz` | `application/wacz+zip` | WACZ bundle (keyed by content hash, not capture ID) |
+| `crawls/{crawlId}/{manifestHash}.zip` | `application/zip` | Signed list of a crawl. `customMetadata.keyId` names the key it was signed with |
 
 ---
 
@@ -682,6 +687,17 @@ One tick of `advanceCrawls`:
 `crawls.hosts` has per host: `start` and `origin` (the crawl starts here), `robotsSince` (robots.txt can't be read since then), `robots` (its status, hash, `Crawl-delay` and the number of rules), `notPublic`, `sitemapDue`, `sitemapAt`, `sitemapTries`, `sitemapUrls`, `sitemapError`, `slowUntil` and `refused`. The rules themselves are in KV under `crawl-robots:{crawlId}:{host}` for 15 days, because a file can have 500 KB. If the key is gone, the next tick reads robots.txt again.
 
 Everything a site sends has a limit, because the site decides what it sends: 5,000 links per page, `max_pages` + 10,000 stored pages, 1,000 hosts, 500 KB of robots.txt, 5 MB per sitemap file. Rules of robots.txt are compared by a matcher with a budget of steps, not by a regular expression. A page whose comparison would exceed the budget is treated as forbidden.
+
+### The signed list of a crawl
+
+`signCrawlList` (`src/crawl-manifest.js`) runs at the end of each tick and makes one list: `crawl.json` and a README, packed and signed like a capture bundle (`signDatapackage`). The email and the webhook event `crawl.complete` go out after it is stored, so a crawl that ends sends nothing before.
+
+- **Order.** `idx_crawls_list` finds the crawl that was tried least often, then the one that ended first. `list_tries` is counted before the work, so a list that ends the tick each time waits behind the others and is given up after 15 tries.
+- **Timestamp.** For 10 minutes after the end of the crawl a list without a timestamp is not stored, and the next tick tries again. Then it is signed without one. Without a signing key the state is `failed` at once.
+- **Same hash.** The times in the list are those of the crawl, so a second try signs the same hash. Two ticks that overlap store the same key, and the one that sets `manifest_state` sends the email.
+- **Size.** Addresses of left out pages stop at 16 million characters in all; the rest is counted in `notListed`.
+
+`GET /v1/verify/{crawlId}` (`src/crawl-public.js`) checks the ZIP with `verifyWacz`, compares its hash with `manifest_hash` and each `bundleHash` with the captures in D1. Nothing of a list that fails is shown. Edge caching is 5 minutes, because captures can be deleted.
 
 `quotaRoom` counts pending captures as used. `checkQuota`, which decides about a capture that a person starts, counts completed ones only.
 
