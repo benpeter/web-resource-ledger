@@ -33,8 +33,11 @@ import {
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
+  getFileRecord,
 } from './db.js';
-import { validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { createFileRecord, publicRecord, MAX_NOTE_LENGTH, MAX_RECORD_FILES, RECORD_NOT_FOUND, RECORD_TOOLS } from './records.js';
+import { estimateUpdate, validateScheduleUpdate, validateScheduleUrls, withNextRun } from './schedules.js';
+import { estimateSchedule } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
 import { log } from './log.js';
@@ -53,9 +56,13 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { viewportText } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
+import { checkCaptureCase } from './cases.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
-const MAX_TOOL_INPUT_ELEMENTS = 1000;
+// The largest real input is the URL list of a schedule: 256 KB hold about 2,500 URLs
+// of 100 characters. 5,000 elements that are all invalid cost 1 MB of error text and
+// 5 ms; the 120,000 that fit into the body cost over 100 MB (phase 0288).
+const MAX_TOOL_INPUT_ELEMENTS = 5000;
 const MAX_REQUEST_BODY_BYTES = 256 * 1024;
 
 // MCP methods that show what WRL offers. MCP directories call them without a
@@ -100,6 +107,36 @@ async function isKeylessDiscovery(request) {
   if (request.headers.has('Authorization')) return false;
   const methods = await jsonRpcMethods(request);
   return methods !== null && methods.length > 0 && methods.every((method) => KEYLESS_METHODS.has(method));
+}
+
+// The tenant's capture rate limit, as on the REST capture endpoints: the CF rate
+// limiter once per call, then the KV counter (respects custom overrides), charged
+// one slot per URL. Returns a tool error result, or null when the call may go ahead.
+// batchSize is the number of URLs for batch_capture; leave it out for one.
+async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
+  const refuse = (resetIn) => {
+    ctx.waitUntil(log(env, 4, 'security', {
+      event: 'security.rate_limit',
+      limiter: 'capture_per_tenant',
+      tenantId: auth.tenantId,
+      keyName: auth.keyName,
+      keyHashPrefix: auth.keyHashPrefix,
+      authMethod: auth.authMethod,
+      responseStatus: 429,
+      ...(batchSize ? { batchSize } : {}),
+      via: 'mcp',
+    }) ?? Promise.resolve());
+    return { isError: true, content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${resetIn} seconds.` }] };
+  };
+  if (env.CAPTURE_RATE_LIMITER) {
+    const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
+    if (!success) return refuse(60);
+  }
+  const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
+  const effective = getEffectiveLimit(tenantConfig, 'capture');
+  const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period, batchSize ?? 1);
+  ctx.waitUntil(counter.writePromise);
+  return counter.exceeded ? refuse(counter.resetIn) : null;
 }
 
 // Monthly quota and account state, checked as on the REST capture endpoints.
@@ -188,10 +225,56 @@ function mcpQualifiedRefusal(env, choice) {
   return check.ok ? null : { isError: true, content: [{ type: 'text', text: check.detail }] };
 }
 
+// The optional case of the capture tools (phase 0299)
+const caseIdParam = (what) => z.string().optional().describe(`Put ${what} in this case (case_ and 32 hex characters).`);
+
+// Tool error for a case the captures can't go into, as on the REST endpoints; null when they can.
+async function mcpCaseRefusal(env, auth, caseId, adding = 1) {
+  const check = await checkCaptureCase(env, auth.tenantId, caseId, adding, 'case_id');
+  return check.ok ? null : { isError: true, content: [{ type: 'text', text: check.detail }] };
+}
+
 // A schedule's stored choice as text
 function qualifiedChoiceText(choice) {
   if (choice === null || choice === undefined) return 'account setting';
   return choice ? 'always' : 'never';
+}
+
+const count = (n) => n.toLocaleString('en-US');
+const euros = (amount) => `\u20ac${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const maxCostParam = z.number().optional().describe('The highest cost in euros a month that the user has agreed to. Needed only when the account has a payment method and the schedule costs something: the tool then refuses and names the cost. It is a check at this call, not a spending limit.');
+
+// A person sees the cost of a schedule in the form. An agent has to pass it on: the
+// tool refuses until max_cost_eur covers it. null when there is nothing to ask.
+function mcpCostRefusal(tool, { cost, captures, hasPaymentMethod }, maxCostEur) {
+  if (!hasPaymentMethod || cost.amount <= 0 || maxCostEur >= cost.amount) return null;
+  return {
+    isError: true,
+    content: [{
+      type: 'text',
+      text: `This schedule costs about ${euros(cost.amount)} a month (${count(captures)} captures). Ask the user. Then call ${tool} again with max_cost_eur set to at least ${cost.amount}.`,
+    }],
+  };
+}
+
+function scheduleCostText({ cost, captures, hasPaymentMethod, allSchedules, free }) {
+  if (hasPaymentMethod) {
+    return cost.amount > 0
+      ? `about ${euros(cost.amount)} a month (${count(captures)} captures)`
+      : `free (about ${count(captures)} captures a month)`;
+  }
+  if (allSchedules.captures <= free.perMonth) return `free (about ${count(captures)} captures a month)`;
+  const needs = allSchedules.captures > captures ? 'your schedules together need' : 'it needs';
+  return `free, but ${needs} about ${count(allSchedules.captures)} captures a month and only ${count(free.perMonth)} are free. Without a payment method it captures nothing more once they are used.`;
+}
+
+function lastRunText({ startedAt, status, endReason, counts }) {
+  const parts = [`${count(counts.captured)} captured`, `${count(counts.failed)} failed`];
+  const waiting = counts.queued + counts.capturing;
+  if (waiting > 0) parts.push(`${count(waiting)} waiting`);
+  if (counts.leftOut > 0) parts.push(`${count(counts.leftOut)} left out`);
+  return `${startedAt}, ${status}${status === 'stopped' ? ` (${endReason})` : ''}: ${parts.join(', ')}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -214,7 +297,7 @@ function createMcpServer(env, ctx, auth, origin) {
     name: 'web-resource-ledger',
     version: releaseVersion(),
   }, {
-    // GHSA-46jr-4wx8-v453: the largest real input is batch_capture with 20 URLs
+    // GHSA-46jr-4wx8-v453
     maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
   });
 
@@ -228,8 +311,9 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       url: z.string().describe('The URL to capture (http:// or https://).'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      case_id: caseIdParam('the capture'),
     },
-    async ({ url, qualified_timestamp: qualifiedTimestamp }) => {
+    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -239,51 +323,13 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       const qualifiedRefusal = mcpQualifiedRefusal(env, qualifiedTimestamp);
       if (qualifiedRefusal) return qualifiedRefusal;
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
+      if (caseRefusal) return caseRefusal;
 
-      // Step 2: Rate limit check (CF ceiling + KV counter) -- before DNS resolution
+      // Step 2: Rate limit check -- before DNS resolution
       // MCP requests don't carry CF-Connecting-IP; skip IP guard
-      if (env.CAPTURE_RATE_LIMITER) {
-        const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
-        if (!success) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Rate limit exceeded. Try again in 60 seconds.' }],
-          };
-        }
-      }
-      // Per-tenant KV counter (respects custom overrides)
-      {
-        const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-        const effective = getEffectiveLimit(tenantConfig, 'capture');
-        const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period);
-        ctx.waitUntil(counter.writePromise);
-        if (counter.exceeded) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${counter.resetIn} seconds.` }],
-          };
-        }
-      }
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimitRefusal) return rateLimitRefusal;
       // Monthly quota and account state
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
@@ -339,7 +385,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
       // Step 5: Write pending record to KV
       try {
-        await createCapture(env.DB, captureId, result.url, result.ip, auth.tenantId);
+        await createCapture(env.DB, captureId, result.url, result.ip, auth.tenantId, null, null, caseId);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'capture', {
           event: 'capture.kv_create_fail',
@@ -401,6 +447,7 @@ function createMcpServer(env, ctx, auth, origin) {
             `Capture submitted for: ${displayUrl}`,
             `Capture ID: ${captureId}`,
             ...(knownOutcome ? [`Note: ${knownOutcome}`] : []),
+            ...(caseId ? [`Case: ${caseId}`] : []),
             '',
             'Use get_capture to check status. Captures typically complete in 20-60 seconds.',
             `Status URL: ${origin}/v1/captures/${captureId}/status`,
@@ -767,8 +814,9 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       urls: z.array(z.string()).min(1).max(20).describe('Array of URLs to capture (http:// or https://, max 20).'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      case_id: caseIdParam('the captures'),
     },
-    async ({ urls, qualified_timestamp: qualifiedTimestamp }) => {
+    async ({ urls, qualified_timestamp: qualifiedTimestamp, case_id: caseId }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -780,53 +828,12 @@ function createMcpServer(env, ctx, auth, origin) {
       if (qualifiedRefusal) return qualifiedRefusal;
 
       const batchSize = urls.length;
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId, batchSize);
+      if (caseRefusal) return caseRefusal;
 
-      // Step 2: Tenant rate limit, as in the HTTP batch handler: the CF rate
-      // limiter once for the batch, then the KV counter charged one slot per URL
-      if (env.CAPTURE_RATE_LIMITER) {
-        const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
-        if (!success) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            batchSize,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Rate limit exceeded. Try again in 60 seconds.' }],
-          };
-        }
-      }
-      // Per-tenant KV counter: charge N slots for N URLs
-      {
-        const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-        const effective = getEffectiveLimit(tenantConfig, 'capture');
-        const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period, batchSize);
-        ctx.waitUntil(counter.writePromise);
-        if (counter.exceeded) {
-          ctx.waitUntil(log(env, 4, 'security', {
-            event: 'security.rate_limit',
-            limiter: 'capture_per_tenant',
-            tenantId: auth.tenantId,
-            keyName: auth.keyName,
-            keyHashPrefix: auth.keyHashPrefix,
-            authMethod: auth.authMethod,
-            responseStatus: 429,
-            batchSize,
-            via: 'mcp',
-          }) ?? Promise.resolve());
-          return {
-            isError: true,
-            content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${counter.resetIn} seconds.` }],
-          };
-        }
-      }
+      // Step 2: Tenant rate limit, as in the HTTP batch handler
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth, batchSize);
+      if (rateLimitRefusal) return rateLimitRefusal;
       // Monthly quota and account state, for the whole batch
       const quota = await mcpQuotaCheck(env, ctx, auth, batchSize);
       if (quota.refusal) return quota.refusal;
@@ -886,7 +893,7 @@ function createMcpServer(env, ctx, auth, origin) {
         // Generate capture ID and create pending record
         const captureId = 'cap_' + crypto.randomUUID().replace(/-/g, '');
         try {
-          await createCapture(env.DB, captureId, validation.url, validation.ip, auth.tenantId);
+          await createCapture(env.DB, captureId, validation.url, validation.ip, auth.tenantId, null, null, caseId);
         } catch (err) {
           ctx.waitUntil(log(env, 5, 'capture', {
             event: 'capture.kv_create_fail',
@@ -950,6 +957,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       if (accepted > 0) {
         lines.push('');
+        if (caseId) lines.push(`Case: ${caseId}`);
         lines.push('Use get_capture with each capture ID to check progress.');
       }
 
@@ -1488,7 +1496,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_schedules',
-    'List all scheduled captures registered for this account, including their URL, cron expression, and next scheduled run time. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
+    'List all scheduled captures registered for this account, including their URL, cron expression, next scheduled run time and how the last run went. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
     {},
     async () => {
       if (!hasScope(auth.scopes, 'capture')) {
@@ -1521,25 +1529,27 @@ function createMcpServer(env, ctx, auth, origin) {
       const limit = getEffectiveScheduleLimit(await getTenantConfig(env.DB, auth.tenantId));
       if (records.length === 0) {
         return {
-          content: [{ type: 'text', text: `No schedules found. Use create_schedule to add one; this account can have ${limit}.` }],
+          content: [{ type: 'text', text: `No schedules found. Use create_schedule to add one${limit === null ? '' : `; this account can have ${limit}`}.` }],
         };
       }
 
-      const lines = [`${records.length} of ${limit} schedules:`];
+      const lines = [limit === null ? `${records.length} schedule${records.length === 1 ? '' : 's'}:` : `${records.length} of ${limit} schedules:`];
       for (const r of records) {
         const displayUrl = (r.url ?? '').replace(/#.*$/, '').slice(0, 80);
         lines.push('');
         lines.push(`  ID:       ${r.id}`);
         lines.push(`  Name:     ${r.name}`);
-        if (r.urls.length > 1) {
-          lines.push(`  URLs:     ${r.urls.length} (watch list)`);
-          for (const u of r.urls) lines.push(`            ${u.replace(/#.*$/, '').slice(0, 80)}`);
+        if (r.urlCount > 1) {
+          lines.push(`  URLs:     ${r.urlCount} (watch list)`);
+          for (const u of r.urls.slice(0, 10)) lines.push(`            ${u.replace(/#.*$/, '').slice(0, 80)}`);
+          if (r.urlCount > 10) lines.push(`            and ${count(r.urlCount - 10)} more`);
         } else {
           lines.push(`  URL:      ${displayUrl}`);
         }
         lines.push(`  Cron:     ${r.cron}`);
         lines.push(`  Status:   ${r.paused ? 'paused' : 'active'}`);
         lines.push(`  Next run: ${r.paused ? '(paused)' : (r.nextRunAt ?? 'unknown')}`);
+        if (r.lastRun) lines.push(`  Last run: ${lastRunText(r.lastRun)}`);
         lines.push(`  Created:  ${r.createdAt}`);
         lines.push(`  eIDAS qualified ts: ${qualifiedChoiceText(r.qualifiedTimestamp)}`);
       }
@@ -1556,15 +1566,16 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'create_schedule',
-    'Register a recurring capture schedule for a URL, or for a watch list of up to 100 URLs (urls), using a cron expression. Requires capture scope; minimum interval is hourly. Returns the new schedule ID and next scheduled run time. Use list_schedules to see all schedules or delete_schedule to remove one.',
+    'Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs (urls), using a cron expression. Requires capture scope. A schedule runs at most once a minute, and WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. If the schedule costs money, the tool names the cost and asks for max_cost_eur. Returns the new schedule ID, the next scheduled run time and the cost. Use list_schedules to see all schedules or delete_schedule to remove one.',
     {
       url: z.string().optional().describe('The URL to capture on each scheduled run (http:// or https://). Give url or urls, not both.'),
-      urls: z.array(z.string()).optional().describe('A watch list: 1 to 100 URLs, each captured on every run. Every URL counts against the monthly capture limit on each run.'),
+      urls: z.array(z.string()).optional().describe('A watch list: 1 to 10,000 URLs, each captured on every run. Every URL counts against the monthly capture limit on each run. A call can have 256 KB, about 2,500 URLs. For longer lists use the REST API.'),
       name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
-      cron: z.string().describe('Cron expression defining the capture frequency (e.g. "0 * * * *" for hourly). Minimum interval: 1 hour.'),
+      cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
       qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      max_cost_eur: maxCostParam,
     },
-    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp }) => {
+    async ({ url, urls, name, cron, qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur }) => {
       // Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -1617,16 +1628,20 @@ function createMcpServer(env, ctx, auth, origin) {
       const qualifiedRefusal = mcpQualifiedRefusal(env, qualifiedTimestamp);
       if (qualifiedRefusal) return qualifiedRefusal;
 
-      // Per-tenant schedule limit check
-      const tenantConfig = await getTenantConfig(env.DB, auth.tenantId);
-      const scheduleLimit = getEffectiveScheduleLimit(tenantConfig);
-      const count = await countSchedules(env.DB, auth.tenantId);
-      if (count >= scheduleLimit) {
+      // Only when the operator has set a limit for this account
+      const scheduleLimit = getEffectiveScheduleLimit(await getTenantConfig(env.DB, auth.tenantId));
+      if (scheduleLimit !== null && await countSchedules(env.DB, auth.tenantId) >= scheduleLimit) {
         return {
           isError: true,
           content: [{ type: 'text', text: `Schedule limit reached (${scheduleLimit}). Delete an existing schedule to create a new one.` }],
         };
       }
+
+      const estimate = await estimateSchedule(env.DB, auth.tenantId, {
+        cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedTimestamp ?? null,
+      });
+      const costRefusal = mcpCostRefusal('create_schedule', estimate, maxCostEur);
+      if (costRefusal) return costRefusal;
 
       // Create schedule
       const id = 'sch_' + crypto.randomUUID().replace(/-/g, '');
@@ -1680,6 +1695,8 @@ function createMcpServer(env, ctx, auth, origin) {
               : `URL:      ${displayUrl}`,
             `Cron:     ${cronCheck.cron}`,
             `Next run: ${nextRunAt}`,
+            `Cost:     ${scheduleCostText(estimate)}`,
+            ...estimate.notes,
             `eIDAS qualified ts: ${qualifiedChoiceText(record.qualifiedTimestamp)}`,
             '',
             'Use list_schedules to view all schedules or delete_schedule to remove this one.',
@@ -1779,12 +1796,13 @@ function createMcpServer(env, ctx, auth, origin) {
       schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
       name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
       url: z.string().optional().describe('New URL to capture (http or https, public address). Replaces a watch list with this one URL.'),
-      urls: z.array(z.string()).optional().describe('New watch list: 1 to 100 URLs, replacing the current URL or list. Give url or urls, not both.'),
-      cron: z.string().optional().describe('New 5-field cron expression in UTC, at most hourly.'),
+      urls: z.array(z.string()).optional().describe('New watch list: 1 to 10,000 URLs, replacing the current URL or list. Give url or urls, not both. For lists over 256 KB use the REST API.'),
+      cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
       paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
       qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
+      max_cost_eur: maxCostParam,
     },
-    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, ...rest }) => {
+    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: 'Your API key does not have the capture scope required to change schedules.' }] };
       }
@@ -1803,6 +1821,15 @@ function createMcpServer(env, ctx, auth, origin) {
         return { isError: true, content: [{ type: 'text', text: checked.detail }] };
       }
 
+      // Only a change that makes it cost more needs the user's agreement: renaming or
+      // pausing a schedule doesn't
+      const estimate = await estimateUpdate(env.DB, auth.tenantId, existing, checked.fields);
+      const before = await estimateUpdate(env.DB, auth.tenantId, existing);
+      if (estimate.cost.amount > before.cost.amount) {
+        const costRefusal = mcpCostRefusal('update_schedule', estimate, maxCostEur);
+        if (costRefusal) return costRefusal;
+      }
+
       const fields = withNextRun(checked.fields, existing);
       const updated = await updateSchedule(env.DB, scheduleId, auth.tenantId, fields);
       ctx.waitUntil(log(env, 3, 'schedule', {
@@ -1817,10 +1844,11 @@ function createMcpServer(env, ctx, auth, origin) {
       const lines = [
         `Schedule updated: ${updated.id}`,
         `Name: ${updated.name ?? '(none)'}`,
-        updated.urls.length > 1 ? `URLs: ${updated.urls.length}, from ${updated.url}` : `URL: ${updated.url}`,
+        updated.urlCount > 1 ? `URLs: ${updated.urlCount}, from ${updated.url}` : `URL: ${updated.url}`,
         `Cron: ${updated.cron}`,
         `Status: ${updated.paused ? 'paused' : 'active'}`,
         `Next run: ${updated.paused ? '(paused)' : updated.nextRunAt}`,
+        ...(updated.paused ? [] : [`Cost: ${scheduleCostText(estimate)}`, ...estimate.notes]),
         `eIDAS qualified ts: ${qualifiedChoiceText(updated.qualifiedTimestamp)}`,
       ];
       return { content: [{ type: 'text', text: lines.join('\n') }] };
@@ -1914,7 +1942,89 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
+  // -------------------------------------------------------------------------
+  // Tools: create_file_record and get_file_record (phase 0298)
+  // registerTool with strict objects: server.tool drops a field it doesn't
+  // know, and a file name sent by mistake has to be refused, not ignored.
+  // -------------------------------------------------------------------------
+
+  server.registerTool(
+    'create_file_record',
+    {
+      description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export from Slack, Teams or WhatsApp. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
+      inputSchema: z.strictObject({
+        tool: z.enum(RECORD_TOOLS).describe('The app the files come from, as the user says. WRL does not check it.'),
+        files: z.array(z.strictObject({
+          sha256: z.string().describe('SHA-256 hash of the file, 64 lower-case hex characters, e.g. from `shasum -a 256`.'),
+          bytes: z.number().int().min(1).describe('Size of the file in bytes.'),
+          extension: z.string().optional().describe('File extension without the dot, e.g. zip. a-z and 0-9, up to 8 characters.'),
+        })).min(1).max(MAX_RECORD_FILES).describe(`The files, 1 to ${MAX_RECORD_FILES}, 500 MB together.`),
+        note: z.string().optional().describe(`A private note for the user's own list, up to ${MAX_NOTE_LENGTH} characters. Not part of the signed record.`),
+        qualified_timestamp: qualifiedTimestampParam('the account setting'),
+      }),
+    },
+    async ({ qualified_timestamp: qualifiedTimestamp, ...input }) => {
+      if (!hasScope(auth.scopes, 'capture')) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }],
+        };
+      }
+      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimitRefusal) return rateLimitRefusal;
+      const quota = await mcpQuotaCheck(env, ctx, auth);
+      if (quota.refusal) return quota.refusal;
+
+      const result = await createFileRecord(env, ctx, { ...auth, via: 'mcp' }, { ...input, qualifiedTimestamp }, quota.eidasQualified);
+      if (result.error) return { isError: true, content: [{ type: 'text', text: result.error }] };
+      return { content: [{ type: 'text', text: fileRecordText(result.record, origin) }] };
+    },
+  );
+
+  server.registerTool(
+    'get_file_record',
+    {
+      description: 'Get one file record of the account by ID: when it was made, the app, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
+      inputSchema: { record_id: z.string().describe('The record ID (format: rec_ followed by 32 hex characters).') },
+    },
+    async ({ record_id: recordId }) => {
+      const row = await getFileRecord(env.DB, recordId, auth.tenantId);
+      if (!row) return { isError: true, content: [{ type: 'text', text: RECORD_NOT_FOUND }] };
+      return { content: [{ type: 'text', text: fileRecordText(publicRecord(row), origin) }] };
+    },
+  );
+
   return server;
+}
+
+// A file record as text, with the way to the ZIP that @w-r-l/verify checks. The
+// caller has the files; WRL has their hashes only.
+function fileRecordText(record, origin) {
+  const paths = record.files.map((file) => file.path);
+  return [
+    `File record ${record.id}`,
+    `Created: ${record.createdAt}`,
+    `App: ${record.tool} (as stated by the account holder)`,
+    ...(record.note ? [`Note: ${record.note}`] : []),
+    '',
+    'Files:',
+    ...record.files.map((file) => `  ${file.path}  ${file.sha256}  ${file.bytes} bytes`),
+    '',
+    `RFC 3161 timestamp:    ${record.timestamps.standard ? 'present' : 'none'}`,
+    `eIDAS qualified ts:    ${record.qualifiedTimestampStatus}`,
+    `Bundle hash (SHA-256): ${record.bundleHash}`,
+    `Key ID:                ${record.keyId}`,
+    '',
+    'WRL did not receive the files and has no copy. Keep them unchanged.',
+    '',
+    'Build the ZIP on the machine that has the files:',
+    `  curl -fso record.zip -H "Authorization: Bearer $WRL_API_KEY" ${origin}${record.bundleUrl}`,
+    '  mkdir -p original',
+    ...paths.map((path, i) => `  cp YOUR_FILE_${i + 1} ${path}`),
+    `  zip -0 record.zip ${paths.join(' ')}`,
+    'Check it:',
+    `  npx @w-r-l/verify@latest record.zip --origin ${origin}`,
+  ].join('\n');
 }
 
 // Words for the paywall signals of render.paywallSignals (backlog #51)

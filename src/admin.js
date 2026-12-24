@@ -386,8 +386,8 @@ export async function handleAdminGetUsage(request, env, ctx) {
  */
 const TARGET_RE = /^(signing-keys|all|capture:cap_[a-f0-9]{32})$/;
 
-/** Derive the verify origin from the admin request host. */
-function resolveVerifyOrigin(request) {
+/** The origin of the verification pages that belongs to the host of a request. */
+export function resolveVerifyOrigin(request) {
   const host = request.headers.get('Host') || '';
   if (host.startsWith('staging.')) return 'https://verify-staging.webresourceledger.com';
   if (host.startsWith('api.')) return 'https://verify.webresourceledger.com';

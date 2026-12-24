@@ -56,6 +56,8 @@ Exit code `0` means all checks passed. Exit code `1` means one or more checks fa
 
 For machine-readable output, add `--json`. For a legal report, add `--legal` (see below). For full CLI options, see the [verify package README](https://github.com/benpeter/web-resource-ledger/tree/main/packages/verify).
 
+The CLI also checks file records: ZIPs with files of your own, such as a chat export, whose hashes WRL signed and timestamped. See [Record a Chat Export](/chat-exports/#check-a-record).
+
 ### Legal report
 
 Add `--legal` to produce a structured plain-text report formatted for use in legal proceedings or formal documentation:
@@ -204,7 +206,7 @@ WRL's browser follows redirects, also to another host. The capture keeps the add
 
 Another host has to pass the checks of a URL you submit: no private address, and no address on Google's list of dangerous sites (Web Risk). When a redirect ends at a refused address, the capture fails with "The URL redirects to an address WRL does not capture". When the page's own script wants to go to one, WRL keeps the page where it is and captures it there.
 
-WRL leaves the field out when only the part after `#` differs and when the final address is longer than 2,048 characters. Captures made before 25 December 2026 don't have it.
+WRL leaves the field out when only the part after `#` differs and when the final address is longer than 2,048 characters. Captures made before 24 December 2026 don't have it.
 
 ---
 

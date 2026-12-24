@@ -13,10 +13,12 @@ import {
   purgeExpiredCaptures,
   trimUsageCounters,
   purgeExpiredSignIns,
+  purgeListRuns,
   usageCutoffPeriod,
   QUARANTINE_RETENTION_DAYS,
 } from '../src/retention.js';
 import { createSession, createLoginToken } from '../src/db.js';
+import { createCrawl } from '../src/crawls.js';
 import { seedCapture, seedSchedule, seedApiKey, seedGithubUser, cleanDb, TEST_TENANT_KEY } from './fixtures.js';
 
 const NOW = new Date('2026-10-26T09:00:00.000Z');
@@ -203,6 +205,72 @@ describe('trimUsageCounters', () => {
       `SELECT period FROM usage_counters WHERE tenant_id = 'default' ORDER BY period`,
     ).all();
     expect(results.map((r) => r.period)).toEqual(['2025-10', '2026-10']);
+  });
+});
+
+// The page lists of schedule runs (phase 0287): a page captured every minute adds
+// 43,200 rows a month to crawls and to crawl_pages.
+describe('purgeListRuns', () => {
+  const SCH = 'sch_' + 'e'.repeat(32);
+  const URLS = ['https://example.com/a', 'https://example.com/b'];
+
+  async function seedRun({ scheduleId = SCH, daysAgo = null, scope = 'list', manifestState = null, urls = URLS } = {}) {
+    const { id } = await createCrawl(env.DB, { tenantId: 'default', scheduleId, scope, urls, now: NOW });
+    if (daysAgo !== null) {
+      await env.DB.prepare("UPDATE crawls SET status = 'complete', finished_at = ?, manifest_state = ? WHERE id = ?")
+        .bind(new Date(NOW.getTime() - daysAgo * DAY).toISOString(), manifestState, id).run();
+    }
+    return id;
+  }
+  const left = async () => (await env.DB.prepare('SELECT id FROM crawls').all()).results.map((r) => r.id).sort();
+
+  beforeEach(async () => {
+    await seedSchedule(env.DB, SCH);
+  });
+
+  it('deletes list runs 30 days after they ended, with their pages, and keeps the captures', async () => {
+    const old = await seedRun({ daysAgo: 31 });
+    const recent = await seedRun({ daysAgo: 29 });
+    const running = await seedRun();
+    await seedCapture(env.DB, NORMAL, { status: 'complete', scheduleId: SCH });
+    await env.DB.prepare('UPDATE captures SET crawl_id = ? WHERE id = ?').bind(old, NORMAL).run();
+
+    expect(await purgeListRuns(env, NOW)).toEqual({ runs: 1 });
+
+    expect(await left()).toEqual([recent, running].sort());
+    const pages = (await env.DB.prepare('SELECT DISTINCT crawl_id AS id FROM crawl_pages').all()).results.map((r) => r.id);
+    expect(pages.sort()).toEqual([recent, running].sort());
+    expect(await env.DB.prepare('SELECT crawl_id, schedule_id FROM captures WHERE id = ?').bind(NORMAL).first())
+      .toEqual({ crawl_id: null, schedule_id: SCH });
+  });
+
+  it('also deletes the runs of a schedule that is gone', async () => {
+    await seedRun({ daysAgo: 31, scheduleId: null });
+    await purgeListRuns(env, NOW);
+    expect(await left()).toEqual([]);
+  });
+
+  it('keeps crawls that follow links and lists with a signed manifest', async () => {
+    const kept = [
+      await seedRun({ daysAgo: 400, scope: 'host' }),
+      await seedRun({ daysAgo: 400, scheduleId: null, manifestState: 'done' }),
+    ];
+    await purgeListRuns(env, NOW);
+    expect(await left()).toEqual(kept.sort());
+  });
+
+  it('goes on until all are gone', async () => {
+    for (let i = 0; i < 5; i++) await seedRun({ daysAgo: 40 + i });
+    expect(await purgeListRuns(env, NOW, 2)).toEqual({ runs: 5 });
+    expect(await left()).toEqual([]);
+  });
+
+  it('runs on the weekly cron', async () => {
+    await seedRun({ daysAgo: 31 });
+    const ctx = createExecutionContext();
+    await worker.scheduled({ cron: WEEKLY_CRON, scheduledTime: NOW.getTime(), noRetry() {} }, env, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(await left()).toEqual([]);
   });
 });
 

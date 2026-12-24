@@ -145,6 +145,8 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `get_page_history` | The versions of one page, and what it said on a date | `read` |
 | `list_site_changes` | The recent text changes across a site, with comparison links | `read` |
 | `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
+| `create_file_record` | Sign and timestamp the hashes of files you have, such as a chat export | `capture` |
+| `get_file_record` | Get one file record | `read` |
 
 ---
 
@@ -160,6 +162,7 @@ Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendere
 |-----------|------|----------|-------------|
 | `url` | string | yes | The URL to capture (`http://` or `https://`) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `POST /v1/cases` |
 
 **Example output:**
 
@@ -185,6 +188,7 @@ Submit up to 20 URLs for capture in a single call. Returns a per-item status rep
 |-----------|------|----------|-------------|
 | `urls` | array of strings | yes | URLs to capture (`http://` or `https://`, max 20) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the batch, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `case_id` | string | no | Put the captures in this case (`case_` and 32 hex characters) |
 
 **Example output:**
 
@@ -554,6 +558,65 @@ The two timestamp lines read `present`, `skipped` or `error`. The eIDAS line rea
 
 ---
 
+### File records
+
+A file record is WRL's signature and timestamp over the SHA-256 hashes of files you already have, such as a chat export. The MCP server can't see your files, so the agent needs a shell, or another way to work out the hashes, on the machine that has them. [Record a Chat Export](/chat-exports/) says what a record shows and what it doesn't.
+
+#### `create_file_record`
+
+Record up to 20 files. Send hashes and sizes only: the tool refuses any other field, so a file name or content sent by mistake is not accepted. One call counts as one capture. If the timestamp service doesn't answer, nothing is recorded or counted.
+
+**Requires:** `capture` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `tool` | string | yes | The app the files come from: `slack`, `teams`, `google_chat`, `zoom`, `discord`, `whatsapp`, `telegram`, `sms`, `email` or `other`. WRL doesn't check it |
+| `files` | array of objects | yes | 1 to 20 files, 500 MB together, each with `sha256` (64 lower-case hex characters), `bytes` (size) and, if you like, `extension` (`zip`) |
+| `note` | string | no | A private note for your own list, up to 200 characters. It is not part of the signed record |
+| `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+
+**Example output:**
+
+```
+File record rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+Created: 2026-12-24T15:04:05.000Z
+App: whatsapp (as stated by the account holder)
+
+Files:
+  original/file-1.zip  9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08  481223 bytes
+
+RFC 3161 timestamp:    present
+eIDAS qualified ts:    skipped
+Bundle hash (SHA-256): sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
+Key ID:                ab487612
+
+WRL did not receive the files and has no copy. Keep them unchanged.
+
+Build the ZIP on the machine that has the files:
+  curl -fso record.zip -H "Authorization: Bearer $WRL_API_KEY" https://api.webresourceledger.com/v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+  mkdir -p original
+  cp YOUR_FILE_1 original/file-1.zip
+  zip -0 record.zip original/file-1.zip
+Check it:
+  npx @w-r-l/verify@latest record.zip --origin https://api.webresourceledger.com
+```
+
+`eIDAS qualified ts` is `present`, `skipped` (none was asked for) or `failed` (that service didn't answer; the record has the standard timestamp only, and the qualified one isn't billed).
+
+---
+
+#### `get_file_record`
+
+Get one file record of your account by ID, with the output of `create_file_record` and your note. Answers "File record not found." both for an ID that doesn't exist and for another account's record, without telling them apart.
+
+**Requires:** `read` scope
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `record_id` | string | yes | The record ID (`rec_` followed by 32 hex characters) |
+
+---
+
 ### Account & scheduling
 
 #### `get_usage`
@@ -584,7 +647,7 @@ With a payment method on file, both limits read `unlimited`. When the account is
 
 #### `list_schedules`
 
-List all scheduled captures registered for this account, including their URL, cron expression, whether they are paused, and the next run time. Use `create_schedule` to add a schedule, `update_schedule` to change or pause one, and `delete_schedule` to remove one. The first line says how many schedules the account has and how many it can have.
+List all scheduled captures registered for this account, including their URL, cron expression, whether they are paused, and the next run time. Use `create_schedule` to add a schedule, `update_schedule` to change or pause one, and `delete_schedule` to remove one. The first line says how many schedules the account has.
 
 **Requires:** `capture` scope
 
@@ -593,35 +656,37 @@ List all scheduled captures registered for this account, including their URL, cr
 **Example output:**
 
 ```
-2 of 10 schedules:
+2 schedules:
 
   ID:       sch_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
   Name:     Daily homepage check
   URL:      https://example.com
   Cron:     0 9 * * *
   Status:   active
-  Next run: 2025-06-02T09:00:00.000Z
+  Next run: 2025-06-03T09:00:00.000Z
+  Last run: 2025-06-02T09:00:00.000Z, complete: 1 captured, 0 failed
   Created:  2025-06-01T08:00:00.000Z
   eIDAS qualified ts: account setting
 ```
 
-A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its URLs, one per line. The `eIDAS qualified ts` line reads `account setting`, `always` or `never`.
+A paused schedule shows `Status:   paused` and `Next run: (paused)`. A watch list shows `URLs:     3 (watch list)` in place of the `URL` line, followed by its first 10 URLs, one per line. `Last run` is missing until the first run. If the operator has set a limit for the account, the first line reads "2 of 5 schedules". The `eIDAS qualified ts` line reads `account setting`, `always` or `never`.
 
 ---
 
 #### `create_schedule`
 
-Register a recurring capture schedule for a URL, or for a watch list of up to 100 URLs, using a cron expression. Minimum interval is hourly. Returns the new schedule ID and next scheduled run time.
+Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs, using a cron expression. A schedule can run every minute. WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. Returns the new schedule ID, the next scheduled run time and the cost.
 
 **Requires:** `capture` scope
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `url` | string | one of `url` and `urls` | The URL to capture on each run (`http://` or `https://`) |
-| `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 100 URLs, each captured on every run and counted against the monthly capture limit |
+| `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 10,000 URLs, each captured on every run and counted against the monthly capture limit. A call can have 256 KB, about 2,500 URLs; for longer lists use `POST /v1/schedules` |
 | `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
-| `cron` | string | yes | Cron expression (e.g. `0 * * * *` for hourly). Minimum interval: 1 hour. |
+| `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `max_cost_eur` | number | only if the schedule costs something | The highest cost in euros a month that the user has agreed to. It is checked in this call and is not a spending limit |
 
 **Example output:**
 
@@ -632,10 +697,19 @@ Name:     Daily homepage check
 URL:      https://example.com
 Cron:     0 9 * * *
 Next run: 2025-06-02T09:00:00.000Z
+Cost:     free (about 30 captures a month)
 eIDAS qualified ts: account setting
 
 Use list_schedules to view all schedules or delete_schedule to remove this one.
 ```
+
+When the account has a payment method and the schedule costs something, the tool creates nothing at first and names the cost:
+
+```
+This schedule costs about €140.00 a month (3,000 captures). Ask the user. Then call create_schedule again with max_cost_eur set to at least 140.
+```
+
+The [examples in Scheduled Captures](/schedules/#what-a-schedule-costs) show what common schedules cost.
 
 ---
 
@@ -650,10 +724,11 @@ Change a schedule: rename it, point it at a different URL or list of URLs, chang
 | `schedule_id` | string | yes | The schedule to change (`sch_` followed by 32 hex characters) |
 | `name` | string | no | New name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
 | `url` | string | no | New URL to capture (`http://` or `https://`, public address); replaces a watch list with this one URL |
-| `urls` | string[] | no | New watch list of 1 to 100 URLs, replacing the current URL or list; not together with `url` |
-| `cron` | string | no | New 5-field cron expression in UTC, at most hourly |
+| `urls` | string[] | no | New watch list of 1 to 10,000 URLs, replacing the current URL or list; not together with `url` |
+| `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
 | `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
+| `max_cost_eur` | number | only if the change costs more | The highest cost in euros a month that the user has agreed to, as in `create_schedule` |
 
 **Example output:**
 
@@ -698,6 +773,7 @@ Not every WRL API endpoint is exposed as an MCP tool. The following are delibera
 - **Binary artifact downloads**: `get_capture` returns artifact URLs. MCP is text-based; binary transfer belongs in the HTTP layer. Agents receive URLs and can fetch them as needed.
 - **Health, CORS, and signing-key endpoints**: Infrastructure, not agent tasks.
 - **Notification and unsubscribe UI endpoints**: Browser-rendered HTML flows, not API operations.
+- **Listing and deleting file records**: In the dashboard under Chat exports, or with `GET` and `DELETE` on `/v1/records`.
 - **Status endpoint**: Redundant with `get_capture`, which returns the same information in a richer format.
 
 ---
@@ -768,7 +844,7 @@ All four checks passing confirms: the screenshot, HTML, and HTTP headers match w
 
 ### "Insufficient scope: API key does not grant 'capture' scope"
 
-Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, and `list_site_changes` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `list_schedules`, `create_schedule`, `update_schedule`, and `delete_schedule` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
+Your API key has `read` scope but not `capture` scope. `list_captures`, `get_capture`, `verify_capture`, `diff_captures`, `get_usage`, `get_certificate`, `list_sites`, `list_site_pages`, `get_page_history`, `list_site_changes`, and `get_file_record` work with `read` scope. `capture_url`, `batch_capture`, `read_sitemap`, `check_site`, `create_file_record`, `list_schedules`, `create_schedule`, `update_schedule`, and `delete_schedule` require `capture` scope. Create a key with the `capture` scope in Settings → API Keys in the web UI; on a self-hosted deployment, the operator creates it with the admin API. See [Authentication](/authentication/).
 
 ### The tools are listed, but every call answers 401
 
@@ -784,7 +860,7 @@ A global capacity limit applies across all tenants. Retry after 10 seconds.
 
 ### "Free tier limit reached" or "Storage quota reached"
 
-`capture_url` and `batch_capture` check the monthly quota before they accept a capture, as the REST API does. Without a payment method an account gets 200 captures and 10 GB of storage a month. `batch_capture` refuses the whole batch when it would go past the limit ("Batch of 20 captures would exceed free tier limit"), even if a few captures are left; send a smaller batch. `get_usage` shows what is left and when it resets. Add a payment method in Settings to remove the limit, or wait for the reset date the message gives. See [Limits & Quotas](/limits/).
+`capture_url`, `batch_capture` and `create_file_record` check the monthly quota first, as the REST API does. Without a payment method an account gets 200 captures and 10 GB of storage a month. `batch_capture` refuses the whole batch when it would go past the limit ("Batch of 20 captures would exceed free tier limit"), even if a few captures are left; send a smaller batch. `get_usage` shows what is left and when it resets. Add a payment method in Settings to remove the limit, or wait for the reset date the message gives. See [Limits & Quotas](/limits/).
 
 ### "URL flagged by content security screening"
 
@@ -818,4 +894,4 @@ The page produced a WACZ bundle larger than 100 MB. Verification is not availabl
 
 ### "Schedule limit reached"
 
-Each account can have 10 schedules, paused ones included. Delete an existing schedule with `delete_schedule` before creating a new one; see [Schedule Limit](/limits/#schedule-limit).
+This appears only if the operator has limited how many schedules your account can have. Paused schedules count. Delete a schedule with `delete_schedule` before creating a new one; see [Schedules](/limits/#schedules).

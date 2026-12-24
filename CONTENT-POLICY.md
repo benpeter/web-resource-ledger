@@ -1,6 +1,6 @@
 # Content Moderation Policy
 
-**Effective: 2026-03-16**
+**Effective: 2026-12-24**
 
 ## What WRL Stores
 
@@ -8,6 +8,9 @@ Web Resource Ledger captures publicly accessible web pages and stores:
 a full-page screenshot, rendered HTML, HTTP response headers, and a
 cryptographically signed WACZ bundle. These artifacts are retained
 indefinitely unless removed by the operator.
+
+File records hold hashes of files that stay with the user. They hold no
+content.
 
 WRL does not crawl the web. Every capture is initiated by an authenticated
 API request. The operator does not select, curate, or endorse the content
@@ -36,13 +39,13 @@ The following captures may be removed at the operator's discretion:
 
 ## Abuse Reporting
 
-If you believe a capture violates this policy, or if you are the subject of
-a capture and want it removed, contact us:
+If you believe a capture or the page of a shared case violates this policy, or
+if you are the subject of a capture and want it removed, contact us:
 
 **Email:** bp@ben-peter.com
 
 **What to include in your report:**
-- The capture ID or verification URL
+- The capture ID, the verification URL or the link of the shared case
 - The nature of your concern (e.g., harassment, copyright, illegal content)
 - Evidence of authority or ownership, if applicable
 - Your contact information for follow-up
