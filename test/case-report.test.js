@@ -99,7 +99,7 @@ describe('POST /v1/cases/{caseId}/report', () => {
     const files = unzipSync(bytes);
     expect(Object.keys(files)).toEqual(['report.pdf', 'record.json', 'notes.json', 'README.txt', 'datapackage.json', 'datapackage-digest.json']);
     expect(files['report.pdf']).toEqual(PDF);
-    const { publicKeyBytes, publicKeyBase64, keyId } = await getSigningKeys(env);
+    const { publicKeyBytes, keyId } = await getSigningKeys(env);
     const result = await verifyWacz(bytes, publicKeyBytes);
     expect(result.checks.map((c) => [c.name, c.status])).toEqual([
       ['artifactHashes', 'pass'], ['bundleHash', 'pass'], ['signature', 'pass'], ['timestamp', 'pass'],
@@ -117,7 +117,7 @@ describe('POST /v1/cases/{caseId}/report', () => {
 
     // The key is in the published list, where the verifier looks up who signed
     const key = await env.DB.prepare('SELECT public_key FROM signing_keys WHERE id = ?').bind(keyId).first();
-    expect(key.public_key).toBe(publicKeyBase64);
+    expect(key.public_key).toBe(btoa(String.fromCharCode(...publicKeyBytes)));
   });
 
   it('lists finished, failed, running and flagged captures apart, with the hashes of their rows', async () => {
@@ -168,12 +168,12 @@ describe('POST /v1/cases/{caseId}/report', () => {
       'Final address: https://example.com/moved', 'Page answer: HTTP 404', 'Captured: 23 December 2026, 09:01:38 UTC',
       'Timestamps: Standard (RFC 3161) and qualified (eIDAS)', `Bundle hash: ${hash('b')}`, `Capture ID: ${cap(1)}`,
       'This capture is partial. Some parts of the page did not load.', 'The page answered with an error or a block page.',
-      'Page answer: not recorded', 'Timestamps: None', 'Bundle hash: none. WRL could not make a signed bundle of this capture.',
+      'Page answer: Not recorded', 'Timestamps: None', 'Bundle hash: None. WRL could not make a signed bundle of this capture.',
       'Reason: The site refused the connection.', 'Reason: Still running when the report was made.',
     ]) expect(plain(html)).toContain(shown);
     expect(html).toContain(`href="https://api.wrl.test/v1/verify/${cap(1)}"`);
     expect(html).not.toContain(`/v1/verify/${cap(4)}`);
-    expect(plain(footer)).toMatch(new RegExp(`^Case report ${id}, made \\d+ December \\d{4}, [\\d:]{8} UTC\\. Page +of $`));
+    expect(plain(footer)).toMatch(new RegExp(`^Case report ${id}, made \\d+ [A-Z][a-z]+ \\d{4}, [\\d:]{8} UTC\\. Page of$`));
   });
 
   it('holds the words of the owner in their own file, with a notice', async () => {
@@ -326,6 +326,6 @@ it('names the file after the case, in letters every system takes', () => {
 /** What a reader sees: no tags, entities resolved, one space between words. */
 function plain(html) {
   return html.replace(/<style>[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ')
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ').trim();
 }

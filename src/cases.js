@@ -9,8 +9,9 @@
  * - Another account's case gets the same answer as an unknown one, and no
  *   public route says which case a capture is in.
  * - Names, descriptions and notes are the owner's words. They are never logged.
+ * - The files of a report are made in case-report.js.
  *
- * Tests: test/cases.test.js, test/capture-case.test.js
+ * Tests: test/cases.test.js, test/capture-case.test.js, test/case-report.test.js
  */
 
 import { jsonResponse, problemResponse } from './responses.js';
@@ -18,6 +19,9 @@ import { verifyApiKey } from './auth.js';
 import { verifySession } from './session.js';
 import { log } from './log.js';
 import { parseHost } from './host.js';
+import { rateLimitCounter } from './kv.js';
+import { htmlToPdf } from './pdf.js';
+import { makeCaseReport } from './case-report.js';
 import { readBodyCapped } from './sites.js';
 import {
   CASE_ID_RE, createCase, countCases, listCases, getCase, listCaseItems, updateCase, deleteCase,
@@ -29,6 +33,7 @@ export const MAX_CASE_CAPTURES = 500;
 export const MAX_CASE_NAME_LENGTH = 120;
 export const MAX_CASE_TEXT_LENGTH = 2000;
 
+const REPORTS_PER_MINUTE = 10;
 const MAX_BODY_BYTES = 64 * 1024;
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 const CAPTURE_ID_RE = /^cap_[a-f0-9]{32}$/;
@@ -381,6 +386,48 @@ export async function handleRemoveCaseCapture(request, env, ctx, match) {
   if (!await removeCaseItem(env.DB, auth.tenantId, caseId, captureId)) return notInCase(env, auth, caseId);
   logCase(env, ctx, auth, 'case.capture_removed', { caseId, captureId, responseStatus: 204 });
   return new Response(null, { status: 204, headers: PRIVATE });
+}
+
+/**
+ * A report of the case as a ZIP. renderPdf is for tests, the router passes none.
+ */
+export async function handleCaseReport(request, env, ctx, match, renderPdf = htmlToPdf) {
+  const started = Date.now();
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const { tenantId } = auth;
+  const caseId = match[1];
+  const { body, response } = await readFields(request, ['notes']);
+  if (response) return response;
+  const { notes = true } = body;
+  if (typeof notes !== 'boolean') return problemResponse(400, "Field 'notes' must be true or false");
+  const [caseRecord, items] = await Promise.all([getCase(env.DB, tenantId, caseId), listCaseItems(env.DB, tenantId, caseId)]);
+  if (!caseRecord) return problemResponse(404, NOT_FOUND);
+  if (!items.some((item) => item.status === 'complete')) return problemResponse(409, 'This case has no finished captures.');
+
+  const counter = await rateLimitCounter(env.KV, tenantId, 'case_report', REPORTS_PER_MINUTE, 60);
+  if (counter.exceeded) {
+    return problemResponse(429, `You can make ${REPORTS_PER_MINUTE} reports a minute. Try again in ${counter.resetIn} seconds.`, { 'Retry-After': String(counter.resetIn) });
+  }
+  ctx.waitUntil(counter.writePromise);
+
+  const report = await makeCaseReport(env, { caseRecord, items, origin: new URL(request.url).origin, notes }, renderPdf);
+  if (!report.zip) {
+    const { step, detail, error } = report;
+    // A busy browser or a silent timestamp service passes. The others need someone to look.
+    ctx.waitUntil(log(env, step === 'signing' || step === 'pdf' ? 5 : 4, 'case', {
+      event: 'case.report_fail', tenantId, caseId, step, captures: items.length, durationMs: Date.now() - started, responseStatus: 503,
+      errorMessage: error ? String(error.message ?? '').slice(0, 256) : undefined,
+    }) ?? Promise.resolve());
+    return problemResponse(503, detail, step === 'signing' ? {} : { 'Retry-After': '60' });
+  }
+  const { captured, notCaptured, withheld } = report.record.counts;
+  logCase(env, ctx, auth, 'case.report_made', {
+    caseId, captured, notCaptured, withheld, notes, bytes: report.zip.byteLength, durationMs: Date.now() - started, responseStatus: 200,
+  });
+  return new Response(report.zip, {
+    headers: { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${report.fileName}"`, ...PRIVATE },
+  });
 }
 
 /** Which of the two is missing: the case, or the capture in it. */

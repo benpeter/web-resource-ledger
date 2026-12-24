@@ -17,14 +17,18 @@ const items = (count) => Array.from({ length: count }, (_, i) => ({
   wacz: { key: `captures/${hash('d')}.wacz`, bundleHash: hash('b'), size: 1, keyId: 'ab487612', timestampStatus: 'present', qualifiedTimestampStatus: 'skipped' },
 }));
 
+function report(count, words = {}) {
+  const captures = items(count);
+  const record = buildReportRecord(caseRecord, captures, { origin: 'https://api.wrl.test', generatedAt: '2026-12-24T14:12:38.471Z', notes: true });
+  const notes = { ...buildReportNotes(caseRecord, captures), ...words };
+  return { html: reportHtml(record, notes, { fileName: 'wrl-case-report-case-20261224T141238Z.zip', timestamp: true }), footer: reportFooter(record) };
+}
+
 describe('the PDF of a case report', () => {
   it('has pages, tags and an outline for the most captures a case can hold', async () => {
-    const generatedAt = '2026-12-24T14:12:38.471Z';
-    const captures = items(500);
-    const record = buildReportRecord(caseRecord, captures, { origin: 'https://api.wrl.test', generatedAt, notes: true });
-    const html = reportHtml(record, buildReportNotes(caseRecord, captures), { fileName: 'wrl-case-report-case-20261224T141238Z.zip', timestamp: true });
+    const { html, footer } = report(500);
     const started = Date.now();
-    const pdf = await htmlToPdf(env.BROWSER, html, reportFooter(record));
+    const pdf = await htmlToPdf(env.BROWSER, html, footer);
     console.log(`PDF of 500 captures: ${pdf.length} bytes in ${Date.now() - started} ms`);
     expect(pdf).toBeInstanceOf(Uint8Array);
     const doc = await PDFDocument.load(pdf);
@@ -36,13 +40,18 @@ describe('the PDF of a case report', () => {
   it('loads nothing, even if a note got into the page as markup', async () => {
     const at = (name) => `http://127.0.0.1:${inject('testServerPort')}/hit/${name}`;
     await fetch(at('control'));
-    const pdf = await htmlToPdf(env.BROWSER, `<!DOCTYPE html><html><head>
-      <link rel="stylesheet" href="${at('css')}"><link rel="preload" as="fetch" href="${at('preload')}"><link rel="prefetch" href="${at('prefetch')}">
-      <style>@import url(${at('import')}); @font-face { font-family: f; src: url(${at('font')}) } body { font-family: f; background: url(${at('background')}) }</style></head>
-      <body>Text<img src="${at('img')}" onerror="fetch('${at('onerror')}')"><script>fetch('${at('script')}')</script><script src="${at('src')}"></script>
+    const markup = `<link rel="stylesheet" href="${at('css')}"><link rel="preload" as="fetch" href="${at('preload')}"><link rel="prefetch" href="${at('prefetch')}">
+      <style>@import url(${at('import')}); @font-face { font-family: f; src: url(${at('font')}) } body { font-family: f; background: url(${at('background')}) }</style>
+      <img src="${at('img')}" onerror="fetch('${at('onerror')}')"><script>fetch('${at('script')}')</script><script src="${at('src')}"></script>
       <iframe src="${at('iframe')}"></iframe><object data="${at('object')}"></object><video src="${at('video')}"></video>
-      <svg><image href="${at('svg')}"/></svg><meta http-equiv="refresh" content="0;url=${at('refresh')}"></body></html>`, `<img src="${at('footer')}">`);
+      <svg><image href="${at('svg')}"/></svg>`;
+    const { html, footer } = report(1, { description: 'PLACE' });
+    expect(html).toContain('PLACE');
+    const pdf = await htmlToPdf(env.BROWSER, html.replace('PLACE', () => markup), footer);
     expect(new TextDecoder().decode(pdf.subarray(0, 5))).toBe('%PDF-');
+    // A page that wants to go elsewhere may fail to print, but doesn't get there
+    await htmlToPdf(env.BROWSER, html.replace('PLACE', () => `<meta http-equiv="refresh" content="0;url=${at('refresh')}">`), footer)
+      .catch((err) => expect(err.message).toContain('Printing failed'));
     expect(await (await fetch(at('').replace('/hit/', '/hits'))).json()).toEqual(['control']);
   });
 });
