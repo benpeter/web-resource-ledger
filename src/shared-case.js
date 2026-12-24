@@ -24,7 +24,7 @@ import { jsonResponse, problemResponse } from './responses.js';
 import { escapeHtml } from './verify-page.js';
 
 const TOKEN_RE = /^wrlc_[A-Za-z0-9_-]{43}$/;
-const HEADERS = { 'Cache-Control': 'private, no-store' };
+const HEADERS = { 'Cache-Control': 'private, no-store', Vary: 'Accept' };
 const CARD_IMAGE = 'https://webresourceledger.com/assets/og-image.png';
 
 /** A new token: 'wrlc_' and 43 base64url characters (32 random bytes). */
