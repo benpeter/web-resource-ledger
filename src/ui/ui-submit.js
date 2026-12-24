@@ -423,6 +423,7 @@ function submit_showScheduleNudge(authMethod, scheduleCount) {
 // account has none. Inserted above the table, where the schedule filter goes.
 function submit_maybeShowScheduleNudge(captureId) {
   if (_scheduleNudgeShown || _authMethod !== 'session' || !_listEl) return;
+  if (document.querySelector('.schedule-nudge')) return; // the prompt for cases is there
   var capture = _captures.filter(function(c) { return c.id === captureId; })[0];
   var href = capture ? scheduleNudgeHref(capture.url) : null;
   if (!href) return;
@@ -432,7 +433,7 @@ function submit_maybeShowScheduleNudge(captureId) {
     return res && res.ok ? res.json() : null;
   }).then(function(body) {
     var count = body && Array.isArray(body.data) ? body.data.length : null;
-    if (!submit_showScheduleNudge(_authMethod, count) || listEl !== _listEl) return;
+    if (!submit_showScheduleNudge(_authMethod, count) || listEl !== _listEl || document.querySelector('.schedule-nudge')) return;
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
     nudge.setAttribute('role', 'status');
@@ -486,6 +487,7 @@ function loadCaptures() {
 
     updateCount();
     updateMoreBtn();
+    cases_maybePrompt();
   }).catch(function() {
     if (_listEl) {
       var errEl = document.createElement('p');
@@ -541,12 +543,14 @@ function loadMoreCaptures() {
 // Form submission handler
 // ---------------------------------------------------------------------------
 
-// The POST /v1/captures body; the qualified timestamp choice only when one was made.
-function submit_captureBody(url, qualified) {
-  return qualified === null ? { url: url } : { url: url, qualifiedTimestamp: qualified };
+// The POST /v1/captures body; the qualified timestamp choice and the case only when one was chosen.
+function submit_captureBody(url, qualified, caseId) {
+  var body = qualified === null ? { url: url } : { url: url, qualifiedTimestamp: qualified };
+  if (caseId) body.caseId = caseId;
+  return body;
 }
 
-function handleSubmit(urlInput, submitBtn, formErrorEl, qualified) {
+function handleSubmit(urlInput, submitBtn, formErrorEl, qualified, caseId) {
   var raw = urlInput.value.trim();
 
   // Clear previous error
@@ -569,7 +573,7 @@ function handleSubmit(urlInput, submitBtn, formErrorEl, qualified) {
   apiFetch('/v1/captures', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(submit_captureBody(safe, qualified)),
+    body: JSON.stringify(submit_captureBody(safe, qualified, caseId)),
   }).then(function(res) {
     submitBtn.disabled = false;
     submitBtn.textContent = 'Capture';
@@ -595,6 +599,8 @@ function handleSubmit(urlInput, submitBtn, formErrorEl, qualified) {
       // 429 with limitType: 'quota' means a monthly capture or storage limit was reached
       if (res.status === 429 && data && data.limitType === 'quota') {
         detail = submit_quotaMessage(data);
+      } else if (data && data.limitType === 'case_captures') {
+        detail = cases_fullText(caseId);
       } else {
         detail = (data && data.detail) ? truncate(data.detail, 200) : 'Request failed (HTTP ' + res.status + ').';
       }
@@ -656,13 +662,14 @@ function bulk_nextStep(headers) {
   return { chunk: Math.min(remaining, BULK_MAX_BATCH), waitSeconds: 0 };
 }
 
-function bulk_batchBody(urls, qualified) {
+function bulk_batchBody(urls, qualified, caseId) {
   var body = { urls: urls.map(function(u) { return { url: u }; }) };
   if (qualified !== null) body.qualifiedTimestamp = qualified;
+  if (caseId) body.caseId = caseId;
   return body;
 }
 
-function bulk_run(urls, qualified, ui) {
+function bulk_run(urls, qualified, caseId, ui) {
   var index = 0;
   var accepted = 0;
   var failed = [];
@@ -701,7 +708,7 @@ function bulk_run(urls, qualified, ui) {
     apiFetch('/v1/captures/batch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bulk_batchBody(part, qualified)),
+      body: JSON.stringify(bulk_batchBody(part, qualified, caseId)),
     }).then(function(res) {
       return res.json().catch(function() { return null; }).then(function(data) {
         if (res.status === 429 && data && data.limitType === 'quota') {
@@ -962,7 +969,7 @@ function renderCaptures() {
         announce(text);
       },
     };
-    bulk_run(parsed.urls, qualified_fromValue(bulkQualified.value), bulkUi);
+    bulk_run(parsed.urls, qualified_fromValue(bulkQualified.value), cases_chosen('bulk-case'), bulkUi);
   });
   bulkStop.addEventListener('click', function() {
     if (bulkUi && bulkUi.stop) bulkUi.stop();
@@ -1061,9 +1068,10 @@ function mountCaptures() {
 
   form.addEventListener('submit', function(e) {
     e.preventDefault();
-    handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl, qualified_fromValue(form._qualifiedSelect.value));
+    handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl, qualified_fromValue(form._qualifiedSelect.value), cases_chosen('capture-case'));
   });
   qualified_loadAccount();
+  cases_mountChoices();
 
   if (_moreBtn) {
     _moreBtn.addEventListener('click', loadMoreCaptures);

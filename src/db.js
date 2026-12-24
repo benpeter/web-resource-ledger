@@ -11,6 +11,7 @@
  *   signing_keys    -- archived Ed25519 public keys (private keys live in Wrangler secrets)
  *   usage_counters  -- per-tenant monthly billing counters (capture count, storage bytes, API calls)
  *   webhooks        -- outbound webhook registrations per tenant
+ *   cases, case_items -- named groups of a tenant's captures with notes
  *
  * All DB access is centralised here. No raw env.DB.prepare() calls should
  * exist outside this module.
@@ -38,6 +39,9 @@ export const WEBHOOK_ID_RE = /^whk_[a-f0-9]{32}$/;
 
 /** Regex for valid schedule IDs: sch_ + 32 lowercase hex chars (total 36 chars) */
 export const SCHEDULE_ID_RE = /^sch_[a-f0-9]{32}$/;
+
+/** Regex for valid case IDs: case_ + 32 lowercase hex chars (total 37 chars) */
+export const CASE_ID_RE = /^case_[a-f0-9]{32}$/;
 
 const SHA256HEX_RE = /^[a-f0-9]{64}$/;
 
@@ -97,14 +101,17 @@ function rowToCapture(row) {
  * @param {string} tenantId
  * @param {string|null} [scheduleId]  Optional originating schedule ID
  * @param {string|null} [source]  'publish' or 'check' for captures a site started (phase 0224)
+ * @param {string|null} [caseId]  Case the capture goes into; ignored when the
+ *   tenant has no such case (any more)
  */
-export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null, source = null) {
+export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null, source = null, caseId = null) {
   const createdAt = new Date().toISOString();
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
       'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId, source),
+    ...(caseId ? addCaseItemStatements(db, tenantId, caseId, [captureId], createdAt) : []),
   ]);
 }
 
@@ -372,6 +379,244 @@ export async function listCaptures(db, tenantId, {
     data,
     pagination: { total, offset, limit, hasMore },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Cases (phase 0299): named groups of a tenant's captures. Every function here
+// takes the tenant, and none finds or changes a row of another one.
+// ---------------------------------------------------------------------------
+
+const CASE_COUNTS = `
+  COUNT(cap.id) AS captures,
+  COALESCE(SUM(cap.status = 'complete' AND cap.quarantined = 0), 0) AS complete,
+  COALESCE(SUM(cap.status = 'pending'), 0) AS pending,
+  COALESCE(SUM(cap.status = 'failed'), 0) AS failed,
+  COALESCE(SUM(cap.quarantined = 1), 0) AS quarantined`;
+
+function rowToCase(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    counts: {
+      captures: row.captures, complete: row.complete, pending: row.pending, failed: row.failed, quarantined: row.quarantined,
+    },
+  };
+}
+
+/**
+ * Statements that put captures into a case, in the order of the list. Captures
+ * and cases of another tenant and captures the case holds already are skipped.
+ * The list must not name a capture twice. Both belong in one db.batch.
+ */
+function addCaseItemStatements(db, tenantId, caseId, captureIds, now) {
+  return [
+    db.prepare(
+      `INSERT INTO case_items (case_id, capture_id, item_no, added_at)
+       SELECT c.id, cap.id, c.next_item_no + ROW_NUMBER() OVER (ORDER BY j.key) - 1, ?3
+       FROM json_each(?2) j
+       JOIN cases c ON c.id = ?1 AND c.tenant_id = ?4
+       JOIN captures cap ON cap.id = j.value AND cap.tenant_id = c.tenant_id
+       WHERE NOT EXISTS (SELECT 1 FROM case_items x WHERE x.case_id = c.id AND x.capture_id = cap.id)`,
+    ).bind(caseId, JSON.stringify(captureIds), now, tenantId),
+    db.prepare(
+      `UPDATE cases SET updated_at = ?3,
+         next_item_no = MAX(next_item_no, (SELECT COALESCE(MAX(item_no), 0) + 1 FROM case_items WHERE case_id = ?1))
+       WHERE id = ?1 AND tenant_id = ?2`,
+    ).bind(caseId, tenantId, now),
+  ];
+}
+
+/** Marks a case as changed when it holds the capture. Goes before the change, which may take the capture out. */
+function touchCaseStatement(db, tenantId, caseId, captureId) {
+  return db.prepare(
+    `UPDATE cases SET updated_at = ?1 WHERE id = ?2 AND tenant_id = ?3
+       AND EXISTS (SELECT 1 FROM case_items WHERE case_id = ?2 AND capture_id = ?4)`,
+  ).bind(new Date().toISOString(), caseId, tenantId, captureId);
+}
+
+/**
+ * Insert a case and ensure the tenant row exists: a case can be the first thing
+ * an account makes.
+ *
+ * @param {D1Database} db
+ * @param {{ id: string, tenantId: string, name: string, description: string }} record
+ */
+export async function createCase(db, { id, tenantId, name, description }) {
+  const now = new Date().toISOString();
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
+    db.prepare('INSERT INTO cases (id, tenant_id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(id, tenantId, name, description, now, now),
+  ]);
+}
+
+/**
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<number>}
+ */
+export async function countCases(db, tenantId) {
+  return db.prepare('SELECT COUNT(*) AS n FROM cases WHERE tenant_id = ?').bind(tenantId).first('n');
+}
+
+/**
+ * The tenant's cases with their counts, the one changed last first.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ caseId?: string, captureId?: string }} [only]  One case, or the cases that hold a capture
+ * @returns {Promise<object[]>}
+ */
+export async function listCases(db, tenantId, { caseId, captureId } = {}) {
+  const { results } = await db.prepare(
+    `SELECT c.*, ${CASE_COUNTS}
+     FROM cases c
+     LEFT JOIN case_items i ON i.case_id = c.id
+     LEFT JOIN captures cap ON cap.id = i.capture_id
+     WHERE c.tenant_id = ?
+       ${caseId ? 'AND c.id = ?' : ''}
+       ${captureId ? 'AND EXISTS (SELECT 1 FROM case_items x WHERE x.case_id = c.id AND x.capture_id = ?)' : ''}
+     GROUP BY c.id ORDER BY c.updated_at DESC, c.id`,
+  ).bind(tenantId, ...(caseId ? [caseId] : []), ...(captureId ? [captureId] : [])).all();
+  return results.map(rowToCase);
+}
+
+/** One case with its counts, or null for an unknown one and another tenant's. */
+export async function getCase(db, tenantId, caseId) {
+  const [record] = await listCases(db, tenantId, { caseId });
+  return record ?? null;
+}
+
+/**
+ * The captures of a case by item number, each a capture record (rowToCapture)
+ * with itemNo, note and addedAt.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} caseId
+ * @param {string} [captureId]  Only this one
+ * @returns {Promise<object[]>}
+ */
+export async function listCaseItems(db, tenantId, caseId, captureId) {
+  const { results } = await db.prepare(
+    `SELECT i.item_no, i.note, i.added_at, cap.id, cap.tenant_id, cap.url, cap.status, cap.created_at, cap.completed_at,
+            cap.failed_at, cap.error, cap.retryable, cap.render_quality, cap.render, cap.wacz, cap.quarantined, cap.quarantined_at
+     FROM case_items i
+     JOIN cases c ON c.id = i.case_id AND c.tenant_id = ?
+     JOIN captures cap ON cap.id = i.capture_id
+     WHERE i.case_id = ? ${captureId ? 'AND i.capture_id = ?' : ''}
+     ORDER BY i.item_no`,
+  ).bind(tenantId, caseId, ...(captureId ? [captureId] : [])).all();
+  return results.map((row) => ({ ...rowToCapture(row), itemNo: row.item_no, note: row.note, addedAt: row.added_at }));
+}
+
+/**
+ * Change a case's name and/or description.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} caseId
+ * @param {{ name?: string, description?: string }} fields
+ * @returns {Promise<boolean>} false when the tenant has no such case
+ */
+export async function updateCase(db, tenantId, caseId, { name, description }) {
+  const { meta } = await db.prepare(
+    'UPDATE cases SET name = COALESCE(?, name), description = COALESCE(?, description), updated_at = ? WHERE id = ? AND tenant_id = ?',
+  ).bind(name ?? null, description ?? null, new Date().toISOString(), caseId, tenantId).run();
+  return meta.changes > 0;
+}
+
+/**
+ * Delete a case with its items and notes. The captures stay.
+ *
+ * @returns {Promise<boolean>} false when the tenant has no such case
+ */
+export async function deleteCase(db, tenantId, caseId) {
+  const { meta } = await db.prepare('DELETE FROM cases WHERE id = ? AND tenant_id = ?').bind(caseId, tenantId).run();
+  return meta.changes > 0;
+}
+
+/**
+ * Which of the given captures are the tenant's, in the order of the list, and
+ * which of those the case holds already.
+ *
+ * @returns {Promise<Array<{ id: string, inCase: boolean }>>}
+ */
+export async function findCapturesForCase(db, tenantId, caseId, captureIds) {
+  const { results } = await db.prepare(
+    `SELECT cap.id, EXISTS (SELECT 1 FROM case_items x WHERE x.case_id = ?1 AND x.capture_id = cap.id) AS in_case
+     FROM json_each(?2) j JOIN captures cap ON cap.id = j.value AND cap.tenant_id = ?3
+     ORDER BY j.key`,
+  ).bind(caseId, JSON.stringify(captureIds), tenantId).all();
+  return results.map((row) => ({ id: row.id, inCase: row.in_case === 1 }));
+}
+
+/**
+ * The tenant's captures of a time span, oldest first, for adding them to a
+ * case. The bounds work as in listCaptures.
+ *
+ * @param {{ createdAfter: string, createdBefore?: string, host?: string }} span
+ * @param {number} limit  Most IDs to read; newCount counts all
+ * @returns {Promise<{ newIds: string[], newCount: number, inCaseCount: number }>}
+ */
+export async function findCapturesBySpan(db, tenantId, caseId, { createdAfter, createdBefore, host }, limit) {
+  const where = `cap.tenant_id = ? AND cap.created_at >= ?
+    ${createdBefore ? 'AND cap.created_at < ?' : ''} ${host ? 'AND cap.host = ?' : ''}`;
+  const params = [tenantId, createdAfter, ...(createdBefore ? [createdBefore] : []), ...(host ? [host] : [])];
+  const inCase = 'EXISTS (SELECT 1 FROM case_items x WHERE x.case_id = ? AND x.capture_id = cap.id)';
+  const [counts, ids] = await db.batch([
+    db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(${inCase}), 0) AS in_case FROM captures cap WHERE ${where}`).bind(caseId, ...params),
+    db.prepare(`SELECT cap.id FROM captures cap WHERE ${where} AND NOT ${inCase} ORDER BY cap.created_at, cap.id LIMIT ?`)
+      .bind(...params, caseId, limit),
+  ]);
+  const { total, in_case: inCaseCount } = counts.results[0];
+  return { newIds: ids.results.map((row) => row.id), newCount: total - inCaseCount, inCaseCount };
+}
+
+/**
+ * Put captures into a case (see addCaseItemStatements) and, with one capture
+ * and a note, set its note.
+ *
+ * @returns {Promise<number>} Captures added
+ */
+export async function addCaseItems(db, tenantId, caseId, captureIds, note) {
+  const now = new Date().toISOString();
+  const [added] = await db.batch([
+    ...addCaseItemStatements(db, tenantId, caseId, captureIds, now),
+    ...(note === undefined ? [] : [setNoteStatement(db, tenantId, caseId, captureIds[0], note)]),
+  ]);
+  return added.meta.changes;
+}
+
+function setNoteStatement(db, tenantId, caseId, captureId, note) {
+  return db.prepare(
+    `UPDATE case_items SET note = ?1 WHERE case_id = ?2 AND capture_id = ?3
+       AND EXISTS (SELECT 1 FROM cases WHERE id = ?2 AND tenant_id = ?4)`,
+  ).bind(note, caseId, captureId, tenantId);
+}
+
+/** @returns {Promise<boolean>} false when the capture is not in the case */
+export async function setCaseItemNote(db, tenantId, caseId, captureId, note) {
+  const [, changed] = await db.batch([
+    touchCaseStatement(db, tenantId, caseId, captureId),
+    setNoteStatement(db, tenantId, caseId, captureId, note),
+  ]);
+  return changed.meta.changes > 0;
+}
+
+/** Take a capture out of a case. @returns {Promise<boolean>} false when it is not in the case */
+export async function removeCaseItem(db, tenantId, caseId, captureId) {
+  const [, removed] = await db.batch([
+    touchCaseStatement(db, tenantId, caseId, captureId),
+    db.prepare(
+      `DELETE FROM case_items WHERE case_id = ?1 AND capture_id = ?2
+         AND EXISTS (SELECT 1 FROM cases WHERE id = ?1 AND tenant_id = ?3)`,
+    ).bind(caseId, captureId, tenantId),
+  ]);
+  return removed.meta.changes > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -2734,6 +2979,8 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM threat_checks WHERE capture_id IN (SELECT id FROM captures WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM login_tokens WHERE email IN (SELECT email FROM email_users WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM sessions WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM case_items WHERE case_id IN (SELECT id FROM cases WHERE tenant_id = ?)').bind(tenantId),
+    db.prepare('DELETE FROM cases WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM captures WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM crawl_pages WHERE crawl_id IN (SELECT id FROM crawls WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM crawls WHERE tenant_id = ?').bind(tenantId),
@@ -2743,12 +2990,74 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM usage_counters WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM sites WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM site_ownership WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM file_records WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM notification_sent WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM notification_preferences WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM github_users WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM email_users WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM tenants WHERE id = ?').bind(tenantId),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// File records (phase 0296). A record is visible to its account only: every
+// function here takes the tenant, and none finds a row without it.
+// ---------------------------------------------------------------------------
+
+/**
+ * @param {D1Database} db
+ * @param {object} row  All columns of file_records
+ * @returns {Promise<void>}
+ */
+export async function insertFileRecord(db, row) {
+  const columns = [
+    'id', 'tenant_id', 'created_at', 'tool', 'note', 'file_count', 'total_bytes', 'bundle_hash', 'key_id',
+    'timestamp_status', 'qualified_timestamp_status', 'datapackage', 'digest',
+  ];
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(row.tenant_id),
+    db.prepare(`INSERT INTO file_records (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+      .bind(...columns.map((column) => row[column])),
+  ]);
+}
+
+/**
+ * @param {D1Database} db
+ * @param {string} id
+ * @param {string} tenantId
+ * @returns {Promise<object|null>} The row, or null for an unknown id and for another tenant's
+ */
+export function getFileRecord(db, id, tenantId) {
+  return db.prepare('SELECT * FROM file_records WHERE id = ? AND tenant_id = ?').bind(id, tenantId).first();
+}
+
+/**
+ * A tenant's records, newest first. Records of the same millisecond are in id
+ * order, so a page can start after any of them.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ limit: number, after?: { createdAt: string, id: string }|null }} opts
+ * @returns {Promise<{ rows: object[], hasMore: boolean }>}
+ */
+export async function listFileRecords(db, tenantId, { limit, after }) {
+  const { results } = await db.prepare(
+    `SELECT * FROM file_records
+     WHERE tenant_id = ? ${after ? 'AND (created_at < ? OR (created_at = ? AND id > ?))' : ''}
+     ORDER BY created_at DESC, id LIMIT ?`,
+  ).bind(tenantId, ...(after ? [after.createdAt, after.createdAt, after.id] : []), limit + 1).all();
+  return { rows: results.slice(0, limit), hasMore: results.length > limit };
+}
+
+/**
+ * @param {D1Database} db
+ * @param {string} id
+ * @param {string} tenantId
+ * @returns {Promise<boolean>} false for an unknown id and for another tenant's
+ */
+export async function deleteFileRecord(db, id, tenantId) {
+  const { meta } = await db.prepare('DELETE FROM file_records WHERE id = ? AND tenant_id = ?').bind(id, tenantId).run();
+  return meta.changes > 0;
 }
 
 // ---------------------------------------------------------------------------

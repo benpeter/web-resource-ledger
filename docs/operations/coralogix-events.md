@@ -72,7 +72,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 |-----|-------|---------|
 | 3 | `render.default.session_acquired` | Browser session acquired from pool (sessionAcquireMs, orphanContextsClosed, browserVersion), with where it goes out to the web: `colo` and `country` (null when unread), `locationMs`, `locationCached` (true when this isolate already knew the session), `locationError` |
 | 3 | `render.default.context_ready` | Browser context + page created (contextSetupMs) |
-| 3 | `render.default.cross_domain_blocked` | Main-frame cross-domain navigation blocked (blockedUrl) |
+| 3 | `render.default.cross_domain_move` | The page's own script or meta refresh went on to another host, and WRL followed (movedTo). A redirect by the server doesn't show here |
+| 3 | `render.default.cross_domain_blocked` | The page's own script or meta refresh wanted to go to an address WRL does not open, and the page stayed (blockedUrl, reason) |
 | 3 | `render.default.nav_success` | Navigation completed within timeout (navigationMs, httpStatus, subresourceCount, totalBytes). httpStatus is the status of the page's own response as the browser got it, null when the browser reported none |
 | 3 | `render.default.nav_timeout` | Navigation timed out, evaluating DOM state (navigationMs, readyState, totalBytes, subresourceCount, openRequestCount, openRequests). openRequests lists up to eight "resource type host" pairs the page was still waiting on, e.g. `script cdn.example.com` |
 | 3 | `render.default.nav_no_response` | Zero bytes received, non-retryable (navigationMs) |
@@ -265,6 +266,22 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 | 5 | `crawl.account_error` | The quota or configuration of one account could not be read; the other accounts go on |
 | 5 | `crawl.enqueue_fail` | The capture queue refused a batch; its captures are failed with "Queue dispatch failed" |
 | 5 | `crawl.tick_fail` | A tick of the run engine failed as a whole; the next one tries again |
+
+## Case (`case`)
+
+`tenantId`, `keyHashPrefix`, `authMethod` and `caseId` on every event. Names, descriptions, notes and share tokens are never logged.
+
+| Sev | Event | Meaning |
+|-----|-------|---------|
+| 3 | `case.created` | Case made |
+| 3 | `case.updated` | Name or description changed (`fields`, a list of their names) |
+| 3 | `case.deleted` | Case deleted; its captures stay |
+| 3 | `case.captures_added` | Captures the account has were added (`count`; `byTime` when they were chosen by time span) |
+| 3 | `case.note_saved` | Note of a capture written (`captureId`) |
+| 3 | `case.capture_removed` | Capture taken out of a case (`captureId`) |
+| 3 | `case.report_made` | Report made (`captured`, `notCaptured`, `withheld`, `notes` true when the owner's words are in it, `bytes`, `durationMs`) |
+| 4 | `case.report_fail` | No report, the user can try again: `step` is `browser` (none free) or `timestamp` (the authority did not answer) |
+| 5 | `case.report_fail` | No report, someone has to look: `step` is `pdf` (the browser failed to print) or `signing` (no signing key) |
 
 ## Sitemap (`sitemap`)
 

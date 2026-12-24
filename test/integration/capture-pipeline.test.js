@@ -20,7 +20,7 @@
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
-import { performCapture } from '../../src/capture.js';
+import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
 
 // ---------------------------------------------------------------------------
@@ -915,16 +915,31 @@ describe('integration: final address of the page', () => {
   });
   afterEach(async () => { await cleanupCapture(captureId); });
 
-  async function capturePath(path) {
+  // The other host name, "localhost", has no DNS answer here. One renderer
+  // lets a page go there, the other gets a private address for it.
+  const withCheck = (checkMove) => (rendererEnv, url, id, options) =>
+    defaultRenderer(rendererEnv, url, id, { ...options, checkMove });
+  const toAnyHost = withCheck(async () => ({ ok: true }));
+  const privateHost = { resolve4: async () => ['10.0.0.7'], resolve6: async () => [] };
+  const toPublicHosts = withCheck((target, rendererEnv) => checkMoveTarget(target, rendererEnv, { resolvers: privateHost }));
+
+  async function run(path, renderer) {
     const origin = `http://127.0.0.1:${inject('testServerPort')}`;
     const url = `${origin}${path}`;
+    await cleanupCapture(captureId);
     await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
-    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default', undefined, renderer);
     const record = await getCapture(env.DB, captureId);
-    expect(record.status).toBe('complete');
     expect(record.url).toBe(url);
-    const stored = record.artifacts.html ? await env.BUCKET.get(record.artifacts.html) : null;
-    return { origin, render: record.render, html: stored ? await stored.text() : null };
+    return { origin, record };
+  }
+
+  async function capturePath(path, renderer) {
+    const { origin, record } = await run(path, renderer);
+    expect(record.status).toBe('complete');
+    const read = async (key) => (key ? new Uint8Array(await (await env.BUCKET.get(key)).arrayBuffer()) : null);
+    const html = await read(record.artifacts.html);
+    return { origin, record, render: record.render, html: html && new TextDecoder().decode(html), screenshot: await read(record.artifacts.screenshot) };
   }
 
   it('records where a redirect on the same host ended', async () => {
@@ -934,9 +949,15 @@ describe('integration: final address of the page', () => {
   });
 
   it('records where a redirect to another host ended', async () => {
-    const { render, html } = await capturePath('/moved-to-other-host');
+    const { render, html } = await capturePath('/moved-to-other-host', toAnyHost);
     expect(html).toContain('Fast Test Page');
     expect(render.finalUrl).toBe(`http://localhost:${inject('testServerPort')}/fast.html`);
+  });
+
+  it('fails when a redirect ended at an address WRL does not capture', async () => {
+    const { record } = await run('/moved-to-other-host', toPublicHosts);
+    expect(record.status).toBe('failed');
+    expect(record.error).toBe('The URL redirects to an address WRL does not capture: Host resolves to a private IP address');
   });
 
   it('records where the page\'s own script went on the same host', async () => {
@@ -945,18 +966,37 @@ describe('integration: final address of the page', () => {
     expect(render.finalUrl).toBe(`${origin}/fast.html?from=script`);
   });
 
-  // WRL blocks this navigation and Chromium shows its own error page. Before
-  // the check for that page the capture fails; after it, the capture completes.
-  it('names no address when WRL kept the page\'s script from going to another host', async () => {
-    for (const after of [0, 2500]) {
-      const url = `http://127.0.0.1:${inject('testServerPort')}/script-to-other-host.html?after=${after}`;
-      await cleanupCapture(captureId);
-      await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
-      await performCapture(env, url, '127.0.0.1', captureId, 'default');
-      const record = await getCapture(env.DB, captureId);
-      expect(record.status).toBe(after === 0 ? 'failed' : 'complete');
-      expect(record.render ?? {}).not.toHaveProperty('finalUrl');
-    }
+  // While the page loads, while WRL waits for it and scrolls it, and when WRL
+  // has its first screenshot. A capture of this page takes three seconds.
+  for (const after of [0, 1000, 2000]) {
+    it(`goes along when the page's own script moves to another host after ${after} ms`, async () => {
+      const direct = await capturePath('/fast.html');
+      const { render, html, screenshot, record } = await capturePath(`/script-to-other-host.html?after=${after}`, toAnyHost);
+      expect(render.finalUrl).toBe(`http://localhost:${inject('testServerPort')}/fast.html`);
+      expect(html).toContain('Fast Test Page');
+      // The screenshot is of the page the HTML is from
+      expect(screenshot).toEqual(direct.screenshot);
+      expect(record.artifacts.screenshotBefore).toBeUndefined();
+    });
+
+    it(`keeps the page when its script wants to go to an address WRL does not open after ${after} ms`, async () => {
+      const { render, html } = await capturePath(`/script-to-other-host.html?after=${after}`, toPublicHosts);
+      expect(html).toContain('stayed-marker');
+      expect(render).not.toHaveProperty('finalUrl');
+    });
+
+    it(`fails when the page moves to an address where nothing answers after ${after} ms`, async () => {
+      const { record } = await run(`/script-to-other-host.html?after=${after}&port=59999`, toAnyHost);
+      expect(record.status).toBe('failed');
+      expect(record.error).toBe('The browser showed an error page instead of the site');
+    });
+  }
+
+  it('does not follow a link to the terms that a banner calls "Accept"', async () => {
+    const { render, html, record } = await capturePath('/consent-wall.html?terms', toAnyHost);
+    expect(html).toContain('content-marker');
+    expect(render).not.toHaveProperty('finalUrl');
+    expect(record.captureSettings?.consent?.library).toBe('@duckduckgo/autoconsent');
   });
 
   it('records where a redirect to a file ended', async () => {

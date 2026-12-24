@@ -64,6 +64,7 @@ WRL is a Cloudflare-native system. All components run in Cloudflare's network. E
 | Ed25519 signature | R2 (embedded in WACZ), D1 (wacz column) | Same as WACZ bundle |
 | RFC 3161 timestamp token | R2 (embedded in WACZ), D1 | Same as WACZ bundle |
 | SHA-256 artifact hashes | D1 `captures.artifacts` (JSON), WACZ manifest | Same as WACZ bundle |
+| File records (hashes, sizes and types of the account's own files, the app, a note, signature and timestamps) | D1 `file_records` table; the files never reach WRL | Until the account deletes them, or 30 days after account deletion |
 | API key hash | D1 `api_keys` table | Until key deletion |
 | Structured logs | Coralogix EU2 (Stockholm) | About two days (Coralogix retention), never longer than 90 days |
 
