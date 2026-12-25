@@ -242,7 +242,7 @@ describe('#/cases/new', () => {
   it('does not make a second case when only the adding failed', async () => {
     const page = await show(2, {
       'POST /v1/cases': [201, caseOf()],
-      [`POST /v1/cases/${CASE}/captures`]: [[500, {}], [200, { added: 2 }]],
+      [`POST /v1/cases/${CASE}/captures`]: [[500, {}], [200, { added: 2, alreadyInCase: 0, notFound: [] }]],
     });
     page.byLabel('Name').value = 'x';
     page.byLabel('Add my 2 captures from the last 24 hours').checked = true;

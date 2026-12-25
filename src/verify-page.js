@@ -611,13 +611,17 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     }
   }
 
+  // What the server checked. All other rows say something about the captured page.
+  var REAL_CHECKS = ['artifactHashes', 'bundleHash', 'signature', 'timeVerification'];
+
   function renderChecks(checks) {
     if (!Array.isArray(checks)) return '';
     return checks.map(function (c) {
       var icon = c.status === 'pass' ? SVG_CHECK : (c.status === 'fail' ? SVG_X : SVG_DASH);
       var label = CHECK_LABELS[c.name] || c.name;
       var desc  = c.desc || CHECK_DESCS[c.name] || '';
-      var srText = '<span class="sr-only">' + c.status + ':</span>';
+      var word  = c.status === 'skip' && REAL_CHECKS.indexOf(c.name) < 0 ? 'note' : c.status;
+      var srText = '<span class="sr-only">' + word + ':</span>';
       return '<li class="check-row">' + icon + srText +
         '<div class="check-body">' +
           '<div class="check-label" data-check-label="' + c.name + '">' + label + '</div>' +

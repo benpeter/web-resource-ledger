@@ -37,6 +37,7 @@ export function miniDocument() {
     }
     get children() { return this.childNodes.filter((n) => n instanceof Element); }
     get firstChild() { return this.childNodes[0] ?? null; }
+    get lastChild() { return this.childNodes.at(-1) ?? null; }
     get nextSibling() { return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null; }
     get disabled() { return this.off ?? false; }
     set disabled(off) { this.off = Boolean(off); if (this.off && focused === this) focused = doc.body; }

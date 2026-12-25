@@ -2718,6 +2718,9 @@ a.compare-picker-item:focus-visible {
   padding: 0 var(--space-1);
 }
 
+/* Not in what is copied, like the signs */
+.diff-line .sr-only { user-select: none; }
+
 .diff-line--add .diff-prefix {
   color: var(--color-success-text);
 }

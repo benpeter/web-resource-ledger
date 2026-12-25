@@ -129,6 +129,15 @@ describe('the page of a capture', () => {
   });
 });
 
+describe('the page of a capture with a title', () => {
+  it('is called like that title, in quotation marks because these are words of the page', async () => {
+    const page = await open(`#/captures/${CAP}`, { [`GET /v1/captures/${CAP}`]: [200, { ...RECORD, render: { title: 'Prices & <b>offers</b>' } }] });
+    expect(page.h1()).toEqual(['Capture of \u201cPrices & <b>offers</b>\u201d']);
+    expect(page.document.title).toBe('Capture of \u201cPrices & <b>offers</b>\u201d - Web Resource Ledger');
+    expect(page.link(URL_A).href).toBe(URL_A);
+  });
+});
+
 describe('the HTML comparison', () => {
   it('has words for the lines that were added and removed', async () => {
     const { ui } = await open('#/cases');
@@ -238,7 +247,7 @@ describe('the focus in a case', () => {
 
 describe('"Capture all"', () => {
   it('gives the focus to "Stop" while it runs, and gets it back', async () => {
-    const page = await open('#/captures', { 'POST /v1/captures/batch': [202, { captures: [{ id: CAP, url: URL_A }], errors: [] }] });
+    const page = await open('#/captures', { 'POST /v1/captures/batch': [207, { items: [{ status: 202, id: CAP, url: URL_A }] }] });
     page.document.getElementById('bulk-urls').value = URL_A;
     const start = page.button('Capture all');
     start.focus();

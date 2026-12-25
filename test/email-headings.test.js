@@ -44,7 +44,7 @@ const links = ({ html }) => [...html.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map(
 
 describe('the title of an email', () => {
   it.each([
-    ['approaching limit', approachingLimitEmail({ used: 180, limit: 200, period: 'December 2026' }), 'Approaching capture limit'],
+    ['approaching limit', approachingLimitEmail({ used: 180, limit: 200, period: 'December 2026' }), 'Approaching free capture limit'],
     ['capture failure', captureFailureEmail({ url: URL_A, errorCategory: 'render_timeout', failedAt: AT }), 'Capture failed'],
     ['crawl finished', crawlFinishedEmail({ crawl, crawlUrl: URL_A, unsubscribeUrl: URL_A }), 'Crawl finished'],
     ['email verification', emailVerificationEmail({ verificationUrl: URL_A }), 'Verify your email address'],

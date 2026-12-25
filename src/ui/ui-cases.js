@@ -246,7 +246,8 @@ function cases_recentLabel(total) {
   return total === 1 ? 'Add my capture from the last 24 hours' : 'Add my ' + total + ' captures from the last 24 hours';
 }
 
-function mountNewCase() {
+// captureId: the capture whose page "New case" was pressed on, or undefined
+function mountNewCase(captureId) {
   var form = document.getElementById('case-form');
   var fields = cases_fields(form, null);
   // Fixed now, so the number shown and the captures added are the same.
@@ -266,9 +267,17 @@ function mountNewCase() {
   form.appendChild(actions);
   fields.name.focus();
 
+  if (captureId) {
+    var along = cases_el('p', 'sites-intro cases-wrap', 'The capture you came from goes into this case.');
+    form.parentNode.insertBefore(along, form);
+    cases_send('GET', '/v1/captures/' + captureId).then(function(result) {
+      if (result.ok) along.textContent = 'The capture of ' + submit_readableUrl(result.data.url) + ' goes into this case.';
+      cases_announce(along.textContent);
+    });
+  }
   cases_send('GET', '/v1/captures?created_after=' + encodeURIComponent(since) + '&limit=1').then(function(result) {
     var total = result.ok && result.data.pagination ? result.data.pagination.total : 0;
-    if (!total) return;
+    if (!total || (captureId && total === 1 && result.data.data[0].id === captureId)) return;
     var tooMany = total > CASES_MAX_CAPTURES;
     recent = document.createElement('input');
     recent.type = 'checkbox';
@@ -286,25 +295,30 @@ function mountNewCase() {
     save.disabled = on;
     save.textContent = on ? 'Creating...' : (made ? 'Try again' : 'Create case');
   }
-  function addRecent() {
-    if (!recent || !recent.checked) { location.hash = cases_hash(made.id); return; }
-    cases_send('POST', '/v1/cases/' + made.id + '/captures', { createdAfter: since }).then(function(result) {
-      if (result.ok) { location.hash = cases_hash(made.id); return; }
+  // One request after the other: the capture from before, then those of the last 24 hours
+  function addCaptures(wanted) {
+    if (wanted.length === 0) { location.hash = cases_hash(made.id); return; }
+    cases_send('POST', '/v1/cases/' + made.id + '/captures', wanted[0]).then(function(result) {
+      if (result.ok && result.data.notFound.length === 0) { addCaptures(wanted.slice(1)); return; }
       busy(false);
       cancel.textContent = 'Open the case without them';
       cancel.href = cases_hash(made.id);
-      fields.errorEl.textContent = 'The case was created, but the captures could not be added. Try again.';
+      fields.errorEl.textContent = result.ok ? 'The case was created. This capture is not in your account, so it can\\u2019t go into a case.'
+        : 'The case was created, but the captures could not be added. Try again.';
     });
+  }
+  function addAll() {
+    addCaptures([].concat(captureId ? [{ captureIds: [captureId] }] : [], recent && recent.checked ? [{ createdAfter: since }] : []));
   }
   form.addEventListener('submit', function(e) {
     e.preventDefault();
     if (save.disabled) return;
-    if (made) { fields.errorEl.textContent = ''; busy(true); addRecent(); return; }
+    if (made) { fields.errorEl.textContent = ''; busy(true); addAll(); return; }
     var body = fields.values();
     if (!body) return;
     busy(true);
     cases_send('POST', '/v1/cases', body).then(function(result) {
-      if (result.ok) { made = result.data; addRecent(); return; }
+      if (result.ok) { made = result.data; addAll(); return; }
       busy(false);
       fields.errorEl.textContent = result.status === 409
         ? 'You have ' + CASES_MAX + ' cases, the most an account can keep. Delete one first.'
@@ -890,6 +904,7 @@ function cases_reportPanel(page, panel) {
     cases_saveFile('/v1/cases/' + page.id + '/report', { notes: notes.checked }, 'wrl-case-report.zip').then(function(saved) {
       make.disabled = false;
       make.textContent = 'Make report';
+      focusBack(make);
       result.textContent = saved.name ? 'Saved as ' + saved.name + '. Keep the ZIP: the PDF cannot be checked without it.'
         : saved.detail || 'The report could not be made. Try again.';
       cases_announce(result.textContent);
@@ -1283,7 +1298,7 @@ function cases_captureCases(captureId) {
     });
     if (all.length === 0) {
       box.appendChild(document.createTextNode(' \\u00b7 '));
-      box.appendChild(cases_link('#/cases/new', 'New case', 'detail-url-link'));
+      box.appendChild(cases_link('#/cases/new?capture=' + captureId, 'New case', 'detail-url-link'));
     }
     var others = all.filter(function(record) { return !holding.some(function(h) { return h.id === record.id; }); });
     if (others.length > 0) box.appendChild(addControl(holding, all, others));
@@ -1309,6 +1324,7 @@ function cases_captureCases(captureId) {
       cases_send('POST', '/v1/cases/' + record.id + '/captures', { captureIds: [captureId] }).then(function(result) {
         add.disabled = false;
         add.textContent = 'Add';
+        focusBack(add);
         if (!result.ok) { status.textContent = cases_detailOf(result, 'The capture was not added. Try again.'); return; }
         if (result.data.notFound.length > 0) { status.textContent = 'This capture is not in your account, so it can\\u2019t go into a case.'; return; }
         // The item number is in the case
@@ -1316,8 +1332,8 @@ function cases_captureCases(captureId) {
           var item = fresh.ok ? fresh.data.captures.filter(function(c) { return c.id === captureId; })[0] : null;
           show(holding.concat([record]), all);
           status.textContent = 'Added to \\u201c' + record.name + '\\u201d' + (item ? ' as item ' + item.itemNo : '') + '.';
-          var next = document.getElementById('case-add');
-          if (next) next.focus();
+          var links = box.querySelectorAll('a');
+          focusBack(document.getElementById('case-add') || links[links.length - 1]);
         });
       });
     });
