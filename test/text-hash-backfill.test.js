@@ -22,7 +22,7 @@ async function seedOld(n, html, at, { url = URL_A } = {}) {
   const prefix = `captures/${id(n)}`;
   if (html !== null) await env.BUCKET.put(`${prefix}/rendered.html`, html);
   await completeCapture(env.DB, id(n), { html: `${prefix}/rendered.html` });
-  await env.DB.prepare('UPDATE captures SET created_at = ?, text_hash = NULL, text_changed = NULL WHERE id = ?').bind(at, id(n)).run();
+  await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ?, text_hash = NULL, text_changed = NULL WHERE id = ?').bind(at, at, id(n)).run();
 }
 
 async function row(n) {

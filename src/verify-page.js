@@ -51,12 +51,37 @@ function previewCardTags(safeId, safeOrigin, card) {
 }
 
 /**
+ * Whether a quote is in the captured page (phase 0336), made here and not by the
+ * script, so it is on the page without one.
+ *
+ * @param {{ text: string, found: boolean|null, before?: string, match?: string, after?: string }} quote
+ * @param {boolean} verified
+ */
+function quoteSection(quote, verified) {
+  const { text, found, before, match, after } = quote;
+  const says = found === null ? 'This capture is a file, so there is no page text to compare.'
+    : found ? 'This text is in the captured page.' : 'This text was not found in the captured page.';
+  return `<section class="quote" aria-labelledby="quote-heading">
+      <h2 id="quote-heading">Quote</h2>
+      <p class="quote-says quote-says--${{ true: 'found', false: 'missing' }[found] ?? 'none'}">${says}</p>
+      ${found
+    ? `<blockquote dir="auto">${escapeHtml(before)}<mark>${escapeHtml(match)}</mark>${escapeHtml(after)}</blockquote>`
+    : `<p class="quote-note">The text in this link:</p>
+      <blockquote dir="auto">${escapeHtml(text)}</blockquote>`}
+      ${found === null ? '' : `<p class="quote-note">WRL compared it with the text of the page, without regard to white space, line breaks and quotation marks.${found ? '' : ' Words in pictures are not part of that text.'}</p>`}
+      ${verified ? '' : '<p class="quote-note">This capture did not pass the checks below, so don\'t rely on its text.</p>'}
+      ${found ? '<button type="button" class="btn btn--ghost" id="quote-copy" hidden>Copy link with quote</button>' : ''}
+    </section>`;
+}
+
+/**
  * @param {string} captureId
  * @param {string} origin
  * @param {string} cacheControl
  * @param {{ url: string, completedAt: string, verified: boolean }} [card] capture details for the preview card
+ * @param {object} [quote] whether a quote is in the page, see quoteSection
  */
-export function htmlVerifyResponse(captureId, origin, cacheControl, card) {
+export function htmlVerifyResponse(captureId, origin, cacheControl, card, quote) {
   const safeId = escapeHtml(captureId);
   const safeOrigin = escapeHtml(origin);
 
@@ -298,6 +323,21 @@ summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2p
 .cli-copy-btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; border-radius: var(--radius-sm); }
 .cli-copy-btn.copied { color: var(--color-success); }
 
+/* Quote (phase 0336) */
+.quote { border-top: none; border-bottom: 1px solid var(--color-border-subtle); }
+.quote-says { font-size: var(--text-lg); font-weight: var(--weight-bold); }
+.quote-says--found { color: var(--color-success-text); }
+.quote-says--missing { color: var(--color-error-text); }
+.quote blockquote { margin: var(--space-3) 0; padding-left: var(--space-4); border-left: 3px solid var(--color-border); overflow-wrap: anywhere; }
+.quote mark { background: var(--color-success-bg); color: inherit; font-weight: var(--weight-medium); }
+.quote-note { font-size: var(--text-sm); color: var(--color-text-muted); margin-top: var(--space-2); }
+.quote .btn, .quote-form .btn { margin-top: var(--space-3); }
+.quote .btn[hidden] { display: none; }
+noscript { overflow-wrap: anywhere; }
+.quote-form label { display: block; margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
+.quote-form textarea { width: 100%; min-height: 5rem; padding: var(--space-2); font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-strong, var(--color-text-muted)); border-radius: var(--radius-md); }
+.quote-form textarea:focus-visible, .quote-form .btn:focus-visible, .quote .btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+
 /* Error state */
 .error-state { padding: var(--space-6) var(--space-8); }
 .error-msg { font-size: var(--text-base); color: var(--color-error-text); margin-bottom: var(--space-3); }
@@ -332,13 +372,22 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
   <main>
     <h1 class="sr-only">Capture Verification</h1>
-
+    ${quote ? quoteSection(quote, card.verified) : ''}
     <div id="loading" class="loading-state" role="status" aria-label="Loading verification result">
       <div class="spinner" aria-hidden="true"></div>
       <p class="loading-text">Loading verification result&hellip;</p>
     </div>
 
     <div id="result" class="result-content" aria-live="polite"></div>
+
+    <details class="quote-form">
+      <summary>Check a quote</summary>
+      <form method="get" action="/v1/verify/${safeId}">
+        <label for="quote-field">Text you want to cite, up to 1,000 characters</label>
+        <textarea id="quote-field" name="quote" maxlength="1000" required>${quote ? escapeHtml(quote.text) : ''}</textarea>
+        <button type="submit" class="btn btn--ghost">Check</button>
+      </form>
+    </details>
 
     <noscript>
       <section>
@@ -354,7 +403,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     </noscript>
   </main>
 
-  <footer>Web Resource Ledger · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md" target="_blank" rel="noopener">Terms</a> · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md#abuse-reporting" target="_blank" rel="noopener">Report Abuse</a></footer>
+  <footer>Web Resource Ledger · <a href="https://webresourceledger.com/terms" target="_blank" rel="noopener">Terms</a> · <a href="https://webresourceledger.com/content-policy#abuse-reporting" target="_blank" rel="noopener">Report Abuse</a></footer>
 </div>
 
 <script>
@@ -385,7 +434,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
   var CHECK_DESCS = {
     artifactHashes:     'Confirms individual captured files have not been modified.',
-    bundleHash:         'Confirms the overall archive bundle has not been altered.',
+    bundleHash:         'Confirms the manifest, the list of the captured files with their hashes, has not been altered.',
     signature:          'Confirms the bundle was signed by the capture service.',
     timeVerification:   'Verification of the time of capture by an independent authority.',
     consentHandling:    'The capture dismissed a cookie consent banner to reveal the page content.',
@@ -698,14 +747,22 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '</details>';
     }
 
-    // Cryptographic details
+    // Cryptographic details. The signed hash is that of the manifest; the file
+    // people download has a hash of its own (phase 0326)
+    var fileHash = retrievalData && retrievalData.wacz && retrievalData.wacz.sha256;
     if (signing && signing.bundleHash) {
       html += '<details><summary>Cryptographic details</summary>' +
         '<div class="crypto-grid">' +
           '<div class="crypto-row">' +
-            '<div class="crypto-label" id="bundle-hash-label">Bundle hash</div>' +
+            '<div class="crypto-label" id="bundle-hash-label">Manifest hash</div>' +
             '<div class="crypto-value" id="bundle-hash-value" aria-labelledby="bundle-hash-label"></div>' +
           '</div>' +
+          (fileHash ? (
+            '<div class="crypto-row">' +
+              '<div class="crypto-label" id="file-hash-label">SHA-256 of the WACZ file</div>' +
+              '<div class="crypto-value" id="file-hash-value" aria-labelledby="file-hash-label"></div>' +
+            '</div>'
+          ) : '') +
           '<div class="crypto-row">' +
             '<div class="crypto-label">Signed at</div>' +
             '<div class="crypto-value" id="signed-at-value"></div>' +
@@ -949,6 +1006,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       hashEl.textContent = signing.bundleHash;
     }
 
+    var fileHashEl = document.getElementById('file-hash-value');
+    if (fileHashEl) fileHashEl.textContent = retrievalData.wacz.sha256;
+
     var signedAtEl = document.getElementById('signed-at-value');
     if (signedAtEl && signing.signedAt) {
       signedAtEl.textContent = fmtDate(signing.signedAt);
@@ -1049,6 +1109,19 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     document.getElementById('loading').style.display = 'none';
   }
 
+  // The address of this page has the quote in it
+  var quoteCopy = document.getElementById('quote-copy');
+  if (quoteCopy && navigator.clipboard) {
+    quoteCopy.hidden = false;
+    quoteCopy.addEventListener('click', function () {
+      navigator.clipboard.writeText(location.href).then(function () {
+        quoteCopy.textContent = 'Link copied';
+      }, function () {
+        quoteCopy.textContent = 'Could not copy. Copy the address of this page.';
+      });
+    });
+  }
+
   var verifyUrl    = origin + '/v1/verify/'   + captureId;
   var retrievalUrl = origin + '/v1/captures/' + captureId;
 
@@ -1076,7 +1149,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': cacheControl,
-      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", /* img-src data: for SVG favicon data URI */
+      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", /* img-src data: for SVG favicon data URI */
       'X-Frame-Options': 'DENY',
       'Vary': 'Accept',
     },

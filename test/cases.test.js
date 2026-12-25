@@ -58,7 +58,7 @@ describe('a case from start to end', () => {
       description: 'Website and job ads\nbefore the relaunch.',
       createdAt: expect.any(String),
       updatedAt: made.createdAt,
-      counts: { captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0 },
+      counts: { captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0, fileRecords: 0 },
       share: null,
     });
     await add(made.id, { captureIds: [cap(1)] });
@@ -113,7 +113,7 @@ describe('GET /v1/cases', () => {
     await add(a.id, { captureIds: [cap(1), cap(2), cap(3)] });
     const { data } = await (await api('GET', '/v1/cases')).json();
     expect(data.map((c) => c.name)).toEqual(['A', 'B']);
-    expect(data[0].counts).toEqual({ captures: 3, complete: 1, pending: 0, failed: 1, quarantined: 1 });
+    expect(data[0].counts).toEqual({ captures: 3, complete: 1, pending: 0, failed: 1, quarantined: 1, fileRecords: 0 });
     expect(data[0]).not.toHaveProperty('captures');
     expect(data[1].id).toBe(b.id);
   });
@@ -135,7 +135,8 @@ describe('GET /v1/cases/{caseId}', () => {
     const at = '2026-12-24T10:00:12.000Z';
     await seedCapture(env.DB, cap(1), {
       tenantId: TENANT, status: 'complete', url: 'https://example.com/', createdAt: at, completedAt: '2026-12-24T10:00:48.000Z',
-      renderQuality: 'full', render: { httpStatus: 200, finalUrl: 'https://example.com/home' },
+      renderQuality: 'full', render: { httpStatus: 200, finalUrl: 'https://example.com/home', title: 'Offices', overlayCoverage: 1 },
+      captureSettings: { browserLocation: { colo: 'DFW', country: 'US' } },
       wacz: { key: `captures/${'a'.repeat(64)}.wacz`, bundleHash: `sha256:${'b'.repeat(64)}`, size: 205940, keyId: 'ab487612', timestampStatus: 'present', qualifiedTimestampStatus: 'skipped' },
     });
     await seedCapture(env.DB, cap(2), {
@@ -155,7 +156,8 @@ describe('GET /v1/cases/{caseId}', () => {
       {
         itemNo: 1, note: 'Lists the Leeds office.', addedAt, id: cap(1), status: 'complete', url: 'https://example.com/',
         createdAt: at, completedAt: '2026-12-24T10:00:48.000Z', renderQuality: 'full', httpStatus: 200,
-        finalUrl: 'https://example.com/home',
+        finalUrl: 'https://example.com/home', title: 'Offices', capturedFrom: 'DFW, US (Cloudflare data center)',
+        warnings: [{ code: 'covered', label: 'Page covered', text: expect.any(String) }],
         bundleHash: `sha256:${'b'.repeat(64)}`, waczBytes: 205940, timestamps: { standard: true, qualified: false },
         verifyUrl: `https://worker.test/v1/verify/${cap(1)}`,
       },
@@ -173,8 +175,8 @@ describe('GET /v1/cases/{caseId}', () => {
     const { id } = await makeCase();
     await add(id, { captureIds: [cap(1)] });
     const [item] = (await read(id)).captures;
-    expect(item).toMatchObject({ httpStatus: null, renderQuality: 'full' });
-    for (const field of ['bundleHash', 'waczBytes', 'timestamps', 'verifyUrl', 'finalUrl']) expect(item).not.toHaveProperty(field);
+    expect(item).toMatchObject({ httpStatus: null, renderQuality: 'full', warnings: [] });
+    for (const field of ['title', 'capturedFrom', 'bundleHash', 'waczBytes', 'timestamps', 'verifyUrl', 'finalUrl']) expect(item).not.toHaveProperty(field);
   });
 });
 
@@ -212,7 +214,7 @@ describe('POST /v1/cases/{caseId}/captures by ID', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       added: 2, alreadyInCase: 1, notFound: [cap(77), cap(99)],
-      counts: { captures: 3, complete: 0, pending: 3, failed: 0, quarantined: 0 },
+      counts: { captures: 3, complete: 0, pending: 3, failed: 0, quarantined: 0, fileRecords: 0 },
     });
     expect(await itemsOf(id)).toEqual([[1, cap(1)], [2, cap(2)], [3, cap(3)]]);
   });
@@ -235,7 +237,7 @@ describe('POST /v1/cases/{caseId}/captures by ID', () => {
     const res = await add(id, { captureIds: Array.from({ length: 34 }, (_, i) => cap(i + 487)) });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      detail: 'A case can hold 500 captures. This one has 490, and you asked to add 30. Nothing was added.',
+      detail: 'A case can hold 500 captures and file records. This one has 490, and you asked to add 30. Nothing was added.',
       limitType: 'case_captures',
     });
     expect((await read(id)).counts.captures).toBe(490);
@@ -276,7 +278,7 @@ describe('POST /v1/cases/{caseId}/captures by time', () => {
     const { id } = await makeCase();
     const res = await add(id, { createdAfter: at(20) });
     expect(res.status).toBe(409);
-    expect((await res.json()).detail).toBe('A case can hold 500 captures. This one has 0, and you asked to add 501. Nothing was added.');
+    expect((await res.json()).detail).toBe('A case can hold 500 captures and file records. This one has 0, and you asked to add 501. Nothing was added.');
     expect((await read(id)).counts.captures).toBe(0);
   });
 });

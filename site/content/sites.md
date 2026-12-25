@@ -15,7 +15,7 @@ The site view groups those captures by page (one URL) and answers three question
 For each page WRL counts:
 
 - **Captures**: the complete captures of the URL.
-- **Versions**: how many different texts those captures show in a row. A page captured five times whose text changed once has two versions. If the text goes back to an earlier wording, that counts as a new version too.
+- **Versions**: how many different texts those captures show in a row. A page captured five times whose text changed once has two versions. If the text goes back to an earlier wording, that counts as a new version too. The oldest capture you have starts version 1.
 - **Last change**: when the current version was first seen. For a page whose text never changed, that is its first capture.
 
 Captures made before WRL compared texts for every capture (November 2026) get their text hash in the background from their stored HTML, a few each minute, oldest first. Until then they count as part of the version before them.
@@ -31,6 +31,8 @@ Each capture is compared with the previous complete capture of the same URL in y
 5. hashes the result as UTF-8 with SHA-256.
 
 The text changed when the two hashes differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
+
+The text itself is at `/v1/captures/{id}/artifacts/text`, and its SHA-256 is the hash.
 
 This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. To see what differs between two captures, compare them: [Page history](#page-history) shows how, and the [API reference](/api-reference/#diffCaptures) has every option.
 
@@ -73,7 +75,7 @@ Run it for two captures of a page. When it prints the same hash twice, the two c
 
 For each page WRL gives the time of the first capture (`firstCaptureAt`), of the latest capture (`lastCaptureAt`) and of the last change (`lastChangeAt`). The current version was first seen at the last change and last seen at the latest capture. An earlier version was last seen at the capture before the one that showed a new text.
 
-These are capture times. WRL doesn't know when you published a text or took it down. Between the last capture of one version and the first capture of the next, the text changed at a moment WRL didn't see, and a wording that was online only between two captures is not on record at all. That is the reason to capture [when you publish](/capture-on-publish/): each new text then has a capture from its first minutes.
+These are the times WRL made the captures, the same time as on the verification page and the certificate. The request can be earlier: a capture usually takes about a minute, and longer when WRL has to try again. WRL doesn't know when you published a text or took it down. Between the last capture of one version and the first capture of the next, the text changed at a moment WRL didn't see, and a wording that was online only between two captures is not on record at all. That is the reason to capture [when you publish](/capture-on-publish/): each new text then has a capture from its first minutes.
 
 ### What a page said on a date
 
@@ -100,19 +102,29 @@ The state comes from the latest capture of the page, of any status:
 
 [Captures](https://api.webresourceledger.com/ui#/captures) in the dashboard lists all captures of your account, newest first. Above the list you choose what it shows:
 
-- **Find by address** takes any part of the host or the path, such as `example.com` or `/pricing`, or an address you paste. Upper and lower case are the same, and `http` and `https` too.
+- **Find by word or address** finds the captures whose page has your words, and those whose address contains them:
+  - All words have to be on the page, in any order. `surcharge december` finds a page that has both. The last word can be the beginning of one.
+  - Words in quotation marks have to stand together: `"fuel surcharge"`.
+  - Upper and lower case are the same, and letters with and without accents too.
+  - An address can be any part of the host or the path, such as `example.com` or `/pricing`, or one you paste.
+
+  Under a capture you see the words around the match. WRL searches the title and the first 100,000 characters of a page's text. It finds a file such as a PDF by its address only.
 - The buttons **Captured**, **Failed** and **Changed** show only those captures. A failed one has the reason in its row. A changed one has a different text than the capture of the same page before.
 - **From** and **To** are days in UTC. Both days count.
 
 All of them work together. The choice is part of the page's address, so you can bookmark it: `https://api.webresourceledger.com/ui#/captures?show=failed&from=2026-11-01` lists what has failed since 1 November. When you open a capture and go back, the list has the same rows and is where you left it.
 
+When you come back after more than four hours, a line above the search box says what is new: "Since December 1 at 14:05 UTC: 528 new captures, 71 failed, 12 changed". Select a number to list these captures. The time is when you last opened the list in this browser. The browser keeps it, so another browser has its own. The line needs a sign-in; with an API key it doesn't appear.
+
 If you know the website but not the page, start with **Sites**. It lists every website you captured, and a page's history has the answer to "What did this page say on" a day.
 
-With the API, `GET /v1/captures` takes `url_contains`, `status`, `changed`, `created_after` and `created_before`; the [API reference](/api-reference/) has them all.
+In a [case](/cases/#find-in-a-case) the same search covers its captures and your notes.
+
+With the API, `GET /v1/captures` takes `q` for the search, and `url_contains`, `status`, `changed`, `created_after` and `created_before`; the [API reference](/api-reference/) has them all.
 
 ## In the dashboard
 
-**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists all websites you captured, each with the date of its last capture. With more than ten there is a box to find one. A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: how it is kept current, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
+**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists all websites you captured, each with the date of its last capture. With more than ten there is a box to find one. A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: whether the sitemap is checked once a day and a publish hook is set up, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
 
 A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Once a check has read the sitemap, the totals start with the pages in the sitemap, how many pages have a complete capture and how many pages with captures the sitemap doesn't list. When the server kept only the first 100 pages a check left out, the filter says **Not captured (100+)**. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A folder with only one page under it is shown as that page, and numbers in paths sort by value, so `/page2` comes before `/page10`. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
 
@@ -122,11 +134,11 @@ A page that failed, answered with an HTTP error or rendered only in part has **C
 
 The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once, with their number) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`, or by a full URL of the site. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
 
-**Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree how it is kept current, shows the result of the last check (or that a check is queued, and updates by itself until the check has run and its captures have completed) and has a **Check the sitemap now** button with its cap. A site without settings says that its record is not kept current and has **Set up this site** in place of that button, which opens Add a site with the address filled in. The page of a host your account has no captures of and no settings for offers only **Set up this site**. **Not captured** lists the pages the last check left for later, up to 100 of them. `settings.lastCheck.leftOutCount` in `GET /v1/sites/{host}` has the full number. **Not in the sitemap** lists the pages with captures (failed ones too) that the last check's sitemap didn't list: removed or renamed pages, or pages captured by hand under another address. Their rows say "not in the sitemap", and their captures stay on record. `settings.lastCheck.notInSitemap` has up to 100 of them and `notInSitemapCount` the full number; both are null when the sitemap was longer than a check reads.
+**Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree what starts captures of it (the daily check, the publish hook and when it was last called), shows the result of the last check (or that a check is queued, and updates by itself until the check has run and its captures have completed) and has a **Check the sitemap now** button with its cap. A site without settings says that its record is not kept current and has **Set up this site** in place of that button, which opens Add a site with the address filled in. The page of a host your account has no captures of and no settings for offers only **Set up this site**. **Not captured** lists the pages the last check left for later, up to 100 of them. `settings.lastCheck.leftOutCount` in `GET /v1/sites/{host}` has the full number. **Not in the sitemap** lists the pages with captures (failed ones too) that the last check's sitemap didn't list: removed or renamed pages, or pages captured by hand under another address. Their rows say "not in the sitemap", and their captures stay on record. `settings.lastCheck.notInSitemap` has up to 100 of them and `notInSitemapCount` the full number; both are null when the sitemap was longer than a check reads.
 
 Above the filter buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version and a link to the comparison. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
 
-A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**.
+A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**. **Compare with another capture** there lists the captures of the page, newest first and up to 5,000, and opens the comparison with the one you choose.
 
 ## Through the API
 
@@ -217,9 +229,9 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 ## Page history
 
-The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
+The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are the times WRL made the captures: it knows nothing about the page between two captures. Each capture has two times. `completedAt` is when WRL made it, the time that the dashboard, the CSV file, the verification page and the certificate give. `createdAt` is when it was requested.
 
-In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it, and whether both show the same text. When a capture recorded an error answer of the site (HTTP 400 or above, for example a 429 "Too Many Requests" page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality` and `verify_url`. "Compare with version 1" opens the two captures side by side, with the text changes first and a link back to the history.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it, and whether both show the same text. When a capture recorded an error answer of the site (HTTP 400 or above, for example a 429 "Too Many Requests" page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality` and `verify_url`. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
@@ -239,7 +251,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],
@@ -247,8 +259,8 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
   "truncated": false,
   "at": {
     "requested": "2026-10-05T23:59:59.999Z",
-    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "version": 3, "httpStatus": 200 },
-    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "version": 3, "httpStatus": 200 },
+    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "completedAt": "2026-10-01T06:00:55.000Z", "version": 3, "httpStatus": 200 },
+    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "completedAt": "2026-10-08T06:01:02.000Z", "version": 3, "httpStatus": 200 },
     "sameText": true
   }
 }
@@ -256,7 +268,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
 
 `at` takes a date (the end of that day in UTC) or an ISO 8601 time with `Z` or an offset, such as `2026-10-05T12:00:00Z`. The history covers the latest 5,000 captures of a page. Each capture has its `bundleHash`, the same value as `wacz.bundleHash` of the capture, so each row of the history ties to its signed WACZ file.
 
-To see what changed between two versions, add `?include=text` to the `diffUrl`. The answer then has a `text` section that compares the page text word by word, without markup: a changed price shows as one removed and one added word. In the dashboard, "Compare with version 3" opens the same comparison with a "Text Changes" section. It shows the text changes, the screenshots and the headers first and loads the HTML comparison after them.
+To see what changed between two versions, add `?include=text` to the `diffUrl`. The answer then has a `text` section that compares the page text word by word, without markup: a changed price shows as one removed and one added word. In the dashboard, "Compare with version 3" opens the same comparison with a "Text Changes" section. It shows the text changes, the screenshots and the headers first and loads the HTML comparison after them. When most of the text is different, as on the home page of a news site, the screenshots come first, and the old and new passages stand whole next to each other instead of single marked words.
 
 For two captures whose HTML is over 200 KB together, WRL compares the HTML line by line. Smaller pages are compared character by character. Either way a line in the answer is cut at 2,000 characters. When the HTML of one capture is over 2 MB, WRL compares neither the HTML nor the text, and `truncated` is `true` in both sections.
 

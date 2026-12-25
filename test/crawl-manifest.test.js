@@ -141,7 +141,10 @@ describe('the signed list of a crawl', () => {
 
     const zip = new Uint8Array(await res.arrayBuffer());
     expect(Object.keys(unzipSync(zip))).toEqual(['crawl.json', 'README.txt', 'datapackage.json', 'datapackage-digest.json']);
-    const { publicKeyBytes } = await getSigningKeys(env);
+    const { publicKeyBytes, keyId } = await getSigningKeys(env);
+    const readme = text(unzipSync(zip)['README.txt']);
+    expect(readme).toContain(`The ID of the key is ${keyId}.`);
+    expect(readme).toContain(`wrl-verify wrl-crawl-old-example-edu-${stamp}.zip --key-file wrl-key.txt`);
     const { verified, checks } = await verifyWacz(zip, publicKeyBytes);
     expect(verified).toBe(true);
     expect(checks.map((c) => [c.name, c.status])).toEqual([

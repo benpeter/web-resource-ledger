@@ -10,8 +10,8 @@ describe('GET /health', () => {
     const body = await response.json();
     expect(body).toMatchObject({ status: 'ok' });
     expect(body.legal).toBeDefined();
-    expect(body.legal.terms).toContain('TERMS.md');
-    expect(body.legal.policy).toContain('CONTENT-POLICY.md');
+    expect(body.legal.terms).toBe('https://webresourceledger.com/terms');
+    expect(body.legal.policy).toBe('https://webresourceledger.com/content-policy');
     expect(body.build).toBeUndefined();
   });
 

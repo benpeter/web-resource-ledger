@@ -63,4 +63,22 @@ describe('docs links', () => {
     const anchors = links().filter(({ target }) => target.startsWith('/api-reference/#'));
     expect(anchors.filter(({ target }) => !ids.has(target.split('#')[1]))).toEqual([]);
   });
+
+  // Data Retention had a curl example with artifacts/screenshot.png, which answers 404 (phase 0337).
+  it('every artifact address in an example is one the API has', () => {
+    const names = readFileSync(join(root, 'src/index.js'), 'utf8').match(/\\\/artifacts\\\/\(([a-z|-]+)\)\$\//)[1].split('|');
+    const used = markdownFiles(contentDir).flatMap((path) => [...readFileSync(path, 'utf8').matchAll(/\/v1\/captures\/[^/\s]+\/artifacts\/([\w.-]*\w)/g)]
+      .map(([, name]) => ({ page: relative(root, path), name })));
+    expect(names).toContain('screenshot');
+    expect(used.length).toBeGreaterThan(10);
+    expect(used.filter(({ name }) => !names.includes(name))).toEqual([]);
+  });
+
+  it('openapi.yaml is copied to the site, and the API reference and both llms.txt link it', () => {
+    expect(readFileSync(join(siteDir, 'eleventy.config.js'), 'utf8')).toContain('"_output", "openapi.yaml"');
+    expect(readFileSync(join(contentDir, 'api-reference.njk'), 'utf8')).toContain('href="/openapi.yaml"');
+    for (const file of ['site/content/llms.njk', 'landing/public/llms.txt']) {
+      expect(readFileSync(join(root, file), 'utf8')).toContain('https://docs.webresourceledger.com/openapi.yaml');
+    }
+  });
 });

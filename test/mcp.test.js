@@ -106,7 +106,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 29 WRL tools', async () => {
+  it('lists all 31 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -151,7 +151,7 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('get_crawl');
     expect(names).toContain('list_crawls');
     expect(names).toContain('cancel_crawl');
-    expect(tools).toHaveLength(29);
+    expect(tools).toHaveLength(31);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
@@ -1016,7 +1016,7 @@ describe('tool: verify_capture -- not found', () => {
     const body = await res.json();
     expect(body.result.isError).toBe(true);
     const text = body.result.content[0].text;
-    expect(text.toLowerCase()).toMatch(/not found|not yet complete/);
+    expect(text.toLowerCase()).toContain('not found');
   });
 });
 
@@ -1198,7 +1198,7 @@ describe('tool: diff_captures -- happy path', () => {
     const text = body.result.content[0].text;
     expect(text).toContain(DIFF_BASE_ID);
     expect(text).toContain(DIFF_TARGET_ID);
-    expect(text).toMatch(/overall changed/i);
+    expect(text).toContain('Page text: unchanged');
   });
 });
 
@@ -1611,8 +1611,10 @@ describe('tool: get_certificate -- happy path', () => {
     expect(body.result.isError).toBeUndefined();
     const text = body.result.content[0].text;
     expect(text).toContain(CERT_ID);
-    expect(text.toLowerCase()).toContain('bundle hash');
-    expect(text.toLowerCase()).toContain('certificate');
+    expect(text).toContain('Manifest hash (SHA-256, `bundleHash` in the API): sha256:' + 'b'.repeat(64));
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=requester`);
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=qualified-person`);
+    expect(text).toContain('Have a lawyer read');
   });
 });
 

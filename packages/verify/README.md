@@ -101,11 +101,13 @@ Uses the key embedded in the WACZ. This proves the archive is internally consist
 
 ### File record
 
-A file record is WRL's signature and timestamp over the SHA-256 hashes of files that stay with the user, such as a chat export. It is a ZIP with the two signature files and the user's own files under `original/`. Version 0.7.0 or later checks it:
+A file record is WRL's signature and timestamp over the SHA-256 hashes of files that stay with the user, such as a chat export or a web page they saved. It is a ZIP with the two signature files and the user's own files under `original/`. Version 0.7.0 or later checks it:
 
 ```bash
 npx @w-r-l/verify@latest wrl-record-rec_abc123.zip --origin https://api.webresourceledger.com
 ```
+
+The first line is `Unchanged since` and the date, not `Verified`, because WRL never saw the files. After it comes the statement WRL signed. For a web page the account holder saved (`tool` is `webpage`), it says that WRL did not open the page and that the page could have been changed before it was saved. The page's address and the time it was seen are shown when the account holder gave them, marked as their statement.
 
 When all checks pass, the files existed at the time of the timestamp and have not changed since. The record does not show who wrote the messages, which app the files come from, or whether an export was complete or edited before it was recorded. WRL did not receive the files.
 
@@ -119,7 +121,7 @@ To add the files later, put them under the names the record lists and leave them
 
 A file in the ZIP that the record does not list is not covered by the signature. The output counts such files.
 
-With `--json` a file record has `record` in place of `capture`: `id`, `tool` (the app the account holder selected), `toolStatedBy`, `statement` (signed by WRL), `signedAt`, `files` (each with `path`, `hash`, `bytes` and `supplied`), `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey`, `timestamp` and `qualifiedTimestamp`.
+With `--json` a file record has `record` in place of `capture`: `id`, `tool` (what the account holder said the files are), `toolStatedBy`, `pageUrl` and `seenAt` (for a saved web page, or null), `statement` (signed by WRL), `signedAt`, `files` (each with `path`, `hash`, `bytes` and `supplied`), `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey`, `timestamp` and `qualifiedTimestamp`.
 
 ### Case report
 
@@ -145,7 +147,7 @@ Verdict: This case report has not been modified since WRL signed it. Of its 2 bu
 
 The tool reads every `.wacz` file in the folder and its subfolders and finds the bundles by their hash, so their names don't matter. `FAIL` means that a bundle was changed, or that a file with the capture's ID in its name is another bundle. A failed or missing bundle makes the exit code `1`.
 
-With `--json` a case report has `report` in place of `capture`: `name`, `counts` (`captured`, `notCaptured`, `withheld`), `captures` (each with `itemNo`, `captureId`, `url` and `bundleHash`, and after `--captures` also `status` and `detail`, which says so when a bundle has no timestamp), `signedAt`, `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey` and `timestamp`.
+With `--json` a case report has `report` in place of `capture`: `name`, `counts` (`captured`, `notCaptured`, `withheld`, and `fileRecords` for files the case owner supplied), `captures` (each with `itemNo`, `captureId`, `url` and `bundleHash`, and after `--captures` also `status` and `detail`, which says so when a bundle has no timestamp), `signedAt`, `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey` and `timestamp`.
 
 ### Legal report
 
