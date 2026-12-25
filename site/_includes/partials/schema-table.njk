@@ -18,7 +18,7 @@
       <td><code>{{ row.name }}</code></td>
       <td><code>{{ row.type }}</code></td>
       <td>{% if row.required %}Yes{% else %}No{% endif %}</td>
-      <td>{{ row.description }}</td>
+      <td>{{ row.description | markdownInline | safe }}</td>
     </tr>
     {% endfor %}
   </tbody>

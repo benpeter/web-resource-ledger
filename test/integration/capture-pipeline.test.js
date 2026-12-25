@@ -11,43 +11,18 @@
  * No fetchMock -- these tests need real network access to the local test server
  * and to the TSA endpoint for timestamp signing.
  *
- * Browser session setup: miniflare's browser binding doesn't implement limits(),
- * so getOrCreateSession() fails on the fallback path. We pre-acquire a session
- * in beforeEach so getOrCreateSession() finds it via sessions() and connects
- * directly, bypassing the limits() call.
+ * Browser session setup: ensureBrowserSession() in browser.js.
  */ // tva
 
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
-import { acquire, connect } from '@cloudflare/playwright';
 import { performCapture, defaultRenderer, checkMoveTarget, takeMoreScreenshots, takePageScreenshot } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
 import { performVerification } from '../../src/verify.js';
 import { sha256 } from '../../src/warc.js';
 import { unzipSync } from 'fflate';
 import { watchPageLoad } from '../../src/page-load.js';
-
-// ---------------------------------------------------------------------------
-// Browser session pre-acquisition
-// ---------------------------------------------------------------------------
-
-/**
- * Pre-acquires a browser session and warms it up with a connect/disconnect
- * cycle. This serves two purposes:
- *   1. Places a free session in the pool so defaultRenderer's
- *      getOrCreateSession() finds it via sessions() instead of calling
- *      limits() (which miniflare doesn't implement).
- *   2. Ensures the browser process is fully ready before the test runs.
- *      Without the warm-up, the first test can race against browser startup
- *      and fail with a 27s timeout.
- */
-async function ensureBrowserSession() {
-  const session = await acquire(env.BROWSER, { keep_alive: 120000 });
-  // Warm-up: connect then disconnect to confirm the browser is ready.
-  // After disconnect, the session remains free in the pool (keep_alive).
-  const browser = await connect(env.BROWSER, session.sessionId);
-  await browser.close();
-}
+import { openBrowser, ensureBrowserSession } from './browser.js';
 
 // ---------------------------------------------------------------------------
 // KV / R2 cleanup helper
@@ -78,8 +53,7 @@ async function screenshotColors(key, tops) {
   const png = new Uint8Array(await (await env.BUCKET.get(key)).arrayBuffer());
   let binary = '';
   for (let i = 0; i < png.length; i += 32768) binary += String.fromCharCode(...png.subarray(i, i + 32768));
-  const session = await acquire(env.BROWSER);
-  const browser = await connect(env.BROWSER, session.sessionId);
+  const browser = await openBrowser();
   try {
     const page = await browser.newPage();
     return await page.evaluate(async ({ src, tops }) => {
@@ -1051,6 +1025,90 @@ describe('integration: sections drawn only while they are in the window', () => 
   });
 });
 
+// Phase 0373: a page can be as high as the window and scroll inside a box (docs.stripe.com).
+// The screenshot ended with the window, and the record said that it was the whole page.
+describe('integration: page that scrolls inside a box', () => {
+  const captureId = 'cap_0000000000000000000000000000e373';
+  const GREEN = [0, 128, 0];
+  const BLUE = [0, 0, 255];
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/scrolls-in-box.html?${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('full');
+    return record;
+  };
+
+  it.each(['', 'shadow', 'slow'])('shows all of it (?%s)', async (variant) => {
+    const record = await capture(variant);
+    expect(record.render).toMatchObject({ pageHeight: 3060, screenshotHeight: 3060, windowHeight: 3060, screenshotClipped: false });
+    expect(record.render.scrollBox).toBeUndefined();
+    expect(await screenshotColors(record.artifacts.screenshot, [30, 200, 900, 3000])).toEqual([BLUE, GREEN, GREEN, GREEN]);
+    // The signed HTML is the page's own
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    if (variant === '') expect(html).toContain('<main id="main"><section');
+  });
+
+  it('does not mind more empty space below the end of the page', async () => {
+    const record = await capture('space');
+    // 216 px of it in the usual window, which stay in the screenshot
+    expect(record.render).toMatchObject({ pageHeight: 3277, windowHeight: 3277 });
+    expect(record.render.scrollBox).toBeUndefined();
+    expect(await screenshotColors(record.artifacts.screenshot, [900, 3000])).toEqual([GREEN, GREEN]);
+  });
+
+  it('leaves a popup where it is and shows all of the page below it', async () => {
+    const record = await capture('backdrop');
+    const [first, below] = await screenshotColors(record.artifacts.screenshot, [600, 2900]);
+    expect(first[1]).toBeLessThan(60);
+    expect(below).toEqual(GREEN);
+    expect(record.render.scrollBox).toBeUndefined();
+  });
+
+  it('shows what a list in the box adds', async () => {
+    const record = await capture('list');
+    expect(record.render).toMatchObject({ pageHeight: 2160, windowHeight: 2160 });
+    expect(record.render.scrollBox).toBeUndefined();
+    expect(await screenshotColors(record.artifacts.screenshot, [900, 2100])).toEqual([GREEN, GREEN]);
+  });
+
+  it('says how much of the box a screenshot of 8,000 px shows', async () => {
+    const record = await capture('long');
+    expect(record.render).toMatchObject({ windowHeight: 8000, screenshotHeight: 8000, scrollBox: { shown: 7940, height: 9000 } });
+    expect(await screenshotColors(record.artifacts.screenshot, [7900])).toEqual([GREEN]);
+  });
+
+  it('keeps the usual window when the box stays as it is in a higher one, and says what is missing', async () => {
+    const record = await capture('fixed');
+    expect(record.render).toMatchObject({ windowHeight: 720, scrollBox: { shown: 600, height: 3000 } });
+  });
+
+  it('keeps the usual window when the sections grow with it', async () => {
+    const record = await capture('window');
+    expect(record.render).toMatchObject({ windowHeight: 720, scrollBox: { shown: 660, height: 7200 } });
+  });
+
+  it('says nothing about a menu that scrolls beside the page', async () => {
+    const record = await capture('plain');
+    expect(record.render.windowHeight).toBe(3060);
+    expect(record.render.scrollBox).toBeUndefined();
+  });
+
+  it('names a large box on a page that scrolls itself', async () => {
+    const record = await capture('terms');
+    expect(record.render).toMatchObject({ windowHeight: 3360, scrollBox: { shown: 300, height: 2500 } });
+  });
+});
+
 // Phase 0330: a picture has 8,000 px at most, and the page goes on in further ones
 describe('integration: page longer than one picture', () => {
   const captureId = 'cap_0000000000000000000000000000e5c0';
@@ -1157,8 +1215,7 @@ describe('integration: page whose screenshot crashes the browser (phase 0375)', 
 // Chromium draws beyond the window for a screenshot of the page. Cloudflare's browser
 // crashes at that on some pages, a local one doesn't, so this looks at what WRL asks for.
 it('integration: no screenshot of a long page needs more than the window (phase 0375)', async () => {
-  const session = await acquire(env.BROWSER, { keep_alive: 60000 });
-  const browser = await connect(env.BROWSER, session.sessionId);
+  const browser = await openBrowser();
   try {
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
     await page.goto(`http://127.0.0.1:${inject('testServerPort')}/long-page.html?18`);
@@ -1580,8 +1637,7 @@ describe('integration: the way to the page', () => {
   // Chromium goes to https by itself for every .dev address. The host doesn't
   // exist, so there is no page after that step, and no renderer needed
   it('knows the step to https that the browser made itself', async () => {
-    const session = await acquire(env.BROWSER);
-    const browser = await connect(env.BROWSER, session.sessionId);
+    const browser = await openBrowser();
     try {
       const page = await (await browser.newContext()).newPage();
       const load = watchPageLoad(page);

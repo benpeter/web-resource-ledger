@@ -14,21 +14,15 @@
 
 import { env, createExecutionContext, createMessageBatch, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject, vi } from 'vitest';
-import { acquire, connect } from '@cloudflare/playwright';
 import worker from '../../src/index.js';
 import { MINUTE_CRON } from '../../src/crons.js';
 import { seedApiKey, cleanDb, TEST_TENANT_KEY } from '../fixtures.js';
+import { ensureBrowserSession } from './browser.js';
 
 const site = `http://crawl.localhost:${inject('testServerPort')}/site`;
 let sent;
 let requests;
 let testEnv;
-
-/** Puts a warm browser session into the pool, as in capture-pipeline.test.js. */
-async function ensureBrowserSession() {
-  const session = await acquire(env.BROWSER, { keep_alive: 120000 });
-  await (await connect(env.BROWSER, session.sessionId)).close();
-}
 
 const api = (method, path, body) => call(method, `/v1/crawls${path}`, body);
 

@@ -211,8 +211,15 @@ const NO_SCREENSHOT = 'The browser could not take a screenshot of this page';
 // whole page. A popup that covers that much of the usual window is held at its place
 // and size first (phase 0329), and MIN_HELD of what a visitor sees there has to be
 // the same in the high window.
+// On a page that scrolls inside a box (phase 0373) the box has to get the height that the
+// window gains, but for MAX_BOX_LOSS of it, because some pages give a part to what is
+// above the box. It has BOX_FOLLOW_MAX_MS for that: docs.stripe.com takes a quarter of a
+// second. The record names a box that still hides MIN_BOX_HIDDEN pixels.
 const WINDOW_SETTLE_MAX_MS = 2000;
 const MAX_WINDOW_GROWTH = 0.05;
+const MAX_BOX_LOSS = 0.2;
+const BOX_FOLLOW_MAX_MS = 500;
+const MIN_BOX_HIDDEN = 100;
 const MAX_TALL_COVER = 0.5;
 const MIN_HELD = 0.9;
 // How long the screenshot of the visible window may take, once the one of the
@@ -418,6 +425,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       ...(render?.screenshotScale !== undefined ? { screenshotScale: render.screenshotScale } : {}),
       ...(render?.screenshotFallback !== undefined ? { screenshotFallback: render.screenshotFallback } : {}),
       ...(render?.screenshotBlank !== undefined ? { screenshotBlank: render.screenshotBlank } : {}),
+      ...(render?.scrollBox !== undefined ? { scrollBox: render.scrollBox } : {}),
     };
 
     // For lists. Not in render itself, which is logged: a title is text of the page
@@ -1821,10 +1829,13 @@ export function summarizeOpenRequests(requests, max = 8) {
  * With further screenshots (phase 0330) screenshotHeight is how far down they all reach,
  * and moreScreenshots which part each of them shows.
  *
- * @param {{ pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|'earlier'|null }} shot
+ * scrollBox is what the screenshot doesn't show because the page scrolls inside a box
+ * (phase 0373).
+ *
+ * @param {{ pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|'earlier'|null, scrollBox?: { shown: number, height: number } }} shot
  * @param {Array<{ from: number, to: number }>} moreScreenshots
  */
-function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallback }, moreScreenshots) {
+function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallback, scrollBox }, moreScreenshots) {
   const screenshotHeight = moreScreenshots.at(-1)?.to ?? Math.min(pageHeight ?? heightCap, heightCap);
   return {
     ...(pageHeight !== null ? { pageHeight } : {}),
@@ -1833,6 +1844,7 @@ function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallb
     ...(moreScreenshots.length > 0 ? { moreScreenshots } : {}),
     windowHeight,
     ...(fallback ? { screenshotFallback: fallback } : {}),
+    ...(scrollBox ? { scrollBox } : {}),
   };
 }
 
@@ -1908,6 +1920,59 @@ function readPageHeight(page) {
     document.documentElement?.scrollHeight ?? 0,
   )), PAGE_READ_MAX_MS, 'The page stopped answering before the screenshot');
 }
+
+/**
+ * The box on the page that scrolls and hides the most (phase 0373), or null. Runs in the
+ * page. Many pages are as high as the window and scroll in there (docs.stripe.com), so
+ * the height of the document says nothing about what they hold.
+ *
+ * A box counts from half the width of the window on, because a menu beside the text
+ * scrolls as well, on most documentation sites. A closed menu over the whole window,
+ * which is only invisible, doesn't count either.
+ *
+ * @returns {{ shown: number, height: number, empty: number } | null}  in CSS pixels; empty
+ *   is what the box has below its last element
+ */
+export function findScrollBox() {
+  const all = (root) => [...root.querySelectorAll('*')].flatMap((el) => (el.shadowRoot ? [el, ...all(el.shadowRoot)] : [el]));
+  let found = null;
+  for (const el of all(document)) {
+    const shown = el.clientHeight;
+    const height = el.scrollHeight;
+    if (shown < 50 || height - shown <= (found ? found.height - found.shown : 0)) continue;
+    // readPageHeight() counts these two
+    if (el === document.body || el === document.documentElement) continue;
+    if (!['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) continue;
+    const { left, right } = el.getBoundingClientRect();
+    if (Math.min(right, innerWidth) - Math.max(left, 0) < innerWidth / 2) continue;
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    found = { el, shown, height };
+  }
+  if (!found) return null;
+  const { el, shown, height } = found;
+  const top = el.getBoundingClientRect().top + el.clientTop - el.scrollTop;
+  // A marker of 1 px at the very end tells some pages that a visitor got there
+  const end = [...el.querySelectorAll('*')].filter((inner) => !inner.firstElementChild)
+    .map((inner) => inner.getBoundingClientRect()).filter((inner) => inner.height > 1)
+    .reduce((lowest, inner) => Math.max(lowest, inner.bottom - top), 0);
+  return { shown, height, empty: Math.max(0, height - end) };
+}
+
+/**
+ * findScrollBox(), less the empty space that a higher window adds below the text. Pages
+ * on notion.site keep 30% of the window empty there.
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {{ empty: number } | null} [usualBox]  the box in the usual window
+ */
+async function readScrollBox(page, usualBox = null) {
+  const box = await answerWithin(page.evaluate(findScrollBox), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+  if (!box || !usualBox) return box;
+  return { ...box, height: Math.round(box.height - Math.max(0, box.empty - usualBox.empty)) };
+}
+
+/** Whether the page itself has nothing to scroll in its usual window. Some are a few pixels higher (trello.com). */
+const fitsWindow = (pageHeight, usual) => pageHeight <= usual.height * (1 + MAX_WINDOW_GROWTH);
 
 /**
  * Sets the height of the window. A page that keeps the browser busy can leave
@@ -2003,30 +2068,70 @@ export function watchFixedElements(grid) {
  * MAX_WINDOW_GROWTH and MAX_TALL_COVER. A list that loads more entries grows as
  * well, but not in the moment the window changes.
  *
+ * A page that scrolls inside a box gets a window that is higher by what the box hides
+ * (phase 0373). The box is as high as the window leaves it, so it then shows
+ * everything, and no style of the page is changed. Where the window gives a part of
+ * the new height to something else (groups.google.com), or the box loads more
+ * (twitch.tv), it gets higher once more.
+ *
  * @param {import('@cloudflare/playwright').Page} page
  * @param {{ width: number, height: number }} usual  the window the page was loaded in
  * @param {number} pageHeight
  * @param {import('@cloudflare/playwright').JSHandle} fixed  from watchFixedElements()
+ * @param {{ shown: number, height: number, empty: number } | null} usualBox  from readScrollBox()
  * @param {number} [pieceHeight]  how much of the page the screenshot shows at most
  */
-async function fitWindowToPage(page, usual, pageHeight, fixed, pieceHeight = Infinity) {
-  const height = Math.min(pageHeight, screenshotHeightCap(usual.width), pieceHeight);
+async function fitWindowToPage(page, usual, pageHeight, fixed, usualBox, pieceHeight = Infinity) {
+  const hiddenIn = (box) => (box ? box.height - box.shown : 0);
+  const readHidden = async () => hiddenIn(await readScrollBox(page, usualBox));
+  const hidden = fitsWindow(pageHeight, usual) ? hiddenIn(usualBox) : 0;
+  const fullHeight = pageHeight + hidden;
+  const cap = Math.min(screenshotHeightCap(usual.width), pieceHeight);
+  const height = Math.min(fullHeight, cap);
   if (height <= usual.height) return;
   const ask = (question) => answerWithin(fixed.evaluate(question), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
   const covered = await ask((elements) => elements.share()) >= MAX_TALL_COVER;
   if (covered) await ask((elements) => elements.hold());
   await setWindowHeight(page, usual, height);
-  const growth = await readPageHeight(page) - pageHeight;
-  if (
-    growth > height * MAX_WINDOW_GROWTH ||
+  const readGrowth = async () => await readPageHeight(page) + (hidden > 0 ? await readHidden() : 0) - fullHeight;
+  const maxGrowth = hidden > 0 ? (height - usual.height) * MAX_BOX_LOSS : height * MAX_WINDOW_GROWTH;
+  let growth = await readGrowth();
+  const end = Date.now() + BOX_FOLLOW_MAX_MS;
+  while (hidden > 0 && growth > maxGrowth && Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 100));
+    growth = await readGrowth();
+  }
+  const changed = (
+    growth > maxGrowth ||
     await ask((elements) => elements.share()) >= MAX_TALL_COVER ||
     (covered && await ask((elements) => elements.shareInPlace()) < MIN_HELD)
-  ) {
-    await setWindowHeight(page, usual, usual.height);
-  }
+  );
+  if (changed) await setWindowHeight(page, usual, usual.height);
   // For the images of the sections that are in the window now, and half a second
   // at least for the browser to draw them
   await waitForSettle(page, WINDOW_SETTLE_MAX_MS);
+  if (changed || hidden === 0 || height === cap) return;
+  const rest = await readHidden();
+  if (rest === 0) return;
+  await setWindowHeight(page, usual, Math.min(height + rest, cap));
+  await waitForSettle(page, WINDOW_SETTLE_MAX_MS);
+}
+
+/**
+ * The box to name on the record: the one that still hides something in the screenshot.
+ * On a page that scrolls itself a box counts from a tenth of the height of the page on,
+ * because a long article can have a code sample that scrolls.
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {{ width: number, height: number }} usual  the window the page was loaded in
+ * @param {number} pageHeight  in that window
+ * @param {{ empty: number } | null} usualBox  from readScrollBox(), in that window
+ * @returns {Promise<{ shown: number, height: number } | null>}
+ */
+async function boxNotShown(page, usual, pageHeight, usualBox) {
+  const box = await readScrollBox(page, usualBox);
+  const least = fitsWindow(pageHeight, usual) ? MIN_BOX_HIDDEN : pageHeight / 10;
+  return box && box.height - box.shown >= least ? { shown: box.shown, height: box.height } : null;
 }
 
 /**
@@ -2039,7 +2144,7 @@ async function fitWindowToPage(page, usual, pageHeight, fixed, pieceHeight = Inf
  * @param {import('@cloudflare/playwright').Page} page
  * @param {{ scale?: 'css', pieceHeight?: number, ready?: () => void, logLine?: (severity: number, data: object) => void }} [options]
  *   scale 'css' takes one pixel per CSS pixel; pieceHeight is a lower height cap; ready is called right before a screenshot is taken
- * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|null }>}
+ * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|null, scrollBox?: { shown: number, height: number } }>}
  *   pageHeight is null when the page did not say it
  * @throws {Error} Why the first screenshot failed, when the second one failed too
  */
@@ -2050,10 +2155,12 @@ export async function takePageScreenshot(page, { scale, pieceHeight, ready = () 
   try {
     pageHeight = await readPageHeight(page);
     fixed = await answerWithin(page.evaluateHandle(watchFixedElements, COVER_GRID), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
-    await fitWindowToPage(page, usual, pageHeight, fixed, pieceHeight);
+    const usualBox = await readScrollBox(page);
+    await fitWindowToPage(page, usual, pageHeight, fixed, usualBox, pieceHeight);
+    const scrollBox = await boxNotShown(page, usual, pageHeight, usualBox);
     ready();
     const shot = await takeCappedScreenshot(page, undefined, logLine, scale, pieceHeight);
-    return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null };
+    return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null, ...(scrollBox ? { scrollBox } : {}) };
   } catch (err) {
     if (isNavigating(err)) throw err;
     logLine(4, { event: 'render.default.screenshot_fail', errorMessage: String(err?.message ?? '').slice(0, 256) });

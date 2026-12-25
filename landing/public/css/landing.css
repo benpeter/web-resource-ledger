@@ -802,6 +802,11 @@ body {
   outline-offset: 2px;
 }
 
+/* A wide table scrolls, not the page */
+.table-scroll {
+  overflow-x: auto;
+}
+
 .article table {
   width: 100%;
   border-collapse: collapse;

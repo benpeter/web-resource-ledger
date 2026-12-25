@@ -1,6 +1,7 @@
 ---
 layout: layouts/doc.njk
 title: API Reference
+wideContent: true
 description: Complete web capture API reference — endpoints, request and response schemas, status codes, rate limits, and authentication for the evidence API.
 ---
 <h1>API Reference</h1>
@@ -36,7 +37,7 @@ description: Complete web capture API reference — endpoints, request and respo
 {% for tagGroup in api.tags %}
 <h2 id="tag-{{ tagGroup.name }}">{{ tagGroup.name | capitalize }}</h2>
 {% if tagGroup.description %}
-<p>{{ tagGroup.description }}</p>
+{{ tagGroup.description | markdown | safe }}
 {% endif %}
 
 {% for op in tagGroup.operations %}

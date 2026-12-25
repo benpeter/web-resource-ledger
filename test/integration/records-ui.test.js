@@ -8,12 +8,12 @@
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { it, expect } from 'vitest';
 import { Buffer } from 'node:buffer';
-import { acquire, connect } from '@cloudflare/playwright';
 import { unzipSync } from 'fflate';
 import worker from '../../src/index.js';
 import { getSigningKeys } from '../../src/signing.js';
 import { verifyWacz } from '../../src/verify.js';
 import { seedApiKey } from '../fixtures.js';
+import { openBrowser } from './browser.js';
 
 const KEY = 'wrl_live_' + 'u'.repeat(43);
 const ORIGIN = 'https://dashboard.test';
@@ -26,8 +26,7 @@ const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padS
 
 it('integration: creating a record in the browser sends hashes, sizes and types, and nothing of the files', async () => {
   await seedApiKey(env.DB, KEY, { tenantId: 'records-ui' });
-  const session = await acquire(env.BROWSER, { keep_alive: 60000 });
-  const browser = await connect(env.BROWSER, session.sessionId);
+  const browser = await openBrowser();
   try {
     const page = await (await browser.newContext()).newPage();
     const sent = [];

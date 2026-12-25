@@ -664,14 +664,15 @@ components:
       properties:
         code:
           type: string
-          enum: [http_error, login, covered, blank_part, top_only, partial]
+          enum: [http_error, login, covered, blank_part, top_only, inner_scroll, partial]
           description: >
             `http_error`, the site answered with status 400 or higher. `login`,
             the page asked for a login. `covered`, a popup or another fixed
             element covered at least 30% of the window. `blank_part`, a part of the
             screenshot is blank where the page has text. `top_only`, the page is
-            longer than the screenshot. `partial`, the page did not load
-            completely.
+            longer than the screenshot. `inner_scroll`, the page has a box that
+            scrolls, and the screenshot shows only a part of what is in it.
+            `partial`, the page did not load completely.
         label:
           type: string
           description: A few words, as the dashboard shows them next to "Complete".
@@ -747,7 +748,7 @@ components:
 
     CaptureArtifacts:
       type: object
-      description: >
+      description: |
         Named artifact URLs for a complete capture. All fields present for a
         complete capture except headers, which is absent if the HTTP header
         fetch failed or timed out. The html artifact is served as text/plain
@@ -1260,6 +1261,31 @@ components:
           examples:
             - - from: 752
                 to: 6361
+        scrollBox:
+          type: object
+          description: >
+            How much the screenshot shows of a box that scrolls, in CSS pixels.
+            Some pages are as high as the window, and their content scrolls in a
+            box. WRL makes the window higher for the screenshot until the box
+            shows everything, up to 8,000 pixels. This field is there when a
+            part of the box stays hidden: at least 100 pixels, or a tenth of
+            the height of the page when the page scrolls itself. A box narrower
+            than half the window, such as a menu, doesn't count. Signed into the
+            WACZ bundle's captureQuality. Absent when nothing is hidden, and on
+            captures made before 26 December 2026, which were not checked.
+          required: [shown, height]
+          properties:
+            shown:
+              type: integer
+              minimum: 0
+              description: Height of the box in the screenshot
+            height:
+              type: integer
+              minimum: 0
+              description: Height of everything in the box
+          examples:
+            - shown: 7944
+              height: 13669
         stages:
           $ref: '#/components/schemas/RenderStages'
           description: >
@@ -1381,7 +1407,7 @@ components:
 
     CaptureRecord:
       type: object
-      description: >
+      description: |
         Metadata and artifact links for a completed capture. Individual captures are publicly
         accessible by ID. Captures are also listable via GET /v1/captures (requires auth).
 
@@ -2887,7 +2913,7 @@ components:
 
     CaptureSummary:
       type: object
-      description: >
+      description: |
         Abridged capture record returned by the list endpoint. Fields depend on
         status. Never includes ip, raw R2 keys (artifacts.* values, wacz.key),
         or other internal fields.
@@ -3611,7 +3637,7 @@ components:
 
     WebhookEventPayload:
       type: object
-      description: >
+      description: |
         The POST body WRL sends to registered webhook endpoints when an event
         fires. WRL signs the raw request body using HMAC-SHA256 and includes
         the signature in the X-WRL-Signature-256 header. The delivery timestamp
@@ -6428,7 +6454,7 @@ components:
               value: {type: about:blank, status: 403, title: Forbidden, detail: You do not have permission to perform this action.}
 
     Problem429:
-      description: >
+      description: |
         Too Many Requests — rate limit or monthly quota exceeded.
 
         The response body includes a `limitType` extension field that distinguishes
@@ -6784,7 +6810,7 @@ paths:
     get:
       operationId: listCaptures
       summary: List captures
-      description: >
+      description: |
         Returns a paginated list of captures for the authenticated tenant in
         descending chronological order (newest first by default). Supports
         filtering by status, URL prefix, a part of the address, and date range,
@@ -7051,7 +7077,7 @@ paths:
     post:
       operationId: createCapture
       summary: Submit a URL for capture
-      description: >
+      description: |
         Enqueues a headless-browser capture of the given URL. Returns immediately with a capture
         ID; poll the status URL to determine when the capture is complete.
 
@@ -7497,7 +7523,7 @@ paths:
     post:
       operationId: batchCapture
       summary: Submit multiple URLs for capture
-      description: >
+      description: |
         Enqueues headless-browser captures for a list of URLs in a single request.
         Designed for bulk archival use cases: legal holds, compliance monitoring,
         CI pipelines that need to snapshot multiple pages simultaneously.
@@ -8122,7 +8148,7 @@ paths:
     delete:
       operationId: deleteCapture
       summary: Delete a capture
-      description: >
+      description: |
         Deletes a complete or failed capture of your account at once and for good.
         The screenshot, the HTML, the text, the headers, the WACZ file and the address
         of the page are gone, and so are its words in the search and its place in cases,
@@ -8336,7 +8362,7 @@ paths:
     get:
       operationId: getCaptureCertificate
       summary: Download a certification form (FRE 902(13))
-      description: >
+      description: |
         Returns a PDF form for a completed capture, written to support a
         certification under Federal Rule of Evidence 902(13). `form` chooses who
         signs it, the person who ordered the capture or another qualified person.
@@ -8373,7 +8399,7 @@ paths:
             from training, experience or tests, such as a forensic examiner.
       responses:
         '200':
-          description: >
+          description: |
             Certification form as PDF. Response headers include:
 
             - `Content-Disposition: attachment; filename="certificate-{captureId}.pdf"`: triggers download.
@@ -8825,7 +8851,7 @@ paths:
     get:
       operationId: verifyCapture
       summary: Verify a capture or the signed list of a crawl
-      description: >
+      description: |
         Performs cryptographic verification of the WACZ bundle for a completed capture
         and returns the result. No authentication required.
 
@@ -9217,7 +9243,7 @@ paths:
     get:
       operationId: getSigningKeys
       summary: List all historical signing keys
-      description: >
+      description: |
         Returns all Ed25519 public keys that have been used to sign WACZ bundles,
         including the current key. Third-party verifiers can use this to look up
         the correct key for a given WACZ bundle using the keyId field from
@@ -9308,7 +9334,7 @@ paths:
     post:
       operationId: adminCreateKey
       summary: Create a new API key
-      description: >
+      description: |
         Creates a new per-tenant API key and returns the raw key exactly once.
         Store the returned key immediately; it cannot be retrieved after this response.
 
@@ -9503,7 +9529,7 @@ paths:
     get:
       operationId: adminListKeys
       summary: List API keys
-      description: >
+      description: |
         Returns all API keys, optionally filtered by tenant. Revoked keys are
         excluded by default. Raw key values are never included.
 
@@ -9672,7 +9698,7 @@ paths:
     delete:
       operationId: adminRevokeKey
       summary: Revoke an API key
-      description: >
+      description: |
         Marks an API key as revoked. The key is immediately recorded as revoked in D1.
         Revocation takes effect within 60 seconds due to distributed edge caching.
 
@@ -10110,7 +10136,7 @@ paths:
     post:
       operationId: pingWebhook
       summary: Send a test event
-      description: >
+      description: |
         Delivers a synthetic "ping" event to the registered endpoint and
         reports the outcome. Use this to verify your endpoint is reachable
         and correctly configured before relying on live events.
@@ -10185,7 +10211,7 @@ paths:
     post:
       operationId: redeliverWebhook
       summary: Send a capture's event again
-      description: >
+      description: |
         Builds the event of a finished capture from its current state
         (`capture.complete`, `capture.failed` or `capture.quarantined`) and
         queues it for this webhook, with the usual retries. Use it after your
@@ -10270,7 +10296,7 @@ paths:
     get:
       operationId: adminGetUsage
       summary: Get tenant usage counters
-      description: >
+      description: |
         Returns per-tenant usage counters for the specified billing period.
         Defaults to the current calendar month (UTC) if no period is specified.
 
@@ -10355,7 +10381,7 @@ paths:
     post:
       operationId: adminCachePurge
       summary: Purge CDN cache for verification endpoints
-      description: >
+      description: |
         Purges cached verification responses at the CDN edge. Uses Cloudflare's
         zone-level purge-by-URL API (works on all plans).
 
@@ -10475,7 +10501,7 @@ paths:
     get:
       operationId: adminListTenants
       summary: List all tenants with usage
-      description: >
+      description: |
         Returns a list of all tenants with their current-period usage counters,
         quota information, and active key count. Designed for the admin dashboard
         tenant overview.
@@ -10582,7 +10608,7 @@ paths:
     get:
       operationId: adminGetTenant
       summary: Get tenant detail
-      description: >
+      description: |
         Returns detailed information for a single tenant including billing state,
         usage history across multiple periods, active API keys, and configuration.
 
@@ -10729,7 +10755,7 @@ paths:
     delete:
       operationId: adminPurgeTenant
       summary: Delete all of a tenant's data
-      description: >
+      description: |
         Removes everything the tenant owns: capture artifacts and WACZ bundles in R2,
         all its database rows (captures, keys, sessions, sign-in identities, schedules,
         webhooks, usage, notification settings) and its first-key entry in KV.
@@ -10838,7 +10864,7 @@ paths:
     delete:
       operationId: adminPurgeTenantCaptures
       summary: Delete a tenant's captures and keep the account
-      description: >
+      description: |
         Deletes up to `limit` of the tenant's captures, oldest first, each with its
         artifacts and WACZ bundle in R2 and its threat checks. A WACZ bundle that
         another capture still uses stays. The account, its keys, schedules, webhooks,
@@ -10937,7 +10963,7 @@ paths:
     delete:
       operationId: adminReleaseQuarantine
       summary: Release a quarantined capture
-      description: >
+      description: |
         Releases a capture the nightly Web Risk re-scan quarantined, for example
         after its owner disputes the quarantine and the URL checks out. With
         `scope=url` every quarantined capture of the same URL is released, across
@@ -11035,7 +11061,7 @@ paths:
     post:
       operationId: adminRequestTenantDeletion
       summary: Request an account deletion
-      description: >
+      description: |
         Day 0 of an account deletion. From now on the tenant can't capture
         (captures answer 403) and its schedules are skipped; its captures stay
         readable so it can export them. Asking again keeps the first date.
@@ -11094,7 +11120,7 @@ paths:
     delete:
       operationId: adminCancelTenantDeletion
       summary: Cancel an account deletion
-      description: >
+      description: |
         Withdraws a pending deletion request; the tenant captures again.
 
         ```bash
@@ -11151,7 +11177,7 @@ paths:
     get:
       operationId: adminGetTenantConfig
       summary: Get a tenant's configuration overrides
-      description: >
+      description: |
         Returns the tenant's quota, schedule and rate-limit overrides. A tenant
         without overrides answers 404 and runs on the defaults.
 
@@ -11203,7 +11229,7 @@ paths:
     put:
       operationId: adminPutTenantConfig
       summary: Replace a tenant's configuration overrides
-      description: >
+      description: |
         Replaces the tenant's quota, schedule and rate-limit overrides with the
         request body. Fields left out fall back to the defaults, so send every
         override you want to keep.
@@ -11265,7 +11291,7 @@ paths:
     get:
       operationId: adminGetOverview
       summary: Get platform overview statistics
-      description: >
+      description: |
         Returns platform-wide aggregate statistics: tenant counts by tier and
         billing status, total captures (current period and all-time), storage,
         and active API key count. Designed for the admin dashboard overview cards.
@@ -11341,7 +11367,7 @@ paths:
     get:
       operationId: getAccountUsage
       summary: Get current usage and quota
-      description: >
+      description: |
         Returns the authenticated tenant's current-period usage against their effective quotas.
         Quotas reflect tier defaults unless an admin override is in effect for this tenant.
 
@@ -11488,7 +11514,7 @@ paths:
     get:
       operationId: getNotificationPreferences
       summary: Get email notification preferences
-      description: >
+      description: |
         Returns the authenticated tenant's email notification preferences.
         If no preferences have been configured, synthesised defaults are returned
         (all notification types enabled, email null, updatedAt null).
@@ -11559,7 +11585,7 @@ paths:
     put:
       operationId: updateNotificationPreferences
       summary: Update email notification preferences
-      description: >
+      description: |
         Partially updates the authenticated tenant's notification preferences.
         Both `email` and `notifications` are optional. The `notifications` object
         uses merge semantics: only keys present in the request are changed.
@@ -11621,7 +11647,7 @@ paths:
       operationId: getUnsubscribePage
       summary: Render email unsubscribe confirmation page
       security: []
-      description: >
+      description: |
         Renders an HTML confirmation page for the given unsubscribe token.
         The page contains a form that the user must submit (POST) to complete
         the unsubscribe action.
@@ -11655,7 +11681,7 @@ paths:
       operationId: processUnsubscribe
       summary: Process email unsubscribe (RFC 8058 One-Click)
       security: []
-      description: >
+      description: |
         Processes the unsubscribe action for a valid token.
         Accepts `application/x-www-form-urlencoded` with `List-Unsubscribe=One-Click`
         (RFC 8058) or the `token` query parameter (form submission from the GET page).
@@ -11697,7 +11723,7 @@ paths:
     post:
       operationId: createCrawl
       summary: Start a crawl
-      description: >
+      description: |
         Captures a website by following its links from one or more start addresses,
         or captures a list of up to 10,000 pages. Answers at once. The first pages
         start within a minute.
@@ -12434,7 +12460,7 @@ paths:
     get:
       operationId: getCrawlManifest
       summary: Download the signed list of a crawl
-      description: >
+      description: |
         A ZIP file that ties the captures of a crawl together. `crawl.json` has the
         settings of the crawl, what robots.txt and the sitemap of each host answered,
         each capture with its `bundleHash`, and the pages that failed or were left out,
@@ -12667,7 +12693,7 @@ paths:
     post:
       operationId: createSchedule
       summary: Create a scheduled capture
-      description: >
+      description: |
         Creates a new scheduled recurring capture. The schedule runs automatically
         at the cadence defined by the cron expression. Each run submits a new capture
         for the given URL, or for every URL of a watch list (`urls`), and each
@@ -13846,7 +13872,7 @@ paths:
     post:
       operationId: addCaseRecords
       summary: Add file records to a case
-      description: >
+      description: |
         Adds file records of your account, by their IDs. They get their numbers
         from the same row as the captures and count against the same limit of
         500. The case, its shared page, the report and the download list them
@@ -14025,7 +14051,7 @@ paths:
     post:
       operationId: createFileRecord
       summary: Record the hashes of your files
-      description: >
+      description: |
         Signs and timestamps the SHA-256 hashes of files you already have, such
         as a chat export, or a web page you saved yourself because the site
         refuses WRL. The files stay with you. WRL gets their hashes, sizes and
@@ -14750,7 +14776,7 @@ paths:
     post:
       operationId: createCaseReport
       summary: Make a report
-      description: >
+      description: |
         Makes a report of the case and answers with it as a ZIP. WRL keeps no
         copy. In the ZIP are `report.pdf` for people, `record.json` with WRL's
         record of each capture (URL, times, bundle hash, SHA-256 of the WACZ
@@ -14839,7 +14865,7 @@ paths:
     get:
       operationId: exportCase
       summary: Download the bundles of a case
-      description: >
+      description: |
         Sends the original signed bundles of the case as a ZIP of up to 500 MB.
         `GET /v1/cases/{caseId}` lists the parts under `export` with a `url` for
         each. Any other range of item numbers that fits into one file works too,
@@ -14941,7 +14967,7 @@ paths:
     put:
       operationId: shareCase
       summary: Turn on the link of a case
-      description: >
+      description: |
         Turns on a link to a public, read-only page of the case, or changes
         whether the page shows your description and notes. A case that has a link
         keeps it. Sharing is off until you call this.

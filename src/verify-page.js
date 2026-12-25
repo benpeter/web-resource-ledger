@@ -689,6 +689,12 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var blankNote = blankParts.length > 0
       ? 'The screenshot is blank ' + blankParts.join(' and ') + ', although the page has text there. The HTML has that text.'
       : null;
+    // How much of a box that scrolls shows (phase 0373, scrollBoxText in viewport.js)
+    var box = render && render.scrollBox;
+    var boxNote = box && Number.isInteger(box.shown) && Number.isInteger(box.height)
+      ? 'The page has a box that scrolls, and the screenshot shows ' + box.shown.toLocaleString('en-US') + ' of the ' +
+        box.height.toLocaleString('en-US') + ' px in it. The HTML has the rest if the page had loaded it.'
+      : null;
     // Half the usual resolution (phase 0375, screenshotScaleText in viewport.js)
     var scaleNote = render && render.screenshotScale === 1
       ? 'The screenshot has one pixel per CSS pixel instead of two. WRL takes it like that when the larger one is too much for its browser, and when it tries a page again.'
@@ -838,6 +844,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<p class="screenshot-caption" id="screenshot-caption"></p>' +
         (clipNote ? '<p class="screenshot-caption" id="screenshot-clip-note">' + clipNote + '</p>' : '') +
         (blankNote ? '<p class="screenshot-caption" id="screenshot-blank-note">' + blankNote + '</p>' : '') +
+        (boxNote ? '<p class="screenshot-caption" id="screenshot-box-note">' + boxNote + '</p>' : '') +
         (scaleNote ? '<p class="screenshot-caption" id="screenshot-scale-note">' + scaleNote + '</p>' : '') +
         (heldNote ? '<p class="screenshot-caption" id="screenshot-held-note">' + heldNote + '</p>' : '') +
         (overlayNote ? '<p class="screenshot-caption" id="screenshot-overlay-note">' + overlayNote + '</p>' : '') +

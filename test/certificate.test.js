@@ -438,6 +438,14 @@ describe('certificate generation -- blank part of the screenshot (phase 0329)', 
   });
 });
 
+describe('certificate generation -- page that scrolls inside a box (phase 0373)', () => {
+  it('says how much of the box shows, and does not call it the whole height of the page', async () => {
+    const words = await pdfWords(mockCapture({ render: { pageHeight: 720, screenshotHeight: 720, screenshotClipped: false, scrollBox: { shown: 612, height: 2575 } } }));
+    expect(words).toContain('The page has a box that scrolls, and the screenshot shows 612 of the 2,575 px in it. The HTML has the rest if the page had loaded it.');
+    expect(words).not.toContain('whole height of the page');
+  });
+});
+
 describe('certificate generation -- another screenshot in place of the last one (phase 0308)', () => {
   it('says that the screenshot and the HTML are from an earlier moment', async () => {
     const words = await pdfWords(mockCapture({ renderQuality: 'partial', render: { screenshotFallback: 'earlier' } }));

@@ -49,6 +49,13 @@ describe('captureWarnings', () => {
       .toEqual(['The screenshot shows the top 8,000 px of the page. The HTML has the whole page.']);
   });
 
+  it('says how much of a box that scrolls the screenshot shows (phase 0373)', () => {
+    expect(captureWarnings({ renderQuality: 'full', render: { screenshotClipped: false, scrollBox: { shown: 612, height: 2575 } } })).toEqual([{
+      code: 'inner_scroll', label: 'Part not shown',
+      text: 'The page has a box that scrolls, and the screenshot shows 612 of the 2,575 px in it. The HTML has the rest if the page had loaded it.',
+    }]);
+  });
+
   it('says why a capture is partial', () => {
     expect(labels({ renderQuality: 'partial', render: null })).toEqual(['Partial']);
     expect(texts({ renderQuality: 'partial', render: { timedOut: true, subresourceLimitReached: true } }))

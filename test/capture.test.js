@@ -868,6 +868,20 @@ describe('performCapture -- full capture quality in the WACZ', () => {
     });
   });
 
+  it('signs how much of a box that scrolls the screenshot shows (phase 0373)', async () => {
+    const boxRenderer = async (...args) => {
+      const result = await consentNotDetectedRenderer(...args);
+      return { ...result, render: { ...result.render, scrollBox: { shown: 612, height: 2575 } } };
+    };
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, boxRenderer);
+
+    const record = await getCapture(env.DB, TEST_ID);
+    expect(record.render.scrollBox).toEqual({ shown: 612, height: 2575 });
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality.scrollBox).toEqual({ shown: 612, height: 2575 });
+  });
+
   it('signs that the screenshot has one pixel per CSS pixel (phase 0375)', async () => {
     const lightRenderer = async (...args) => {
       const result = await consentNotDetectedRenderer(...args);

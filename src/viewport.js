@@ -115,3 +115,16 @@ export function screenshotBlankText(render) {
   if (parts.length === 0) return null;
   return `The screenshot is blank ${parts.join(' and ')}, although the page has text there. The HTML has that text.`;
 }
+
+/**
+ * How much of a box that scrolls the screenshot shows (phase 0373), or null.
+ *
+ * @param {{ scrollBox?: { shown: number, height: number } }|null|undefined} render
+ * @returns {string|null}
+ */
+export function scrollBoxText(render) {
+  const { shown, height } = render?.scrollBox ?? {};
+  if (!Number.isInteger(shown) || !Number.isInteger(height)) return null;
+  return `The page has a box that scrolls, and the screenshot shows ${shown.toLocaleString('en-US')} of the ${
+    height.toLocaleString('en-US')} px in it. The HTML has the rest if the page had loaded it.`;
+}

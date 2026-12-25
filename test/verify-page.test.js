@@ -880,6 +880,30 @@ describe('verify page script -- blank part of the screenshot (phase 0329)', () =
   });
 });
 
+describe('verify page script -- page that scrolls inside a box (phase 0373)', () => {
+  const page = (render) => renderVerifyPage({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-26T10:00:00.000Z', renderQuality: 'full' },
+    signing: {},
+    checks: PASSING_CHECKS,
+  }, {
+    artifacts: { screenshot: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot' },
+    render,
+  });
+
+  it('says under the screenshot how much of the box it shows', async () => {
+    const out = await page({ scrollBox: { shown: 612, height: 2575 } });
+    expect(out).toContain('id="screenshot-box-note"');
+    expect(out).toContain('The page has a box that scrolls, and the screenshot shows 612 of the 2,575 px in it. The HTML has the rest if the page had loaded it.');
+  });
+
+  it('says nothing without whole numbers', async () => {
+    const out = await page({ scrollBox: { shown: 612, height: '<b>2575</b>' } });
+    expect(out).not.toContain('id="screenshot-box-note"');
+    expect(out).not.toContain('<b>');
+  });
+});
+
 describe('verify page script -- further screenshots of a long page (phase 0330)', () => {
   const page = (render, moreScreenshots) => renderVerifyPage({
     verified: true,

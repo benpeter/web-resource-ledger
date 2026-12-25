@@ -10,7 +10,7 @@
  */
 
 import { partialBecauseBlank } from './capture-warnings.js';
-import { popupText, screenshotBlankText, screenshotFallbackText, screenshotScaleText } from './viewport.js';
+import { popupText, screenshotBlankText, screenshotFallbackText, screenshotScaleText, scrollBoxText } from './viewport.js';
 
 const PAYWALL_SIGNALS = {
   isAccessibleForFree: 'schema.org isAccessibleForFree false',
@@ -36,6 +36,7 @@ export function captureNotes(capture) {
     screenshotNote(render),
     screenshotFallbackText(render),
     screenshotBlankText(render),
+    scrollBoxText(render),
     screenshotScaleText(render),
     capture.renderQuality === 'partial' && !render.screenshotFallback && !partialBecauseBlank(render) ? partialNote(render) : null,
     consentNote(capture.captureSettings?.consent, render.screenshotFallback === 'earlier'),
@@ -60,7 +61,7 @@ function screenshotNote(render) {
   if (render.screenshotClipped) {
     return `The screenshot shows the top ${px(render.screenshotHeight)} of ${render.pageHeight ? `a ${px(render.pageHeight)} page` : 'the page'}. The HTML in the file has the whole page.`;
   }
-  if (render.screenshotFallback === 'window') return null;
+  if (render.screenshotFallback === 'window' || scrollBoxText(render)) return null;
   if (render.screenshotClipped === false && render.pageHeight) {
     return `The screenshot shows the whole height of the page, ${px(render.pageHeight)}.`;
   }
