@@ -29,17 +29,17 @@ Each tenant is assigned a tier that determines their monthly limits.
 | Free (no payment method) | 200 | 10 GB |
 | Pay per capture (payment method on file) | No limit, or [the amount you set](#monthly-limit) | No limit |
 
-Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there.
+Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there. When the bill comes, and what happens when a payment fails, is on the page [Billing](/billing/).
 
 ### Checking Usage
 
-Every successful capture response includes `X-Quota-*` headers so you can monitor usage without making a separate request.
+The answer to every accepted capture, batch and file record has `X-Quota-*` headers, so you can follow your usage without another request.
 
 | Header | Description |
 |---|---|
-| `X-Quota-Limit` | Maximum captures allowed in the current billing period |
-| `X-Quota-Used` | Captures consumed so far this period |
-| `X-Quota-Remaining` | Captures left before the quota is exhausted |
+| `X-Quota-Used` | Captures done so far this month. Those in progress are not in it yet. |
+| `X-Quota-Limit` | Captures allowed this month. Only for accounts with a limit. |
+| `X-Quota-Remaining` | Captures left this month. Only for accounts with a limit. |
 
 To check usage without submitting a capture, call the account usage endpoint with an API key that has the `read` scope (a `capture` key includes it). The MCP tool `get_usage` returns the same numbers.
 
@@ -91,7 +91,7 @@ Key differences from rate-limit `429` responses:
 
 ### Monthly Limit
 
-With a payment method the bill grows with every capture. To cap it, set an amount in euros under **Monthly Limit** on the [Billing page](https://api.webresourceledger.com/ui?from=docs#/billing) of the dashboard. An empty field means no limit, and nobody gets one without asking. The amount counts the captures and the qualified timestamps of a calendar month (UTC). EUR 0 keeps the 200 free captures.
+With a payment method the [bill](/billing/) grows with every capture. To cap it, set an amount in euros under **Monthly Limit** on the [Billing page](https://api.webresourceledger.com/ui?from=docs#/billing) of the dashboard. An empty field means no limit, and nobody gets one without asking. The amount counts the captures and the qualified timestamps of a calendar month (UTC). €0 keeps the 200 free captures.
 
 When the next capture would cost more than the amount, WRL stops as it does when the free captures are used up:
 
@@ -106,7 +106,7 @@ You get an email at 80% of the amount and one when the first capture is refused.
 
 In a signed-in session you can also set the amount with `PATCH /v1/account/settings` and `{"monthlyLimit": 20}`, or remove it with `null`. An API key can read it, in `billing.monthlyLimit` of `GET /v1/account/usage`, but not change it. So a script can't raise its own limit.
 
-How exact it is: captures in progress count as if they were done, so requests sent one after another don't go past the amount. Requests that arrive at the same moment can each find the same room. The month can then cost more, by the price of the captures that were in progress at that moment. Crawls and schedules check the room again before each page. When an account has captures with and without qualified timestamps in progress, WRL can't tell them apart and counts them like the new one, a difference of EUR 0.10 for each.
+How exact it is: captures in progress count as if they were done, so requests sent one after another don't go past the amount. Requests that arrive at the same moment can each find the same room. The month can then cost more, by the price of the captures that were in progress at that moment. Crawls and schedules check the room again before each page. When an account has captures with and without qualified timestamps in progress, WRL can't tell them apart and counts them like the new one, a difference of €0.10 for each.
 
 ### Batch Captures and Quotas
 

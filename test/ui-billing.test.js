@@ -124,6 +124,19 @@ describe('BILLING_JS -- the end of the paid plan', () => {
     expect(ui.payment(PLAN).textContent).not.toContain('ends on');
   });
 
+  it.each(['free', 'active', 'grace_period', 'blocked'])('links the docs page about bills, status %s', (billingStatus) => {
+    const link = ui.payment({ billingStatus, hasPaymentMethod: billingStatus === 'active', planEndsAt: null }).querySelector('a');
+    expect(link?.textContent).toBe('When the bill comes, failed payments and how to cancel');
+    expect(link.href).toBe('https://docs.webresourceledger.com/billing/');
+  });
+
+  it('keeps the way to the invoices after the plan has ended', () => {
+    const buttons = (hasBillingPortal) => ui.payment({ billingStatus: 'free', hasPaymentMethod: false, planEndsAt: null, hasBillingPortal })
+      .querySelectorAll('button').map((b) => b.textContent);
+    expect(buttons(true)).toEqual(['Set up billing', 'See your invoices']);
+    expect(buttons(false)).toEqual(['Set up billing']);
+  });
+
   it('asks to pay the bill when the account is blocked', () => {
     const banner = ui.banner({ billingStatus: 'blocked', hasPaymentMethod: false });
     expect(banner.textContent).toBe("Captures are paused because a bill isn't paid. Pay it, and they work again.Pay the bill");

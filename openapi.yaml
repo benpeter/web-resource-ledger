@@ -120,17 +120,17 @@ components:
         type: string
         example: '<https://webresourceledger.com/terms>; rel="terms-of-service"'
     XQuotaLimit:
-      description: Maximum captures allowed in the current billing period.
+      description: Captures allowed in the current billing period. Only for accounts with a limit.
       schema:
         type: integer
         example: 100
     XQuotaUsed:
-      description: Captures used in the current billing period.
+      description: Captures done in the current billing period. Those in progress are not in it yet.
       schema:
         type: integer
         example: 42
     XQuotaRemaining:
-      description: Captures remaining in the current billing period.
+      description: Captures left in the current billing period. Only for accounts with a limit.
       schema:
         type: integer
         example: 58
@@ -4093,7 +4093,7 @@ components:
         Current-period usage and quota summary for the authenticated tenant.
         Values reflect the tenant's effective quotas (tier defaults unless an
         admin override is in effect).
-      required: [tenantId, keyScopes, period, billingStatus, hasPaymentMethod, gracePeriodEnd, planEndsAt, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
+      required: [tenantId, keyScopes, period, billingStatus, hasPaymentMethod, hasBillingPortal, gracePeriodEnd, planEndsAt, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
       properties:
         tenantId:
           type: string
@@ -4122,6 +4122,11 @@ components:
         hasPaymentMethod:
           type: boolean
           description: Whether a payment method is on file. Paid tenants have no capture limit.
+        hasBillingPortal:
+          type: boolean
+          description: >
+            Whether the account has a page at Stripe with its invoices, opened from the
+            Billing page of the dashboard. Stays true after a cancelled plan has ended.
         gracePeriodEnd:
           type: ['string', 'null']
           format: date-time
@@ -7010,8 +7015,8 @@ paths:
 
         Monthly quota: each accepted capture counts against the tenant's monthly capture quota.
         When the quota is exhausted the endpoint returns 429 with `limitType: 'quota'` in the
-        response body. Quota headers (`X-Quota-Limit`, `X-Quota-Used`, `X-Quota-Remaining`) are
-        present on successful 202 responses.
+        response body. Successful answers have `X-Quota-Used`, and for an account with a limit
+        also `X-Quota-Limit` and `X-Quota-Remaining`.
 
         CORS: This endpoint supports cross-origin requests from allowed origins. Preflight
         (OPTIONS) is handled automatically. Configure allowed origins via the CORS_ORIGINS
@@ -7468,8 +7473,9 @@ paths:
         Monthly quota: each accepted URL counts against the tenant's monthly capture quota.
         The quota is checked for the whole batch before any URL is accepted: a batch that
         would go past it gets a top-level 429 with `limitType: 'quota'` and a
-        `quota.requested` field indicating how many captures were requested. Quota headers
-        (`X-Quota-Limit`, `X-Quota-Used`, `X-Quota-Remaining`) are present on 207 responses.
+        `quota.requested` field indicating how many captures were requested. A 207 answer has
+        `X-Quota-Used`, and for an account with a limit also `X-Quota-Limit` and
+        `X-Quota-Remaining`.
 
         The response is always 207 Multi-Status when the batch structure itself
         is valid (non-empty urls array, within size limits). Top-level 400, 401,
@@ -11307,6 +11313,7 @@ paths:
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
+                    hasBillingPortal: false
                     gracePeriodEnd: null
                     planEndsAt: null
                     captures:
@@ -11337,6 +11344,7 @@ paths:
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
+                    hasBillingPortal: false
                     gracePeriodEnd: null
                     planEndsAt: null
                     captures:
@@ -11367,6 +11375,7 @@ paths:
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
+                    hasBillingPortal: false
                     gracePeriodEnd: null
                     planEndsAt: null
                     captures:

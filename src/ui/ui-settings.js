@@ -449,7 +449,6 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
 
     var addonConfirmText = document.createElement('span');
     addonConfirmText.className = 'settings-confirm-text';
-    addonConfirmText.textContent = 'Enable qualified timestamps? First 50/month are free.';
     addonConfirm.appendChild(addonConfirmText);
 
     var addonConfirmBtn = document.createElement('button');
@@ -475,7 +474,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
         // Show inline confirmation before applying
         toggleInput.checked = false; // revert visually until confirmed
         addonConfirm.style.display = '';
-        addonConfirmText.textContent = 'Enable qualified timestamps? First 50/month are free.';
+        addonConfirmText.textContent = qualified_question(usageData, new Date());
         addonConfirmBtn.style.display = '';
         addonCancelBtn.style.display = '';
         addonCancelBtn.focus();

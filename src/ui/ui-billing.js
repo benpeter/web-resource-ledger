@@ -796,6 +796,20 @@ function buildPaymentSection(usageData) {
     });
     section.appendChild(setupBtn);
 
+    // The last bill comes after a cancelled plan has ended
+    if (usageData.hasBillingPortal) {
+      var invoicesBtn = document.createElement('button');
+      invoicesBtn.type = 'button';
+      invoicesBtn.className = 'btn btn--ghost';
+      invoicesBtn.style.marginLeft = 'var(--space-3)';
+      invoicesBtn.textContent = 'See your invoices';
+      invoicesBtn.setAttribute('aria-describedby', 'billing-portal-desc');
+      invoicesBtn.addEventListener('click', function() {
+        handlePortalRedirect(invoicesBtn);
+      });
+      section.appendChild(invoicesBtn);
+    }
+
   } else if (status === 'active' && hasPaymentMethod) {
     if (usageData.planEndsAt) {
       var endNote = document.createElement('div');
@@ -895,6 +909,16 @@ function buildPaymentSection(usageData) {
       section.appendChild(fallbackPortalBtn);
     }
   }
+
+  var how = document.createElement('p');
+  how.style.fontSize = 'var(--text-sm)';
+  how.style.marginTop = 'var(--space-4)';
+  var howLink = document.createElement('a');
+  howLink.className = 'settings-addon-billing-link';
+  howLink.href = 'https://docs.webresourceledger.com/billing/';
+  howLink.textContent = 'When the bill comes, failed payments and how to cancel';
+  how.appendChild(howLink);
+  section.appendChild(how);
 
   return section;
 }
