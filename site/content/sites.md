@@ -101,7 +101,7 @@ The state comes from the latest capture of the page, of any status:
 [Captures](https://api.webresourceledger.com/ui#/captures) in the dashboard lists all captures of your account, newest first. Above the list you choose what it shows:
 
 - **Find by address** takes any part of the host or the path, such as `example.com` or `/pricing`, or an address you paste. Upper and lower case are the same, and `http` and `https` too.
-- **Captured**, **Failed** and **Changed**. A failed capture has the reason in its row, and **Changed** are the captures whose text differs from the capture of the same page before.
+- The buttons **Captured**, **Failed** and **Changed** show only those captures. A failed one has the reason in its row. A changed one has a different text than the capture of the same page before.
 - **From** and **To** are days in UTC. Both days count.
 
 All of them work together. The choice is part of the page's address, so you can bookmark it: `https://api.webresourceledger.com/ui#/captures?show=failed&from=2026-11-01` lists what has failed since 1 November. When you open a capture and go back, the list has the same rows and is where you left it.
