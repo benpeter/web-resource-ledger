@@ -246,7 +246,8 @@ function cases_recentLabel(total) {
   return total === 1 ? 'Add my capture from the last 24 hours' : 'Add my ' + total + ' captures from the last 24 hours';
 }
 
-function mountNewCase() {
+// captureId: the capture whose page "New case" was pressed on, or undefined
+function mountNewCase(captureId) {
   var form = document.getElementById('case-form');
   var fields = cases_fields(form, null);
   // Fixed now, so the number shown and the captures added are the same.
@@ -266,9 +267,17 @@ function mountNewCase() {
   form.appendChild(actions);
   fields.name.focus();
 
+  if (captureId) {
+    var along = cases_el('p', 'sites-intro cases-wrap', 'The capture you came from goes into this case.');
+    form.parentNode.insertBefore(along, form);
+    cases_send('GET', '/v1/captures/' + captureId).then(function(result) {
+      if (result.ok) along.textContent = 'The capture of ' + submit_readableUrl(result.data.url) + ' goes into this case.';
+      cases_announce(along.textContent);
+    });
+  }
   cases_send('GET', '/v1/captures?created_after=' + encodeURIComponent(since) + '&limit=1').then(function(result) {
     var total = result.ok && result.data.pagination ? result.data.pagination.total : 0;
-    if (!total) return;
+    if (!total || (captureId && total === 1 && result.data.data[0].id === captureId)) return;
     var tooMany = total > CASES_MAX_CAPTURES;
     recent = document.createElement('input');
     recent.type = 'checkbox';
@@ -286,25 +295,30 @@ function mountNewCase() {
     save.disabled = on;
     save.textContent = on ? 'Creating...' : (made ? 'Try again' : 'Create case');
   }
-  function addRecent() {
-    if (!recent || !recent.checked) { location.hash = cases_hash(made.id); return; }
-    cases_send('POST', '/v1/cases/' + made.id + '/captures', { createdAfter: since }).then(function(result) {
-      if (result.ok) { location.hash = cases_hash(made.id); return; }
+  // One request after the other: the capture from before, then those of the last 24 hours
+  function addCaptures(wanted) {
+    if (wanted.length === 0) { location.hash = cases_hash(made.id); return; }
+    cases_send('POST', '/v1/cases/' + made.id + '/captures', wanted[0]).then(function(result) {
+      if (result.ok && result.data.notFound.length === 0) { addCaptures(wanted.slice(1)); return; }
       busy(false);
       cancel.textContent = 'Open the case without them';
       cancel.href = cases_hash(made.id);
-      fields.errorEl.textContent = 'The case was created, but the captures could not be added. Try again.';
+      fields.errorEl.textContent = result.ok ? 'The case was created. This capture is not in your account, so it can\\u2019t go into a case.'
+        : 'The case was created, but the captures could not be added. Try again.';
     });
+  }
+  function addAll() {
+    addCaptures([].concat(captureId ? [{ captureIds: [captureId] }] : [], recent && recent.checked ? [{ createdAfter: since }] : []));
   }
   form.addEventListener('submit', function(e) {
     e.preventDefault();
     if (save.disabled) return;
-    if (made) { fields.errorEl.textContent = ''; busy(true); addRecent(); return; }
+    if (made) { fields.errorEl.textContent = ''; busy(true); addAll(); return; }
     var body = fields.values();
     if (!body) return;
     busy(true);
     cases_send('POST', '/v1/cases', body).then(function(result) {
-      if (result.ok) { made = result.data; addRecent(); return; }
+      if (result.ok) { made = result.data; addAll(); return; }
       busy(false);
       fields.errorEl.textContent = result.status === 409
         ? 'You have ' + CASES_MAX + ' cases, the most an account can keep. Delete one first.'
@@ -353,6 +367,10 @@ var CASES_PANELS = [
   { label: 'Make report', build: cases_reportPanel },
   { label: 'Make exhibits', build: function(page, panel) { return exhibits_casePanel(page, panel); } }, // ui-exhibits.js
   { label: 'Download bundles', build: cases_downloadPanel },
+  // ui-many.js
+  { label: 'Download list', build: function(page, panel) { return many_listPanel(page, panel); } },
+  { label: 'Capture all again', build: function(page, panel) { return many_againPanel(page, panel); } },
+  { label: 'Watch these pages', go: function(page) { many_watch(page); } },
   { label: 'Share', build: cases_sharePanel },
   { label: 'Edit', build: cases_editPanel },
   { label: 'Delete', build: cases_deletePanel },
@@ -367,6 +385,8 @@ function cases_buildPage(box, first) {
   box.appendChild(page.description);
   page.countEl = cases_el('p', 'sites-summary');
   box.appendChild(page.countEl);
+  page.sourcesEl = cases_el('div');
+  box.appendChild(page.sourcesEl);
   page.captureLink = cases_link(cases_captureHash(first.id), 'Capture into this case', 'btn btn--primary cases-capture');
   box.appendChild(page.captureLink);
   page.fileLink = cases_link(cases_recordsHash(first.id), 'Add your own file', 'btn btn--ghost cases-capture');
@@ -389,6 +409,7 @@ function cases_buildPage(box, first) {
   };
   CASES_PANELS.forEach(function(entry) {
     var button = cases_button(entry.label, 'btn--ghost', function() {
+      if (entry.go) { entry.go(page); return; }
       if (opened === button) { page.closePanel(); return; }
       page.closePanel(true);
       opened = button;
@@ -397,8 +418,10 @@ function cases_buildPage(box, first) {
       var focus = entry.build(page, panel);
       if (focus) focus.focus();
     });
-    button.setAttribute('aria-expanded', 'false');
-    button.setAttribute('aria-controls', panel.id);
+    if (!entry.go) {
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', panel.id);
+    }
     actions.appendChild(button);
   });
   panel.addEventListener('keydown', function(e) {
@@ -430,6 +453,8 @@ function cases_buildPage(box, first) {
     page.description.textContent = record.description;
     page.description.hidden = !record.description;
     page.countEl.textContent = cases_countLine(record.counts, record.captures);
+    many_sources(page.sourcesEl, record);
+    var repeats = many_repeats(record.captures);
     var items = cases_items(record);
     var empty = items.length === 0;
     page.countEl.hidden = empty;
@@ -448,6 +473,7 @@ function cases_buildPage(box, first) {
         page.rows[item.id] = item.suppliedBy ? cases_buildFileRow(page, item) : cases_buildRow(page, item);
         page.list.insertBefore(page.rows[item.id].el, page.list.firstChild);
       }
+      page.rows[item.id].setRepeat(repeats[item.id]);
     });
     Object.keys(page.rows).forEach(function(id) {
       if (seen[id]) return;
@@ -470,7 +496,7 @@ function cases_buildPage(box, first) {
     var tries = 0;
     var before = '';
     function next() {
-      if (waiting || !box.isConnected || !page.record.counts.pending) return;
+      if (waiting || !box.isConnected || !(page.record.counts.pending || (page.record.crawls || []).length)) return;
       waiting = true;
       setTimeout(function() {
         waiting = false;
@@ -563,6 +589,17 @@ function cases_buildRow(page, item) {
   link.title = item.url;
   line.appendChild(link);
   li.appendChild(line);
+  // '2nd capture of item 4', with a button to that item
+  var repeatEl = cases_el('p', 'cases-item__repeat sites-meta');
+  li.appendChild(repeatEl);
+  function setRepeat(repeat) {
+    repeatEl.hidden = !repeat;
+    if (!repeat || repeatEl.firstChild) return;
+    repeatEl.appendChild(document.createTextNode(repeat.nth + ' capture of '));
+    repeatEl.appendChild(cases_button('item ' + repeat.first, 'btn--ghost btn--sm', function() {
+      if (page.rows[repeat.firstId]) page.rows[repeat.firstId].link.focus();
+    }));
+  }
   var titleEl = cases_el('p', 'cases-item__title');
   titleEl.dir = 'auto';
   li.appendChild(titleEl);
@@ -672,7 +709,7 @@ function cases_buildRow(page, item) {
     snippetEl.textContent = '';
     if (snippet) snippetEl.appendChild(submit_snippetEl(snippet));
   }
-  return { el: li, setStatus: setStatus, setSnippet: setSnippet };
+  return { el: li, link: link, setStatus: setStatus, setSnippet: setSnippet, setRepeat: setRepeat };
 }
 
 // ---------------------------------------------------------------------------
@@ -761,7 +798,7 @@ function cases_buildFileRow(page, item) {
   buttons.appendChild(removeButton);
 
   setNote(item.note);
-  return { el: li, setStatus: function() {}, setSnippet: function() {} };
+  return { el: li, setStatus: function() {}, setSnippet: function() {}, setRepeat: function() {} };
 }
 
 // The case without one capture, counts included.
@@ -890,6 +927,7 @@ function cases_reportPanel(page, panel) {
     cases_saveFile('/v1/cases/' + page.id + '/report', { notes: notes.checked }, 'wrl-case-report.zip').then(function(saved) {
       make.disabled = false;
       make.textContent = 'Make report';
+      focusBack(make);
       result.textContent = saved.name ? 'Saved as ' + saved.name + '. Keep the ZIP: the PDF cannot be checked without it.'
         : saved.detail || 'The report could not be made. Try again.';
       cases_announce(result.textContent);
@@ -1239,7 +1277,7 @@ function cases_mountChoices() {
 // The answer 409 to a capture into a case that is full.
 function cases_fullText(caseId) {
   var record = (_casesChoices || []).filter(function(c) { return c.id === caseId; })[0];
-  return (record ? 'The case \\u201c' + record.name + '\\u201d' : 'This case') + ' is full (' + CASES_MAX_CAPTURES + ' captures). Choose another case or none.';
+  return (record ? 'The case \\u201c' + record.name + '\\u201d' : 'This case') + ' is full (' + CASES_MAX_CAPTURES + ' items). Choose another case or none.';
 }
 
 // ---------------------------------------------------------------------------
@@ -1284,7 +1322,7 @@ function cases_captureCases(captureId) {
     });
     if (all.length === 0) {
       box.appendChild(document.createTextNode(' \\u00b7 '));
-      box.appendChild(cases_link('#/cases/new', 'New case', 'detail-url-link'));
+      box.appendChild(cases_link('#/cases/new?capture=' + captureId, 'New case', 'detail-url-link'));
     }
     var others = all.filter(function(record) { return !holding.some(function(h) { return h.id === record.id; }); });
     if (others.length > 0) box.appendChild(addControl(holding, all, others));
@@ -1310,6 +1348,7 @@ function cases_captureCases(captureId) {
       cases_send('POST', '/v1/cases/' + record.id + '/captures', { captureIds: [captureId] }).then(function(result) {
         add.disabled = false;
         add.textContent = 'Add';
+        focusBack(add);
         if (!result.ok) { status.textContent = cases_detailOf(result, 'The capture was not added. Try again.'); return; }
         if (result.data.notFound.length > 0) { status.textContent = 'This capture is not in your account, so it can\\u2019t go into a case.'; return; }
         // The item number is in the case
@@ -1317,8 +1356,8 @@ function cases_captureCases(captureId) {
           var item = fresh.ok ? fresh.data.captures.filter(function(c) { return c.id === captureId; })[0] : null;
           show(holding.concat([record]), all);
           status.textContent = 'Added to \\u201c' + record.name + '\\u201d' + (item ? ' as item ' + item.itemNo : '') + '.';
-          var next = document.getElementById('case-add');
-          if (next) next.focus();
+          var links = box.querySelectorAll('a');
+          focusBack(document.getElementById('case-add') || links[links.length - 1]);
         });
       });
     });

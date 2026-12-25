@@ -30,14 +30,15 @@ const enc = new TextEncoder();
 
 /**
  * Builds a signed WACZ file from capture artifacts, as a list of byte arrays. The
- * artifacts' own bytes are in the list, not copies of them (phase 0309).
+ * artifacts' own bytes are in the list, not copies of them (phase 0309). The further
+ * screenshots of a long page are in it as files in storage (phase 0330).
  *
  * @param {string} url Captured URL
  * @param {string} captureDate ISO 8601 capture timestamp
- * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, text?: string, headers: object|null, captureSettings: object|null }} artifacts
+ * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, text?: string, headers: object|null, captureSettings: object|null, moreScreenshots?: Array<object> }} artifacts
  * @param {{ SIGNING_KEY?: string, TSA_URL?: string, QUALIFIED_TSA_URL?: string, QUALIFIED_TSA_AUTH?: string }} env
  * @param {{ qualifiedTimestamps?: boolean }} [options]
- * @returns {Promise<{ waczParts: Uint8Array[], waczHash: string, bundleHash: string,
+ * @returns {Promise<{ waczParts: import('./stored-zip.js').Part[], waczHash: string, bundleHash: string,
  *                     publicKeyBase64: string, keyId: string,
  *                     timestampStatus: 'present'|'skipped'|'error',
  *                     qualifiedTimestampStatus: 'present'|'skipped'|'error' } | null>}
@@ -94,7 +95,7 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
   if (qualifiedTimestampError) await logTimestampFailure(env, 'capture.qtsa_fail', env.QUALIFIED_TSA_URL, qualifiedTimestampError);
 
   // Step 7: Create the ZIP, without compression for all files
-  const waczParts = storedZip([
+  const waczParts = await storedZip([
     ['datapackage.json', [enc.encode(signed.datapackageText)]],
     ['datapackage-digest.json', [enc.encode(signed.digestText)]],
     ['archive/data.warc', warcParts],

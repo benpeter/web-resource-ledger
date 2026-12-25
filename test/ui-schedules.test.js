@@ -466,6 +466,28 @@ describe('schedules_costBox -- nothing is saved before its cost was shown', () =
     expect(await t.costBox.ready()).toBe(true);
   });
 
+  it('writes the cost and the next runs only when they say something else', async () => {
+    const values = { now: { cron: '0 0 * * *', urlCount: 1 } };
+    const free = estimateOf({ with: { hasPaymentMethod: true } });
+    const t = box([free, free, PAID], values);
+    const written = [];
+    for (const part of ['lines', 'nextRuns']) {
+      let text = '';
+      Object.defineProperty(t[part], 'textContent', { get: () => text, set: (to) => { text = to; written.push(part); } });
+    }
+    await t.costBox.load();
+    expect(written).toEqual(['lines', 'nextRuns']);
+    // Each letter of the name is a change of the form
+    for (let i = 0; i < 3; i++) t.costBox.changed();
+    expect(written).toHaveLength(2);
+    values.now = { cron: '0 0 * * *', urlCount: 1, qualifiedTimestamp: false };
+    await t.costBox.load();
+    expect(written).toHaveLength(2);
+    values.now = DAILY;
+    await t.costBox.load();
+    expect(written.slice(2)).toEqual(['lines']);
+  });
+
   it('an answer for values that were changed back is not shown', async () => {
     const values = { now: { cron: '0 0 * * *', urlCount: 1 } };
     const t = box([estimateOf({ with: { hasPaymentMethod: true } }), PAID], values);

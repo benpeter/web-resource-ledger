@@ -49,6 +49,8 @@ The answer is `202 Accepted` with the crawl and an estimate. These are its main 
 
 The first pages start within a minute. AI agents can use the MCP tool [`start_crawl`](/mcp/#start-crawl). To see the estimate before you start, send the same body to `POST /v1/crawls/estimate`. It captures nothing.
 
+To put every capture of the crawl into a [case](/cases/), choose the case in the form or send `caseId`. A case holds 500 captures and file records, so the page limit has to fit into the room it has left. Pages that fail are in the case too, with the reason. After the crawl, **Add all captures to a case** on its page does the same for up to 500 captures.
+
 Don't use this to monitor people. The [terms](https://webresourceledger.com/terms) don't allow it.
 
 ## What a crawl captures
@@ -107,6 +109,10 @@ On hosts you have [verified as yours](/site-ownership/), WRL ignores `Crawl-dela
 
 You can close the page. When the crawl is done, WRL sends you an [email](/notifications/) if it took longer than 5 minutes. A [webhook](/webhooks/#crawl-complete) can tell your own system. At 10 pages a minute, the most WRL starts for an account, 300 pages take half an hour and 10,000 pages take about 17 hours. Crawls and [schedules](/schedules/) of one account share that pace.
 
+WRL captures up to 20 pages of crawls and schedules at the same time, over all accounts. The next page is one of the account with the fewest pages in progress, then of the one that has waited longest, and the crawls of an account take turns in the same way. When all places are taken, the page of the crawl says **Waiting for other captures**. The crawl goes on by itself.
+
+The time left comes from the pages the crawl has started so far. It gets longer when WRL finds more pages, and there is none while the crawl waits.
+
 The page of the crawl in the dashboard shows the progress and lists the pages. Over the API:
 
 ```bash
@@ -119,7 +125,7 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 
 | Status | Meaning |
 |---|---|
-| `running` | Pages are waiting or being captured |
+| `running` | Pages are waiting or being captured. `waitingForOthers` is `true` when none has started for a few minutes, because other captures are running |
 | `waiting` | The captures of this month are used up |
 | `complete` | All pages have been tried, or the page limit is reached |
 | `cancelled` | You cancelled it |

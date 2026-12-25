@@ -12,8 +12,8 @@
  *             schedule and site
  *     run     { startedAt, captured } when all changes are from one run, else null
  *     pages   [{ url, times, kind, httpStatus, previousStatus, addedWords, removedWords, before,
- *                after, isFile, sameTextAs, changesEachTime, capturedAt, comparedAt, compareUrl,
- *                verifyUrl, settingsUrl }]
+ *                after, isFile, window, sameTextAs, changesEachTime, capturedAt, comparedAt,
+ *                compareUrl, verifyUrl, settingsUrl }]. window: '390 x 844', '' for the usual one
  *     added, gone   New and gone pages of a crawl: { total, pages: [{ url, httpStatus }] }, or null.
  *             httpStatus of a gone page: null when no link leads to it any more
  *     runUrl  The crawl with these pages
@@ -79,6 +79,7 @@ function singlePage({ settingsUrl, sections: [{ scope, name, pages: [page] }] })
         lines: [
           `Page: ${address(page)}`,
           `New capture: ${dateTime(page.capturedAt)}`,
+          ...(page.window ? [`Window: ${page.window}`] : []),
           ...(page.comparedAt ? [`Compared with: the capture of ${dateTime(page.comparedAt)}`] : []),
           ...statements(page),
           ...(words ? [`Difference: ${words}`] : []),
@@ -99,8 +100,8 @@ const pageBlock = (page) => {
   const words = difference(page);
   return {
     head: address(page),
-    lines: [...statements(page), ...(words ? [words] : []), ...excerpts(page)],
-    links: [...ignoreLink(page), { text: 'Compare', url: page.compareUrl }],
+    lines: [...(page.window ? [`Window: ${page.window}`] : []), ...statements(page), ...(words ? [words] : []), ...excerpts(page)],
+    links: [...ignoreLink(page), { text: 'Compare', page: label(page.url), url: page.compareUrl }],
   };
 };
 
@@ -181,16 +182,16 @@ function toText({ title, heading, head, lines = [], links = [] }) {
   return out.length > 0 ? [...out, ''] : [];
 }
 
-const paragraph = (html, style = '') => `<p style="margin:0 0 16px 0;overflow-wrap:anywhere;${style}">${html}</p>`;
+const paragraph = (html) => `<p style="margin:0 0 16px 0;overflow-wrap:anywhere;">${html}</p>`;
 const linkStyle = `color:${colors.info};text-decoration:underline;`;
 
-function toHtml({ title, heading, head, lines = [], links = [] }) {
+/** headTag: the heading of a page, h3 below the heading of a schedule or site */
+function toHtml({ title, heading, head, lines = [], links = [] }, headTag) {
   if (title) return '';
-  if (heading) return `<p style="margin:24px 0 8px 0;font-size:15px;font-weight:700;">${escapeHtml(heading)}</p>`;
+  if (heading) return `<h2 style="margin:24px 0 8px 0;font-size:15px;font-weight:700;">${escapeHtml(heading)}</h2>`;
   const rows = [
-    ...(head ? [`<strong>${escapeHtml(head)}</strong>`] : []),
     ...lines.map(escapeHtml),
-    ...links.filter(({ button }) => !button).map(({ text, url }) => `<a href="${escapeHtml(url)}" style="${linkStyle}">${escapeHtml(text)}</a>`),
+    ...links.filter(({ button }) => !button).map(({ text, page, url }) => `<a href="${escapeHtml(url)}" style="${linkStyle}">${escapeHtml(page ? `${text} ${page}` : text)}</a>`),
   ];
   const buttons = links.filter(({ button }) => button).map(({ button, url }) => `
           <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:16px;">
@@ -200,8 +201,8 @@ function toHtml({ title, heading, head, lines = [], links = [] }) {
               </td>
             </tr>
           </table>`);
-  const border = head ? `padding:12px 0 0 0;border-top:1px solid ${colors.borderSubtle};` : '';
-  return buttons.join('') + (rows.length > 0 ? paragraph(rows.join('<br>'), border) : '');
+  const top = head ? `<${headTag} style="margin:0;padding:12px 0 0 0;border-top:1px solid ${colors.borderSubtle};font-size:14px;font-weight:700;overflow-wrap:anywhere;">${escapeHtml(head)}</${headTag}>` : '';
+  return top + buttons.join('') + (rows.length > 0 ? paragraph(rows.join('<br>')) : '');
 }
 
 /**
@@ -213,18 +214,19 @@ function toHtml({ title, heading, head, lines = [], links = [] }) {
 export function pageChangesEmail(data) {
   const { subject, preheader, blocks } = data.summary ? daySummary(data) : data.pageCount === 1 && data.changedCount === 1 ? singlePage(data) : severalPages(data);
 
+  const headTag = blocks.some(({ heading }) => heading) ? 'h3' : 'h2';
   const bodyHtml = `
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="background-color:${colors.infoBg};border-left:4px solid ${colors.info};padding:20px 32px;">
-          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.infoText};line-height:1.2;">${escapeHtml(blocks[0].title)}</p>
+          <h1 style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.infoText};line-height:1.2;">${escapeHtml(blocks[0].title)}</h1>
         </td>
       </tr>
     </table>
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="padding:24px 32px;font-family:${fontSans};font-size:14px;color:${colors.text};line-height:1.5;">
-          ${blocks.map(toHtml).join('')}
+          ${blocks.map((block) => toHtml(block, headTag)).join('')}
         </td>
       </tr>
     </table>`;

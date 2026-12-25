@@ -131,7 +131,7 @@ function exhibits_wrap(tools, text, width, size, font) {
 // ---------------------------------------------------------------------------
 
 // The facts of the first page as [label, text, font].
-function exhibits_rows(data, sha256) {
+function exhibits_rows(data, sha256, more) {
   var render = data.render || {};
   var place = data.captureSettings && data.captureSettings.browserLocation;
   var stamps = data.timestamps || {};
@@ -148,17 +148,20 @@ function exhibits_rows(data, sha256) {
     ['Signed file', data.wacz && data.wacz.sha256, 'code'],
     ['Manifest hash', data.wacz && data.wacz.bundleHash, 'code'],
     ['Screenshot hash', sha256 && 'sha256:' + sha256, 'code'],
+  ].concat((more || []).map(function(hash, i) { return ['Screenshot ' + (i + 2) + ' hash', 'sha256:' + hash, 'code']; }), [
     ['Check it at', data.wacz && data.verifyUrl],
-  ].filter(function(row) { return row[1]; });
+  ]).filter(function(row) { return row[1]; });
 }
 
 // The sentences of the first page, by heading.
 function exhibits_words(data, picture) {
   var shows = [];
   if (picture) {
+    var several = picture.more.length > 0;
     shows.push(picture.pages === 1 ? 'The next page shows the screenshot WRL took of the page.'
-      : 'The next ' + picture.pages + ' pages show the screenshot WRL took of the page, cut from top to bottom. Each repeats the last ' + EXHIBITS_OVERLAP + ' px of the one before.');
-    shows.push('The screenshot is ' + picture.width.toLocaleString('en-US') + ' px wide and ' + picture.height.toLocaleString('en-US') + ' px high. WRL was not signed in to the site.');
+      : 'The next ' + picture.pages + ' pages show the ' + (several ? (picture.more.length + 1) + ' screenshots WRL took of the page, one below the other' : 'screenshot WRL took of the page') +
+        ', cut from top to bottom. Each repeats the last ' + EXHIBITS_OVERLAP + ' px of the one before.');
+    shows.push((several ? 'Together the screenshots are ' : 'The screenshot is ') + picture.width.toLocaleString('en-US') + ' px wide and ' + picture.height.toLocaleString('en-US') + ' px high. WRL was not signed in to the site.');
   } else {
     shows.push('The address answered with a file, such as a PDF, so there is no screenshot. ' +
       (data.wacz ? 'The file is in the signed bundle, which you can download at the address above.' : 'WRL has the file.'));
@@ -204,7 +207,7 @@ function exhibits_factPages(tools, size, name, data, sha256, picture) {
   }
   put(name || 'Web capture', EXHIBITS_SIDE, width, 16, 'bold');
   y -= 6;
-  exhibits_rows(data, sha256).forEach(function(row) {
+  exhibits_rows(data, sha256, picture && picture.more).forEach(function(row) {
     room(13);
     exhibits_putText(page, tools, EXHIBITS_SIDE, y, 9, 'bold', row[0]);
     var from = y;
@@ -251,7 +254,7 @@ function exhibits_capturePages(loaded, itemNo, options, tools) {
   var cssHeight = isFile ? 0 : Math.round(loaded.height * cssWidth / loaded.width);
   var layout = exhibits_layout(cssWidth, cssHeight, options.paper);
   var pages = exhibits_factPages(tools, layout, name, data, loaded.sha256,
-    isFile ? null : { pages: layout.slices.length, width: cssWidth, height: cssHeight });
+    isFile ? null : { pages: layout.slices.length, width: cssWidth, height: cssHeight, more: loaded.more });
   var px = loaded.width / cssWidth;
   var drawn = isFile ? Promise.resolve() : layout.slices.reduce(function(before, slice) {
     return before.then(function() {
@@ -384,27 +387,78 @@ function exhibits_browserTools() {
     load: function(id) {
       return apiFetch('/v1/captures/' + id).then(answer).then(function(res) { return res.json(); }).then(function(data) {
         if (data.artifacts && data.artifacts.resource) return { data: data, close: function() {} };
-        return apiFetch('/v1/captures/' + id + '/artifacts/screenshot', { timeoutMs: 120000 }).then(answer)
-          .then(function(res) { return res.arrayBuffer(); }).then(function(bytes) {
-            return Promise.all([crypto.subtle.digest('SHA-256', bytes), createImageBitmap(new Blob([bytes], { type: 'image/png' }))]);
-          }).then(function(both) {
-            var bitmap = both[1];
-            return {
-              data: data,
-              sha256: Array.from(new Uint8Array(both[0])).map(function(b) { return ('0' + b.toString(16)).slice(-2); }).join(''),
-              width: bitmap.width,
-              height: bitmap.height,
-              slice: function(top, height, width, quality) {
-                var context = canvas(width, Math.round(width * height / bitmap.width));
-                context.drawImage(bitmap, 0, top, bitmap.width, height, 0, 0, context.canvas.width, context.canvas.height);
-                return jpeg(context.canvas, quality);
-              },
-              close: function() { bitmap.close(); },
-            };
-          });
+        return exhibits_wholePage(data, canvas, jpeg);
       });
     },
   };
+}
+
+// The screenshots of a page as one picture, in pixels of the first. A long page
+// has further ones below it, with fewer pixels (phase 0330). Only one is decoded
+// at a time.
+function exhibits_wholePage(data, canvas, jpeg) {
+  var base = '/v1/captures/' + data.id + '/artifacts/screenshot';
+  var further = (data.render && data.render.moreScreenshots) || [];
+  var open = null; // { part, bitmap }
+
+  function fetchPart(path) {
+    return apiFetch(path, { timeoutMs: 120000 }).then(function(res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.arrayBuffer();
+    }).then(function(bytes) {
+      return crypto.subtle.digest('SHA-256', bytes).then(function(digest) {
+        return {
+          blob: new Blob([bytes], { type: 'image/png' }),
+          sha256: Array.from(new Uint8Array(digest)).map(function(b) { return ('0' + b.toString(16)).slice(-2); }).join(''),
+        };
+      });
+    });
+  }
+  function close() {
+    if (open) open.bitmap.close();
+    open = null;
+  }
+  function bitmapOf(part) {
+    if (open && open.part === part) return Promise.resolve(open.bitmap);
+    close();
+    return createImageBitmap(part.blob).then(function(bitmap) {
+      open = { part: part, bitmap: bitmap };
+      return bitmap;
+    });
+  }
+
+  return Promise.all([base].concat(further.map(function(_, i) { return base + '-' + (i + 2); })).map(fetchPart)).then(function(parts) {
+    return bitmapOf(parts[0]).then(function(first) {
+      var width = first.width;
+      var top = first.height;
+      parts[0].top = 0;
+      parts[0].bottom = top;
+      further.forEach(function(piece, i) {
+        parts[i + 1].top = top;
+        top = parts[i + 1].bottom = parts[0].bottom + Math.round((piece.to - further[0].from) * parts[0].bottom / further[0].from);
+      });
+      return {
+        data: data,
+        sha256: parts[0].sha256,
+        more: parts.slice(1).map(function(part) { return part.sha256; }),
+        width: width,
+        height: top,
+        slice: function(from, height, across, quality) {
+          var context = canvas(across, Math.round(across * height / width));
+          function down(y) { return Math.round((y - from) * context.canvas.height / height); }
+          return parts.filter(function(part) { return part.top < from + height && part.bottom > from; }).reduce(function(before, part) {
+            return before.then(function() { return bitmapOf(part); }).then(function(bitmap) {
+              var a = Math.max(from, part.top);
+              var b = Math.min(from + height, part.bottom);
+              var px = bitmap.height / (part.bottom - part.top);
+              context.drawImage(bitmap, 0, (a - part.top) * px, bitmap.width, (b - a) * px, 0, down(a), context.canvas.width, down(b) - down(a));
+            });
+          }, Promise.resolve()).then(function() { return jpeg(context.canvas, quality); });
+        },
+        close: close,
+      };
+    });
+  });
 }
 
 // Makes the PDFs, one capture after the other, so only one screenshot is in

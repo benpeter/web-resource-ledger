@@ -48,7 +48,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 
 **What WRL stores for each capture:**
 - The submitted URL
-- Screenshots (PNG) of the page from its top down to a height limit -- up to two per capture (before and after cookie consent dismissal)
+- Screenshots (PNG) of the page from its top down to a height limit (several for a long page), one from before a cookie banner was answered, and one after a popup over the page was closed
 - Rendered HTML (the DOM after JavaScript execution)
 - HTTP response headers from the target server
 - Timestamps (creation and completion)

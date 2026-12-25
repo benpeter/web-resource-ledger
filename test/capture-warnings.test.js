@@ -35,6 +35,9 @@ describe('captureWarnings', () => {
       code: 'covered', label: 'Page covered', text: 'A popup or another fixed element covered 100% of the window in the screenshot.',
     }]);
     expect(labels({ render: { overlayCoverage: 0.3 } })).toEqual(['Page partly covered']);
+    const popup = { pressed: 'Escape', closed: true };
+    expect(texts({ render: { overlayCoverage: 1, popup: { ...popup, screenshotHeight: 8000 } } }))
+      .toEqual(['A popup or another fixed element covered 100% of the window in the screenshot. WRL then pressed Escape, and another screenshot shows the page without it.']);
     expect(labels({ render: { overlayCoverage: 0.29 } })).toEqual([]);
   });
 
@@ -58,6 +61,14 @@ describe('captureWarnings', () => {
       .toEqual(['The page stopped answering, so the screenshot and the HTML are from the moment before that.']);
     expect(texts({ renderQuality: 'partial', render: { screenshotFallback: 'window' } }))
       .toEqual(['The browser could not take a screenshot of the whole page, so it shows only the part that was in the window.']);
+  });
+
+  it('says which part of the screenshot is blank, and nothing more when only that makes it partial', () => {
+    const screenshotBlank = [{ from: 752, to: 6361 }];
+    expect(captureWarnings({ renderQuality: 'partial', render: { screenshotBlank } })).toEqual([{
+      code: 'blank_part', label: 'Blank part', text: 'The screenshot is blank from 752 to 6,361 px, although the page has text there. The HTML has that text.',
+    }]);
+    expect(labels({ renderQuality: 'partial', render: { screenshotBlank, timedOut: true } })).toEqual(['Blank part', 'Partial']);
   });
 
   it('lists all of them, the ones that matter most first', () => {

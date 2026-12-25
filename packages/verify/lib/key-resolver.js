@@ -201,7 +201,8 @@ function keyIdFromBase64(b64) {
  *
  * @param {string} origin
  * @param {string|null} keyId  8-char hex key ID from signedData, or null
- * @returns {Promise<{ publicKeyBytes: Uint8Array, keyId: string, endpoint: string }>}
+ * @returns {Promise<{ publicKeyBytes: Uint8Array, keyId: string, endpoint: string, compromisedSince: string|null }>}
+ *   compromisedSince: from when on others may have had the key, as the list says
  */
 async function fetchKeyFromOrigin(origin, keyId) {
   // Try the multi-key endpoint first
@@ -226,14 +227,15 @@ async function fetchKeyFromOrigin(origin, keyId) {
   }
 
   // Try to find a matching entry in the keys list
-  if (keysData && keyId) {
-    const keys = Array.isArray(keysData.keys) ? keysData.keys : (Array.isArray(keysData) ? keysData : []);
+  const keys = Array.isArray(keysData?.keys) ? keysData.keys : (Array.isArray(keysData) ? keysData : []);
+  if (keyId) {
     const entry = keys.find(k => k.keyId === keyId);
     if (entry?.publicKey) {
       return {
         publicKeyBytes: decodePublicKey(entry.publicKey),
         keyId,
         endpoint: keysUrl,
+        compromisedSince: entry.compromisedSince ?? null,
       };
     }
   }
@@ -276,6 +278,7 @@ async function fetchKeyFromOrigin(origin, keyId) {
     publicKeyBytes: decodePublicKey(rawKey),
     keyId: resolvedKeyId,
     endpoint: singleUrl,
+    compromisedSince: keys.find(k => k.keyId === resolvedKeyId)?.compromisedSince ?? null,
   };
 }
 
@@ -299,6 +302,7 @@ async function fetchKeyFromOrigin(origin, keyId) {
  *   source: 'origin'|'pinned'|'embedded',
  *   origin: string|null,
  *   endpoint: string|null,
+ *   compromisedSince?: string|null,  only with an origin: a key given directly has no list
  * }>}
  */
 export async function resolveKey(options) {
@@ -389,13 +393,14 @@ export async function resolveKey(options) {
     }
     // v0.1.0 captures have no keyId field -- will use fallback endpoint
 
-    const { publicKeyBytes, keyId: resolvedKeyId, endpoint } = await fetchKeyFromOrigin(origin, keyId);
+    const { publicKeyBytes, keyId: resolvedKeyId, endpoint, compromisedSince } = await fetchKeyFromOrigin(origin, keyId);
     return {
       publicKeyBytes,
       keyId: resolvedKeyId,
       source: 'origin',
       origin,
       endpoint,
+      compromisedSince,
     };
   }
 

@@ -11,6 +11,7 @@
  */
 
 import { browserLocationText } from './browser-location.js';
+import { screenshotBlankText } from './viewport.js';
 
 /**
  * The warnings of a capture, the ones that matter most first.
@@ -33,14 +34,22 @@ export function captureWarnings({ renderQuality, render }) {
   // The same limit as on the verification page. A login dialog has its warning already.
   if (render?.overlayCoverage >= 0.3 && render.loginWall !== 'dialog') {
     warn('covered', render.overlayCoverage >= 0.9 ? 'Page covered' : 'Page partly covered',
-      `A popup or another fixed element covered ${Math.round(render.overlayCoverage * 100)}% of the window in the screenshot.`);
+      `A popup or another fixed element covered ${Math.round(render.overlayCoverage * 100)}% of the window in the screenshot.${
+        render.popup?.screenshotHeight ? ' WRL then pressed Escape, and another screenshot shows the page without it.' : ''}`);
   }
+  const blank = screenshotBlankText(render);
+  if (blank) warn('blank_part', 'Blank part', blank);
   if (render?.screenshotClipped) {
     warn('top_only', 'Top of the page only', `The screenshot shows the top ${px(render.screenshotHeight)} of ${
       render.pageHeight ? `a ${px(render.pageHeight)} page` : 'the page'}. The HTML has the whole page.`);
   }
-  if (renderQuality === 'partial') warn('partial', 'Partial', partialText(render ?? {}));
+  if (renderQuality === 'partial' && !partialBecauseBlank(render)) warn('partial', 'Partial', partialText(render ?? {}));
   return warnings;
+}
+
+/** A blank part of the screenshot is the only reason why the capture is partial, and has its own sentence. */
+export function partialBecauseBlank(render) {
+  return screenshotBlankText(render) !== null && !render.screenshotFallback && !render.timedOut && !render.subresourceLimitReached && !render.sizeLimitReached;
 }
 
 const px = (height) => `${Number(height).toLocaleString('en-US')} px`;

@@ -364,6 +364,48 @@ describe('certificate generation -- final address (phase 0291)', () => {
   });
 });
 
+describe('certificate generation -- where the response headers come from (phase 0342)', () => {
+  const artifacts = { headers: 'captures/x/headers.json' };
+
+  it('says for an older capture that WRL fetched them in a separate request', async () => {
+    const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1 } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'separate request')).toBe(true);
+  });
+
+  it('says that the browser received them with the page', async () => {
+    const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1, headersSource: 'browser' } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'separate request')).toBe(false);
+  });
+});
+
+describe('certificate generation -- further screenshots (phase 0330)', () => {
+  const moreScreenshots = [{ from: 8000, to: 16000 }, { from: 16000, to: 18200 }];
+
+  it('says how a long page was recorded', async () => {
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200, screenshotClipped: false, pageHeight: 18200, screenshotHeight: 18200, moreScreenshots } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'scrolled down and took 2')).toBe(true);
+  });
+
+  it('says nothing about them for a page that fits into one', async () => {
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200 } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'scrolled down')).toBe(false);
+  });
+});
+
+describe('certificate generation -- a popup over the page (phase 0331)', () => {
+  const words = (popup) => pdfWords(mockCapture({ render: { httpStatus: 200, overlayCoverage: 1, popup } }));
+  const PRESSED = 'After the first screenshot and the HTML were recorded, WRL pressed the Escape key once.';
+
+  it('says that WRL pressed Escape, and what came of it', async () => {
+    expect(await words({ pressed: 'Escape', closed: true, screenshotHeight: 8000 })).toContain(`${PRESSED} It closed, and WRL took another screenshot of the top of the page.`);
+    expect(await words({ pressed: 'Escape', closed: false })).toContain(`${PRESSED} It did not close.`);
+  });
+
+  it('says nothing about it when WRL pressed nothing', async () => {
+    expect(await words(undefined)).not.toContain('Escape');
+  });
+});
+
 describe('certificate generation -- fetch capture (backlog #58)', () => {
   it('describes fetching the file instead of rendering it in a browser', async () => {
     const signingKeys = await getSigningKeys(env);
@@ -376,6 +418,16 @@ describe('certificate generation -- fetch capture (backlog #58)', () => {
     const signingKeys = await getSigningKeys(env);
     const streams = await pdfStreams(mockCapture({ captureSettings: { version: 1, method: 'fetch', fetchedBy: 'browser' } }), signingKeys);
     expect(pdfContains(streams, 'The browser received the file')).toBe(true);
+  });
+});
+
+describe('certificate generation -- blank part of the screenshot (phase 0329)', () => {
+  it('says where nothing is drawn', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ renderQuality: 'partial', render: { screenshotBlank: [{ from: 752, to: 6361 }] } }), signingKeys);
+    expect(pdfContains(streams, 'The screenshot is blank from 752 to 6,361 px')).toBe(true);
+    // Partial for that reason only
+    expect(pdfContains(streams, 'did not finish loading')).toBe(false);
   });
 });
 
@@ -496,6 +548,11 @@ describe('certificate generation -- what the capture shows (phase 0326)', () => 
 
   it('says that something covered the page, that it asked for a login and that the site answered with an error', async () => {
     expect(await words({ overlayCoverage: 1 })).toContain('covered 100% of it when the screenshot was taken. WRL did not close them.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 } }))
+      .toContain('covered 100% of it when the screenshot was taken. WRL then pressed Escape, and another screenshot shows the page without them.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true } }))
+      .toContain('WRL then pressed Escape, which closed them, but has no screenshot of that.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: false } })).toContain('WRL then pressed Escape, which did not close them.');
     expect(await words({ overlayCoverage: 0.1 })).not.toContain('covered 10%');
     expect(await words({ loginWall: 'dialog' })).toContain('A login dialog was open over the page.');
     expect(await words({ loginWall: 'form' })).toContain('The page is a login form.');

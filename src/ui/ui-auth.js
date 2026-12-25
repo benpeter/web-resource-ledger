@@ -18,6 +18,13 @@ var FETCH_TIMEOUT_MS = 10000;
 var _authMethod = null; // 'session' | 'apikey'
 var _wrlUser = null;    // { githubLogin | email, displayName, tenantId, tosAcceptedAt, githubId }
 
+// A button that is disabled while it works, or goes away, drops the focus. Puts it
+// on el, unless the user has gone on to something else.
+function focusBack(el) {
+  var now = document.activeElement;
+  if (!now || now === document.body) el.focus({ preventScroll: true });
+}
+
 // ---------------------------------------------------------------------------
 // apiFetch: dual-mode auth, timeout, 401/429 handling
 // ---------------------------------------------------------------------------
@@ -232,6 +239,7 @@ function renderAppShell() {
     var usernameSpan = document.createElement('span');
     usernameSpan.className = 'site-header__username';
     usernameSpan.textContent = _wrlUser.githubLogin || _wrlUser.displayName || _wrlUser.email || '';
+    usernameSpan.title = usernameSpan.textContent;
     headerNav.appendChild(usernameSpan);
 
     var signOutBtn = document.createElement('button');

@@ -119,6 +119,18 @@ describe('get_crawl', () => {
     expect(text).toContain(`Dashboard: https://api.webresourceledger.com/ui#/crawls/${id}`);
   });
 
+  it('says when it waits for other captures, and how many pages are over its limit', async () => {
+    const id = await start({ max_pages: 3 });
+    await env.DB.prepare("UPDATE crawls SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(id).run();
+    for (let n = 2; n <= 6; n++) {
+      await env.DB.prepare("INSERT INTO crawl_pages (crawl_id, n, url, url_key, host, found_by) VALUES (?1, ?2, ?3, ?3, 'example.com', 'link')").bind(id, n, `${SITE}/${n}`).run();
+    }
+    await env.DB.prepare("UPDATE crawl_pages SET state = 'captured', started_at = '2026-01-01T00:01:00.000Z' WHERE crawl_id = ? AND n = 1").bind(id).run();
+    const { text } = await tool('get_crawl', { crawl_id: id }, READ_KEY);
+    expect(text).toContain('Status: running, waits for other captures\n');
+    expect(text).toContain('Pages: 1 captured, 2 waiting, 3 over the page limit\n');
+  });
+
   it('says how it ended, with the reasons and the signed list', async () => {
     const id = await start();
     await finish(id, [['/', 'captured'], ['/map', 'failed'], ['/x', 'left_out', { reason: 'page_limit' }]], { endReason: 'page_limit' });
@@ -254,5 +266,33 @@ describe('list_captures', () => {
     expect(await ids({ changed: true })).toEqual([cap(2), cap(3)]);
     expect(await ids({ crawl_id: id, changed: true })).toEqual([cap(2)]);
     expect((await tool('list_captures', { crawl_id: 'x' })).error).toBe(true);
+  });
+});
+
+describe('a case for a crawl or a schedule', () => {
+  const newCase = async (key) => /case_[a-f0-9]{32}/.exec((await tool('create_case', { name: 'Northwind Ltd' }, key)).text)[0];
+
+  it('is named in the answers, and can be taken off a schedule', async () => {
+    const id = await newCase();
+    const { text } = await tool('start_crawl', { url: `${SITE}/`, case_id: id });
+    expect(text).toContain(`\nCase:    ${id}\n`);
+    expect((await tool('get_crawl', { crawl_id: crawlId(text) })).text).toContain(`Case: ${id}`);
+
+    const made = await tool('create_schedule', { url: `${SITE}/`, name: 'Watch', cron: '0 0 1 1 *', case_id: id });
+    expect(made.text).toContain(`Case: ${id}`);
+    expect((await tool('list_schedules')).text).toContain(`Case: ${id}`);
+    const changed = await tool('update_schedule', { schedule_id: /sch_[a-f0-9]{32}/.exec(made.text)[0], case_id: null });
+    expect([changed.error, changed.text.includes('Case:')]).toEqual([false, false]);
+  });
+
+  it('has to be one of the account, with room for the crawl', async () => {
+    const foreign = await newCase(TEST_TENANT_KEY_B);
+    for (const [name, args] of [['start_crawl', {}], ['create_schedule', { name: 'Watch', cron: '0 0 1 1 *' }]]) {
+      expect(await tool(name, { url: `${SITE}/`, case_id: foreign, ...args })).toEqual({ error: true, text: 'Case not found' });
+    }
+    expect(await tool('start_crawl', { url: `${SITE}/`, max_pages: 501, case_id: await newCase() })).toEqual({
+      error: true, text: 'A case can hold 500 captures and file records. This one has 0, so a crawl into it can have 500 pages at most. This crawl can have 501.',
+    });
+    expect(await crawls()).toEqual([]);
   });
 });

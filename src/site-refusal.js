@@ -10,7 +10,8 @@
  * Tests: test/site-refusal.test.js
  */
 
-const REFUSED_STATUS = new Set([401, 403, 429, 503]);
+/** The statuses a site refuses a capture with. */
+export const REFUSED_STATUS = new Set([401, 403, 429, 503]);
 const ANSWERED = /^The site (?:answered HTTP |refused WRL's browser \(HTTP )(\d{3})/;
 const NO_ANSWER = /^The site (did not respond|refused the connection)|^The site's address could not be found|^Could not resolve hostname/;
 const BOT_CHECK = / (bot check|block page) instead of the page/;

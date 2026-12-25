@@ -1,6 +1,7 @@
 // tva
-import { env, SELF } from 'cloudflare:test';
+import { createExecutionContext, env, SELF, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
+import worker from '../src/index.js';
 import { getSigningKeys, computeKeyId } from '../src/signing.js';
 import { archiveSigningKey } from '../src/db.js';
 
@@ -173,6 +174,60 @@ describe('GET /.well-known/signing-keys -- happy path', () => {
     const keyIds = body.keys.map(k => k.keyId);
     expect(keyIds).toContain(keys.keyId);
     expect(keyIds).toContain(oldKeys.keyId);
+  });
+});
+
+describe('GET /.well-known/signing-keys -- when a key is valid', () => {
+  let current, old;
+
+  // The old key signed from March to November, then the current one took over
+  beforeEach(async () => {
+    await env.DB.prepare('DELETE FROM signing_keys').run();
+    [current, old] = await Promise.all([env.SIGNING_KEY, env.TEST_ARCHIVED_KEY].map((SIGNING_KEY) => getSigningKeys({ SIGNING_KEY })));
+    for (const [keys, archivedAt] of [[old, '2026-03-23T01:34:10.989Z'], [current, '2026-11-02T08:00:00.000Z']]) {
+      await env.DB.prepare("INSERT INTO signing_keys (id, public_key, algorithm, archived_at) VALUES (?, ?, 'Ed25519', ?)")
+        .bind(keys.keyId, btoa(String.fromCharCode(...keys.publicKeyBytes)), archivedAt).run();
+    }
+  });
+
+  async function list(vars = {}) {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(new Request(KEYS_ENDPOINT), { ...env, ENABLE_EDGE_CACHE: undefined, ...vars }, ctx);
+    await waitOnExecutionContext(ctx);
+    return res;
+  }
+  const times = async (res) => (await res.json()).keys.map(({ keyId, archivedAt, validFrom, validUntil }) => [keyId, archivedAt, validFrom, validUntil]);
+
+  it('gives the first use of each key, and the end when the next one took over', async () => {
+    expect(await times(await list())).toEqual([
+      [old.keyId, '2026-03-23T01:34:10.989Z', '2026-03-23T01:34:10.989Z', '2026-11-02T08:00:00.000Z'],
+      [current.keyId, '2026-11-02T08:00:00.000Z', '2026-11-02T08:00:00.000Z', null],
+    ]);
+  });
+
+  it('gives no end for the key in use after going back to an older one', async () => {
+    const keys = await times(await list({ SIGNING_KEY: env.TEST_ARCHIVED_KEY }));
+    expect(keys.map(([, , , validUntil]) => validUntil)).toEqual([null, null]);
+  });
+
+  it('says nothing about a compromised key when there is none', async () => {
+    for (const COMPROMISED_KEYS of [undefined, '', '{}']) {
+      const { keys } = await (await list({ COMPROMISED_KEYS })).json();
+      expect(keys.some((key) => 'compromisedSince' in key)).toBe(false);
+    }
+  });
+
+  it('says since when a key must not be trusted', async () => {
+    const { keys } = await (await list({ COMPROMISED_KEYS: JSON.stringify({ [old.keyId]: '2026-10-30T12:00:00Z' }) })).json();
+    expect(keys.map((key) => key.compromisedSince)).toEqual(['2026-10-30T12:00:00.000Z', undefined]);
+  });
+
+  it('answers with an error rather than a list that hides a compromised key', async () => {
+    for (const COMPROMISED_KEYS of ['{', '["key"]', 'null', '{"00000000":"2026-10-30T12:00:00Z"}', JSON.stringify({ [old.keyId]: 'last week' }), JSON.stringify({ [old.keyId]: null })]) {
+      const res = await list({ COMPROMISED_KEYS });
+      expect(res.status, COMPROMISED_KEYS).toBe(503);
+      expect((await res.json()).detail).toBe('The list of signing keys is not configured correctly');
+    }
   });
 });
 
