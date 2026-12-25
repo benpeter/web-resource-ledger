@@ -21,11 +21,14 @@ function fakePage(fail = {}, { pageHeight = () => 5000, box = () => null } = {})
     off: () => {},
     viewportSize: () => size,
     setViewportSize: async (next) => { size = next; calls.push(`window ${next.height}`); },
-    evaluate: async (question) => (question === findScrollBox ? box(size.height) : pageHeight(size.height)),
+    evaluate: async (question) => {
+      if (question === findScrollBox) return box(size.height);
+      return question.name === 'pageExtent' ? { scrolled: 0, pageWidth: 1280 } : pageHeight(size.height);
+    },
     // Nothing is fixed to the window
     evaluateHandle: async () => ({ evaluate: async () => 0 }),
     screenshot: async (options) => {
-      const kind = options.fullPage ? 'page' : 'window';
+      const kind = options.fullPage || size.height > 720 ? 'page' : 'window';
       calls.push(`screenshot of the ${kind}, ${options.timeout} ms`);
       if (fail[kind]) throw new Error(fail[kind]);
       return PNG;
@@ -139,7 +142,7 @@ describe('takePageScreenshot of a page that scrolls inside a box', () => {
     const shot = await takePageScreenshot(page);
 
     expect(shot).toEqual({ screenshot: PNG, pageHeight: 720, capped: false, heightCap: 8000, windowHeight: 720, fallback: null, scrollBox: { shown: 612, height: 2575 } });
-    expect(page.calls).toEqual(['window 2683', 'window 720', 'screenshot of the page, 90000 ms']);
+    expect(page.calls).toEqual(['window 2683', 'window 720', 'screenshot of the window, 90000 ms']);
   });
 
   it('does not keep a higher window for a small box that stays as it is', async () => {
@@ -147,7 +150,7 @@ describe('takePageScreenshot of a page that scrolls inside a box', () => {
     const shot = await takePageScreenshot(page);
 
     expect(shot.scrollBox).toBeUndefined();
-    expect(page.calls).toEqual(['window 790', 'window 720', 'screenshot of the page, 90000 ms']);
+    expect(page.calls).toEqual(['window 790', 'window 720', 'screenshot of the window, 90000 ms']);
   });
 
   it('names a box on a page that scrolls itself only when it hides a tenth of the height of the page', async () => {

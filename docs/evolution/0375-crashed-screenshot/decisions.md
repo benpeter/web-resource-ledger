@@ -38,19 +38,37 @@ taken less than four minutes: rendering has ten at most.
   other pages: 11 of 15 against 9 of 15 got through at two pixels, 24 of 25 against 16 of 17
   at one. Too little to say that the usual window helps.
 
-Other knobs, not used:
+Blocking images or animations was no option: the capture would show another page.
 
-- **`captureBeyondViewport` off.** Playwright turns it on for every page higher than the
-  window, also when the part we want fits in the window. The browser then may draw it all a
-  second time. If that is the cause, the first attempt can keep its two device pixels. It
-  needs the experiment.
-- **Blocking images or animations.** The capture would show another page.
+## The experiment, and what it changed
 
-## The experiment
+Branch `exp/crashed-screenshot` had seven variants for staging, one per capture, picked by the
+capture ID: 126 captures of nine pages on 2026-12-25. For a screenshot of the page Playwright
+sets `captureBeyondViewport`: Chromium may then draw outside the window. It does that also when
+the part we want fits in the window. Four pages crashed at nearly every attempt before: two long
+Wikipedia articles, wordpressfoundation.org/news and Atlassian's customer agreement.
 
-Branch `exp/crashed-screenshot` has seven variants, among them the steps above and
-`captureBeyondViewport` off, one per capture, picked by the capture ID. It is for staging and
-not for a merge. Its result decides whether the steps stay as they are.
+| | device pixels | `captureBeyondViewport` | those four pages |
+|---|---|---|---|
+| A, the first attempt until now | 2 | on | 0 of 9 |
+| C, the later attempts until now | 2, small picture | on | 0 of 12 |
+| D | 1 | on | 2 of 9 |
+| F, pieces of 4,000 px | 1 | on | 1 of 8 |
+| G, pieces of 2,000 px | 1 | on | 5 of 11 |
+| B | 2 | off | 3 of 3 |
+| E | 1 | off | 4 of 4 |
+
+So a lighter picture alone, the plan above, would not have saved the Wikipedia articles. All 8
+that got through with the option on were of Atlassian's agreement.
+
+- **WRL takes the window when it shows what the screenshot needs** (`screenshotArea()`). The
+  window is as high as the page or the piece already, so the picture is the same. A page that is
+  wider than the window, is scrolled down or keeps its usual window because of a popup still
+  needs a screenshot of the page.
+- **The further screenshots as well.** With B and E the first one worked and the next one, still
+  taken of the page, crashed: the articles ended at 8,000 px.
+- **The steps stay.** At two pixels and without the option, merriam-webster.com still crashed in
+  2 of 3 captures and theguardian.com in 1 of 3. At one pixel both got through, 5 of 5.
 
 ## One new field
 

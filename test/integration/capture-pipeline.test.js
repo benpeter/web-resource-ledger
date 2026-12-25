@@ -20,7 +20,7 @@
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
-import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
+import { performCapture, defaultRenderer, checkMoveTarget, takeMoreScreenshots, takePageScreenshot } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
 import { performVerification } from '../../src/verify.js';
 import { sha256 } from '../../src/warc.js';
@@ -1237,6 +1237,33 @@ describe('integration: page whose screenshot crashes the browser (phase 0375)', 
     expect(await screenshotColors(record.artifacts.screenshot2, [500])).toEqual([[expected.windowHeight / 1000 + 1, 100, 0]]);
   });
 });
+
+// Chromium draws beyond the window for a screenshot of the page. Cloudflare's browser
+// crashes at that on some pages, a local one doesn't, so this looks at what WRL asks for.
+it('integration: no screenshot of a long page needs more than the window (phase 0375)', async () => {
+  const session = await acquire(env.BROWSER, { keep_alive: 60000 });
+  const browser = await connect(env.BROWSER, session.sessionId);
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    await page.goto(`http://127.0.0.1:${inject('testServerPort')}/long-page.html?18`);
+    const asked = [];
+    const { screenshot } = page;
+    page.screenshot = (options) => { asked.push({ fullPage: options.fullPage, clip: options.clip }); return screenshot.call(page, options); };
+
+    const shot = await takePageScreenshot(page);
+    const { taken } = await takeMoreScreenshots(page, shot, { usedBytes: 0, freeze: () => {}, keepScreenshot: async () => {}, logLine: () => {} });
+    expect(taken).toEqual([{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }]);
+    const width = 1280;
+    expect(asked).toEqual([
+      { clip: { x: 0, y: 0, width, height: 8000 } },
+      { clip: { x: 0, y: 0, width, height: 8000 } },
+      // The page can't scroll further, so its last part is at the end of the window
+      { clip: { x: 0, y: 5940, width, height: 2060 } },
+    ]);
+  } finally {
+    await browser.close();
+  }
+}, 60_000);
 
 // Phase 0308: on cnn.com the page hangs once "Agree" is clicked, and all four
 // attempts failed, each after minutes, with a good screenshot in hand.
