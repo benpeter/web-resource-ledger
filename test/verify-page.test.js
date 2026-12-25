@@ -532,6 +532,27 @@ describe('verify page script -- where the capture was made from', () => {
   });
 });
 
+describe('verify page script -- which server answered (phase 0343)', () => {
+  it('has a row for each fact and writes nothing from the server into the markup', async () => {
+    const pageLoad = {
+      steps: [{ url: 'http://a.example/<img src=x>', status: 301 }, { url: 'https://b.example/', status: 200 }],
+      server: { ip: '198.51.100.7', port: 443 },
+      tls: { version: 'TLS 1.3', subject: 'b.example', issuer: '<img src=x>', validFrom: '2026-12-01T00:00:00.000Z', validTo: '2027-03-01T00:00:00.000Z', names: ['b.example'], fingerprint: 'sha256:ab' },
+    };
+    const out = await renderVerifyPage({
+      verified: true,
+      capture: { id: TEST_ID, completedAt: '2026-12-25T10:00:00.000Z', renderQuality: 'full' },
+      signing: {},
+      checks: PASSING_CHECKS,
+      captureSettings: { version: 1, pageLoad, browserVersion: '159.0.8154.112' },
+    });
+    for (const label of ['Server', 'Certificate', 'Redirects', 'Browser']) {
+      expect(out).toMatch(new RegExp(`<div class="crypto-label">${label}</div><div class="crypto-value crypto-value--text" id="page-load-\\d"></div>`));
+    }
+    expect(out).not.toContain('<img src=x>');
+  });
+});
+
 describe('verify page script -- where the response headers come from (phase 0342)', () => {
   const data = (captureSettings) => ({
     verified: true,

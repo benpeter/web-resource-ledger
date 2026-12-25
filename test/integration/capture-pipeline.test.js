@@ -22,6 +22,7 @@ import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
 import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
+import { watchPageLoad } from '../../src/page-load.js';
 
 // ---------------------------------------------------------------------------
 // Browser session pre-acquisition
@@ -1303,6 +1304,69 @@ describe('integration: response headers', () => {
   it('are those of the page a redirect ended at', async () => {
     const { headers } = await headersOf('/moved-to-court');
     expect(headers).toMatchObject({ url: `${origin}/court.html`, status: 404 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Which server answered (phase 0343)
+// ---------------------------------------------------------------------------
+
+describe('integration: which server answered', () => {
+  const captureId = 'cap_0000000000000000000000000000e5d2';
+  const origin = `http://127.0.0.1:${inject('testServerPort')}`;
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function settingsOf(path) {
+    await createCapture(env.DB, captureId, origin + path, '127.0.0.1', 'default');
+    await performCapture(env, origin + path, '127.0.0.1', captureId, 'default', undefined, (rendererEnv, url, id, options) =>
+      defaultRenderer(rendererEnv, url, id, { ...options, checkMove: async () => ({ ok: true }) }));
+    return (await getCapture(env.DB, captureId)).captureSettings;
+  }
+
+  it('records the redirects and the version of the browser, and no private address', async () => {
+    const { pageLoad, browserVersion } = await settingsOf('/moved');
+    expect(pageLoad).toEqual({
+      steps: [{ url: `${origin}/moved`, status: 301 }, { url: `${origin}/fast.html?from=moved`, status: 200 }],
+      protocol: 'HTTP/1.1',
+    });
+    expect(browserVersion).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+  });
+
+  it('records where the page went on to by itself', async () => {
+    const { pageLoad } = await settingsOf('/script-to-other-host.html?after=1000');
+    expect(pageLoad.steps).toEqual([
+      { url: `${origin}/script-to-other-host.html?after=1000`, status: 200 },
+      { url: `http://localhost:${inject('testServerPort')}/fast.html`, status: 200 },
+    ]);
+  });
+
+  // The renderer has no way to accept the certificate of a test server, so this
+  // opens the page itself, in the same browser
+  it('reads the certificate from the browser, also after the page went on', async () => {
+    const session = await acquire(env.BROWSER);
+    const browser = await connect(env.BROWSER, session.sessionId);
+    try {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true });
+      const page = await context.newPage();
+      const lines = [];
+      const load = await watchPageLoad(context, page, (severity, data) => lines.push(data));
+      for (const host of ['127.0.0.1', 'localhost']) {
+        const response = await page.goto(`https://${host}:${inject('testTlsPort')}/`);
+        const { tls } = await load.record(response);
+        expect(tls).toMatchObject({
+          issuerOrganization: 'WRL Test, Inc.', subject: 'wrl-test.example', names: ['127.0.0.1', 'localhost'], fingerprint: inject('testTlsFingerprint'),
+        });
+        expect(tls.version).toMatch(/^TLS/);
+      }
+      expect(lines).toEqual([]);
+    } finally {
+      await browser.close();
+    }
   });
 });
 
