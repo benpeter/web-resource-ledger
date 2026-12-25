@@ -322,3 +322,4 @@ software development.
 | [0309-files-25-mb](0309-files-25-mb/) | Files up to 25 MB: the Worker holds a file once, a bundle is a list of parts streamed to R2, and the browser hands a file over in slices |
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
 | [0317-find-captures](0317-find-captures/) | The Captures page finds a capture by a part of its address, by state and by day, and Back brings the same rows and place |
+| [0318-since-last-visit](0318-since-last-visit/) | After a break the Captures page says what is new, a capture can be compared with every other one of its page, and a site counts versions as the history does |

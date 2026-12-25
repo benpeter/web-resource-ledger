@@ -15,7 +15,7 @@ The site view groups those captures by page (one URL) and answers three question
 For each page WRL counts:
 
 - **Captures**: the complete captures of the URL.
-- **Versions**: how many different texts those captures show in a row. A page captured five times whose text changed once has two versions. If the text goes back to an earlier wording, that counts as a new version too.
+- **Versions**: how many different texts those captures show in a row. A page captured five times whose text changed once has two versions. If the text goes back to an earlier wording, that counts as a new version too. The oldest capture you have starts version 1.
 - **Last change**: when the current version was first seen. For a page whose text never changed, that is its first capture.
 
 Captures made before WRL compared texts for every capture (November 2026) get their text hash in the background from their stored HTML, a few each minute, oldest first. Until then they count as part of the version before them.
@@ -106,6 +106,8 @@ The state comes from the latest capture of the page, of any status:
 
 All of them work together. The choice is part of the page's address, so you can bookmark it: `https://api.webresourceledger.com/ui#/captures?show=failed&from=2026-11-01` lists what has failed since 1 November. When you open a capture and go back, the list has the same rows and is where you left it.
 
+When you come back after more than four hours, a line above the search box says what is new: "Since December 1 at 14:05 UTC: 528 new captures, 71 failed, 12 changed". Select a number to list these captures. The time is when you last opened the list in this browser. The browser keeps it, so another browser has its own. The line needs a sign-in; with an API key it doesn't appear.
+
 If you know the website but not the page, start with **Sites**. It lists every website you captured, and a page's history has the answer to "What did this page say on" a day.
 
 With the API, `GET /v1/captures` takes `url_contains`, `status`, `changed`, `created_after` and `created_before`; the [API reference](/api-reference/) has them all.
@@ -126,7 +128,7 @@ The buttons **All pages**, **Needs attention** (with the number of such pages) a
 
 Above the filter buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version and a link to the comparison. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
 
-A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**.
+A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**. **Compare with another capture** there lists the captures of the page, newest first and up to 5,000, and opens the comparison with the one you choose.
 
 ## Through the API
 
