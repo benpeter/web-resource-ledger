@@ -341,6 +341,7 @@ function mountCase(caseId) {
 // element it gets and returns the control that gets the focus.
 var CASES_PANELS = [
   { label: 'Make report', build: cases_reportPanel },
+  { label: 'Make exhibits', build: function(page, panel) { return exhibits_casePanel(page, panel); } }, // ui-exhibits.js
   { label: 'Download bundles', build: cases_downloadPanel },
   { label: 'Share', build: cases_sharePanel },
   { label: 'Edit', build: cases_editPanel },

@@ -422,7 +422,7 @@ describe('#/cases/{caseId}', () => {
     it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
       const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
       expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
-        .toEqual(['Make report', 'Download bundles', 'Share', 'Edit', 'Delete']);
+        .toEqual(['Make report', 'Make exhibits', 'Download bundles', 'Share', 'Edit', 'Delete']);
       page.button('Make report').click();
       const panel = page.document.getElementById('case-panel');
       expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');

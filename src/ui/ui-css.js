@@ -3459,6 +3459,14 @@ span.sites-page-link:hover {
   min-width: 0;
 }
 
+.exhibits {
+  margin-top: var(--space-3);
+}
+
+.exhibits-result {
+  margin-top: var(--space-3);
+}
+
 .cases-files {
   list-style: none;
   margin: var(--space-3) 0;

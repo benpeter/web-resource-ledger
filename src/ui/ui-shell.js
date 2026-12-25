@@ -11,6 +11,7 @@ import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
 import { CASES_JS } from './ui-cases.js';
+import { EXHIBITS_JS } from './ui-exhibits.js';
 import { RECORDS_JS } from './ui-records.js';
 import { CRAWLS_JS } from './ui-crawls.js';
 import { BILLING_JS } from './ui-billing.js';
@@ -81,6 +82,9 @@ ${SITES_JS}
 
 // === CASES ===
 ${CASES_JS}
+
+// === EXHIBITS ===
+${EXHIBITS_JS}
 
 // === RECORDS ===
 ${RECORDS_JS}

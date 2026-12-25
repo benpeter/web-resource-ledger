@@ -603,6 +603,7 @@ function renderDetailComplete(view, id, data) {
   }
 
   artifactsSection.appendChild(artList);
+  artifactsSection.appendChild(exhibits_captureForm(data));
   card.appendChild(artifactsSection);
 
   // Compare captures section
