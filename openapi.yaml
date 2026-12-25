@@ -273,9 +273,9 @@ components:
       description: >
         Browser viewport in CSS pixels, rendered at 2x device scale. Default
         1280 by 720. A screenshot over about 24 MB, or one of a second or later
-        attempt, has one pixel per CSS pixel. The screenshot covers at most 8000 px of the page's height
+        attempt, has one pixel per CSS pixel. One screenshot covers at most 8000 px of the page's height
         up to 1280 px wide and less past it (5333 px at 1920 wide), so it never
-        holds more pixels. For the screenshot the window can be higher than this
+        has more pixels; a longer page has several (`artifacts.moreScreenshots`). For the screenshot the window can be higher than this
         (`render.windowHeight`). In `captureSettings` it is signed into the WACZ
         bundle; captures made before 26 November 2026 don't record it and were
         all 1280 by 720.
@@ -620,6 +620,38 @@ components:
             Content-Type: image/png and Content-Disposition: attachment.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
+        moreScreenshots:
+          type: array
+          maxItems: 4
+          description: >
+            Further screenshots of a page of more than 8000 px, from the top
+            down, with one pixel per CSS pixel. Each begins where the one before
+            ends, and the first of them where `screenshot` ends. What is fixed to
+            the window, such as a menu bar or a popup, is in `screenshot` only.
+            Absent on a shorter page and on captures made before 26 December 2026.
+          items:
+            type: object
+            required: [url, from, to]
+            properties:
+              url:
+                type: string
+                format: uri
+                description: The PNG, served like `screenshot`
+              from:
+                type: integer
+                minimum: 0
+                description: Where on the page it begins, in CSS pixels from the top
+              to:
+                type: integer
+                minimum: 0
+                description: Where on the page it ends
+          examples:
+            - - url: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot-2
+                from: 8000
+                to: 16000
+              - url: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot-3
+                from: 16000
+                to: 21860
         screenshotBefore:
           type: string
           format: uri
@@ -890,19 +922,46 @@ components:
           type: integer
           minimum: 0
           description: >
-            Height of the page the screenshot covers, in CSS pixels, from the top:
-            the smaller of pageHeight and the cap, which is 8000 px up to a
-            1280 px wide viewport and less for a wider one. The PNG has two
-            pixels per CSS pixel, or one when it would be larger than about
-            24 MB with two. Absent on captures made before November 2026.
+            How far down the page the screenshots reach, in CSS pixels from the
+            top. One screenshot covers 8000 px up to a 1280 px wide viewport and
+            less for a wider one; a longer page has up to five
+            (`moreScreenshots`). The first PNG has two pixels per CSS pixel, or
+            one when it would be larger than about 24 MB with two. Captures made
+            before 26 December 2026 have one screenshot. Absent on captures made
+            before November 2026.
           examples:
-            - 8000
+            - 21860
         screenshotClipped:
           type: boolean
           description: >
-            True when the page was taller than the screenshot, so the screenshot
-            shows only the top screenshotHeight pixels. The rendered HTML holds
-            the whole page. Absent on captures made before November 2026.
+            True when the page goes on below the last screenshot, so the
+            screenshots show only the top screenshotHeight pixels. The rendered
+            HTML has the whole page. Absent on captures made before November 2026.
+        moreScreenshots:
+          type: array
+          maxItems: 4
+          description: >
+            The part of the page each further screenshot shows, in CSS pixels
+            from the top. The first entry is the artifact `screenshot-2`, the
+            next `screenshot-3` and so on. Signed into the WACZ bundle's
+            captureQuality. Absent when the page has only one screenshot.
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from:
+                type: integer
+                minimum: 0
+                description: Where on the page the screenshot begins
+              to:
+                type: integer
+                minimum: 0
+                description: Where on the page it ends
+          examples:
+            - - from: 8000
+                to: 16000
+              - from: 16000
+                to: 21860
         windowHeight:
           type: integer
           minimum: 0
@@ -1046,6 +1105,12 @@ components:
           description: >
             Time in ms to capture screenshot(s). Includes before-consent and
             after-consent screenshots (two non-contiguous intervals summed).
+        moreScreenshotsMs:
+          type: integer
+          minimum: 0
+          description: >
+            Time in ms for the further screenshots of a long page, with the
+            scrolling. Present only when there are any.
         contentMs:
           type:
             - integer
@@ -6995,8 +7060,11 @@ paths:
           required: true
           schema:
             type: string
-            enum: [screenshot-before, screenshot, html, headers, wacz, resource]
-          description: Artifact name to retrieve. `resource` is the file of a fetch capture.
+            enum: [screenshot-before, screenshot, screenshot-2, screenshot-3, screenshot-4, screenshot-5, html, headers, wacz, resource]
+          description: >
+            Artifact name to retrieve. `resource` is the file of a fetch capture.
+            `screenshot-2` to `screenshot-5` are the further screenshots of a long
+            page; `artifacts.moreScreenshots` of the capture lists those it has.
       responses:
         '200':
           description: Artifact found. Content-Type depends on artifact name.

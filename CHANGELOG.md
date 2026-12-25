@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- A page of more than 8,000 pixels has further screenshots, up to five in all, which is 40,000 pixels. They are signed into the bundle and shown below the first on the verification page and in the dashboard. `artifacts.moreScreenshots` in the API lists them with the part of the page each one shows, and MCP `get_capture` links them. `render.screenshotHeight` now says how far down all of them reach, and `render.screenshotClipped` is true only when the page goes on below the last one.
 - The Captures page of the dashboard has a search box for a part of the address, the buttons **All**, **Captured**, **Failed** and **Changed**, and two dates. The choice is in the page's address, so Back, reload and a bookmark keep it. When you open a capture and go back, the list has the same rows and is where you left it.
 - After a break of more than four hours, a line above your captures says what is new: "Since December 1 at 14:05 UTC: 528 new captures, 71 failed, 12 changed". Each number shows these captures. Your browser keeps the time of your last visit.
 - `GET /v1/captures` takes `url_contains`, a part of the host or the path in any case. MCP `list_captures` has it too.

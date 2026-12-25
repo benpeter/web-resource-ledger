@@ -118,6 +118,8 @@ The page always shows the case as it is now, so captures you add later appear to
 
 **Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`. Your notes are not in it. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
 
+Each bundle has the page as HTML, the HTTP response headers, the screenshots, and the signature with its timestamps. The pictures, videos, style sheets and scripts of the page are not in it as files. You see them in the screenshots. If you need a photo in its original size, or its camera data where the site kept it, capture the address of the picture as well. WRL then signs the file.
+
 You can open a bundle in [ReplayWeb.page](https://replayweb.page), and check it with the [verify tool](/verification/).
 
 ## With the API
