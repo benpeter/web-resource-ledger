@@ -25,7 +25,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Email sign-in identity (address, sign-up and last sign-in time) | D1 database | Until account deletion |
 | Sign-in links | D1 database | SHA-256 hash only; a link expires 15 minutes after it is sent, and the row is deleted a day after expiry |
 | First API key, shown once after sign-up | KV store | Deleted when shown, at most 24 hours |
-| Cases (name, description, a note per capture) | D1 database | Until deleted by tenant or account deletion. Deleting a case keeps its captures, and a capture that is deleted leaves its cases with its note |
+| Cases (name, description, a note per capture and file record) | D1 database | Until deleted by tenant or account deletion. Deleting a case keeps its captures and file records. A capture or file record that is deleted leaves its cases with its note |
 | Capture schedules | D1 database | Until deleted by tenant or account deletion |
 | Runs of schedules (which page of the list was captured, failed or left out) | D1 database | 30 days after the run ended; the captures stay |
 | Change notification settings | D1 database | Until deleted by tenant or account deletion |
@@ -43,7 +43,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 **You can delete a case yourself.** Its name, description and notes are gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted case can still be in those backups.
 
-**File records are yours to delete.** WRL stores the hashes of your files, never the files or their names. When you delete a record, it is gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted record can still be in those backups. If you downloaded the record before, you can still check it.
+**File records are yours to delete.** WRL stores the hashes of your files, never the files or their names. When you delete a record, it is gone from the database and from its cases at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted record can still be in those backups. If you downloaded the record before, you can still check it.
 
 **The link of a shared case is stored until you turn it off.** The page closes at once then, and the address never works again. Deleting the case turns the link off too.
 

@@ -29,6 +29,8 @@ When a site refuses WRL's browser, open the page in your own browser and save it
 3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) and choose "Web page". Type in the address and when you saw the page, if you want them in the record.
 4. Choose the files, click Create record, and download the ZIP.
 
+On a phone it works the same way in the phone's browser. [What you can do instead](/limits/#what-you-can-do-instead) has the steps for iPhone and Android.
+
 From the page of a failed capture, the button "Sign my own screenshot or PDF" opens the same form with the address filled in.
 
 A saved page is weaker evidence than a capture. WRL opens a captured page itself, so you can't change what it shows. Anyone can change a page in their own browser before they save it. The signed record says so:
@@ -144,6 +146,12 @@ zip -0 record.zip original/file-1.zip
 
 The [API reference](/api-reference/#createFileRecord) has all fields. AI agents can do the same with the [`create_file_record`](/mcp/#create-file-record) tool.
 
+## Put a record into a case
+
+A [case](/cases/) groups what you have about one subject. Choose it under **Case** before you create the record, or click **Add to case** in the row of a record you have. In the case, on its shared page and in its report, the file is marked as supplied by you, because WRL has not seen it. [Add your own files](/cases/#add-your-own-files) has the details.
+
+When you delete a record that is in a case, it leaves the case too. The dashboard asks first.
+
 ## Check a record
 
 Anyone who has the ZIP can check it on their own computer, without an account. It takes Node.js 20 or later:
@@ -172,7 +180,7 @@ Unchanged since 2026-12-25  record.zip
   Seen      2026-12-25T09:30:00.000Z (stated by the account holder)
   File      original/file-1.png (482113 bytes)
   Signed    2026-12-25T10:05:59.908Z
-  TSA       http://timestamp.digicert.com at 2026-12-25T10:06:00.000Z
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 at 2026-12-25T10:06:00.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:ea5fc931e68f2a18...
 

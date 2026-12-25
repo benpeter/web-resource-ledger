@@ -21,8 +21,9 @@ function fakePage(fail = {}) {
     off: () => {},
     viewportSize: () => size,
     setViewportSize: async (next) => { size = next; calls.push(`window ${next.height}`); },
-    // inspectPageCover() passes its grid, the height measurement passes nothing
-    evaluate: async (fn, arg) => (arg === undefined ? 5000 : { overlayCoverage: 0 }),
+    evaluate: async () => 5000,
+    // Nothing is fixed to the window
+    evaluateHandle: async () => ({ evaluate: async () => 0 }),
     screenshot: async (options) => {
       const kind = options.fullPage ? 'page' : 'window';
       calls.push(`screenshot of the ${kind}, ${options.timeout} ms`);

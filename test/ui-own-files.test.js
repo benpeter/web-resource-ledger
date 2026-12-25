@@ -143,7 +143,7 @@ describe('the address box', () => {
 describe('the form under Your files', () => {
   const PNG = new File(['picture'], 'Bildschirmfoto Anna.png');
   const RECORD = {
-    id: 'rec_' + '1'.repeat(32), createdAt: '2026-12-25T10:00:00.000Z', tool: 'webpage', pageUrl: URL_X, seenAt: null, note: null,
+    id: 'rec_' + '1'.repeat(32), createdAt: '2026-12-25T10:00:00.000Z', tool: 'webpage', pageUrl: URL_X, seenAt: null, note: null, cases: [],
     files: [{ path: 'original/file-1.png', sha256: '0'.repeat(64), bytes: 7 }],
     signatureFiles: { 'datapackage.json': '{}', 'datapackage-digest.json': '{}' },
   };

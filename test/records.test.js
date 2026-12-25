@@ -122,6 +122,7 @@ describe('POST /v1/records', () => {
       timestamps: { standard: true, qualified: false },
       qualifiedTimestampStatus: 'skipped',
       bundleUrl: `/v1/records/${record.id}/bundle`,
+      cases: [],
       signatureFiles: { 'datapackage.json': expect.any(String), 'datapackage-digest.json': expect.any(String) },
     });
   });
@@ -230,7 +231,7 @@ describe('POST /v1/records', () => {
 
 describe('POST /v1/records with bad input', () => {
   const files = (change) => ({ ...BODY, files: [{ ...FILE, ...change }] });
-  const UNKNOWN = "Unknown field. Allowed are 'tool', 'files', 'note', 'pageUrl', 'seenAt' and 'qualifiedTimestamp'.";
+  const UNKNOWN = "Unknown field. Allowed are 'tool', 'files', 'note', 'pageUrl', 'seenAt', 'qualifiedTimestamp' and 'caseId'.";
   const UNKNOWN_IN_FILE = "Unknown field in 'files[0]'. Allowed are 'sha256', 'bytes' and 'extension'.";
   const BAD_TOOL = "Field 'tool' must be one of webpage, slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other";
   const BAD_FILES = "Field 'files' must be an array of 1 to 20 files";

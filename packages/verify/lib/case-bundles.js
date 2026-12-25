@@ -9,12 +9,14 @@ import { readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { resolveKey } from './key-resolver.js';
+import { hasNoTimestamp } from './format.js';
 import { extractSignedData, printable, verifyWacz } from './verify.js';
 
 /**
  * Gives each capture of the report a status and a detail:
  *
- *   pass     a file has the bundle hash of the report, and all its checks pass
+ *   pass     a file has the bundle hash of the report, and all its checks pass. The
+ *            detail says when no timestamp confirms its date
  *   fail     such a file fails a check, or a file named after the capture is
  *            another bundle
  *   missing  the folder has no such file
@@ -27,7 +29,7 @@ import { extractSignedData, printable, verifyWacz } from './verify.js';
  * @param {string} folder
  * @param {object} keyOptions  The key source, as for resolveKey. Each bundle names its
  *   own key: WRL may have changed its key since the capture.
- * @param {{ trustedRoots?: string[] }} options  As for verifyWacz
+ * @param {{ trustedRoots?: string[], requireTimestamp?: boolean }} options  As for verifyWacz
  * @returns {Promise<object[]>}  report.captures with status and detail
  */
 export async function checkBundles(report, folder, keyOptions, options) {
@@ -45,9 +47,9 @@ export async function checkBundles(report, folder, keyOptions, options) {
       if (named) Object.assign(named, { status: 'fail', detail: `${printable(basename(path))} is not the bundle the report lists` });
       continue;
     }
-    const detail = await failedCheck(bytes, signedData, keys, keyOptions, options);
+    const outcome = await checkBundle(bytes, signedData, keys, keyOptions, options);
     for (const capture of listed) {
-      if (capture.status !== 'pass') Object.assign(capture, { status: detail ? 'fail' : 'pass', detail });
+      if (capture.status !== 'pass') Object.assign(capture, outcome);
     }
   }
   return captures;
@@ -64,16 +66,18 @@ function waczFiles(folder) {
     .map(path => join(folder, path)).filter(path => statSync(path, { throwIfNoEntry: false })?.isFile());
 }
 
-/** The detail of the first check a bundle fails, or null. */
-async function failedCheck(bytes, signedData, keys, keyOptions, options) {
+/** Status and detail of a bundle: the first check it fails, or a missing timestamp. */
+async function checkBundle(bytes, signedData, keys, keyOptions, options) {
   try {
     const self = signedData.signatures?.find(s => s.type === 'self') ?? signedData;
     const signer = `${self.keyId} ${self.publicKey}`;
-    if (!keys.has(signer)) keys.set(signer, (await resolveKey({ ...keyOptions, signedData })).publicKeyBytes);
-    const { verified, checks } = await verifyWacz(bytes, keys.get(signer), options);
-    return verified ? null : checks.find(check => check.status === 'fail').detail;
+    if (!keys.has(signer)) keys.set(signer, await resolveKey({ ...keyOptions, signedData }));
+    const { publicKeyBytes, compromisedSince } = keys.get(signer);
+    const { verified, checks } = await verifyWacz(bytes, publicKeyBytes, { ...options, compromisedSince });
+    if (!verified) return { status: 'fail', detail: checks.find(check => check.status === 'fail').detail };
+    return { status: 'pass', detail: hasNoTimestamp(checks) ? 'No timestamp: the date is stated by WRL only' : null };
   } catch (err) {
     // No key for it, or a digest WRL never writes. The other bundles are still checked.
-    return printable(err.message.split('\n')[0]);
+    return { status: 'fail', detail: printable(err.message.split('\n')[0]) };
   }
 }

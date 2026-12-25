@@ -343,6 +343,7 @@ summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2p
   word-break: break-all;
   color: var(--color-text);
 }
+.crypto-value--text { font-family: inherit; word-break: normal; }
 
 /* Verify independently */
 .cli-block {
@@ -537,7 +538,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
   }
 
   // Canonical source: packages/verify/lib/format.js -- keep in sync
-  function mergeTimestampChecks(checks) {
+  function mergeTimestampChecks(checks, signing) {
     var ts  = null;
     var qts = null;
     for (var i = 0; i < checks.length; i++) {
@@ -558,6 +559,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var mergedDesc;
     if (mergedStatus === 'fail') {
       mergedDesc = 'Timestamp verification failed.';
+    } else if (qts && qts.status === 'pass' && ts && ts.status === 'pass') {
+      mergedDesc = 'Two independent authorities recorded the time of capture. One is on the EU Trusted List, and its timestamp is a qualified electronic one (eIDAS Article 41).';
     } else if (qts && qts.status === 'pass') {
       mergedDesc = 'Qualified electronic timestamp from an EU Trusted List TSA (eIDAS Article 41).';
     } else if (!qts && ts && ts.status === 'pass') {
@@ -566,7 +569,11 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       mergedDesc = 'No independent timestamp was obtained. Time is based on the capture service clock.';
     }
 
-    var merged = { name: 'timeVerification', status: mergedStatus, desc: mergedDesc };
+    // Who and when, set below as text (phase 0341)
+    var lines = [];
+    if (signing.timestamp) lines.push('time-standard');
+    if (signing.qualifiedTimestamp) lines.push('time-qualified');
+    var merged = { name: 'timeVerification', status: mergedStatus, desc: mergedDesc, lines: lines };
     if (mergedDetail !== undefined) merged.detail = mergedDetail;
 
     var removed = { timestamp: true, qualifiedTimestamp: true };
@@ -613,6 +620,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<div class="check-body">' +
           '<div class="check-label" data-check-label="' + c.name + '">' + label + '</div>' +
           '<div class="check-desc">' + desc + '</div>' +
+          (c.lines || []).map(function (id) { return '<div class="check-desc" id="' + id + '"></div>'; }).join('') +
           (c.detail ? '<div class="check-detail" data-check-detail="' + c.name + '"></div>' : '') +
         '</div></li>';
     }).join('');
@@ -638,6 +646,13 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       ? 'Shows the top ' + Number(render.screenshotHeight).toLocaleString('en-US') + ' px of ' +
         (render.pageHeight ? 'a ' + Number(render.pageHeight).toLocaleString('en-US') + ' px page' : 'the page') +
         '. The HTML in the bundle has the whole page.'
+      : null;
+    // Where the screenshot shows nothing though the page has text (phase 0329), whole numbers only
+    var blankParts = (render && Array.isArray(render.screenshotBlank) ? render.screenshotBlank : [])
+      .filter(function(b) { return b && Number.isInteger(b.from) && Number.isInteger(b.to); })
+      .map(function(b) { return 'from ' + b.from.toLocaleString('en-US') + ' to ' + b.to.toLocaleString('en-US') + ' px'; });
+    var blankNote = blankParts.length > 0
+      ? 'The screenshot is blank ' + blankParts.join(' and ') + ', although the page has text there. The HTML has that text.'
       : null;
     // WRL holds back new requests while it takes the screenshot (backlog #105)
     var heldBack = render ? Number(render.requestsHeldBack) : 0;
@@ -717,6 +732,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         ? { name: 'renderQuality', status: 'skip', desc: (bannerAnswered ? 'The page stopped answering after the cookie banner was gone' : 'The page changed and then stopped answering') + ', so the screenshot and the HTML are from the moment before.' }
         : render && render.screenshotFallback === 'window'
         ? { name: 'renderQuality', status: 'skip', desc: 'The browser could not take a screenshot of the whole page, so this one shows only the part that was in the window.' }
+        : blankNote && !render.timedOut && !render.subresourceLimitReached && !render.sizeLimitReached
+        ? { name: 'renderQuality', status: 'skip', desc: 'Part of the screenshot is blank. The HTML has the whole page.' }
         : render && render.subresourceLimitReached && !render.timedOut
         ? { name: 'renderQuality', status: 'skip', desc: 'The page made more requests than WRL allows for one capture. WRL blocked the rest, so images or content that load later may be missing.' }
         : render && render.sizeLimitReached && !render.timedOut
@@ -762,7 +779,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     }
 
     // Merge timestamp checks for display
-    checks = mergeTimestampChecks(checks);
+    checks = mergeTimestampChecks(checks, signing);
 
     // Verification checks
     html += '<section aria-label="Verification checks"><h2>Checks</h2>' +
@@ -775,6 +792,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<div id="screenshot-wrap"></div>' +
         '<p class="screenshot-caption" id="screenshot-caption"></p>' +
         (clipNote ? '<p class="screenshot-caption" id="screenshot-clip-note">' + clipNote + '</p>' : '') +
+        (blankNote ? '<p class="screenshot-caption" id="screenshot-blank-note">' + blankNote + '</p>' : '') +
         (heldNote ? '<p class="screenshot-caption" id="screenshot-held-note">' + heldNote + '</p>' : '') +
         (overlayNote ? '<p class="screenshot-caption" id="screenshot-overlay-note">' + overlayNote + '</p>' : '') +
         '<div id="screenshot-before-wrap"></div>' +
@@ -795,13 +813,17 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     // Capture details (only when captureSettings present). Where the browser
     // went out to the web (backlog #108) goes in as text only after both values
     // check out as a data center code and a country code.
-    if (captureSettings) {
-      var loc = captureSettings.browserLocation;
+    // Older captures of a page have headers from a request apart from the page
+    // load (headersFetchedSeparately in page-response.js, phase 0342).
+    var separateHeaders = Boolean(retrievalData && retrievalData.artifacts && retrievalData.artifacts.headers) &&
+      !(captureSettings && (captureSettings.method === 'fetch' || captureSettings.headersSource === 'browser'));
+    if (captureSettings || separateHeaders) {
+      var loc = captureSettings && captureSettings.browserLocation;
       var locText = loc && /^[A-Z]{3}$/.test(loc.colo) && /^[A-Z]{2}$/.test(loc.country)
         ? loc.colo + ', ' + loc.country + ' (Cloudflare data center)'
         : null;
       // The viewport the page was rendered at (backlog #66), whole numbers only
-      var vp = captureSettings.viewport;
+      var vp = captureSettings && captureSettings.viewport;
       var vpText = vp && Number.isInteger(vp.width) && Number.isInteger(vp.height)
         ? vp.width + ' x ' + vp.height + ' CSS pixels'
         : null;
@@ -812,6 +834,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           (hasFinalAddress ? '<div class="crypto-row"><div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div></div>' : '') +
           (locText ? '<div class="crypto-row"><div class="crypto-label">Captured from</div><div class="crypto-value">' + locText + '</div></div>' : '') +
           (vpText ? '<div class="crypto-row"><div class="crypto-label">Viewport</div><div class="crypto-value">' + vpText + '</div></div>' : '') +
+          (separateHeaders ? '<div class="crypto-row"><div class="crypto-label">Response headers</div><div class="crypto-value crypto-value--text">In this older capture they are from a separate request and can differ from what the browser received.</div></div>' : '') +
         '</div>' +
         '</details>';
     }
@@ -848,6 +871,16 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
             '<div class="crypto-row">' +
               '<div class="crypto-label">Timestamp issued</div>' +
               '<div class="crypto-value" id="tsa-time-value"></div>' +
+            '</div>'
+          ) : '') +
+          (signing && signing.qualifiedTimestamp ? (
+            '<div class="crypto-row">' +
+              '<div class="crypto-label">Qualified timestamp authority (eIDAS)</div>' +
+              '<div class="crypto-value" id="qtsa-name-value"></div>' +
+            '</div>' +
+            '<div class="crypto-row">' +
+              '<div class="crypto-label">Qualified timestamp issued</div>' +
+              '<div class="crypto-value" id="qtsa-time-value"></div>' +
             '</div>'
           ) : '') +
         '</div>' +
@@ -1091,15 +1124,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       if (keyId) keyUrlEl.appendChild(document.createTextNode(' (key ID ' + keyId + ')'));
     }
 
-    var tsaNameEl = document.getElementById('tsa-name-value');
-    if (tsaNameEl && signing.timestamp && signing.timestamp.tsa) {
-      tsaNameEl.textContent = signing.timestamp.tsa;
-    }
-
-    var tsaTimeEl = document.getElementById('tsa-time-value');
-    if (tsaTimeEl && signing.timestamp && signing.timestamp.genTime) {
-      tsaTimeEl.textContent = fmtDate(signing.timestamp.genTime);
-    }
+    showTimestamp(signing.timestamp, 'Timestamp', 'time-standard', 'tsa');
+    showTimestamp(signing.qualifiedTimestamp, 'Qualified timestamp', 'time-qualified', 'qtsa');
 
     // Verify independently -- populate command and wire copy button
     var cliCommand = 'npx @w-r-l/verify ' + origin + '/v1/captures/' + captureId;
@@ -1136,6 +1162,21 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         }
       });
     }
+  }
+
+  // One line in the check of the time, and two rows in the cryptographic details
+  function showTimestamp(stamp, label, lineId, rowId) {
+    if (!stamp) return;
+    var time = fmtDate(stamp.genTime);
+    var href = safeUrl(stamp.tsa);
+    var texts = {};
+    texts[lineId] = label + ': ' + (href ? new URL(href).hostname : stamp.tsa) + ', ' + time;
+    texts[rowId + '-name-value'] = stamp.tsa;
+    texts[rowId + '-time-value'] = time;
+    Object.keys(texts).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = texts[id];
+    });
   }
 
   function selectFallback(codeEl, statusEl) {

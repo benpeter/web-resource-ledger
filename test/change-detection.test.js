@@ -14,12 +14,12 @@ import { cleanDb } from './fixtures.js';
 const URL_A = 'https://example.com/pricing';
 const id = (n) => 'cap_' + String(n).padStart(32, '0');
 
-async function seed(n, html, { url = URL_A, tenant = 'default', at } = {}) {
+async function seed(n, html, { url = URL_A, tenant = 'default', at, headers = { status: 200, headers: { 'content-type': 'text/html' } } } = {}) {
   await createCapture(env.DB, id(n), url, '1.2.3.4', tenant);
   if (at) await env.DB.prepare('UPDATE captures SET created_at = ? WHERE id = ?').bind(at, id(n)).run();
   const prefix = `captures/${id(n)}`;
   await env.BUCKET.put(`${prefix}/rendered.html`, html);
-  await env.BUCKET.put(`${prefix}/headers.json`, JSON.stringify({ status: 200, headers: { 'content-type': 'text/html' } }));
+  await env.BUCKET.put(`${prefix}/headers.json`, JSON.stringify(headers));
   await env.BUCKET.put(`${prefix}/screenshot.png`, new Uint8Array([1, 2, 3]));
   await completeCapture(env.DB, id(n), {
     screenshot: `${prefix}/screenshot.png`,
@@ -72,6 +72,13 @@ describe('textHash', () => {
 });
 
 describe('detectChange', () => {
+  // Phase 0342: headers of a separate request before, of the page load now
+  it('sees no change in headers that WRL recorded in another way', async () => {
+    await seed(1, '<p>same</p>', { at: '2026-12-24T10:00:00.000Z', headers: { status: 525, headers: { server: 'cloudflare' } } });
+    await seed(2, '<p>same</p>', { at: '2026-12-26T10:00:00.000Z', headers: { source: 'browser', url: URL_A, status: 200, headers: { server: 'Apache' } } });
+    expect(await detectChange(env, id(2))).toMatchObject({ changed: false, headers: { changed: false, changes: 0, compared: false } });
+  });
+
   it('a first capture gets its text hash and no change summary', async () => {
     await seed(1, '<p>Basic €10</p>');
     await detectChange(env, id(1));

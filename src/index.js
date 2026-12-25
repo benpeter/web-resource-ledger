@@ -20,6 +20,7 @@ import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
+  handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
 import { sharedCaseResponse } from './shared-case.js';
@@ -28,9 +29,10 @@ import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
-import { getSigningKeys } from './signing.js';
+import { getSigningKeys, publishedKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
+import { backfillSearch, searchError, snippets } from './search.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
@@ -185,6 +187,10 @@ const routes = [
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures$/, handleAddCaseCaptures],
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
+  // The account's own files in a case (phase 0333)
+  ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/records$/, handleAddCaseRecords],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleUpdateCaseRecord],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleRemoveCaseRecord],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
   ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/export$/, handleCaseExport],
   ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
@@ -635,6 +641,11 @@ export default {
     // Text hashes of captures made before change detection ran for all (sites PR 22)
     ctx.waitUntil(backfillTextHashes(env, 20).catch((err) => log(env, 5, 'site', {
       event: 'site.text_hash_backfill_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
+    // Captures from before the search (phase 0338); stops by itself when it is through
+    ctx.waitUntil(backfillSearch(env, 20).catch((err) => log(env, 5, 'capture', {
+      event: 'search.backfill_error',
       errorMessage: String(err?.message ?? '').slice(0, 128),
     })));
     // Ownership rechecks of verified sites: every 30 days, daily after a miss (sites PR 13)
@@ -1431,7 +1442,10 @@ async function handleCreateFileRecord(request, env, ctx) {
     return problemResponse(400, 'Request body must be valid JSON', rlHeaders);
   }
 
-  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false);
+  const caseCheck = await checkCaptureCase(env, auth.tenantId, body?.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+
+  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false, caseCheck.caseId);
   if (result.error) return problemResponse(result.status, result.error, rlHeaders);
   return jsonResponse(result.record, 201, { 'Cache-Control': 'private, no-store', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
@@ -1879,6 +1893,10 @@ async function handleListCaptures(request, env, ctx) {
     return problemResponse(400, "Query parameter 'url_contains' must be 1 to 2048 characters.");
   }
 
+  // q: words on the page, or a part of the address (phase 0338)
+  const q = params.get('q') ?? undefined;
+  if (q !== undefined && searchError(q)) return problemResponse(400, `Query parameter 'q' ${searchError(q)}`);
+
   // created_after / created_before: ISO 8601 strings
   const createdAfter = params.get('created_after') || undefined;
   const createdBefore = params.get('created_before') || undefined;
@@ -1939,6 +1957,7 @@ async function handleListCaptures(request, env, ctx) {
 
   // Step 5: List captures
   let result;
+  let found = new Map();
   try {
     result = await listCaptures(env.DB, auth.tenantId, {
       offset,
@@ -1946,6 +1965,7 @@ async function handleListCaptures(request, env, ctx) {
       status: statusParam,
       url: urlParam,
       url_contains: urlContains,
+      q,
       created_after: createdAfter,
       created_before: createdBefore,
       sort,
@@ -1954,6 +1974,7 @@ async function handleListCaptures(request, env, ctx) {
       changed: changedParam === 'true',
       host: hostParam,
     });
+    if (q) found = await snippets(env, result.data, q);
   } catch (err) {
     const durationMs = Date.now() - start;
     ctx.waitUntil(log(env, 5, 'capture', { event: 'capture.list_fail', tenantId: auth.tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 500, errorClass: err.constructor.name, durationMs, cip }) ?? Promise.resolve());
@@ -1988,6 +2009,7 @@ async function handleListCaptures(request, env, ctx) {
       summary.quarantineReason = r.quarantineReason;
       summary.quarantinedAt = r.quarantinedAt;
     }
+    if (found.has(r.captureId)) summary.snippet = found.get(r.captureId);
     return summary;
   });
 
@@ -3009,11 +3031,22 @@ async function handleGetSigningKeys(request, env, ctx) {
   const archived = await listArchivedSigningKeys(env.DB);
   const originDur = Date.now() - originStart;
 
+  let keys;
+  try {
+    keys = publishedKeys(archived, (await getSigningKeys(env))?.keyId, env.COMPROMISED_KEYS);
+  } catch (err) {
+    // Rather no list than one that hides a compromised key
+    ctx.waitUntil(log(env, 5, 'security', { event: 'signing.compromised_keys_invalid', errorMessage: String(err?.message ?? '').slice(0, 200), cip }) ?? Promise.resolve());
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 5, 'verify', { event: 'signing_keys.request', responseStatus: 503, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withTimingHeader(problemResponse(503, 'The list of signing keys is not configured correctly'));
+  }
+
   cacheStatus = 'miss';
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'signing_keys.request', responseStatus: 200, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
 
-  const resp = jsonResponse({ keys: archived }, 200, {
+  const resp = jsonResponse({ keys }, 200, {
     'Cache-Control': 'public, max-age=3600, stale-while-revalidate=300',
     'Access-Control-Allow-Origin': '*',
   });

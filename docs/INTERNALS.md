@@ -80,6 +80,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `MAX_BATCH_SIZE` | _(unset)_ | URLs allowed per `POST /v1/captures/batch`; unset = 20, never more than 100 |
 | `CAPTURE_RETENTION_DAYS` | _(unset)_ | Captures created more than this many days ago are deleted on the hour, 100 per run, with their R2 objects and threat checks (`src/retention.js`); unset = captures are kept. Staging sets `"30"` |
 | `RUN_SLOTS` | _(unset)_ | Captures that runs of schedules and crawls may have in progress at the same time, for all accounts (`src/crawls.js`); unset = 20. Must stay below the `max_concurrency` of the capture queue, so that captures started by a person find a free consumer. Staging sets `"2"` |
+| `COMPROMISED_KEYS` | _(unset)_ | JSON of signing key IDs with the time from which others may have had the key, such as `{"ab487612":"2027-01-02T08:00:00Z"}`. `/.well-known/signing-keys` shows it as `compromisedSince`. With an unknown key or no time the list answers 503 (see the key rotation runbook) |
 | `CRAWLS_PAUSED` | _(unset)_ | `"1"` stops runs of schedules and crawls from starting pages, and crawls from reading robots.txt and sitemaps; captures in progress finish and all of them go on when it is removed (see OPERATIONS.md) |
 
 ---
@@ -125,8 +126,8 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `render_quality` | TEXT | nullable, CHECK IN `('full','partial')` | |
 | `artifacts` | TEXT | nullable | JSON: `{ screenshot, screenshotBefore?, html, headers? }` — R2 key paths |
 | `wacz` | TEXT | nullable | JSON: `{ key, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus }`. Null without `SIGNING_KEY`, and on partial captures made before phase 0138 |
-| `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`) |
-| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country } }`. `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
+| `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`, since 0329 `screenshotBlank`) |
+| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser' }`. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
 | `schedule_id` | TEXT | nullable, FK → `schedules(id)` | Added in 0007. NULL for on-demand captures |
 | `crawl_id` | TEXT | nullable, FK → `crawls(id)` | Added in 0031. The run that made the capture. NULL for on-demand captures, and 30 days after a run of a schedule ended |
 | `quarantined` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Artifact access gate; `1` blocks artifact retrieval |
@@ -280,7 +281,7 @@ The pages of a run, one row each, in the order of the list or in the order they 
 
 ### Case Tables
 
-Both came with migration 0036 (phase 0299). They are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
+`cases` and `case_items` came with migration 0036 (phase 0299), `case_records` with 0040 (phase 0333). They are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
 
 #### `cases`
 
@@ -290,7 +291,7 @@ Both came with migration 0036 (phase 0299). They are the only tables with `ON DE
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE | |
 | `name` | TEXT | NOT NULL | One line, 1 to 120 characters, checked in `src/cases.js` |
 | `description` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
-| `next_item_no` | INTEGER | NOT NULL, default `1` | Number of the next capture. Never goes down, so a number is not used twice |
+| `next_item_no` | INTEGER | NOT NULL, default `1` | Number of the next capture or file record. Never goes down, so a number is not used twice |
 | `share_token` | TEXT | nullable, unique when set | NULL: sharing is off. Used from phase 0302 on |
 | `share_notes` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Whether the shared page shows the notes |
 | `shared_at` | TEXT | nullable | ISO 8601 |
@@ -309,11 +310,23 @@ Both came with migration 0036 (phase 0299). They are the only tables with `ON DE
 
 `createCapture` writes the capture row and its case item in one `db.batch`, and `addCaseItemStatements` takes the account of the case and of the capture from the rows, so an item of another account can't be written.
 
+#### `case_records`
+
+The file records in a case (`src/case-files.js`). A table of its own, because `case_items.capture_id` is NOT NULL. `item_no` comes from `cases.next_item_no` like that of a capture, and both tables together hold at most 500 rows per case.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `case_id` | TEXT | PK part, FK → `cases(id)` ON DELETE CASCADE | |
+| `record_id` | TEXT | PK part, FK → `file_records(id)` ON DELETE CASCADE | Indexed. A record can be in several cases of its account |
+| `item_no` | INTEGER | NOT NULL, unique per case | Not used by a capture of the case either |
+| `note` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
+| `added_at` | TEXT | NOT NULL | ISO 8601 |
+
 ### File Record Tables
 
 #### `file_records`
 
-Hashes of files the account has, signed and timestamped (`src/records.js`). WRL never gets the files. Only the account reads its rows: every query has `tenant_id` in it, and no public route knows the id.
+Hashes of files the account has, signed and timestamped (`src/records.js`). WRL never gets the files. Only the account reads its rows, and every query has `tenant_id` in it. The one public place is the shared page of a case, which lists the records its owner put in, without the signature files.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
@@ -529,6 +542,9 @@ For request/response schemas, see `openapi.yaml`.
 | POST | `/v1/cases/{caseId}/captures` | dual | — | public-api |
 | PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
+| POST | `/v1/cases/{caseId}/records` | dual | — | public-api |
+| PATCH | `/v1/cases/{caseId}/records/{recordId}` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}/records/{recordId}` | dual | — | public-api |
 | POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
 | GET | `/v1/cases/{caseId}/export` | dual | — | public-api |
 | PUT | `/v1/cases/{caseId}/share` | dual | — | public-api |
@@ -612,7 +628,7 @@ For request/response schemas, see `openapi.yaml`.
 | `captures/{captureId}/screenshot-before.png` | `image/png` | Pre-interaction screenshot (when cookie consent dialog dismissed) |
 | `captures/{captureId}/rendered.html` | `text/plain` | Rendered HTML source (`Content-Disposition: attachment`) |
 | `captures/{captureId}/text.txt` | `text/plain; charset=utf-8` | Text of the page (`pageText()` of the HTML). Captures from before phase 0335 have none |
-| `captures/{captureId}/headers.json` | `application/json` | HTTP response headers from capture |
+| `captures/{captureId}/headers.json` | `application/json` | `{ source, url, status, statusText, headers }` of the page load, without cookie values. No `source` and `url` when the Worker made the request: a file it fetched, and every page before phase 0342 |
 | `captures/{waczHash}.wacz` | `application/wacz+zip` | WACZ bundle (keyed by content hash, not capture ID) |
 | `crawls/{crawlId}/{manifestHash}.zip` | `application/zip` | Signed list of a crawl. `customMetadata.keyId` names the key it was signed with |
 
@@ -636,7 +652,7 @@ For request/response schemas, see `openapi.yaml`.
 A capture job goes through `wrl-captures` like this (`handleCaptureMessage` in `src/index.js`, `performCapture` in `src/capture.js`):
 
 1. **Idempotency guard.** If the capture is already `complete`, `failed` or `quarantined` in D1, the message is acked and nothing else happens. Redeliveries are harmless.
-2. **Render and bundle.** `performCapture` first gives the header fetch 3 s (`FETCH_PROBE_MS`): a 2xx answer whose content type isn't HTML is a file, which `performFetchCapture` GETs (up to `MAX_FETCH_BYTES`, 25 MB, no redirects), stores as `captures/<id>/resource` and signs as the WARC's main resource record, without a browser (phase 0209). The file is in memory once: `buildWarc` and `buildWacz` return lists of byte arrays that hold it as it is, and the bundle goes to R2 as a stream (phase 0309). Otherwise `performCapture` renders the page, checks for a bot check (`classifyBotCheck`: Cloudflare since phase 0121, DataDome since 0199), builds the WACZ and requests the timestamps. On success it writes `complete`, increments usage and emits `capture.complete` analytics, webhooks and email. Before the webhooks, `detectChange` compares the capture with the one before it and `reportChange` with the version that was reported last (phase 0310), which can send `capture.changed`. Usage is counted here only, never at enqueue (phase 0120).
+2. **Render and bundle.** When the address ends like a file (`mayBeFile` in `src/page-response.js`), `performCapture` first asks for it with a request of the Worker, which gets 3 s (`FETCH_PROBE_MS`): a 2xx answer whose content type isn't HTML is a file, which `performFetchCapture` GETs (up to `MAX_FETCH_BYTES`, 25 MB, no redirects), stores as `captures/<id>/resource` and signs as the WARC's main resource record, without a browser (phase 0209). The file is in memory once: `buildWarc` and `buildWacz` return lists of byte arrays that hold it as it is, and the bundle goes to R2 as a stream (phase 0309). Otherwise `performCapture` renders the page and stores the response headers the browser got with it (`responseRecord`, phase 0342), or the file if the browser got one, checks for a bot check (`classifyBotCheck`: Cloudflare since phase 0121, DataDome since 0199), builds the WACZ and requests the timestamps. On success it writes `complete`, increments usage and emits `capture.complete` analytics, webhooks and email. Before the webhooks, `detectChange` compares the capture with the one before it and `reportChange` with the version that was reported last (phase 0310), which can send `capture.changed`. Usage is counted here only, never at enqueue (phase 0120).
 3. **Non-retryable failure** (`retryable: false`, e.g. bot check, invalid TLS, blank page, private address). `performCapture` has already written `failed` with the reason. The message is acked. No DLQ, no usage increment.
 4. **Retryable failure.** The reason of this attempt is stored in `captures.error` while the status stays `pending` (`recordAttemptError`; the API shows `error` only once a capture failed). The message is retried with exponential backoff: `min(10 * 2^(attempt-1), 300)` seconds, i.e. 10 s, 20 s, 40 s. `capture.retry` is logged with `retryReason`.
 5. **Retries exhausted.** After the fourth attempt (`max_retries = 3`, `CAPTURE_MAX_ATTEMPTS = 4`) the queue moves the message to `wrl-captures-dlq`. `handleDlqMessage` calls `failCaptureAfterRetries`, which keeps the last stored reason and adds "WRL tried 4 times.", then dispatches `capture.failed` webhooks and email and logs `capture.dlq`. The "[WRL] Captures Dead-Lettered" alert counts these (phase 0123).

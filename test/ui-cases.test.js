@@ -275,6 +275,25 @@ describe('#/cases/{caseId}', () => {
     expect(page.link('Capture into this case').href).toBe(`#/captures?case=${CASE}`);
   });
 
+  it('finds in the case, and has all captures again when the box is empty', async () => {
+    const record = caseOf({ counts: counts({ captures: 3, complete: 3 }) });
+    const all = [item(1), item(2, { note: 'about the fee' }), item(3)];
+    const page = await openCase(null, [], {
+      [`GET /v1/cases/${CASE}`]: (path) => [200, { ...record, captures: path.includes('?') ? [{ ...all[0], snippet: { before: 'The ', match: 'fee', after: ' is <i>9</i>.' } }, all[1]] : all }],
+    });
+    const shown = () => page.view.querySelectorAll('li').filter((li) => !li.hidden).map((li) => li.querySelector('.cases-no').textContent);
+    const find = async (words) => { page.byLabel('Find in this case').value = words; page.byLabel('Find in this case').dispatch('input'); page.tick(400); await page.settle(); };
+    await find(' fee&x ');
+    expect(page.sent.at(-1)).toEqual(['GET', `/v1/cases/${CASE}?q=fee%26x`]);
+    expect(shown()).toEqual(['2', '1']);
+    expect(page.view.querySelectorAll('.capture-snippet').map((el) => el.textContent)).toEqual(['The fee is <i>9</i>.']);
+    expect(page.text()).toContain('2 of 3 captures match.');
+    await find('');
+    expect(shown()).toEqual(['3', '2', '1']);
+    expect(page.view.querySelectorAll('.capture-snippet')).toHaveLength(0);
+    expect(page.text()).not.toContain('match.');
+  });
+
   it('says so for a case the account does not have', async () => {
     const page = await openCase(null, [], { [`GET /v1/cases/${CASE}`]: [404, { detail: 'Case not found' }] });
     expect(page.text()).toContain('Case not found.');
@@ -422,7 +441,7 @@ describe('#/cases/{caseId}', () => {
     it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
       const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
       expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
-        .toEqual(['Make report', 'Download bundles', 'Share', 'Edit', 'Delete']);
+        .toEqual(['Make report', 'Make exhibits', 'Download bundles', 'Share', 'Edit', 'Delete']);
       page.button('Make report').click();
       const panel = page.document.getElementById('case-panel');
       expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');

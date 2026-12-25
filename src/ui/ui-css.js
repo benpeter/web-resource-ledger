@@ -862,6 +862,20 @@ input, select, textarea {
   margin-top: var(--space-1);
 }
 
+/* What a search found on the page (phase 0338) */
+.capture-snippet {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.capture-snippet mark {
+  background: var(--color-warning-bg);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
 .capture-fail-more {
   display: block;
   text-decoration: underline;
@@ -3537,6 +3551,14 @@ span.sites-page-link:hover {
   min-width: 0;
 }
 
+.exhibits {
+  margin-top: var(--space-3);
+}
+
+.exhibits-result {
+  margin-top: var(--space-3);
+}
+
 .cases-files {
   list-style: none;
   margin: var(--space-3) 0;
@@ -3563,12 +3585,24 @@ span.sites-page-link:hover {
 }
 
 .cases-capture {
-  margin-bottom: var(--space-3);
+  margin: 0 var(--space-2) var(--space-3) 0;
 }
 
 .cases-item {
   padding: var(--space-4) 0;
   border-bottom: 1px solid var(--color-border-subtle);
+}
+
+/* The account's own files, not captures (phase 0333) */
+.cases-item--file {
+  border-left: 4px solid var(--color-info);
+  padding-left: var(--space-3);
+}
+
+.badge--file {
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+  border-color: var(--color-info);
 }
 
 .cases-item__line {
@@ -3605,6 +3639,23 @@ span.sites-page-link:hover {
   overflow-wrap: anywhere;
 }
 
+.cases-find {
+  margin-bottom: var(--space-3);
+}
+
+.cases-find .sites-meta {
+  margin-top: var(--space-2);
+}
+
+.cases-item__snippet {
+  max-width: 48rem;
+  margin: 0 0 var(--space-3);
+}
+
+.cases-item__snippet:empty {
+  display: none;
+}
+
 .cases-note {
   background: var(--color-surface-muted);
   border-radius: var(--radius-md);
@@ -3625,6 +3676,7 @@ span.sites-page-link:hover {
 @media (max-width: 480px) {
   .cases-capture {
     display: flex;
+    margin-right: 0;
   }
 
   #case > .cases-actions .btn {
@@ -3673,6 +3725,37 @@ span.sites-page-link:hover {
 
 #records-page {
   margin-bottom: var(--space-4);
+}
+
+.records-cases {
+  font-size: var(--text-sm);
+  white-space: normal;
+  max-width: 24rem;
+}
+
+.records-cases a {
+  color: var(--color-accent-hover);
+}
+
+.records-add-case {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-width: 16rem;
+  margin-top: var(--space-1);
+}
+
+.records-add-case[hidden] {
+  display: none;
+}
+
+.records-add-case .cases-select {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.records-add-case .btn[hidden] {
+  display: none;
 }
 
 .records-error {
@@ -3764,6 +3847,8 @@ span.sites-page-link:hover {
     color: var(--color-text-muted);
   }
   .records-page-url { max-width: none; padding-left: 7rem; }
+  .records-table .records-cases,
+  .records-add-case { max-width: none; margin-left: 7rem; }
   .records-row-actions { text-align: left; }
   .records-row-actions .btn { margin: var(--space-1) var(--space-2) 0 0; }
   .records-confirm { max-width: none; }
