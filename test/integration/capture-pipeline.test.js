@@ -967,9 +967,11 @@ describe('integration: sections drawn only while they are in the window', () => 
   it('says so when the part below a popup stays blank', async () => {
     const record = await capture('?dialog', 'partial');
     expect(record.render.windowHeight).toBe(720);
-    // The second section reaches into the window. The Chrome of these tests starts the
-    // picture again at 4096 px, Cloudflare's browser doesn't.
-    expect(record.render.screenshotBlank).toEqual([{ from: 1200, to: 4096 }]);
+    // The second section reaches into the window. Chrome on a Mac starts the picture
+    // again at 4096 px, Chrome on Linux and Cloudflare's browser don't.
+    const [blank, ...more] = record.render.screenshotBlank;
+    expect([blank.from, more]).toEqual([1200, []]);
+    expect(blank.to).toBeGreaterThanOrEqual(4096);
     expect(await screenshotColors(record.artifacts.screenshot, [900, 1300, 4000])).toEqual([GREEN, WHITE, WHITE]);
   });
 
