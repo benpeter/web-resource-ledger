@@ -8,10 +8,10 @@ import {
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
-import { detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
+import { compareNext, detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
 import { reportChange } from './change-notifications.js';
 import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
-import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
+import { createCapture, getCapture, getDeletedCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport, moreScreenshots } from './viewport.js';
@@ -36,7 +36,8 @@ import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
 import { backfillSearch, searchError, snippets } from './search.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
-import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
+import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures, deleteOwnCapture } from './retention.js';
+import { deletedCaptureResponse } from './deleted-capture.js';
 import { failStaleCaptures } from './stale-captures.js';
 import { reportFailedCapture } from './capture-failure.js';
 import { advanceCrawls } from './crawls.js';
@@ -53,7 +54,7 @@ import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
 import { computeCip } from './ip-hash.js';
-import { handleAdminCreateKey, handleAdminListKeys, handleAdminRevokeKey, handleAdminGetUsage, handleAdminCachePurge, handleAdminRequestDeletion, handleAdminCancelDeletion, handleAdminPurgeTenant, handleAdminPurgeTenantCaptures, handleAdminReleaseQuarantine } from './admin.js';
+import { handleAdminCreateKey, handleAdminListKeys, handleAdminRevokeKey, handleAdminGetUsage, handleAdminCachePurge, handleAdminRequestDeletion, handleAdminCancelDeletion, handleAdminPurgeTenant, handleAdminPurgeTenantCaptures, handleAdminReleaseQuarantine, purgeDeletedCapture } from './admin.js';
 import { handleAdminListTenants, handleAdminGetTenant, handleAdminGetOverview } from './admin-dashboard.js';
 import { handleMcp } from './mcp.js';
 import { buildCacheKey, buildSimpleCacheKey, getCache, wantsHtml } from './cache.js';
@@ -126,6 +127,7 @@ const routes = [
   ['GET',    /^\/v1\/captures$/, handleListCaptures],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/status$/, handleCaptureStatus],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleGetCapture],
+  ['DELETE', /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleDeleteCapture],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot-uncovered|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
@@ -2110,6 +2112,42 @@ async function handlePutTenantConfig(request, env, ctx, match) {
   return jsonResponse(saved);
 }
 
+/**
+ * The answer when there is no such capture: 404, or 410 when its owner deleted it
+ * (phase 0355). An authenticated request of another account gets the 404.
+ *
+ * @param {object} env
+ * @param {string} captureId
+ * @param {{ tenantId: string }|null|undefined} auth  Of a request that has a key or a session
+ */
+async function captureNotFound(env, captureId, auth) {
+  const deleted = await getDeletedCapture(env.DB, captureId);
+  if (deleted && (!auth || deleted.tenantId === auth.tenantId)) return deletedCaptureResponse(deleted.kept);
+  return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+}
+
+// DELETE /v1/captures/{id} -- the owner deletes a capture (phase 0355)
+async function handleDeleteCapture(request, env, ctx, match) {
+  const captureId = match[1];
+  const auth = await verifyAuth(request, env, { requiredScope: 'capture' });
+  if (!auth.ok) return auth.response;
+
+  const { row, refusal } = await deleteOwnCapture(env, auth.tenantId, captureId);
+  if (!row) return captureNotFound(env, captureId, auth);
+  if (refusal) return problemResponse(409, refusal);
+
+  ctx.waitUntil(log(env, 3, 'capture', {
+    event: 'capture.deleted', captureId, tenantId: auth.tenantId, authMethod: auth.authMethod, keyHashPrefix: auth.keyHashPrefix, responseStatus: 204,
+  }) ?? Promise.resolve());
+  // The capture is gone already, so an error here is logged and changes no answer
+  const afterwards = (event, work) => ctx.waitUntil(work.catch((err) => log(env, 4, 'capture', {
+    event, captureId, errorMessage: String(err?.message ?? err).slice(0, 200),
+  })));
+  afterwards('capture.purge_fail', purgeDeletedCapture(env, request, captureId));
+  afterwards('capture.compare_next_fail', compareNext(env, row));
+  return new Response(null, { status: 204 });
+}
+
 // Public endpoint -- no authentication required for individual captures (#169).
 // Response MUST NOT include: ip, raw R2 keys (artifacts.* values, wacz.key).
 // Static 404 message for all non-200 cases -- no enumeration of ID existence.
@@ -2125,9 +2163,7 @@ async function handleGetCapture(request, env, ctx, match) {
 
   const record = await getCapture(env.DB, captureId);
 
-  if (!record) {
-    return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
-  }
+  if (!record) return captureNotFound(env, captureId, captureAuth);
 
   // Tenant isolation: only enforced when the request is authenticated.
   // Public (unauthenticated) requests can access any capture by ID.
@@ -2306,9 +2342,7 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
 
   const record = await getCapture(env.DB, captureId);
 
-  if (!record) {
-    return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
-  }
+  if (!record) return captureNotFound(env, captureId, captureAuth);
 
   // Tenant isolation: only enforce when authenticated.
   // Public requests can access any capture's artifacts by capture ID.
@@ -2432,9 +2466,7 @@ async function handleGetCertificate(request, env, ctx, match) {
 
   const record = await getCapture(env.DB, captureId);
 
-  if (!record) {
-    return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
-  }
+  if (!record) return captureNotFound(env, captureId, captureAuth);
 
   // Tenant isolation: only enforced when authenticated.
   if (captureAuth && record.tenantId !== captureAuth.tenantId) {
@@ -2577,8 +2609,8 @@ async function handleDiffCaptures(request, env, ctx, match) {
   // Tenant isolation + existence + status checks -- identical 404 for all failure cases (no enumeration)
   const notFound = problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
 
-  if (!base || base.tenantId !== tenantId) return notFound;
-  if (!target || target.tenantId !== tenantId) return notFound;
+  if (!base || !target) return captureNotFound(env, base ? id2 : id1, { tenantId });
+  if (base.tenantId !== tenantId || target.tenantId !== tenantId) return notFound;
 
   // Check for quarantine before status check (451 takes precedence over 404)
   if (base.status === 'quarantined' || target.status === 'quarantined') {
@@ -2801,6 +2833,14 @@ async function handleVerifyCapture(request, env, ctx, match) {
       quarantineReason: qRecord.quarantineReason,
       quarantinedAt: qRecord.quarantinedAt,
     }));
+  }
+
+  // Before the cache too: a deleted capture's page may still be in it
+  const deleted = qRecord ? null : await getDeletedCapture(env.DB, captureId);
+  if (deleted) {
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 410, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withInstrumentHeaders(deletedCaptureResponse(deleted.kept, { html: contentType === 'html' }));
   }
 
   // A quote to look for in the text of the page (phase 0336)
@@ -3094,7 +3134,7 @@ async function handleCaptureStatus(request, env, ctx, match) {
   // Public endpoint (#169): no auth required for individual captures.
   // If env._captureAuth is set (authenticated request), enforce tenant isolation.
   // SECURITY: Return identical 404 for cross-tenant (not 403) to prevent enumeration.
-  if (!record) return problemResponse(404, 'Capture not found');
+  if (!record) return captureNotFound(env, captureId, captureAuth);
   if (captureAuth && record.tenantId !== captureAuth.tenantId) {
     return problemResponse(404, 'Capture not found');
   }

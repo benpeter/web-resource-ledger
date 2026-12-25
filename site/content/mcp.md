@@ -455,7 +455,7 @@ An agent can't ignore `robots.txt`. For a site whose ownership you have verified
 
 #### `get_crawl`
 
-How far a crawl is, how it ended, and its pages. Without `state` and `change` it shows the numbers only.
+How far a crawl is, how it ended, and its pages. Without `state` and `change` it shows the numbers only. `Status: running, waits for other captures` means that pages wait for their turn, and the crawl goes on by itself.
 
 **Requires:** `read` scope
 
@@ -1168,6 +1168,7 @@ Not every WRL API endpoint is exposed as an MCP tool. The following are delibera
 - **Binary artifact downloads**: `get_capture` returns artifact URLs. MCP is text-based; binary transfer belongs in the HTTP layer. Agents receive URLs and can fetch them as needed.
 - **Health, CORS, and signing-key endpoints**: Infrastructure, not agent tasks.
 - **Notification and unsubscribe UI endpoints**: Browser-rendered HTML flows, not API operations.
+- **Deleting captures**: A deleted capture can't be restored, so a person decides, on the page of the capture or with `DELETE /v1/captures/{captureId}`.
 - **Sharing and deleting cases, and taking captures out**: Making a case public and deleting notes are decisions of a person. Both are in the dashboard under Cases and in the REST API.
 - **The report of a case and the download of its bundles**: Binary files. `get_case` names the endpoint for the report, and `GET /v1/cases/{caseId}` lists the download links.
 - **Listing and deleting file records**: In the dashboard under Your files, or with `GET` and `DELETE` on `/v1/records`.

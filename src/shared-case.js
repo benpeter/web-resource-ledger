@@ -132,7 +132,7 @@ ${SHARED_FILE_STYLE}`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** 23 Dec 2026, 09:01 UTC */
-function utc(iso) {
+export function utc(iso) {
   const [, day, month, year, time] = new Date(iso).toUTCString().split(' ');
   return `${Number(day)} ${month} ${year}, ${time.slice(0, 5)} UTC`;
 }
@@ -189,7 +189,7 @@ function deadLinkPage() {
 <p>The owner may have turned it off, or the address is incomplete. Ask the person who sent it to you.</p>`);
 }
 
-function page(title, meta, main) {
+export function page(title, meta, main) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -215,6 +215,6 @@ ${main}
 </html>`;
 }
 
-function htmlResponse(html, status = 200) {
+export function htmlResponse(html, status = 200) {
   return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP, ...HEADERS } });
 }

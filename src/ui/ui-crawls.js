@@ -97,6 +97,7 @@ function crawls_statusText(crawl, now, account) {
   var left = crawl.leftOutReasons[crawl.endReason] || 0;
   if (crawl.status === 'running') {
     var line = 'Running since ' + crawls_date(crawl.createdAt) + ' UTC.';
+    if (crawl.waitingForOthers) return line + ' Waiting for other captures.';
     if (!crawl.estimatedEndAt) return line;
     return line + ' About ' + crawls_duration(Math.max(1, Math.round((Date.parse(crawl.estimatedEndAt) - now) / 60000))) + ' left.';
   }
@@ -954,7 +955,7 @@ function crawls_buildPage(box, first) {
     bar.value = progress.done;
     progressText.textContent = schedules_number(progress.done) + ' of ' + (progress.canGrow ? 'at least ' : '') + schedules_count(progress.total, 'page');
     countsEl.textContent = '';
-    [[c.captured, 'captured', true], [c.failed, 'failed'], [c.capturing, 'being captured'], [c.queued, 'waiting'], [c.leftOut, 'left out']].forEach(function(part) {
+    [[c.captured, 'captured', true], [c.failed, 'failed'], [c.capturing, 'being captured'], [progress.left, 'waiting'], [c.queued - progress.left, 'over the page limit'], [c.leftOut, 'left out']].forEach(function(part) {
       if (part[0] || part[2]) countsEl.appendChild(cases_el('span', '', schedules_number(part[0]) + ' ' + part[1]));
     });
     aboutEl.textContent = crawls_aboutText(record);

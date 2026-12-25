@@ -288,6 +288,23 @@ export async function getCapture(db, captureId) {
 }
 
 /**
+ * What stays of a capture that its owner deleted (phase 0355), or null.
+ *
+ * @param {D1Database} db
+ * @param {string} captureId
+ * @returns {Promise<{ tenantId: string, kept: { id: string, completedAt: string|null, deletedAt: string,
+ *                     bundleHash: string|null, waczSha256: string|null } }|null>}
+ */
+export async function getDeletedCapture(db, captureId) {
+  const row = await db.prepare('SELECT * FROM deleted_captures WHERE id = ?').bind(captureId).first();
+  if (!row) return null;
+  return {
+    tenantId: row.tenant_id,
+    kept: { id: row.id, completedAt: row.completed_at, deletedAt: row.deleted_at, bundleHash: row.bundle_hash, waczSha256: row.wacz_sha256 },
+  };
+}
+
+/**
  * The latest capture of a page since a time that can stand in for a new one
  * (phase 0339): it still runs, or it shows the whole page and the site answered
  * without an error.
@@ -3340,6 +3357,7 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM case_records WHERE case_id IN (SELECT id FROM cases WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM cases WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM captures WHERE tenant_id = ?').bind(tenantId),
+    db.prepare('DELETE FROM deleted_captures WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM crawl_pages WHERE crawl_id IN (SELECT id FROM crawls WHERE tenant_id = ?)').bind(tenantId),
     db.prepare('DELETE FROM crawls WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM schedules WHERE tenant_id = ?').bind(tenantId),

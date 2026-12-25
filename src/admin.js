@@ -414,6 +414,43 @@ function buildPurgePayload(targets, verifyOrigin) {
   return { files };
 }
 
+/** Whether this environment can purge the CDN cache. */
+const canPurge = (env) => Boolean(env.CLOUDFLARE_ZONE_ID && env.CLOUDFLARE_CACHE_PURGE_TOKEN);
+
+/**
+ * Asks Cloudflare to purge the zone's cache.
+ *
+ * @param {object} env
+ * @param {object} payload  From buildPurgePayload()
+ * @returns {Promise<{ ok: boolean, httpStatus: number, body: object }>}
+ */
+async function purgeZone(env, payload) {
+  const res = await fetch(
+    `https://api.cloudflare.com/client/v4/zones/${env.CLOUDFLARE_ZONE_ID}/purge_cache`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.CLOUDFLARE_CACHE_PURGE_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  const body = await res.json().catch(() => ({}));
+  return { ok: res.ok && Boolean(body.success), httpStatus: res.status, body };
+}
+
+/**
+ * Takes the verification page of a deleted capture out of the cache in all places
+ * (phase 0355). WRL never serves it from there, because it looks for the capture
+ * first, so an error is logged and stops nothing.
+ */
+export async function purgeDeletedCapture(env, request, captureId) {
+  if (!canPurge(env)) return;
+  const { ok, httpStatus, body } = await purgeZone(env, buildPurgePayload([`capture:${captureId}`], resolveVerifyOrigin(request)));
+  if (!ok) await log(env, 4, 'capture', { event: 'capture.purge_fail', captureId, httpStatus, cfErrors: body.errors });
+}
+
 export async function handleAdminCachePurge(request, env, ctx) {
   const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
   const cip = await computeCip(env, clientIp);
@@ -443,7 +480,7 @@ export async function handleAdminCachePurge(request, env, ctx) {
     return problemResponse(400, `Invalid purge targets: ${invalid.join(', ')}. Allowed: signing-keys, capture:cap_{id}, all`);
   }
 
-  if (!env.CLOUDFLARE_ZONE_ID || !env.CLOUDFLARE_CACHE_PURGE_TOKEN) {
+  if (!canPurge(env)) {
     ctx.waitUntil(log(env, 5, 'admin', { event: 'admin.cache_purge', error: 'missing_config', cip }) ?? Promise.resolve());
     return problemResponse(503, 'Cache purge is not configured. Set CLOUDFLARE_ZONE_ID and CLOUDFLARE_CACHE_PURGE_TOKEN.');
   }
@@ -451,25 +488,13 @@ export async function handleAdminCachePurge(request, env, ctx) {
   const verifyOrigin = resolveVerifyOrigin(request);
   const purgePayload = buildPurgePayload(body.targets, verifyOrigin);
 
-  const purgeResp = await fetch(
-    `https://api.cloudflare.com/client/v4/zones/${env.CLOUDFLARE_ZONE_ID}/purge_cache`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.CLOUDFLARE_CACHE_PURGE_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(purgePayload),
-    },
-  );
+  const { ok, httpStatus, body: purgeBody } = await purgeZone(env, purgePayload);
 
-  const purgeBody = await purgeResp.json().catch(() => ({}));
-
-  if (!purgeResp.ok || !purgeBody.success) {
+  if (!ok) {
     ctx.waitUntil(log(env, 5, 'admin', {
       event: 'admin.cache_purge',
       status: 'error',
-      httpStatus: purgeResp.status,
+      httpStatus,
       cfErrors: purgeBody.errors,
       targets: body.targets,
       cip,

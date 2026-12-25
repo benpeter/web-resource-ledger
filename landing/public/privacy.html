@@ -118,6 +118,7 @@
         <p>Capture data is attributed to your tenant ID, not to your personal identity directly.</p>
         <p><strong>Anyone who has the link to a capture can open it without an account</strong>, with its address, its picture and its files. The link has a long random ID, and search engines are told not to list the page.</p>
         <p>So that you can search your captures, our database has an index of the words on each captured page. Only searches from your account use your part of it. When a capture is deleted, its words leave the index, unless another of your captures has the same text. Backups of our database can still hold them for up to 30 days.</p>
+        <p><strong>You can delete a capture yourself</strong>, on its page in the dashboard or with the API. The picture, the HTML, the text, the signed file and the address of the page are gone then. We keep the ID, the times and the hashes, and the link to the capture says that its owner deleted it.</p>
 
         <h3>Cases</h3>
         <p>You can group captures and file records in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures and file records are in it, and when it was changed. Only your account can read them, unless you turn on a link to share the case. Whoever has that link can then see the name of the case and its captures, what you said about its file records with the size and hash of each file, and your description and notes if you choose to show them, until you turn the link off. Each capture in the case also has a public link of its own, which keeps working after you turn off the link of the case. We don't show who you are on the page of a case. You can delete a case at any time; its captures and file records stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
@@ -246,7 +247,11 @@
             </tr>
             <tr>
               <td>Capture data</td>
-              <td>Indefinitely, unless removed by the operator or upon your deletion request</td>
+              <td>Until you delete the capture, 30 days after account deletion, or until the operator removes it</td>
+            </tr>
+            <tr>
+              <td>ID, times and hashes of a capture you deleted</td>
+              <td>Until 30 days after account deletion</td>
             </tr>
             <tr>
               <td>Cases (names, descriptions, notes)</td>
@@ -341,7 +346,7 @@
         <ul>
           <li><strong>Access</strong> (Art. 15) &mdash; request a copy of the personal data we hold about you</li>
           <li><strong>Rectification</strong> (Art. 16) &mdash; request correction of inaccurate data (note: your GitHub username is automatically updated on each login)</li>
-          <li><strong>Erasure</strong> (Art. 17) &mdash; request deletion of your account and associated data</li>
+          <li><strong>Erasure</strong> (Art. 17) &mdash; delete captures, cases and file records yourself, or request deletion of your account and associated data</li>
           <li><strong>Restriction</strong> (Art. 18) &mdash; request that we limit processing of your data</li>
           <li><strong>Portability</strong> (Art. 20) &mdash; request your data in a structured, machine-readable format</li>
           <li><strong>Object</strong> (Art. 21) &mdash; object to processing based on legitimate interest (pseudonymized IP processing)</li>
