@@ -15,6 +15,7 @@
  */
 
 import { Zip, ZipPassThrough } from 'fflate';
+import { offlineCheckText } from './offline-check.js';
 
 export const MAX_PART_BYTES = 500_000_000;
 
@@ -36,7 +37,8 @@ For a signed list of the case, make a report. With it you can check all bundles
 at once. Unpack the downloads of the case into one folder and run:
 
   npx @w-r-l/verify@latest REPORT.zip --origin ${origin} --captures FOLDER
-`;
+
+${offlineCheckText('FILE.wacz', origin)}`;
 
 /** What an entry adds to a ZIP: two headers with its name, its bytes, its checksum. */
 const entryBytes = (name, size) => 30 + size + 16 + 46 + 2 * encoder.encode(name).length;

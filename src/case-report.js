@@ -21,6 +21,7 @@
 import { zipSync } from 'fflate';
 import { softwareId } from './build-info.js';
 import { archiveSigningKey } from './db.js';
+import { offlineCheckText } from './offline-check.js';
 import { NoBrowserError } from './pdf.js';
 import { signDatapackage } from './sign-datapackage.js';
 import { getSigningKeys } from './signing.js';
@@ -43,7 +44,8 @@ const NOTICE = 'This text was typed by the owner of the case. WRL stores it as t
  *   step and detail when there is no report: what failed, and the text for the user
  */
 export async function makeCaseReport(env, { caseRecord, items, origin, notes }, renderPdf) {
-  if (!await getSigningKeys(env)) return { step: 'signing', detail: 'Reports are not available: signing key not configured' };
+  const signingKeys = await getSigningKeys(env);
+  if (!signingKeys) return { step: 'signing', detail: 'Reports are not available: signing key not configured' };
 
   const generatedAt = new Date().toISOString();
   const fileName = reportFileName(caseRecord.name, generatedAt);
@@ -64,7 +66,7 @@ export async function makeCaseReport(env, { caseRecord, items, origin, notes }, 
     'report.pdf': pdf,
     'record.json': enc.encode(JSON.stringify(record, null, 2)),
     ...(words ? { 'notes.json': enc.encode(JSON.stringify(words, null, 2)) } : {}),
-    'README.txt': enc.encode(reportReadme({ fileName, origin, notes, timestamp })),
+    'README.txt': enc.encode(reportReadme({ fileName, origin, notes, timestamp, keyId: signingKeys.keyId })),
   };
   const signed = await signDatapackage({
     profile: 'data-package',
@@ -159,7 +161,7 @@ export function buildReportNotes(caseRecord, items) {
   };
 }
 
-export function reportReadme({ fileName, origin, notes, timestamp }) {
+export function reportReadme({ fileName, origin, notes, timestamp, keyId }) {
   return `Case report by Web Resource Ledger (WRL)
 
 report.pdf               The report for people.
@@ -180,7 +182,8 @@ The captures the report lists are separate files. To check them too, put their
   ${checkCommand(fileName, origin)} --captures FOLDER
 
 To check a single capture, open its verifyUrl from record.json.
-`;
+
+${offlineCheckText(fileName, origin, keyId)}`;
 }
 
 const checkCommand = (fileName, origin) => `npx @w-r-l/verify@latest ${fileName} --origin ${origin}`;

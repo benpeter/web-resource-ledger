@@ -19,6 +19,7 @@ import { zipSync, unzipSync } from 'fflate';
 import { archiveSigningKey, getEidasQualified } from './db.js';
 import { getSigningKeys } from './signing.js';
 import { signDatapackage } from './sign-datapackage.js';
+import { offlineCheckText } from './offline-check.js';
 import { softwareId } from './build-info.js';
 import { sha256 } from './warc.js';
 import { publicKeyFor, verifyWacz } from './verify.js';
@@ -81,7 +82,8 @@ export async function signCrawlList(env, ctx, now) {
   let hash = null;
   try {
     if (row.list_tries > MAX_TRIES) throw new Error('Too many tries');
-    if (await getSigningKeys(env)) hash = await storeList(env, row, { requireTimestamp: !waited, say });
+    const signingKeys = await getSigningKeys(env);
+    if (signingKeys) hash = await storeList(env, row, { requireTimestamp: !waited, say, keyId: signingKeys.keyId });
     else say(5, { event: 'crawl.list_error', errorMessage: 'Signing key not configured' });
   } catch (err) {
     const again = !waited && row.list_tries <= MAX_TRIES;
@@ -99,7 +101,7 @@ export async function signCrawlList(env, ctx, now) {
 }
 
 /** @returns {Promise<string>}  The hash that is signed */
-async function storeList(env, row, { requireTimestamp, say }) {
+async function storeList(env, row, { requireTimestamp, say, keyId }) {
   const started = Date.now();
   const startUrls = await startUrlsOf(env.DB, row);
   const record = await buildRecord(env, row);
@@ -107,7 +109,7 @@ async function storeList(env, row, { requireTimestamp, say }) {
   const fileName = listFileName(site, row.finished_at);
   const files = {
     'crawl.json': enc.encode(JSON.stringify(record, null, 1)),
-    'README.txt': enc.encode(readme(record, { site, fileName, origin: apiOrigin(env) })),
+    'README.txt': enc.encode(readme(record, { site, fileName, origin: apiOrigin(env), keyId })),
   };
   const qualifiedTimestamps = row.qualified_timestamp === null ? await getEidasQualified(env.DB, row.tenant_id) : row.qualified_timestamp === 1;
   // The time in the list is the end of the crawl, so a second try gives the same hash
@@ -209,7 +211,7 @@ async function buildRecord(env, row) {
   };
 }
 
-function readme({ crawl, counts }, { site, fileName, origin }) {
+function readme({ crawl, counts }, { site, fileName, origin, keyId }) {
   return `Signed list of a crawl by Web Resource Ledger (WRL)
 
 Website    ${site}
@@ -232,7 +234,8 @@ crawl.json. This page compares all of them:
   ${origin}/v1/verify/${crawl.id}
 
 The list has the pages WRL found. The website may have more.
-`;
+
+${offlineCheckText(fileName, origin, keyId)}`;
 }
 
 // ---------------------------------------------------------------------------

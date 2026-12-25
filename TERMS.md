@@ -70,7 +70,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 
 WRL captures publicly accessible web content as-is. The operator does not endorse or verify the content at captured URLs.
 
-If you believe a capture infringes your copyright, contact the operator (see [Content Moderation Policy](CONTENT-POLICY.md#abuse-reporting) for contact details). Include:
+If you believe a capture infringes your copyright, contact the operator (see [Content Policy](CONTENT-POLICY.md#abuse-reporting) for contact details). Include:
 
 - Identification of the copyrighted work
 - The WRL capture ID or URL
