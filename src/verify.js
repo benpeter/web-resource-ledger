@@ -30,7 +30,7 @@
  * Tests: test/verify.test.js
  */ // tva
 
-import { unzipSync } from 'fflate';
+import { unzipInPlace } from './stored-zip.js';
 import { canonicalize } from './canonical-json.js';
 import { sha256 } from './warc.js';
 import { verifySignature, getSigningKeys } from './signing.js';
@@ -62,10 +62,10 @@ const enc = new TextEncoder();
  * }>}
  */
 export async function verifyWacz(waczBytes, publicKeyBytes) {
-  // Step 1: Parse ZIP -- fflate throws on malformed input, never returns null
+  // Step 1: Parse ZIP -- throws on malformed input, never returns null
   let files;
   try {
-    files = unzipSync(waczBytes);
+    files = unzipInPlace(waczBytes);
   } catch {
     return {
       verified: false,

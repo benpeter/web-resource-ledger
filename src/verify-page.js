@@ -797,6 +797,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         (blankNote ? '<p class="screenshot-caption" id="screenshot-blank-note">' + blankNote + '</p>' : '') +
         (heldNote ? '<p class="screenshot-caption" id="screenshot-held-note">' + heldNote + '</p>' : '') +
         (overlayNote ? '<p class="screenshot-caption" id="screenshot-overlay-note">' + overlayNote + '</p>' : '') +
+        '<div id="screenshot-more-wrap"></div>' +
         '<div id="screenshot-before-wrap"></div>' +
         '</section>';
     }
@@ -1044,6 +1045,27 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       } else if (shownConsent === 'paywall') {
         var paywallCaptionEl = document.getElementById('screenshot-caption');
         if (paywallCaptionEl) paywallCaptionEl.textContent = 'What the site showed after cookies were declined';
+      }
+
+      // A long page goes on in further screenshots (phase 0330)
+      var moreWrap = document.getElementById('screenshot-more-wrap');
+      var moreShots = retrievalData && retrievalData.artifacts && retrievalData.artifacts.moreScreenshots;
+      if (moreWrap && Array.isArray(moreShots)) {
+        moreShots.forEach(function (shot) {
+          var safeMoreSrc = safeUrl(shot.url);
+          if (!safeMoreSrc) return;
+          var part = Number(shot.from).toLocaleString('en-US') + ' to ' + Number(shot.to).toLocaleString('en-US') + ' px';
+          var moreCaption = document.createElement('p');
+          moreCaption.className = 'screenshot-caption';
+          moreCaption.textContent = part;
+          var moreImg = document.createElement('img');
+          moreImg.className = 'screenshot-img';
+          moreImg.loading = 'lazy';
+          moreImg.alt = 'Screenshot of ' + (capturedUrl || 'unknown URL') + ', ' + part;
+          moreImg.setAttribute('src', safeMoreSrc);
+          moreWrap.appendChild(moreCaption);
+          moreWrap.appendChild(moreImg);
+        });
       }
 
       // Before screenshot (inside a <details> disclosure)

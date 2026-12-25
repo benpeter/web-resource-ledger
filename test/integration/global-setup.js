@@ -285,6 +285,7 @@ export async function setup({ provide }) {
       '/overlay-paywall.html': 'overlay-paywall.html',
       '/login-wall.html': 'login-wall.html',
       '/drawn-in-view.html': 'drawn-in-view.html',
+      '/long-page.html': 'long-page.html',
       '/hangs-after-agree.html': 'hangs-after-agree.html',
       '/refetches.html': 'refetches.html',
       '/script-to-other-host.html': 'script-to-other-host.html',

@@ -22,6 +22,9 @@ import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
 import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
+import { performVerification } from '../../src/verify.js';
+import { sha256 } from '../../src/warc.js';
+import { unzipSync } from 'fflate';
 import { watchPageLoad } from '../../src/page-load.js';
 
 // ---------------------------------------------------------------------------
@@ -986,6 +989,66 @@ describe('integration: sections drawn only while they are in the window', () => 
     const html = await (await env.BUCKET.get(record.artifacts.html)).text();
     expect(html).toContain('<p id="clicked">clicked at 720</p>');
     expect(await screenshotColors(record.artifacts.screenshot, [300, 5700])).toEqual([GREEN, GREEN]);
+  });
+});
+
+// Phase 0330: a picture has 8,000 px at most, and the page goes on in further ones
+describe('integration: page longer than one picture', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c0';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/long-page.html?${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('full');
+    return record;
+  };
+  const section = (n) => [n, 100, 0];
+
+  it('goes on where the picture before ends, without what is fixed to the window', async () => {
+    const record = await capture('18');
+    expect(record.render).toMatchObject({ pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false });
+    expect(record.render.moreScreenshots).toEqual([{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }]);
+    // Section 4 begins at 3060 px, 8 at 7060, 9 at 8060, 16 at 15060, 17 at 16060, 18 at 17060
+    expect(await screenshotColors(record.artifacts.screenshot, [30, 90, 3990])).toEqual([[255, 0, 0], [0, 0, 255], section(4)]);
+    expect(await screenshotColors(record.artifacts.screenshot2, [5, 50, 100, 7990])).toEqual([section(8), section(8), section(9), section(16)]);
+    expect(await screenshotColors(record.artifacts.screenshot3, [5, 100, 2050])).toEqual([section(16), section(17), section(18)]);
+  });
+
+  it('signs them into the bundle', async () => {
+    const record = await capture('18');
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    const datapackage = JSON.parse(new TextDecoder().decode(files['datapackage.json']));
+    expect(datapackage.captureQuality.moreScreenshots).toEqual(record.render.moreScreenshots);
+    const index = new TextDecoder().decode(files['indexes/index.cdxj']);
+    for (const n of [2, 3]) {
+      const line = JSON.parse(index.split('\n').find((l) => l.includes(`urn:wrl:screenshot:${n}:`)).replace(/^[^{]*/, ''));
+      expect(line.digest).toBe(await sha256(new Uint8Array(await (await env.BUCKET.get(record.artifacts[`screenshot${n}`])).arrayBuffer())));
+    }
+    expect((await performVerification(env, captureId)).result.verified).toBe(true);
+  });
+
+  it('stops after five pictures and says so', async () => {
+    const record = await capture('50');
+    expect(record.render).toMatchObject({ pageHeight: 50060, screenshotHeight: 40000, screenshotClipped: true });
+    expect(record.render.moreScreenshots).toHaveLength(4);
+    expect(await screenshotColors(record.artifacts.screenshot5, [7990])).toEqual([section(40)]);
+    expect(record.artifacts.screenshot6).toBeUndefined();
+  });
+
+  it('follows a page that loads older entries above', async () => {
+    const record = await capture('18-above');
+    expect(record.render.pageHeight).toBe(18060);
+    expect(await screenshotColors(record.artifacts.screenshot2, [5, 100, 7990])).toEqual([section(8), section(9), section(16)]);
+    expect(await screenshotColors(record.artifacts.screenshot3, [5, 100])).toEqual([section(16), section(17)]);
   });
 });
 

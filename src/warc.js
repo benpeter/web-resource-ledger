@@ -10,13 +10,14 @@
  *   3. metadata     (HTTP headers, if present)
  *   4. resource     (screenshot-before PNG; none for a fetch capture)
  *   5. resource     (screenshot-after PNG, if consent dismissed)
+ *   6. resource     (each further screenshot of a long page, phase 0330)
  *
  * Tests: test/warc.test.js
  */ // tva
 
 import { createHash } from 'node:crypto';
 import { toTimestamp14 } from './cdxj.js';
-import { byteLength } from './stored-zip.js';
+import { byteLength, bytesOf } from './stored-zip.js';
 import { softwareId } from './build-info.js';
 
 const enc = new TextEncoder();
@@ -31,13 +32,13 @@ const enc = new TextEncoder();
  *
  * @param {string} url Captured URL
  * @param {Date|string} captureDate ISO 8601 date string or Date object
- * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null }} artifacts
- * @returns {Promise<{ warcParts: Uint8Array[], recordMeta: Array }>}
+ * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null, moreScreenshots?: Array<import('./stored-zip.js').Part & { digest: string }> }} artifacts
+ * @returns {Promise<{ warcParts: import('./stored-zip.js').Part[], recordMeta: Array }>}
  */
 export async function buildWarc(url, captureDate, artifacts) {
   const isoDate = typeof captureDate === 'string' ? captureDate : captureDate.toISOString();
   const ts14 = toTimestamp14(isoDate);
-  const { screenshotBefore, screenshotAfter, html, resource, headers } = artifacts;
+  const { screenshotBefore, screenshotAfter, html, resource, headers, moreScreenshots = [] } = artifacts;
 
   // A fetch capture (backlog #58) signs the file it fetched, with its own type,
   // where a browser capture signs the rendered HTML
@@ -162,6 +163,7 @@ export async function buildWarc(url, captureDate, artifacts) {
     });
     const screenshotAfterOffset = offset;
     warcParts.push(...screenshotAfterRecord);
+    offset += byteLength(screenshotAfterRecord);
     recordMeta.push({
       url: screenshotAfterUri,
       offset: screenshotAfterOffset,
@@ -172,6 +174,31 @@ export async function buildWarc(url, captureDate, artifacts) {
       status: '200',
       ts14,
     });
+  }
+
+  // 6. resource records: the further screenshots, from the second on
+  for (const [i, screenshot] of moreScreenshots.entries()) {
+    const uri = `urn:wrl:screenshot:${i + 2}:${url}`;
+    const record = buildRecord({
+      type: 'resource',
+      recordId: `<urn:uuid:${crypto.randomUUID()}>`,
+      targetUri: uri,
+      date: isoDate,
+      contentType: 'image/png',
+      body: screenshot,
+    });
+    warcParts.push(...record);
+    recordMeta.push({
+      url: uri,
+      offset,
+      length: byteLength(record),
+      mime: 'image/png',
+      digest: screenshot.digest,
+      type: 'resource',
+      status: '200',
+      ts14,
+    });
+    offset += byteLength(record);
   }
 
   return { warcParts, recordMeta };
@@ -185,8 +212,8 @@ export async function buildWarc(url, captureDate, artifacts) {
  * Builds a single WARC/1.1 record: its header, its body and its end.
  *
  * @param {{ type: string, recordId: string, targetUri?: string, date: string,
- *           contentType: string, body: Uint8Array, refersTo?: string }} opts
- * @returns {Uint8Array[]}
+ *           contentType: string, body: import('./stored-zip.js').Part, refersTo?: string }} opts
+ * @returns {import('./stored-zip.js').Part[]}
  */
 function buildRecord({ type, recordId, targetUri, date, contentType, body, refersTo }) {
   const headerLines = [
@@ -207,12 +234,12 @@ function buildRecord({ type, recordId, targetUri, date, contentType, body, refer
  * Computes the SHA-256 digest of bytes, in one array or in a list of them,
  * formatted as `sha256:{hex}`.
  *
- * @param {Uint8Array|Uint8Array[]} data
+ * @param {Uint8Array|import('./stored-zip.js').Part[]} data
  * @returns {Promise<string>}
  */
 export async function sha256(data) {
   const hash = createHash('sha256');
-  for (const part of Array.isArray(data) ? data : [data]) hash.update(part);
+  for (const part of Array.isArray(data) ? data : [data]) hash.update(await bytesOf(part));
   return `sha256:${hash.digest('hex')}`;
 }
 

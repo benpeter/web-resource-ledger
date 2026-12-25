@@ -155,7 +155,7 @@ When a note has at least three words in quotation marks, WRL adds the link **Che
 
 ## Make exhibits
 
-**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
+**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. The screenshots of a page of more than 8,000 px follow each other, one below the other. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
 
 1. Type a label if you need one, such as "Exhibit A". The number after it is the item number of the case, so item 3 becomes "Exhibit A-3".
 2. Choose US letter or A4.
@@ -199,6 +199,8 @@ The page always shows the case as it is now, so captures you add later appear to
 **Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`, with address, title, HTTP status, warnings, time, place, hashes and verification link. Your notes are not in it. If the case has files of your own, there is also a list of those, `owner-files.csv`, and a folder `files` with WRL's signature on each record. The files are not in it, because WRL doesn't have them. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
 
 If you only need the list, use **Download list**. **Download CSV** saves item, title, address, final address, HTTP status, warnings, time, place and verification link, and your notes if you tick the box. **Copy list** copies the same rows, ready to paste into a spreadsheet.
+
+Each bundle has the page as HTML, the HTTP response headers, the screenshots, and the signature with its timestamps. The pictures, videos, style sheets and scripts of the page are not in it as files. You see them in the screenshots. If you need a photo in its original size, or its camera data where the site kept it, capture the address of the picture as well. WRL then signs the file.
 
 You can open a bundle in [ReplayWeb.page](https://replayweb.page), and check it with the [verify tool](/verification/).
 

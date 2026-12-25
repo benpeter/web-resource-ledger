@@ -217,6 +217,16 @@ function buildMetadataSection(data) {
   return section;
 }
 
+// The further screenshots of a page that is longer than one, and what part each shows.
+function detail_moreScreenshots(id, render) {
+  return ((render && render.moreScreenshots) || []).map(function(part, i) {
+    return {
+      src: '/v1/captures/' + id + '/artifacts/screenshot-' + (i + 2),
+      label: Number(part.from).toLocaleString('en-US') + ' to ' + Number(part.to).toLocaleString('en-US') + ' px'
+    };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Compare captures -- inline picker for arbitrary diff comparison
 // ---------------------------------------------------------------------------
@@ -497,6 +507,23 @@ function renderDetailComplete(view, id, data) {
       screenshotSection.appendChild(singleFigure);
     }
 
+    // A long page goes on in further screenshots (phase 0330)
+    detail_moreScreenshots(id, data.render).forEach(function(more) {
+      var moreFigure = document.createElement('figure');
+      moreFigure.className = 'detail-screenshot-figure detail-screenshot-more';
+      var moreCaption = document.createElement('figcaption');
+      moreCaption.className = 'detail-screenshot-caption';
+      moreCaption.textContent = more.label;
+      var moreImg = document.createElement('img');
+      moreImg.loading = 'lazy';
+      moreImg.src = more.src;
+      moreImg.alt = 'Screenshot of ' + (data.url || '') + ', ' + more.label;
+      moreImg.className = 'detail-screenshot-img';
+      moreFigure.appendChild(moreCaption);
+      moreFigure.appendChild(moreImg);
+      screenshotSection.appendChild(moreFigure);
+    });
+
     card.appendChild(screenshotSection);
   }
 
@@ -527,6 +554,9 @@ function renderDetailComplete(view, id, data) {
     addArtifactLink('Fetched file', '/v1/captures/' + id + '/artifacts/resource');
   } else {
     addArtifactLink('Screenshot', '/v1/captures/' + id + '/artifacts/screenshot');
+    detail_moreScreenshots(id, data.render).forEach(function(more) {
+      addArtifactLink('Screenshot, ' + more.label, more.src);
+    });
     addArtifactLink('HTML snapshot', '/v1/captures/' + id + '/artifacts/html');
     addArtifactLink('Page text', '/v1/captures/' + id + '/artifacts/text');
   }

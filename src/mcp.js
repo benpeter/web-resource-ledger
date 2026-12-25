@@ -68,7 +68,7 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
 import { pageLoadRows } from './page-load.js';
-import { viewportText, screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText } from './viewport.js';
 import { unusualWindow } from './page-version.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
@@ -503,7 +503,17 @@ function captureFacts(record, origin) {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined && value !== null));
 }
 
-const ARTIFACT_PATHS = { screenshot: 'screenshot', screenshotBefore: 'screenshot-before', html: 'html', headers: 'headers', resource: 'resource' };
+const ARTIFACT_PATHS = {
+  screenshot: 'screenshot',
+  screenshot2: 'screenshot-2',
+  screenshot3: 'screenshot-3',
+  screenshot4: 'screenshot-4',
+  screenshot5: 'screenshot-5',
+  screenshotBefore: 'screenshot-before',
+  html: 'html',
+  headers: 'headers',
+  resource: 'resource',
+};
 
 /** A capture for captureDetailOutput: with the addresses of its files. */
 function captureDetailFacts(record, origin) {
@@ -622,7 +632,12 @@ function captureText(record, origin) {
     // A fetch capture (backlog #58) has the fetched file instead
     ...(record.artifacts?.resource
       ? [`  File (${record.render?.contentType ?? 'unknown type'}): ${artifactBase}/resource`]
-      : [`  Screenshot: ${artifactBase}/screenshot`, `  HTML: ${artifactBase}/html`, `  Text: ${artifactBase}/text`]),
+      : [
+        `  Screenshot: ${artifactBase}/screenshot`,
+        ...moreScreenshots(record).map(({ name, from, to }) => `  Screenshot (${from} to ${to} px): ${artifactBase}/${name}`),
+        `  HTML: ${artifactBase}/html`,
+        `  Text: ${artifactBase}/text`,
+      ]),
   ];
 
   if (record.artifacts?.headers) {

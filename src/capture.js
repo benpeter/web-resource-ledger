@@ -84,7 +84,8 @@
 import { completeCapture, failCapture, recordAttemptError, archiveSigningKey } from './db.js';
 import { buildWacz } from './wacz.js';
 import { pageText } from './change-detection.js';
-import { byteLength } from './stored-zip.js';
+import { byteLength, bytesOf } from './stored-zip.js';
+import { sha256 } from './warc.js';
 import { log } from './log.js';
 import { pageTitle } from './page-title.js';
 import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_VERSION } from './consent.js';
@@ -133,6 +134,14 @@ export const MAX_PAGE_HEIGHT = 8000;
 export function screenshotHeightCap(width) {
   return Math.min(MAX_PAGE_HEIGHT, Math.floor((1280 * MAX_PAGE_HEIGHT) / width));
 }
+
+// A longer page has further screenshots (phase 0330), at one pixel per CSS pixel: at
+// two each of them was 2 to 22 MB, at one 7.5 at most. Five in all show 40,000 px, the whole
+// page on 103 of 107 pages. A bundle is read into the Worker as a whole when it is
+// verified, so WRL takes no other once all screenshots together have MAX_SCREENSHOT_BYTES.
+const MAX_SCREENSHOTS = 5;
+const MAX_SCREENSHOT_BYTES = 64 * 1024 * 1024;
+const MORE_SCREENSHOTS_MAX_MS = 30000;
 // Screenshot resolution relative to CSS pixels. 4 until phase 0118 (2026-10-23);
 // 2 keeps text sharp and makes screenshots, most of a capture's size, about 4x smaller.
 export const DEVICE_SCALE_FACTOR = 2;
@@ -246,12 +255,26 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       return await performFetchCapture(env, url, captureId, tenantId, cip, attempt, qualifiedTimestamps, start);
     }
 
+    // The further screenshots of a long page go to storage one by one (phase 0330)
+    const furtherScreenshots = [];
+    const keepScreenshot = async (bytes) => {
+      const key = `captures/${captureId}/screenshot-${furtherScreenshots.length + 2}.png`;
+      await env.BUCKET.put(key, bytes);
+      furtherScreenshots.push({
+        key,
+        byteLength: bytes.byteLength,
+        digest: await sha256(bytes),
+        read: async () => new Uint8Array(await (await env.BUCKET.get(key)).arrayBuffer()),
+      });
+    };
+
     const RENDER_DEADLINE_MS = 600000; // 10 min hard cap within 15-min queue consumer budget
     const renderWithDeadline = Promise.race([
       // At two pixels per CSS pixel the screenshot of a heavy page can crash the
       // tab (merriam-webster.com), so later attempts take it at one (phase 0308)
       renderer(env, url, captureId, {
         viewport: { width: viewport.width, height: viewport.height },
+        keepScreenshot,
         ...(attempt > 1 ? { scale: 'css' } : {}),
       }),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Render deadline exceeded')), RENDER_DEADLINE_MS)),
@@ -313,6 +336,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
 
     const artifacts = {
       screenshot: `${prefix}/screenshot.png`,
+      ...Object.fromEntries(furtherScreenshots.map(({ key }, i) => [`screenshot${i + 2}`, key])),
       ...(screenshotBefore ? { screenshotBefore: `${prefix}/screenshot-before.png` } : {}),
       html: `${prefix}/rendered.html`,
       text: `${prefix}/text.txt`,
@@ -363,6 +387,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
         screenshotHeight: render.screenshotHeight,
         screenshotClipped: render.screenshotClipped,
       } : {}),
+      ...(render?.moreScreenshots !== undefined ? { moreScreenshots: render.moreScreenshots } : {}),
       ...(render?.windowHeight !== undefined ? { windowHeight: render.windowHeight } : {}),
       ...(render?.screenshotFallback !== undefined ? { screenshotFallback: render.screenshotFallback } : {}),
       ...(render?.screenshotBlank !== undefined ? { screenshotBlank: render.screenshotBlank } : {}),
@@ -377,6 +402,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       headers, // null when the browser reported no response
       captureSettings,
       captureQuality,
+      moreScreenshots: furtherScreenshots,
     }, qualifiedTimestamps);
 
     // For lists. Not in render itself, which is logged: a title is text of the page
@@ -428,6 +454,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
     }
     const storedBytes = screenshot.byteLength
       + (screenshotBefore ? screenshotBefore.byteLength : 0)
+      + byteLength(furtherScreenshots)
       + new TextEncoder().encode(html).byteLength
       + new TextEncoder().encode(text).byteLength
       + (headers ? new TextEncoder().encode(JSON.stringify(headers)).byteLength : 0)
@@ -769,10 +796,10 @@ async function signIntoWacz(env, url, captureId, tenantId, cip, waczArtifacts, q
   }
 }
 
-/** Writes a list of byte arrays to a stream, one after the other. */
+/** Writes the parts of a bundle to a stream, one after the other. */
 async function writeParts(writable, parts) {
   const writer = writable.getWriter();
-  for (const part of parts) await writer.write(part);
+  for (const part of parts) await writer.write(await bytesOf(part));
   await writer.close();
 }
 
@@ -995,13 +1022,15 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  * @param {object} [options]
  * @param {{ width: number, height: number }} [options.viewport]
  * @param {'css'} [options.scale] One pixel per CSS pixel in the screenshot
+ * @param {(png: Uint8Array) => Promise<void>} [options.keepScreenshot] Stores a further
+ *   screenshot of a long page (phase 0330). Without it there are none.
  * @param {typeof checkMoveTarget} [options.checkMove] Decides whether the page
  *   may go to another host (injectable, because a test server has private
  *   addresses only)
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
  *   html: string, headers: object|null, pageLoad: object|null, browserVersion: string, partial: boolean, render: object, consent: object|null }>}
  */
-export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, scale, checkMove = checkMoveTarget } = {}) {
+export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, scale, keepScreenshot, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
   // A log line is a request to the log endpoint, about 200 ms. Waiting for
   // each one cost a capture two seconds with the browser session held, and
@@ -1532,6 +1561,22 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const headers = await responseRecord(result.response, pageLogLine);
     const move = await mayMoveTo(pageUrl);
     if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
+    // The page below the screenshot (phase 0330). Last of all: WRL scrolls and takes away
+    // what is fixed to the window, and nothing reads the page any more after that.
+    let moreScreenshots = [];
+    let moreScreenshotsMs = 0;
+    if (shot.capped && shot.fallback === null && keepScreenshot) {
+      const tMore = Date.now();
+      const more = await takeMoreScreenshots(page, shot, {
+        usedBytes: screenshot.byteLength + (consentChangedPage ? screenshotBefore.byteLength : 0),
+        freeze: (frozen) => { networkFrozen = frozen; },
+        keepScreenshot,
+        logLine: (severity, data) => logLine(severity, { ...data, url, captureId }),
+      });
+      moreScreenshots = more.taken;
+      screenshotBlank.push(...more.blank);
+      moreScreenshotsMs = Date.now() - tMore;
+    }
     logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength, windowHeight: shot.windowHeight, fallback: shot.fallback });
     const tContent = Date.now();
     logLine(3, { event: 'render.default.content_extracted', url, captureId, contentMs, htmlLength: html.length });
@@ -1554,7 +1599,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         ...(result.httpStatus !== null ? { httpStatus: result.httpStatus } : {}),
         ...(finalUrl !== null ? { finalUrl } : {}),
         durationMs: tContent - renderStart,
-        ...screenshotCoverage(shot),
+        ...screenshotCoverage(shot, moreScreenshots),
         ...(screenshotBlank.length > 0 ? { screenshotBlank } : {}),
         settleMs: settle.settleMs,
         settleReason: settle.settleReason,
@@ -1569,6 +1614,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
           consentMs: tConsent - tPreConsent,
           ...(tookAfterScreenshot ? { postConsentMs } : {}),
           screenshotMs: (tShotBefore - tScroll) + afterScreenshotMs,
+          ...(moreScreenshots.length > 0 ? { moreScreenshotsMs } : {}),
           contentMs,
         },
       },
@@ -1705,13 +1751,19 @@ export function summarizeOpenRequests(requests, max = 8) {
  * different in a high one, and screenshotFallback which screenshot took the
  * place of the last one of the whole page: 'window' or 'earlier' (phase 0308).
  *
+ * With further screenshots (phase 0330) screenshotHeight is how far down they all reach,
+ * and moreScreenshots which part each of them shows.
+ *
  * @param {{ pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|'earlier'|null }} shot
+ * @param {Array<{ from: number, to: number }>} moreScreenshots
  */
-function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallback }) {
+function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallback }, moreScreenshots) {
+  const screenshotHeight = moreScreenshots.at(-1)?.to ?? Math.min(pageHeight ?? heightCap, heightCap);
   return {
     ...(pageHeight !== null ? { pageHeight } : {}),
-    screenshotHeight: Math.min(pageHeight ?? heightCap, heightCap),
-    screenshotClipped: capped,
+    screenshotHeight,
+    screenshotClipped: capped && (pageHeight === null || screenshotHeight < pageHeight),
+    ...(moreScreenshots.length > 0 ? { moreScreenshots } : {}),
     windowHeight,
     ...(fallback ? { screenshotFallback: fallback } : {}),
   };
@@ -1931,6 +1983,111 @@ export async function takePageScreenshot(page, { scale, ready = () => {}, logLin
       });
     }
   }
+}
+
+/**
+ * The page below its first screenshot, in pieces of the same height, down to its end or
+ * to one of the limits (MAX_SCREENSHOTS, MAX_SCREENSHOT_BYTES, MORE_SCREENSHOTS_MAX_MS).
+ * One piece is in memory at a time. When one fails, the ones before it count.
+ *
+ * WRL scrolls to each piece in the window of the first screenshot, because a page draws
+ * and loads its sections there. It ends where the page ended at the first screenshot, so
+ * a list that keeps loading doesn't get longer screenshots.
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {{ pageHeight: number, heightCap: number, windowHeight: number }} shot  the first one
+ * @param {object} options
+ * @param {number} options.usedBytes  of the screenshots so far
+ * @param {(frozen: boolean) => void} options.freeze  whether requests of the page are held back
+ * @param {(png: Uint8Array) => Promise<void>} options.keepScreenshot
+ * @param {(severity: number, data: object) => void} options.logLine
+ * @returns {Promise<{ taken: Array<{ from: number, to: number }>, blank: Array<{ from: number, to: number }> }>}
+ */
+export async function takeMoreScreenshots(page, { pageHeight, heightCap, windowHeight }, { usedBytes, freeze, keepScreenshot, logLine }) {
+  const start = Date.now();
+  const taken = [];
+  const blank = [];
+  const ask = (call) => answerWithin(call, PAGE_CHECK_MAX_MS, 'The page stopped answering before a further screenshot');
+  try {
+    const { width } = page.viewportSize();
+    await setWindowHeight(page, { width }, windowHeight);
+    const walk = await ask(page.evaluateHandle(walkDown));
+    for (
+      let from = heightCap;
+      from < pageHeight && taken.length < MAX_SCREENSHOTS - 1 && usedBytes < MAX_SCREENSHOT_BYTES && Date.now() - start < MORE_SCREENSHOTS_MAX_MS;
+      from += heightCap
+    ) {
+      const to = Math.min(from + heightCap, pageHeight);
+      freeze(false);
+      await ask(walk.evaluate((steps, top) => steps.goTo(top), from));
+      await waitForSettle(page, WINDOW_SETTLE_MAX_MS);
+      const shift = await ask(walk.evaluate((steps) => steps.arrive()));
+      freeze(true);
+      const png = await page.screenshot({
+        fullPage: true, type: 'png', scale: 'css', timeout: MORE_SCREENSHOTS_MAX_MS, clip: { x: 0, y: from + shift, width, height: to - from },
+      });
+      const stretches = await ask(findBlankStretches(page, png, from, shift));
+      await keepScreenshot(png);
+      taken.push({ from, to });
+      blank.push(...stretches);
+      usedBytes += png.byteLength;
+    }
+  } catch (err) {
+    logLine(4, { event: 'render.default.more_screenshots_fail', screenshots: taken.length, errorMessage: String(err?.message ?? '').slice(0, 256) });
+  }
+  logLine(3, { event: 'render.default.more_screenshots', screenshots: taken.length, moreScreenshotsMs: Date.now() - start, screenshotBytes: usedBytes });
+  return { taken, blank };
+}
+
+/**
+ * Goes down a page in steps, for its further screenshots. Runs in the page; WRL keeps
+ * the handle.
+ *
+ * goTo() scrolls to a place. What is fixed to the window, such as a menu bar or a popup,
+ * is in the first screenshot and would cover another part of the page in each of the
+ * next, so it is moved out to the side. What sticks to the window goes back to its own
+ * place on the page.
+ *
+ * arrive() does the same with what the page has added meanwhile, and says how far the
+ * page has moved since WRL measured it: a Telegram channel loads older posts above. The
+ * element at the start of the step shows that.
+ */
+export function walkDown() {
+  let first = null;
+  let firstTop = 0;
+  let shift = 0;
+  const topOf = (el) => el.getBoundingClientRect().top + scrollY;
+  const all = (root) => [...root.querySelectorAll('*')].flatMap((el) => (el.shadowRoot ? [el, ...all(el.shadowRoot)] : [el]));
+  const setStyles = (el, styles) => {
+    for (const [name, value] of Object.entries(styles)) el.style.setProperty(name, value, 'important');
+  };
+  const putAway = () => {
+    for (const el of all(document)) {
+      const { position } = getComputedStyle(el);
+      if (position === 'fixed' && el !== document.body) setStyles(el, { transition: 'none', animation: 'none', translate: '-300vw' });
+      else if (position === 'sticky') setStyles(el, { position: 'relative', inset: 'auto' });
+    }
+  };
+  const follow = () => {
+    if (first?.isConnected && first.getClientRects().length > 0) {
+      shift += topOf(first) - firstTop;
+      firstTop = topOf(first);
+    }
+  };
+  return {
+    goTo: (top) => {
+      follow();
+      scrollTo({ top: top + shift, behavior: 'instant' });
+      putAway();
+      first = document.elementFromPoint(innerWidth / 2, top + shift - scrollY);
+      firstTop = first ? topOf(first) : 0;
+    },
+    arrive: () => {
+      putAway();
+      follow();
+      return Math.round(shift);
+    },
+  };
 }
 
 /**

@@ -28,7 +28,7 @@ You do have to believe that WRL's browser recorded what it received. The site do
 - **It isn't the page itself.** A block page or "Not found" is signed like any other page. The verification page then says that the site answered with an error, but some block pages answer as if nothing were wrong. Look at the picture.
 - **The address wrote the text.** Some pages show words from their own address, for example a search page that repeats what was searched for. Somebody can put a sentence into the address and then record the page. Read the address, not only the picture.
 - **Somebody chose.** The person who ordered the record chose the address, the time and the size of the window. They can also have made ten records and shown you one.
-- **Part of it is missing.** The picture ends after 8,000 pixels, and a popup can cover the page. The verification page says so when WRL noticed it. WRL doesn't log in, so it doesn't see what a customer sees.
+- **Part of it is missing.** The screenshots end after 40,000 pixels, and a popup can cover the page. The verification page says so when WRL noticed it. WRL doesn't log in, so it doesn't see what a customer sees.
 
 ## How to back it up
 

@@ -681,6 +681,23 @@ describe('tool: get_capture -- clipped screenshot', () => {
   });
 });
 
+describe('tool: get_capture -- further screenshots of a long page (phase 0330)', () => {
+  afterEach(cleanupCaptures);
+
+  it('links each one with the part of the page it shows', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'a', screenshot2: 'b', screenshot3: 'c', html: 'd' }, null, 'full', {
+      durationMs: 4000, pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false, moreScreenshots: [{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }],
+    });
+    const { content: [{ text }], structuredContent } = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result;
+    expect(structuredContent.artifacts.screenshot3).toMatch(/\/artifacts\/screenshot-3$/);
+    expect(text).toMatch(/Screenshot \(8000 to 16000 px\): https?:\S+\/artifacts\/screenshot-2\n/);
+    expect(text).toMatch(/Screenshot \(16000 to 18060 px\): https?:\S+\/artifacts\/screenshot-3\n/);
+    expect(text).not.toContain('covers the top');
+  });
+});
+
 describe('tool: get_capture -- requests held back during the screenshots', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');

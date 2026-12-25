@@ -14,7 +14,7 @@ import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-w
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
-import { parseViewport } from './viewport.js';
+import { parseViewport, moreScreenshots } from './viewport.js';
 import { parseReuseWithin, reuseCapture } from './reuse.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
@@ -126,7 +126,7 @@ const routes = [
   ['GET',    /^\/v1\/captures$/, handleListCaptures],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/status$/, handleCaptureStatus],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleGetCapture],
-  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
+  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
@@ -269,7 +269,7 @@ const HEAD_PATHS = [
   /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
   /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
   /^\/v1\/shared-cases\/[^/]+$/,
-  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource))?$/,
+  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
 ];
@@ -728,7 +728,7 @@ export default {
         /^\/\.well-known\/security\.txt$/,
         /^\/health$/,
         /^\/favicon\.ico$/,
-        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/,
+        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource)$/,
       ];
       const allowed = VERIFY_ALLOWLIST.some(p => p.test(pathname));
       if (!allowed) {
@@ -2173,6 +2173,10 @@ async function handleGetCapture(request, env, ctx, match) {
   if (record.artifacts?.screenshotBefore) {
     artifacts.screenshotBefore = `${artifactBase}/screenshot-before`;
   }
+  const more = moreScreenshots(record);
+  if (more.length > 0) {
+    artifacts.moreScreenshots = more.map(({ name, from, to }) => ({ url: `${artifactBase}/${name}`, from, to }));
+  }
 
   const body = {
     id: record.captureId,
@@ -2241,15 +2245,13 @@ const RESOURCE_EXTENSIONS = {
 
 function buildArtifactFilename(record, artifactName, contentType) {
   const extensions = {
-    'screenshot-before': 'png',
-    screenshot: 'png',
     html:       'html',
     text:       'txt',
     headers:    'json',
     wacz:       'wacz',
     resource:   RESOURCE_EXTENSIONS[String(contentType ?? '').split(';')[0].trim().toLowerCase()] ?? 'bin',
   };
-  const ext = extensions[artifactName] ?? 'bin';
+  const ext = extensions[artifactName] ?? 'png'; // the screenshots
 
   try {
     const hostname = new URL(record.url).hostname
@@ -2261,19 +2263,17 @@ function buildArtifactFilename(record, artifactName, contentType) {
     // SECURITY: sanitize raw DB value before embedding in HTTP header
     const date = (record.createdAt ?? '').slice(0, 10).replace(/[^0-9-]/g, '');
 
-    const suffix = artifactName === 'screenshot-before' ? '-before' : '';
+    const suffix = artifactName.match(/^screenshot(-.+)$/)?.[1] ?? '';
     return `capture-${hostname}-${date}${suffix}.${ext}`;
   } catch (_) {
     // URL parse failure or other unexpected error -- use safe generic names
     const generics = {
-      'screenshot-before': 'screenshot-before.png',
-      screenshot: 'screenshot.png',
       html:       'rendered.html',
       text:       'text.txt',
       headers:    'headers.json',
       wacz:       'bundle.wacz',
     };
-    return generics[artifactName] ?? `artifact.${ext}`;
+    return generics[artifactName] ?? `${artifactName}.${ext}`;
   }
 }
 
@@ -2349,8 +2349,8 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
     });
   }
 
-  // Map kebab artifact names to camelCase KV keys
-  const artifactKey = artifactName === 'screenshot-before' ? 'screenshotBefore' : artifactName;
+  // Map kebab artifact names to camelCase KV keys: screenshotBefore, screenshot2
+  const artifactKey = artifactName.replace(/-(\w)/, (_, c) => c.toUpperCase());
 
   const r2Key = artifactName === 'wacz'
     ? record.wacz?.key
@@ -2367,8 +2367,6 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
   }
 
   const contentTypes = {
-    'screenshot-before': 'image/png',
-    screenshot: 'image/png',
     html:       'text/plain',       // CRITICAL: never text/html (XSS)
     headers:    'application/json',
     wacz:       'application/wacz+zip',
@@ -2378,12 +2376,11 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
 
   const filename = buildArtifactFilename(record, artifactName, obj.httpMetadata?.contentType);
 
-  const buffer = await obj.arrayBuffer();
-
-  return new Response(buffer, {
+  // Passed on as it comes: a bundle can have 80 MB
+  return new Response(obj.body, {
     status: 200,
     headers: {
-      'Content-Type': contentTypes[artifactName],
+      'Content-Type': contentTypes[artifactName] ?? 'image/png', // the screenshots
       'Content-Disposition': `attachment; filename="${filename}"`,
       'Content-Length': String(obj.size),
       'Cache-Control': 'public, max-age=31536000, immutable',

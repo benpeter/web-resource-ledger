@@ -36,7 +36,7 @@ const { exhibits_paper, exhibits_layout, exhibits_make } = new Function(`${QUALI
   return { exhibits_paper, exhibits_layout, exhibits_make };`)();
 
 /** Stands in for the browser: pictures of `bytes` bytes, and letters that are all half as wide as high. */
-function fakeTools(records, { height = 16000, bytes = 1000 } = {}) {
+function fakeTools(records, { height = 16000, bytes = 1000, more = [] } = {}) {
   const drawn = [];
   const closed = [];
   return {
@@ -49,7 +49,7 @@ function fakeTools(records, { height = 16000, bytes = 1000 } = {}) {
       if (data.artifacts.resource) return Promise.resolve({ data, close() {} });
       const slices = [];
       return Promise.resolve({
-        data, sha256: 'e'.repeat(64), width: 2560, height, slices,
+        data, sha256: 'e'.repeat(64), more, width: 2560, height, slices,
         slice(top, high, width) { slices.push([top, high]); return Promise.resolve({ jpeg: new Blob([new Uint8Array(bytes)]), width, height: Math.round(width * high / 2560) }); },
         close() { closed.push(id); },
       });
@@ -141,6 +141,19 @@ describe('the PDF', () => {
     const links = doc.getPage(0).node.Annots();
     expect(links.size()).toBe(1);
     expect(text).toContain(`/URI (https://api.wrl.test/v1/verify/${cap(1)})`);
+  });
+
+  // Phase 0330: a page of more than 8,000 px has several screenshots
+  it('has all screenshots of a long page one below the other, and the hash of each', async () => {
+    const records = [record(1)];
+    const { files: [{ text, doc }] } = await make(records, {}, fakeTools(records, { height: 2 * 18060, more: ['f'.repeat(64), 'a'.repeat(64)] }));
+    expect(doc.getPageCount()).toBe(1 + 12);
+    const first = lines(text.slice(0, text.indexOf('Page 1 of 13'))).join(' ');
+    for (const words of [
+      'The next 12 pages show the 3 screenshots WRL took of the page, one below the other, cut from top to bottom.',
+      'Together the screenshots are 1,280 px wide and 18,060 px high.',
+      'Screenshot hash sha256:' + 'e'.repeat(64), 'Screenshot 2 hash sha256:' + 'f'.repeat(64), 'Screenshot 3 hash sha256:' + 'a'.repeat(64),
+    ]) expect(first).toContain(words);
   });
 
   it('draws what its fonts do not have, and writes the rest as text', async () => {
