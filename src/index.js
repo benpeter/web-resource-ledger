@@ -21,6 +21,7 @@ import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
+  handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
 import { sharedCaseResponse } from './shared-case.js';
@@ -29,7 +30,7 @@ import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
-import { getSigningKeys } from './signing.js';
+import { getSigningKeys, publishedKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
 import { backfillSearch, searchError, snippets } from './search.js';
@@ -187,6 +188,10 @@ const routes = [
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures$/, handleAddCaseCaptures],
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
+  // The account's own files in a case (phase 0333)
+  ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/records$/, handleAddCaseRecords],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleUpdateCaseRecord],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleRemoveCaseRecord],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
   ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/export$/, handleCaseExport],
   ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
@@ -944,7 +949,7 @@ export default {
     response.headers.set('X-Frame-Options', 'DENY');
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     // URL is coupled to the GitHub repository path -- update if the repo is renamed.
-    response.headers.set('Link', '<https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md>; rel="terms-of-service"');
+    response.headers.set('Link', '<https://webresourceledger.com/terms>; rel="terms-of-service"');
     if (typeof BUILD_VERSION !== 'undefined') {
       response.headers.set('WRL-API-Version', BUILD_VERSION);
     }
@@ -982,8 +987,8 @@ function handleHealth() {
   const body = {
     status: 'ok',
     legal: {
-      terms: 'https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md',
-      policy: 'https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md',
+      terms: 'https://webresourceledger.com/terms',
+      policy: 'https://webresourceledger.com/content-policy',
     },
   };
 
@@ -1455,7 +1460,10 @@ async function handleCreateFileRecord(request, env, ctx) {
     return problemResponse(400, 'Request body must be valid JSON', rlHeaders);
   }
 
-  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false);
+  const caseCheck = await checkCaptureCase(env, auth.tenantId, body?.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+
+  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false, caseCheck.caseId);
   if (result.error) return problemResponse(result.status, result.error, rlHeaders);
   return jsonResponse(result.record, 201, { 'Cache-Control': 'private, no-store', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
@@ -2897,7 +2905,19 @@ async function handleVerifyCapture(request, env, ctx, match) {
 
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
-    const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
+    // An authority's time is there only when its timestamp passed the check
+    const { signedAt, timestamp, qualifiedTimestamp } = result.capture ?? {};
+    const confirmedTime = (timestamp ?? qualifiedTimestamp)?.genTime;
+    const card = {
+      url: record.url,
+      completedAt: record.completedAt,
+      verified: result.verified,
+      since: confirmedTime ?? signedAt ?? record.completedAt,
+      timeConfirmed: Boolean(confirmedTime),
+      httpStatus: record.render?.httpStatus,
+      fileHash: waczFileHash(record.wacz),
+      keyId: record.wacz.keyId,
+    };
     const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });
@@ -3029,11 +3049,22 @@ async function handleGetSigningKeys(request, env, ctx) {
   const archived = await listArchivedSigningKeys(env.DB);
   const originDur = Date.now() - originStart;
 
+  let keys;
+  try {
+    keys = publishedKeys(archived, (await getSigningKeys(env))?.keyId, env.COMPROMISED_KEYS);
+  } catch (err) {
+    // Rather no list than one that hides a compromised key
+    ctx.waitUntil(log(env, 5, 'security', { event: 'signing.compromised_keys_invalid', errorMessage: String(err?.message ?? '').slice(0, 200), cip }) ?? Promise.resolve());
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 5, 'verify', { event: 'signing_keys.request', responseStatus: 503, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withTimingHeader(problemResponse(503, 'The list of signing keys is not configured correctly'));
+  }
+
   cacheStatus = 'miss';
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'signing_keys.request', responseStatus: 200, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
 
-  const resp = jsonResponse({ keys: archived }, 200, {
+  const resp = jsonResponse({ keys }, 200, {
     'Cache-Control': 'public, max-age=3600, stale-while-revalidate=300',
     'Access-Control-Allow-Origin': '*',
   });
@@ -3062,9 +3093,12 @@ async function handleCaptureStatus(request, env, ctx, match) {
   }
 
   const headers = { 'Cache-Control': 'no-store' };
+  // A capture that is not complete has no public record, so only its owner
+  // gets the address back (phase 0332)
+  const asked = captureAuth ? { url: record.url, createdAt: record.createdAt } : {};
 
   if (record.status === 'pending') {
-    return jsonResponse({ id: captureId, status: 'pending' }, 200, {
+    return jsonResponse({ id: captureId, status: 'pending', ...asked }, 200, {
       ...headers,
       'Retry-After': '10',
     });
@@ -3091,6 +3125,8 @@ async function handleCaptureStatus(request, env, ctx, match) {
     status: 'failed',
     error: record.error,
     retryable: record.retryable,
+    ...asked,
+    ...(captureAuth ? { failedAt: record.failedAt } : {}),
   }, 200, headers);
 }
 

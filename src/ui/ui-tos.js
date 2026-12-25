@@ -47,7 +47,7 @@ function renderTos() {
   label.textContent = 'I agree to the ';
 
   var tosLink = document.createElement('a');
-  tosLink.href = '/terms';
+  tosLink.href = 'https://webresourceledger.com/terms';
   tosLink.target = '_blank';
   tosLink.rel = 'noopener noreferrer';
   tosLink.textContent = 'Terms of Service';
@@ -56,7 +56,7 @@ function renderTos() {
   label.appendChild(document.createTextNode(' and '));
 
   var policyLink = document.createElement('a');
-  policyLink.href = '/content-policy';
+  policyLink.href = 'https://webresourceledger.com/content-policy';
   policyLink.target = '_blank';
   policyLink.rel = 'noopener noreferrer';
   policyLink.textContent = 'Content Policy';
@@ -138,7 +138,7 @@ function mountTos() {
         'Content-Type': 'application/json',
         'X-WRL-CSRF': '1'
       },
-      body: JSON.stringify({ tosVersion: '2026-12-24' })
+      body: JSON.stringify({ tosVersion: '2026-12-25' })
     }).then(function(res) {
       if (!res) return; // 401 handled upstream
 

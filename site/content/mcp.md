@@ -152,12 +152,12 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `get_page_history` | The versions of one page, and what it said on a date | `read` |
 | `list_site_changes` | The recent text changes across a site, with comparison links | `read` |
 | `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
-| `create_file_record` | Sign and timestamp the hashes of files you have, such as a chat export | `capture` |
+| `create_file_record` | Sign and timestamp the hashes of files you have, such as a screenshot or a chat export | `capture` |
 | `get_file_record` | Get one file record | `read` |
 | `create_case` | Make a case, a named group of captures about one subject | `capture` |
 | `list_cases` | List your cases | `read` |
 | `get_case` | Read a case with its captures and notes | `read` |
-| `add_to_case` | Add captures to a case, or set a note | `capture` |
+| `add_to_case` | Add captures or file records to a case, or set a note | `capture` |
 
 Each tool has a title and hints that say whether it only reads, whether it replaces or ends something, and whether it opens web pages. Clients use them to decide when to ask you.
 
@@ -798,7 +798,7 @@ The two timestamp lines read `present`, `skipped` or `error`. The eIDAS line rea
 
 ### File records
 
-A file record is WRL's signature and timestamp over the SHA-256 hashes of files you already have, such as a chat export. The MCP server can't see your files, so the agent needs a shell, or another way to work out the hashes, on the machine that has them. [Record a Chat Export](/chat-exports/) says what a record shows and what it doesn't.
+A file record is WRL's signature and timestamp over the SHA-256 hashes of files you already have, such as a chat export or a web page the user saved because the site refuses WRL. The MCP server can't see your files, so the agent needs a shell, or another way to work out the hashes, on the machine that has them. [Record Your Own Files](/chat-exports/) says what a record shows and what it doesn't.
 
 #### `create_file_record`
 
@@ -808,10 +808,13 @@ Record up to 20 files. Send hashes and sizes only: the tool refuses any other fi
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tool` | string | yes | The app the files come from: `slack`, `teams`, `google_chat`, `zoom`, `discord`, `whatsapp`, `telegram`, `sms`, `email` or `other`. WRL doesn't check it |
+| `tool` | string | yes | What the files are: `webpage` for a web page the user saved (screenshot, PDF, HTML), else the app the export comes from: `slack`, `teams`, `google_chat`, `zoom`, `discord`, `whatsapp`, `telegram`, `sms`, `email` or `other`. WRL doesn't check it |
 | `files` | array of objects | yes | 1 to 20 files, 500 MB together, each with `sha256` (64 lower-case hex characters), `bytes` (size) and, if you like, `extension` (`zip`) |
+| `page_url` | string | no | Only with `webpage`: the address of the page. Signed as the user's statement. WRL doesn't open it |
+| `seen_at` | string | no | Only with `webpage`: when the user saw the page, with a time zone, such as `2026-12-25T09:30:00Z`. Signed as the user's statement |
 | `note` | string | no | A private note for your own list, up to 200 characters. It is not part of the signed record |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `case_id` | string | no | Put the record in this case (`case_` and 32 hex characters) |
 
 **Example output:**
 
@@ -857,7 +860,7 @@ Get one file record of your account by ID, with the output of `create_file_recor
 
 ### Cases
 
-A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url` and `batch_capture`, or add captures you already made.
+A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url` and `batch_capture`, or add captures you already made. A file record can be in a case too. It is marked as a file the owner supplied, whose content WRL has not seen.
 
 #### `create_case`
 
@@ -891,7 +894,7 @@ List your cases, last changed first, with the case ID and the number of captures
 
 #### `get_case`
 
-Read a case: the description, and each capture with its item number, ID, state, page title, place, warnings, verification link and note. Lists up to 100 captures and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
+Read a case: the description, each capture with its item number, ID, state, page title, place, warnings, verification link and note, and each file record with its item number, ID and note. Lists up to 100 items and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
 
 **Requires:** `read` scope
 
@@ -905,7 +908,7 @@ Read a case: the description, and each capture with its item number, ID, state, 
 ```
 Case: Northwind Ltd
 Case ID: case_5f0c2a9be1d34c7f8a6b0d1e2f3a4b5c
-2 captures: 1 complete, 1 failed
+2 captures: 1 complete, 1 failed and 1 file record
 Description:
     Website and job ads before the relaunch.
 
@@ -923,6 +926,12 @@ Description:
   Capture ID: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
   Status: failed (The site refused the connection.)
 
+3. Saved web page: https://example.org/news
+  File record ID: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+  File supplied by the owner of the case. WRL has not seen its content.
+  Seen: 2026-12-24T09:30:00Z (as stated by the owner)
+  Recorded: 2026-12-24T10:12:07.000Z
+
 Report: POST /v1/cases/case_5f0c2a9be1d34c7f8a6b0d1e2f3a4b5c/report. Share link: in the dashboard.
 ```
 
@@ -932,15 +941,16 @@ Notes are your words or an agent's, and WRL has not checked them. A note can hol
 
 #### `add_to_case`
 
-Add captures you already made. A capture that is in the case already keeps its number. With one capture ID you can set a note, which replaces the present one.
+Add captures or file records you already made: give `capture_ids` or `record_ids`, one of the two. What is in the case already keeps its number. With one ID you can set a note, which replaces the present one.
 
 **Requires:** `capture` scope
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `case_id` | string | yes | The case ID (`case_` and 32 hex characters) |
-| `capture_ids` | array of strings | yes | The captures, 1 to 500 |
-| `note` | string | no | What the capture shows, up to 2,000 characters. Only with one capture ID |
+| `capture_ids` | array of strings | one of the two | The captures, 1 to 500 |
+| `record_ids` | array of strings | one of the two | The file records, 1 to 500 |
+| `note` | string | no | What the capture or file shows, up to 2,000 characters. Only with one ID |
 
 **Example output:**
 
@@ -1149,7 +1159,7 @@ Not every WRL API endpoint is exposed as an MCP tool. The following are delibera
 - **Notification and unsubscribe UI endpoints**: Browser-rendered HTML flows, not API operations.
 - **Sharing and deleting cases, and taking captures out**: Making a case public and deleting notes are decisions of a person. Both are in the dashboard under Cases and in the REST API.
 - **The report of a case and the download of its bundles**: Binary files. `get_case` names the endpoint for the report, and `GET /v1/cases/{caseId}` lists the download links.
-- **Listing and deleting file records**: In the dashboard under Chat exports, or with `GET` and `DELETE` on `/v1/records`.
+- **Listing and deleting file records**: In the dashboard under Your files, or with `GET` and `DELETE` on `/v1/records`.
 - **Status endpoint**: Redundant with `get_capture`, which returns the same information in a richer format.
 
 ---

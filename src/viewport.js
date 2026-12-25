@@ -60,3 +60,18 @@ export function screenshotFallbackText(render) {
   }
   return null;
 }
+
+/**
+ * Where the screenshot shows nothing though the page has text (phase 0329), or null.
+ *
+ * @param {{ screenshotBlank?: Array<{ from: number, to: number }> }|null|undefined} render
+ * @returns {string|null}
+ */
+export function screenshotBlankText(render) {
+  if (!Array.isArray(render?.screenshotBlank)) return null;
+  const parts = render.screenshotBlank
+    .filter(({ from, to }) => Number.isInteger(from) && Number.isInteger(to))
+    .map(({ from, to }) => `from ${from.toLocaleString('en-US')} to ${to.toLocaleString('en-US')} px`);
+  if (parts.length === 0) return null;
+  return `The screenshot is blank ${parts.join(' and ')}, although the page has text there. The HTML has that text.`;
+}

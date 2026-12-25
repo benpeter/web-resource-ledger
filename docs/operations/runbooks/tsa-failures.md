@@ -39,6 +39,11 @@ control.
 **Network issue.** Transient connectivity problem between Cloudflare Worker
 and timestamp.sectigo.com. Usually self-resolving.
 
+**The answer was refused.** `Nonce mismatch`, `messageImprint mismatch` or
+`TSA response was changed after it was signed`: the TSA answered, but not to
+this request, or the answer was altered on its way (the DigiCert address uses
+plain HTTP). One is damage. Several point to a proxy or somebody on the path.
+
 **TLS certificate issue.** The TSA endpoint's certificate expired or changed.
 Rare but check if the error mentions TLS/certificate.
 

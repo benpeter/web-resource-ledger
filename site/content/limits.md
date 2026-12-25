@@ -128,6 +128,7 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 | Request body with a list of URLs | 1 MB (256 KB in MCP) |
 | Captures a run starts | 10 a minute for an account, over all its schedules |
 | Captures started on one host | 10 a minute, over all accounts |
+| Pages of schedules and crawls captured at the same time | 20, over all accounts |
 | Longest run | 7 days, then the remaining pages are left out |
 
 Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. A run that crawls a website uses one capture per page it finds, up to `maxPages`. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
@@ -168,14 +169,14 @@ If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, o
 
 ## Case Limits
 
-A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
+A case is a named group of your captures, and of [files you recorded yourself](/cases/#add-your-own-files), with a note for each. Cases are free and don't count toward any quota.
 
 | What | Limit |
 |---|---|
 | Cases per account | 200 |
-| Captures per case | 500 |
+| Captures and file records per case | 500 together |
 | Case name | 120 characters, one line |
-| Case description, and the note of a capture | 2,000 characters each |
+| Case description, and the note of a capture or file record | 2,000 characters each |
 | Body of a request to `/v1/cases` | 64 KB |
 | Reports | 10 a minute per account |
 | ZIP file with bundles | 500 MB. A larger case is split, and `GET /v1/cases/{caseId}` lists the files under `export` |
@@ -184,11 +185,11 @@ One case or capture too many answers `409`. For a case, `limitType` is `"cases"`
 
 - "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again."
 
-For captures it is `"case_captures"`, and none of the captures in the call is added:
+For captures and file records it is `"case_captures"`, and nothing in the call is added:
 
-- "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added."
+- "A case can hold 500 captures and file records. This one has 490, and you asked to add 34. Nothing was added."
 
-`POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
+`POST /v1/captures`, `POST /v1/captures/batch` and `POST /v1/records` with a `caseId` check this before they capture or sign anything, and the MCP tools return the same text as a tool error.
 
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
@@ -293,7 +294,11 @@ Pages render in a window 1,280 by 720 CSS pixels, and screenshots cover the top 
 
 The capture record says when that happened: `render.screenshotClipped` is `true`, `render.pageHeight` is the page's height and `render.screenshotHeight` how much of it the screenshot shows. The same three fields are signed into the WACZ bundle's `captureQuality`, the verification page notes it under the screenshot, and MCP `get_capture` mentions it.
 
-Before it takes the screenshot, WRL makes the window as high as the page, up to those 8,000 pixels. Many pages draw a section only while it is in the window, and in a window of 720 pixels the rest of the screenshot was blank. The first two steps, scrolling and answering the cookie banner, happen in the window the page was loaded in. Two kinds of pages keep that window for the screenshot too: those that grow by more than 5% of the screenshot when the window gets higher, such as a page whose first section is always as high as the window, and those where a popup or a cookie wall lies over half of the window or more. On these a section further down can still be blank. `render.windowHeight` says how high the window was. Captures made before 25 December 2026 don't have it; their window was never made higher.
+Before it takes the screenshot, WRL makes the window as high as the page, up to those 8,000 pixels. Many pages draw a section only while it is in the window, and in a window of 720 pixels the rest of the screenshot was blank. The first two steps, scrolling and answering the cookie banner, happen in the window the page was loaded in. Pages that grow by more than 5% of the screenshot when the window gets higher keep that window for the screenshot too, such as a page whose first section is always as high as the window. `render.windowHeight` says how high the window was. Captures made before 25 December 2026 don't have it; their window was never made higher.
+
+When a popup or a cookie wall covers half of the window or more, WRL holds it at the place and size it has for a visitor while the window is higher. The screenshot shows it over the first screen and the page below it. Some popups also cut the page off at the height of the window, so that nobody can scroll; for the screenshot such a page gets its whole height. WRL closes nothing, and the signed HTML has none of these changes. If the popup doesn't stay in place, the window keeps its usual height. Before 26 December 2026 such pages always kept it, and the screenshot could be blank below the popup.
+
+After the last screenshot WRL looks for a stretch of 300 pixels or more in one colour where the page has text. Then the capture is [partial](/verification/#partial-captures), and `render.screenshotBlank` says from where to where the screenshot is blank. The HTML has the text.
 
 When the browser can't take a screenshot of the whole page, WRL takes one of the part in the window. When the page stops answering after the cookie banner was answered, WRL keeps the screenshot and the HTML from before that. Both are [partial captures](/verification/#partial-captures), and `render.screenshotFallback` says which of the two it was. Before 25 December 2026 such captures failed.
 
@@ -309,7 +314,7 @@ The page's HTML has its own limit, because WRL holds it in memory to sign it and
 
 ## Files: PDF, JSON, images
 
-A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is fetched, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot, no rendered HTML and no `text`. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. WRL doesn't follow redirects when it fetches a file. A URL that redirects, or a site whose bot protection turns WRL's fetch away, is opened in the browser; when the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
+A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is recorded as a file, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot, no rendered HTML and no `text`. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. When the address ends like a file, for example in `.pdf` or `.json`, WRL fetches it directly and doesn't follow redirects. Any other address is opened in the browser, and so is one that redirects or whose site turns WRL's fetch away. When the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
 
 ## Why Captures Fail
 
@@ -369,6 +374,36 @@ X refuses every request with the `Signature-Agent` header, which Cloudflare's br
 The dashboard says so when you type or paste such an address, for a list before you send it. For a Telegram post and for `old.reddit.com` it offers the address that works. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
 
 WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. When WRL recognizes a login dialog or a login page, the capture says so: `render.loginWall` in the API, a "Login" row on the verification page and in the dashboard. It doesn't recognize all of them, so open the screenshot before you rely on a capture.
+
+### What you can do instead
+
+Save the page yourself, and let WRL sign and timestamp the file. The file stays on your device. WRL gets its SHA-256 hash, a fingerprint that changes when a single byte of the file does.
+
+On a computer:
+
+1. Open the page in your browser, close what covers it, and reload it.
+2. Print it (Ctrl+P, on a Mac Cmd+P) and save it as a PDF. Turn on headers and footers in the print dialog, so that each page of the PDF has the address and the date. Take a screenshot too, because the PDF can look different from the page.
+3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) and enter the address and when you saw the page.
+4. Choose the PDF and the screenshot, click **Create record**, and download the ZIP.
+
+On a phone:
+
+1. Open the page in the browser of the phone, not in the app of the site if you can avoid it. The browser shows the address.
+2. Take a screenshot. For the whole page, tap the preview and then **Full Page** on an [iPhone](https://support.apple.com/guide/iphone/take-a-screenshot-iphc872c0115/ios), or **Capture more** on [Android](https://support.google.com/android/answer/9075928) 12 or later. In Chrome on Android you can also [save a PDF](https://support.google.com/chrome/answer/1069693?co=GENIE.Platform%3DAndroid): **Share**, then **Print**.
+3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) in the same browser. Type in the address, because a screenshot of the whole page often doesn't show it.
+4. Choose the file, tap **Create record**, and download the ZIP. Keep it somewhere safe, since WRL has no copy.
+
+Do this on the day you see the page. If the capture is already in the dashboard, its page has the button **Sign my own screenshot or PDF**, which fills in the address. If you collect captures in a [case](/cases/#add-your-own-files), the file can go into it.
+
+What such a record shows, and what it doesn't:
+
+| It shows | It doesn't show |
+|---|---|
+| The file existed at the time of the timestamp | That the page looked like this. WRL did not open it |
+| The file has not changed since | That nobody changed the page or the picture before the file was recorded |
+| Which address and time you stated | That the address and the time are right |
+
+A capture is stronger, because WRL opens the page and you can't change what it shows. If another copy of the content is on a page that WRL can open, such as a public Telegram channel or a news article that quotes it, capture that as well. [Record Your Own Files](/chat-exports/) has the details, also for chats, and says [what to give to whom](/chat-exports/#what-to-give-to-whom).
 
 ## Custom Quotas (Operators)
 

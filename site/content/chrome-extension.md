@@ -72,6 +72,10 @@ WRL opens each page itself, on its own servers. It doesn't use your browser, you
 
 The page can also look different from the one in your browser, for example in another language or with a cookie notice.
 
+### When a site refuses WRL
+
+You have the page open already, so save it yourself: print it as a PDF or take a screenshot, and record the file under [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) in the dashboard. The extension can't do that for you. WRL signs and timestamps the hash of the file, which shows that the file has not changed since. It doesn't show that the page looked like that, because WRL has not seen it. [What you can do instead](/limits/#what-you-can-do-instead) has the steps for a computer and a phone.
+
 ## Private links
 
 Anyone who has the link to a capture can open it, and the capture contains the address of the page. Some addresses give access to something by themselves: a link to a shared file, a link that resets a password, or an address with a session token.

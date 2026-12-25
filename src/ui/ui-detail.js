@@ -522,6 +522,7 @@ function renderDetailComplete(view, id, data) {
   }
 
   artifactsSection.appendChild(artList);
+  artifactsSection.appendChild(exhibits_captureForm(data));
   card.appendChild(artifactsSection);
 
   // Compare captures section
@@ -642,6 +643,8 @@ function renderDetailPending(view, id, statusData) {
       renderDetailFailed(v, id, {
         id: id,
         status: 'failed',
+        url: metaData.url,
+        createdAt: metaData.createdAt,
         error: update.error || null,
         retryable: update.retryable || false,
       });
@@ -664,6 +667,63 @@ function renderDetailPending(view, id, statusData) {
 // ---------------------------------------------------------------------------
 // Failed capture layout
 // ---------------------------------------------------------------------------
+
+// Another attempt can help when WRL itself calls the failure one that passes
+// (retryable), or used all its attempts on it, which is what these texts say.
+function detail_worthTryingAgain(data) {
+  if (!data.url) return false;
+  return Boolean(data.retryable) || /(WRL tried \\d+ times\\.|failed \\d+ times without a recorded reason\\.)$/.test(data.error || '');
+}
+
+// The way on from a failed capture (phase 0332): another attempt when that can
+// help, and always a file the user saved.
+function detail_failedNextSection(data) {
+  var section = document.createElement('section');
+  section.className = 'section detail-section detail-next';
+  var h2 = document.createElement('h2');
+  h2.textContent = 'What you can do';
+  section.appendChild(h2);
+
+  if (detail_worthTryingAgain(data)) {
+    var again = document.createElement('p');
+    again.textContent = 'The page may load on another attempt. ';
+    var againBtn = document.createElement('button');
+    againBtn.type = 'button';
+    againBtn.className = 'btn btn--ghost btn--sm';
+    againBtn.textContent = 'Try again';
+    again.appendChild(againBtn);
+    section.appendChild(again);
+    var problem = document.createElement('p');
+    problem.className = 'detail-again-error';
+    problem.setAttribute('role', 'alert');
+    section.appendChild(problem);
+    againBtn.addEventListener('click', function() { detail_tryAgain(data.url, againBtn, problem); });
+  }
+
+  var own = document.createElement('p');
+  own.textContent = 'If the page opens in your own browser, save it there as a screenshot or PDF. WRL signs the file and the time, and the file stays on your device. ';
+  own.appendChild(submit_ownFileLink(data.url));
+  section.appendChild(own);
+  return section;
+}
+
+function detail_tryAgain(url, button, problem) {
+  button.disabled = true;
+  problem.textContent = '';
+  apiFetch('/v1/captures', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: url })
+  }).then(function(res) {
+    return res.json().catch(function() { return null; }).then(function(body) {
+      if (!res.ok || !body || !body.id) throw new Error((body && body.detail) || 'The capture did not start (HTTP ' + res.status + ').');
+      location.hash = '#/captures/' + body.id;
+    });
+  }).catch(function(err) {
+    button.disabled = false;
+    problem.textContent = err.message === 'fetch_timeout' ? 'No answer from WRL. Look at your captures before you try again.' : err.message;
+  });
+}
 
 function renderDetailFailed(view, id, data) {
   view.appendChild(buildBackLink());
@@ -691,6 +751,8 @@ function renderDetailFailed(view, id, data) {
 
     card.appendChild(errorSection);
   }
+
+  card.appendChild(detail_failedNextSection(data));
 
   view.appendChild(card);
 }
@@ -808,6 +870,9 @@ function fetchAndRenderDetail(id) {
               renderDetailFailed(v, id, {
                 id: id,
                 status: 'failed',
+                url: statusData.url || null,
+                createdAt: statusData.createdAt || null,
+                failedAt: statusData.failedAt || null,
                 error: statusData.error || null,
                 retryable: statusData.retryable || false,
               });
