@@ -9,6 +9,7 @@ import { completeCapture, computePeriod, createCapture } from '../src/db.js';
 import { detectChange } from '../src/change-detection.js';
 import { reportChange } from '../src/change-notifications.js';
 import { saveWatch } from '../src/change-watches.js';
+import { purgeExpiredCaptures } from '../src/retention.js';
 import { TEST_TENANT_KEY, TEST_TENANT_KEY_B, cleanDb, createTestSession, seedApiKey, seedCapture, seedUsageCounter } from './fixtures.js';
 import { fetchMock } from './fetch-mock.js';
 
@@ -268,6 +269,30 @@ describe('the history of the page', () => {
 
     await remove(2);
     expect(await events()).toEqual([{ capture_id: cap(3), before_text: null, after_text: expect.stringContaining('Meier') }]);
+  });
+});
+
+describe('the words of the deleted capture in the comparison of a later one (phase 0360)', () => {
+  const words = async (n) => (await env.DB.prepare('SELECT changed_places FROM captures WHERE id = ?').bind(cap(n)).first()).changed_places;
+  const viewport = (n, width) => env.DB.prepare('UPDATE captures SET capture_settings = ? WHERE id = ?').bind(JSON.stringify({ viewport: { width, height: 844 } }), cap(n)).run();
+
+  it('go with it, also when a capture in another window is in between', async () => {
+    await capture(1, 'The team is Schmidt');
+    await capture(2, 'The team is Schmidt');
+    await viewport(2, 390);
+    await capture(3, 'The team is Meier');
+    expect(await words(3)).toContain('Schmidt');
+    await remove(1);
+    expect(await words(3)).toBeNull();
+  });
+
+  it('go with it when WRL deletes it after its time', async () => {
+    await capture(1, 'The team is Schmidt');
+    await capture(2, 'The team is Meier');
+    expect(await words(2)).toContain('Schmidt');
+    await purgeExpiredCaptures({ ...env, CAPTURE_RETENTION_DAYS: '30' }, new Date(Date.parse(at(1)) + 30 * 24 * 60 * 60 * 1000 + 1));
+    expect(await count('captures WHERE id = ?', cap(1))).toBe(0);
+    expect(await words(2)).toBeNull();
   });
 });
 
