@@ -249,6 +249,15 @@ describe('a schedule into a case', () => {
     expect(await itemsOf(id)).toHaveLength(2);
   });
 
+  it('does not take a cookie notice for changed text (phase 0361)', async () => {
+    const id = await makeCase();
+    const { json } = await schedule({ caseId: id });
+    await run(json.id, 1);
+    site['/1'] = '<p>Page</p><div id="onetrust-consent-sdk"><p>We use cookies</p></div>';
+    await run(json.id, 5);
+    expect(await itemsOf(id)).toHaveLength(1);
+  });
+
   it('leaves out captures that fail', async () => {
     const id = await makeCase();
     site['/1'] = new Error('Timed out');
