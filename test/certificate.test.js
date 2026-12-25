@@ -520,6 +520,11 @@ describe('certificate generation -- what the capture shows (phase 0326)', () => 
 
   it('says that something covered the page, that it asked for a login and that the site answered with an error', async () => {
     expect(await words({ overlayCoverage: 1 })).toContain('covered 100% of it when the screenshot was taken. WRL did not close them.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 } }))
+      .toContain('covered 100% of it when the screenshot was taken. WRL then pressed Escape, and another screenshot shows the page without them.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true } }))
+      .toContain('WRL then pressed Escape, which closed them, but has no screenshot of that.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: false } })).toContain('WRL then pressed Escape, which did not close them.');
     expect(await words({ overlayCoverage: 0.1 })).not.toContain('covered 10%');
     expect(await words({ loginWall: 'dialog' })).toContain('A login dialog was open over the page.');
     expect(await words({ loginWall: 'form' })).toContain('The page is a login form.');
