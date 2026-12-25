@@ -11,3 +11,18 @@ From the coordinator's brief "what the server really answered" (2026-12-25), aft
 - No effect on capture time: measure it.
 
 Both PRs need a staging deploy and a capture battery before the merge. The coordinator does both; you give the list of addresses that show it, among them the three court pages.
+
+# Follow-up, after the staging deploy (2026-12-25)
+
+The two questions the first version left open are answered, both with no.
+
+## What staging gave (8 addresses)
+- `captureSettings.pageLoad` has only `steps` and `protocol`. No `server`, no `tls`, for all https pages, both federal courts included. No `page_load_watch_fail` in the logs.
+- `protocol` is "HTTP/1.1" everywhere, also for github.com, which speaks h2. So the browser there talks to a proxy, and the protocol is the one of that proxy. It must not be signed as a fact about the site.
+- `http://github.com/` has a step with status 307. github.com never sent that: it's Chromium's own redirect because of HSTS (the response has the header `Non-Authoritative-Reason: HSTS`). "HTTP 307 from http://github.com/" is a false statement about a server.
+
+## What to do
+- Take `server`, `tls`, `protocol` and all code, tests and texts for them out (API, docs, MCP, verification page, dashboard, changelog, SWGDE table, evolution). Code that never has data in production is dead weight, and the docs would promise something nobody gets. Also the CDP session for the certificate.
+- Keep the redirects with their statuses and the browser version: those work.
+- A step the browser made itself says so: no status of a server, and in the text something like "the browser itself went from http to https". Decide on the smallest form in the record.
+- The docs say in one sentence what a record can't show: which server or certificate answered. The page "What a WRL record can't show" is the place.
