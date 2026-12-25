@@ -78,6 +78,7 @@ software development.
 | [0076-billing-ui-panel](0076-billing-ui-panel/) | Billing UI panel: usage dashboard with charges, pricing tiers, invoice threshold, payment status, Stripe portal link, eIDAS add-on (Issue #170) |
 | [0074-legal-evidence-positioning](0074-legal-evidence-positioning/) | Legal-evidence positioning: landing page FRE/eIDAS framing, Legal Evidence docs guide, verification comparison (Issue #142) |
 | [0073-fre-902-13-certificate](0073-fre-902-13-certificate/) | FRE 902(13) certification PDF: deterministic Ed25519-signed document, API endpoint, web UI download button, 42 tests (Issue #141) |
+| [0326-certificate-forms](0326-certificate-forms/) | Two certification forms, for the person who ordered the capture and for another qualified person, with WRL's description attached, and the manifest hash and the file's SHA-256 told apart |
 | [0077-settings-schedules-ui-polish](0077-settings-schedules-ui-polish/) | Settings & schedules UI polish: 18+ missing CSS selectors, card padding, mobile breakpoints, billing DOM cleanup (Issue #161) |
 | [0072-email-notifications](0072-email-notifications/) | Email notifications: 6 transactional types, Resend delivery via queue, RFC 8058 unsubscribe, preferences API + UI, OAuth email auto-population (Issue #111) |
 | [0078-ui-fixes-batch](0078-ui-fixes-batch/) | UI fixes batch: URL auto-prepend in capture form, "Art." → "Article" on verify page, billing stat spacing (Issues #179, #180, #183) |
@@ -308,7 +309,6 @@ software development.
 | [0305-follow-page-moves](0305-follow-page-moves/) | A page that moves to another host by script or meta refresh is followed after a check; an error page is never signed as complete |
 | [0302-cases-share](0302-cases-share/) | A link to a read-only page of a case, on the verify host, that the owner turns on and off |
 | [0306-say-why-sites-refuse](0306-say-why-sites-refuse/) | A refusal is named as one, sites known to refuse are named before the capture, and the list shows error answers |
-| [0325-paste-from-spreadsheet](0325-paste-from-spreadsheet/) | Rows pasted from Excel or Google Sheets keep their addresses, the other cells become notes, and a list says what sites show before it is sent |
 | [0292-crawl-api](0292-crawl-api/) | Crawls over the API: WRL follows the links of a website, with robots.txt, a page limit and the cost before the start |
 | [0303-cases-export-mcp](0303-cases-export-mcp/) | Download of a case: its bundles in ZIP files of up to 500 MB, and four MCP tools for cases |
 | [0310-change-notifications](0310-change-notifications/) | Which changes of a page are reported, per schedule, site and page, and the webhook event `capture.changed` |
@@ -324,7 +324,11 @@ software development.
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
 | [0316-email-sign-in-origin](0316-email-sign-in-origin/) | The button of an emailed sign-in link works: the page no longer hides its origin from the server that asks for it |
 | [0317-find-captures](0317-find-captures/) | The Captures page finds a capture by a part of its address, by state and by day, and Back brings the same rows and place |
+| [0318-since-last-visit](0318-since-last-visit/) | After a break the Captures page says what is new, a capture can be compared with every other one of its page, and a site counts versions as the history does |
 | [0319-session-rate-limit](0319-session-rate-limit/) | Reading your own session no longer uses up the sign-in limit of the IP address, and the dashboard shows the sign-in form only when nobody is signed in |
 | [0320-one-capture-time](0320-one-capture-time/) | A capture has one time in the dashboard, the CSV files, the emails and the API: when WRL made it, as on the verification page and the certificate |
 | [0321-say-what-happens](0321-say-what-happens/) | The dashboard says what the daily check captures and misses, what the storage number counts, and shows a rewritten page in whole passages |
+| [0325-paste-from-spreadsheet](0325-paste-from-spreadsheet/) | Rows pasted from Excel or Google Sheets keep their addresses, the other cells become notes, and a list says what sites show before it is sent |
+| [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |
+| [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
 | [0329-blank-picture](0329-blank-picture/) | A popup no longer leaves the picture below it blank, a part that is blank anyway is named in the capture, and an answered cookie banner gets time to close |

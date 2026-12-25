@@ -15,6 +15,7 @@ import { createCapture, getCapture, failCapture, failCaptureAfterRetries, record
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport, moreScreenshots } from './viewport.js';
+import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
@@ -68,7 +69,7 @@ import { handleResendWebhook } from './resend-webhook.js';
 import { verifySession, readSignedSessionId } from './session.js';
 import { handleScheduledTick } from './scheduler.js';
 import { reportPendingMeterEvents } from './meter-reporter.js';
-import { generateCertificate } from './certificate.js';
+import { CERTIFICATE_FORMS, generateCertificate } from './certificate.js';
 import { trackCaptureEvent } from './analytics.js';
 import { MINUTE_CRON, WEEKLY_CRON } from './crons.js';
 import { sendOperatorReport } from './operator-report.js';
@@ -1724,6 +1725,8 @@ async function handleBatchCapture(request, env, ctx) {
         source: authMethod === 'session' ? 'dashboard' : 'api',
         ua: request.headers.get('User-Agent')?.slice(0, 256) || undefined,
       },
+      // Above the account's captures of this minute (phase 0337)
+      delaySeconds: rl.delays?.[queueMessages.length] ?? 0,
     });
 
     const statusUrl = new URL(`/v1/captures/${captureId}/status`, request.url).href;
@@ -1855,18 +1858,15 @@ async function handleListCaptures(request, env, ctx) {
     return problemResponse(400, "Query parameter 'status' must be 'pending', 'complete', or 'failed'.");
   }
 
-  // url: optional prefix filter, min 4 chars, max 200, no % or _ wildcards
+  // url: optional prefix filter, min 4 chars, max 2048 like a captured URL
   let urlParam;
   const urlRaw = params.get('url');
   if (urlRaw !== null) {
     if (urlRaw.length < 4) {
       return problemResponse(400, "Query parameter 'url' must be at least 4 characters.");
     }
-    if (urlRaw.length > 200) {
-      return problemResponse(400, "Query parameter 'url' must be 200 characters or fewer.");
-    }
-    if (urlRaw.indexOf('%') !== -1 || urlRaw.indexOf('_') !== -1) {
-      return problemResponse(400, "Query parameter 'url' must not contain '%' or '_' characters.");
+    if (urlRaw.length > 2048) {
+      return problemResponse(400, "Query parameter 'url' must be 2048 characters or fewer.");
     }
     urlParam = urlRaw;
   }
@@ -2158,6 +2158,7 @@ async function handleGetCapture(request, env, ctx, match) {
       url: `${artifactBase}/wacz`,
       size: record.wacz.size,
       bundleHash: record.wacz.bundleHash,
+      ...(waczFileHash(record.wacz) ? { sha256: waczFileHash(record.wacz) } : {}),
     };
     body.verifyUrl = `${base}/v1/verify/${captureId}`;
     body.certificateUrl = `${base}/v1/captures/${captureId}/certificate`;
@@ -2322,9 +2323,25 @@ async function handleSharedCase(request, env, ctx, match) {
   return await limitPublicCaptureRequest(request, env, ctx, null, 'shared_case') ?? sharedCaseResponse(request, env, match[1]);
 }
 
+// The times and authorities of a capture's timestamps are only in its bundle. A
+// form without them says where they are, so a bundle that can't be read stops nothing.
+async function bundleTimestamps(env, ctx, captureId) {
+  let problem;
+  try {
+    const check = await performVerification({ DB: env.DB, BUCKET: env.BUCKET, SIGNING_KEY: env.SIGNING_KEY }, captureId);
+    if (check.ok && check.result.verified) return check.result.capture;
+    problem = check.ok ? 'not_verified' : check.reason;
+  } catch (err) {
+    problem = String(err?.message ?? '').slice(0, 128);
+  }
+  ctx.waitUntil(log(env, 4, 'verify', { event: 'certificate.no_timestamps', captureId, problem }) ?? Promise.resolve());
+  return {};
+}
+
 // Public endpoint -- no authentication required (#169).
 // Rate-limited per IP using the verify limiter (same as artifact endpoint).
-// Returns a deterministic, signed PDF certificate for FRE 902(13) use.
+// Returns a deterministic, signed PDF for a certification under FRE 902(13), in
+// the form `form` names (phase 0326).
 async function handleGetCertificate(request, env, ctx, match) {
   const captureId  = match[1];
   const captureAuth = env._captureAuth;
@@ -2332,6 +2349,11 @@ async function handleGetCertificate(request, env, ctx, match) {
   // Rate-limit unauthenticated requests per IP.
   const limited = await limitPublicCaptureRequest(request, env, ctx, captureAuth, 'certificate_public');
   if (limited) return limited;
+
+  const form = new URL(request.url).searchParams.get('form') ?? 'requester';
+  if (!CERTIFICATE_FORMS.includes(form)) {
+    return problemResponse(400, "Query parameter 'form' must be 'requester' or 'qualified-person'.", { 'Cache-Control': 'no-store' });
+  }
 
   const record = await getCapture(env.DB, captureId);
 
@@ -2370,15 +2392,17 @@ async function handleGetCertificate(request, env, ctx, match) {
   }
 
   const origin = new URL(request.url).origin;
-  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin);
+  const timestamps = await bundleTimestamps(env, ctx, captureId);
+  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin, { form, timestamps });
 
   return new Response(pdfBytes, {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="certificate-${captureId}.pdf"`,
+      'Content-Disposition': `attachment; filename="certificate-${captureId}${form === 'requester' ? '' : `-${form}`}.pdf"`,
       'Content-Length': String(pdfBytes.length),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      // Same bytes for the same capture and version of WRL; the text can change with a release
+      'Cache-Control': 'public, max-age=3600',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Expose-Headers': 'X-Signature-Ed25519, X-Signature-Key-Id',
       'X-Signature-Ed25519': signature,

@@ -830,3 +830,24 @@ describe('verify page script -- requests held back during the screenshot', () =>
     expect(out).not.toContain('id="screenshot-held-note"');
   });
 });
+
+describe('verify page script -- the two hashes (phase 0326)', () => {
+  const verifyData = {
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-25T10:00:00.000Z', renderQuality: 'full' },
+    signing: { bundleHash: 'sha256:' + 'a'.repeat(64) },
+    checks: PASSING_CHECKS,
+  };
+
+  it('calls the signed hash the manifest hash and shows the SHA-256 of the file next to it', async () => {
+    const out = await renderVerifyPage(verifyData, { artifacts: {}, wacz: { sha256: 'sha256:' + 'd'.repeat(64) } });
+    expect(out).toContain('>Manifest hash</div>');
+    expect(out).not.toContain('>Bundle hash</div>');
+    expect(out).toContain('>SHA-256 of the WACZ file</div>');
+    expect(out).toContain('id="file-hash-value"');
+  });
+
+  it('leaves the file hash out when the capture has none', async () => {
+    expect(await renderVerifyPage(verifyData, { artifacts: {} })).not.toContain('id="file-hash-value"');
+  });
+});

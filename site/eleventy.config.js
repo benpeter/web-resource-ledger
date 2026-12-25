@@ -29,6 +29,8 @@ export default function (eleventyConfig) {
       path.join(__dirname, "..", "src", "design-system.css"),
       path.join(outDir, "design-system.css")
     );
+    // The API description, linked from the API reference and llms.txt
+    copyFileSync(path.join(__dirname, "..", "openapi.yaml"), path.join(__dirname, "_output", "openapi.yaml"));
     // The Chrome extension, linked from chrome-extension.md
     writeFileSync(path.join(__dirname, "_output", "wrl-chrome-extension.zip"), zipExtension());
   });

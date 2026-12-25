@@ -111,6 +111,18 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
   };
 }
 
+/**
+ * SHA-256 of the WACZ file itself ("sha256:<hex>"): the file is stored under it
+ * and never written again, so it is the hash of what people download. Null for
+ * a record without one.
+ *
+ * @param {{ key?: string }|null|undefined} wacz  The wacz info of a capture record
+ * @returns {string|null}
+ */
+export function waczFileHash(wacz) {
+  return wacz?.key?.match(/sha256:[a-f0-9]{64}/)?.[0] ?? null;
+}
+
 function logTimestampFailure(env, event, tsaUrl, err) {
   return log(env, 4, 'capture', {
     event,

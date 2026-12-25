@@ -689,7 +689,8 @@ describe('tool: get_capture -- further screenshots of a long page (phase 0330)',
     await complete(env.DB, COMPLETE_ID, { screenshot: 'a', screenshot2: 'b', screenshot3: 'c', html: 'd' }, null, 'full', {
       durationMs: 4000, pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false, moreScreenshots: [{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }],
     });
-    const text = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result.content[0].text;
+    const { content: [{ text }], structuredContent } = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result;
+    expect(structuredContent.artifacts.screenshot3).toMatch(/\/artifacts\/screenshot-3$/);
     expect(text).toMatch(/Screenshot \(8000 to 16000 px\): https?:\S+\/artifacts\/screenshot-2\n/);
     expect(text).toMatch(/Screenshot \(16000 to 18060 px\): https?:\S+\/artifacts\/screenshot-3\n/);
     expect(text).not.toContain('covers the top');
@@ -1043,7 +1044,7 @@ describe('tool: verify_capture -- not found', () => {
     const body = await res.json();
     expect(body.result.isError).toBe(true);
     const text = body.result.content[0].text;
-    expect(text.toLowerCase()).toMatch(/not found|not yet complete/);
+    expect(text.toLowerCase()).toContain('not found');
   });
 });
 
@@ -1196,7 +1197,7 @@ describe('tool: diff_captures -- happy path', () => {
     const text = body.result.content[0].text;
     expect(text).toContain(DIFF_BASE_ID);
     expect(text).toContain(DIFF_TARGET_ID);
-    expect(text).toMatch(/overall changed/i);
+    expect(text).toContain('Page text: unchanged');
   });
 });
 
@@ -1609,8 +1610,10 @@ describe('tool: get_certificate -- happy path', () => {
     expect(body.result.isError).toBeUndefined();
     const text = body.result.content[0].text;
     expect(text).toContain(CERT_ID);
-    expect(text.toLowerCase()).toContain('bundle hash');
-    expect(text.toLowerCase()).toContain('certificate');
+    expect(text).toContain('Manifest hash (SHA-256, `bundleHash` in the API): sha256:' + 'b'.repeat(64));
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=requester`);
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=qualified-person`);
+    expect(text).toContain('Have a lawyer read');
   });
 });
 
