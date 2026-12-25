@@ -24,6 +24,8 @@ import { buildTestCaseReport, buildTestRecord, buildTestWaczV2, buildValidToken,
 
 const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'wrl-verify.js');
 const enc = new TextEncoder();
+const UNDATED = 'No timestamp: the date is stated by WRL only';
+const REPORT_UNDATED = "It has no independent timestamp, so the date rests on WRL's statement alone.";
 const cap = (n) => `cap_${String(n).padStart(32, '0')}`;
 
 let priv, pub, pubBase64, root, folder;
@@ -98,9 +100,9 @@ describe('output for a case report', () => {
     const { zipBytes } = await buildTestCaseReport(priv, pub, { captures: [item(1)] });
     const { status, flat } = runCli(zipBytes);
     assert.strictEqual(status, 0);
-    assert.match(flat, /^Verified wrl-case-report\.zip/);
+    assert.match(flat, /^Unchanged since it was signed, date stated by WRL only wrl-case-report\.zip/);
     assert.ok(flat.includes('Case Northwind Ltd Captures 1 captured, 2 not captured, 1 withheld'));
-    assert.ok(flat.includes('This case report has not been modified since WRL signed it. The bundles of its captures were not checked: put them into a folder and add --captures <folder>.'));
+    assert.ok(flat.includes(`This case report has not been modified since WRL signed it. ${REPORT_UNDATED} The bundles of its captures were not checked: put them into a folder and add --captures <folder>.`));
     assert.ok(!flat.includes('This capture'));
   });
 
@@ -136,7 +138,7 @@ describe('output for a case report', () => {
 });
 
 describe('a capture, next to all this', () => {
-  it('prints the same text as in 0.7.0', async () => {
+  it('prints none of the words for a record or a report', async () => {
     const result = await verifyWacz(bundles[1].waczBytes, pub);
     result.source = 'capture.wacz';
     result.keyResolution = { keyId: 'aabbccdd', source: 'pinned' };
@@ -144,7 +146,7 @@ describe('a capture, next to all this', () => {
     const write = process.stdout.write;
     process.stdout.write = (chunk) => { out += chunk; return true; };
     try { formatHuman(result, { noColor: true }); } finally { process.stdout.write = write; }
-    assert.strictEqual(out, `Verified  capture.wacz
+    assert.strictEqual(out, `Unchanged since it was signed, date stated by WRL only  capture.wacz
 
   File integrity        pass
   Bundle integrity      pass
@@ -156,7 +158,7 @@ describe('a capture, next to all this', () => {
   Key       aabbccdd (user-provided)
   Hash      ${bundles[1].bundleHash.slice(0, 23)}...
 
-Verdict: 3 of 3 applicable checks passed. 1 check were not applicable (no timestamp data).
+Verdict: Nothing was changed since WRL signed this capture. It has no independent timestamp, so the date rests on WRL's statement alone.
 `);
   });
 });
@@ -178,8 +180,8 @@ describe('--captures', () => {
     put('captures.csv', enc.encode('item'));
     const { status, stdout, flat } = runCli(zipBytes, '--captures', folder);
     assert.strictEqual(status, 0, stdout);
-    assert.ok(flat.includes('1 pass https://example.com/1 2 pass https://example.com/2'));
-    assert.ok(flat.includes('This case report has not been modified since WRL signed it. All 2 bundles match the report.'));
+    assert.ok(flat.includes(`1 pass https://example.com/1 ${UNDATED} 2 pass https://example.com/2 ${UNDATED}`));
+    assert.ok(flat.includes(`This case report has not been modified since WRL signed it. ${REPORT_UNDATED} All 2 bundles match the report.`));
   });
 
   it('fails a changed bundle, and names a missing one', async () => {
@@ -192,7 +194,7 @@ describe('--captures', () => {
     assert.strictEqual(status, 1);
     assert.match(flat, /^FAILED wrl-case-report\.zip/);
     assert.ok(flat.includes(`1 FAIL https://example.com/1 One or more artifact hashes do not match 2 missing https://example.com/2 ${cap(2)} 3 pass https://example.com/3`), flat);
-    assert.ok(flat.includes('This case report has not been modified since WRL signed it. Of its 3 bundles, 1 failed and 1 is missing.'));
+    assert.ok(flat.includes(`This case report has not been modified since WRL signed it. ${REPORT_UNDATED} Of its 3 bundles, 1 failed and 1 is missing.`));
   });
 
   it('fails a bundle that has the ID of the capture and other content', async () => {
@@ -249,7 +251,7 @@ describe('--captures', () => {
     ] }));
     try {
       const checked = await checkBundles({ captures: [item(1), item(2, { bundleHash: early.bundleHash })] }, folder, { origin: 'https://wrl.example' }, {});
-      assert.deepStrictEqual(checked.map(({ status, detail }) => [status, detail]), [['pass', null], ['pass', null]]);
+      assert.deepStrictEqual(checked.map(({ status, detail }) => [status, detail]), [['pass', UNDATED], ['pass', UNDATED]]);
     } finally {
       globalThis.fetch = original;
     }
@@ -269,7 +271,7 @@ describe('--captures', () => {
     const json = JSON.parse(runCli(zipBytes, '--captures', folder, '--json').stdout);
     assert.strictEqual(json.verified, false);
     assert.deepStrictEqual(json.report.captures, [
-      { ...item(1), status: 'pass', detail: null }, { ...item(2), status: 'missing', detail: null },
+      { ...item(1), status: 'pass', detail: UNDATED }, { ...item(2), status: 'missing', detail: null },
     ]);
     assert.ok(json.checks.every((check) => check.status !== 'fail'));
     const legal = runCli(zipBytes, '--captures', folder, '--legal').flat;

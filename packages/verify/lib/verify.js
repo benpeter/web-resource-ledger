@@ -5,7 +5,9 @@
  *   - sha256 import redirected to ./sha256.js (Node.js native, synchronous)
  *   - sha256 calls made synchronous (no await)
  *   - verifyWacz signature extended with options: { trustedRoots, verifyCmsChain }
- *   - 5th check (timestampChain) added for CMS certificate chain validation
+ *   - timestampChain and qualifiedTimestampChain check who signed a timestamp,
+ *     and that nobody changed it since (cms-verify.js)
+ *   - The time of a timestamp is compared with the time WRL signed
  *   - Zip bomb pre-check: rejects total decompressed size > 100 MB, unless the
  *     ZIP itself is that large (stored files, as in a file record)
  *   - File records (datapackage.wrlRecord): WRL's signature over the hashes of
@@ -22,7 +24,8 @@
  *   - Failed check details never include expected/actual hash values.
  *   - All checks always run -- no short-circuiting.
  *   - A present-but-invalid timestamp fails verification. An absent timestamp
- *     (TSA unreachable at capture time) is tolerated as status: 'skip'.
+ *     (TSA unreachable at capture time) is tolerated as status: 'skip', but
+ *     timeConfirmed is false then: the date is WRL's statement alone.
  */ // tva
 
 import { unzipSync } from 'fflate';
@@ -30,11 +33,17 @@ import { canonicalize } from './canonical-json.js';
 import { sha256 } from './sha256.js';
 import { verifySignature } from './signing.js';
 import { verifyTimestamp } from './rfc3161.js';
-import { verifyCmsChain } from './cms-verify.js';
+import { loadQualifiedRoots, verifyCmsChain } from './cms-verify.js';
 
 const enc = new TextEncoder();
 
 const MAX_DECOMPRESSED = 100 * 1024 * 1024; // 100 MB
+
+// The authority signs seconds after WRL. DigiCert's times have no milliseconds, so
+// they can read up to a second before WRL's. The rest is room for a wrong clock.
+const EARLY_MS = 60 * 1000;
+// The list of a crawl waits 10 minutes for its timestamp. Nothing regular takes longer.
+const LATE_MS = 60 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -211,6 +220,8 @@ export function extractSignedData(waczBytes) {
 function unreadable(detail) {
   return {
     verified: false,
+    timeConfirmed: false,
+    warnings: [],
     checks: ['artifactHashes', 'bundleHash', 'signature'].map(name => ({ name, status: 'fail', detail })),
   };
 }
@@ -234,26 +245,82 @@ function checkRecordFiles(resources, record, files, withoutFiles) {
 }
 
 /**
+ * The two checks of one timestamp: its hash and time against what WRL signed, and
+ * who signed it (cms-verify.js).
+ *
+ * @param {{ token: string, tsa: string }} entry  From signedData.signatures
+ * @param {{ bundleHash: string, signedAt: string|undefined, roots: string[]|null, qualified: boolean }} context
+ *   roots null: no certificates to check the authority with
+ * @returns {Promise<{ imprint: object, chain: object, data: object|null, late: string|null }>}
+ *   imprint and chain without a name. data only when neither failed.
+ */
+async function checkTimestamp(entry, { bundleHash, signedAt, roots, qualified }) {
+  const label = qualified ? 'Qualified timestamp' : 'Independent timestamp';
+  let chain = { status: 'skip', detail: 'No trusted roots provided; certificate chain not checked' };
+  let authority = null;
+  if (roots) {
+    const cms = await verifyCmsChain(entry.token, roots);
+    if (!cms.valid) {
+      chain = { status: 'fail', detail: qualified ? `Not confirmed as a qualified timestamp: ${cms.detail}` : cms.detail };
+    } else if (qualified && !cms.claimsQualified) {
+      chain = { status: 'fail', detail: 'The authority did not issue this as a qualified timestamp' };
+    } else {
+      chain = { status: 'pass' };
+      authority = printable(cms.signerInfo.commonName);
+    }
+  }
+
+  const { valid, genTime } = verifyTimestamp(entry.token, bundleHash);
+  // A time nobody signed is not compared, and not shown
+  const apart = valid && signedAt && chain.status !== 'fail' ? Date.parse(genTime) - Date.parse(signedAt) : 0;
+  let imprint = { status: 'pass' };
+  if (!valid) {
+    imprint = { status: 'fail', detail: `${label} verification failed` };
+  } else if (apart < -EARLY_MS) {
+    imprint = { status: 'fail', detail: `${label} of ${genTime} is before the time WRL signed, ${printable(signedAt)}` };
+  }
+
+  const checked = chain.status === 'pass';
+  const ok = imprint.status === 'pass' && chain.status !== 'fail';
+  return {
+    imprint,
+    chain,
+    data: ok ? { genTime, tsa: printable(entry.tsa), authority, checked, ...(qualified ? { qualified: checked } : {}) } : null,
+    late: ok && apart > LATE_MS
+      ? `${label} of ${genTime} is much later than the time WRL signed, ${printable(signedAt)}. Until then the date is WRL's statement alone`
+      : null,
+  };
+}
+
+/**
  * Verifies a WACZ file, a file record or a case report against a trusted
  * Ed25519 public key.
  *
  * @param {Uint8Array} waczBytes       Raw WACZ ZIP file bytes
  * @param {Uint8Array} publicKeyBytes  Trusted 32-byte Ed25519 public key
- * @param {{ trustedRoots?: string[], verifyCmsChain?: boolean, withoutFiles?: boolean }} [options]
+ * @param {{ trustedRoots?: string[], qualifiedRoots?: string[], verifyCmsChain?: boolean,
+ *           withoutFiles?: boolean, requireTimestamp?: boolean }} [options]
  *   trustedRoots   Array of PEM-encoded trusted root certificates for CMS chain check.
+ *                  Without them nothing says who made a timestamp.
+ *   qualifiedRoots PEM-encoded certificates of qualified timestamp services, used with
+ *                  trustedRoots. Default: the ones in this package.
  *   verifyCmsChain Boolean flag; if false, timestampChain check is skipped even when
  *                  trustedRoots are provided. Defaults to true when trustedRoots present.
+ *   requireTimestamp  A file whose time no authority confirms fails.
  *   withoutFiles   A file record may lack files it lists: they are skipped instead of
  *                  failing the check. Does nothing for a web archive.
  * @returns {Promise<{
  *   verified: boolean,
+ *   timeConfirmed: boolean,  a timestamp passed all its checks. false: the date is WRL's statement alone
+ *   warnings: Array<{ code: 'late_timestamp', detail: string }>,
  *   checks: Array<{ name: string, status: 'pass'|'fail'|'skip', detail?: string }>,
  *   capture?: {
  *     bundleHash: string,
  *     signature: string,
  *     publicKey: string,
  *     signedAt: string,
- *     timestamp?: { genTime: string, tsa: string }
+ *     timestamp?: { genTime: string, tsa: string, authority: string|null, checked: boolean },
+ *     qualifiedTimestamp?: { genTime: string, tsa: string, authority: string|null, checked: boolean, qualified: boolean }
  *   },
  *   record?: object  In place of capture for a file record: the same signature
  *                    fields, and id, tool, statement, files, unlistedFiles
@@ -262,7 +329,7 @@ function checkRecordFiles(resources, record, files, withoutFiles) {
  * }>}
  */
 export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
-  const { trustedRoots, verifyCmsChain: doCmsChain = true, withoutFiles = false } = options;
+  const { trustedRoots, verifyCmsChain: doCmsChain = true, withoutFiles = false, requireTimestamp = false } = options;
 
   // Step 1: Parse ZIP -- fflate throws on malformed input, never returns null
   let files;
@@ -301,6 +368,8 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   if (!dpRaw) {
     return {
       verified: false,
+      timeConfirmed: false,
+      warnings: [],
       checks: [
         { name: 'artifactHashes', status: 'fail', detail: 'datapackage.json missing from WACZ' },
         { name: 'bundleHash',     status: 'fail', detail: 'datapackage.json missing from WACZ' },
@@ -312,6 +381,8 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   if (!digestRaw) {
     return {
       verified: false,
+      timeConfirmed: false,
+      warnings: [],
       checks: [
         { name: 'artifactHashes', status: 'skip' },
         { name: 'bundleHash',     status: 'fail', detail: 'datapackage-digest.json missing from WACZ' },
@@ -327,6 +398,8 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   } catch {
     return {
       verified: false,
+      timeConfirmed: false,
+      warnings: [],
       checks: [
         { name: 'artifactHashes', status: 'fail', detail: 'Manifest JSON is malformed' },
         { name: 'bundleHash',     status: 'fail', detail: 'Manifest JSON is malformed' },
@@ -418,82 +491,38 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   }
 
   // ---------------------------------------------------------------------------
-  // Check 4: timestamp (v0.2.0 only)
+  // Checks 4 to 7: the timestamps (v0.2.0 only)
   // ---------------------------------------------------------------------------
-  let timestampData = null;
-  let tsToken = null;
-  if (version === '0.2.0') {
-    const sigs    = signedData?.signatures ?? [];
-    const tsEntry = sigs.find(s => s.type === 'rfc3161');
+  const warnings = [];
+  const stamps = version === '0.2.0' ? signedData?.signatures ?? [] : [];
+  const haveRoots = trustedRoots?.length > 0;
+  const context = { bundleHash: signedData?.hash ?? '', signedAt: datapackage?.created };
 
-    if (!tsEntry) {
-      checks.push({ name: 'timestamp', status: 'skip', detail: `No independent timestamp was obtained for this ${record ? 'record' : report ? 'report' : 'capture'}` });
-    } else {
-      tsToken = tsEntry.token ?? null;
-      try {
-        const result = verifyTimestamp(tsEntry.token, signedData.hash);
-        if (result.valid) {
-          checks.push({ name: 'timestamp', status: 'pass' });
-          timestampData = { genTime: result.genTime, tsa: tsEntry.tsa };
-        } else {
-          checks.push({ name: 'timestamp', status: 'fail', detail: 'Independent timestamp verification failed' });
-        }
-      } catch {
-        checks.push({ name: 'timestamp', status: 'fail', detail: 'Independent timestamp verification failed' });
-      }
-    }
+  // Neither entry is covered by a signature of WRL, also not its type: what a
+  // timestamp is, only its own signature says
+  const tsEntry = stamps.find(s => s.type === 'rfc3161');
+  const ts = tsEntry && await checkTimestamp(tsEntry, { ...context, roots: haveRoots && doCmsChain ? trustedRoots : null, qualified: false });
+  if (ts) {
+    checks.push({ name: 'timestamp', ...ts.imprint });
+  } else if (version === '0.2.0') {
+    checks.push({ name: 'timestamp', status: 'skip', detail: `No independent timestamp was obtained for this ${record ? 'record' : report ? 'report' : 'capture'}` });
   }
   // For v0.1.0: no timestamp check at all (3 checks, not 4)
 
-  // ---------------------------------------------------------------------------
-  // Check 5: qualifiedTimestamp (v0.2.0 only, when present)
-  // ---------------------------------------------------------------------------
-  let qualifiedTimestampData = null;
-  if (version === '0.2.0') {
-    const sigs = signedData?.signatures ?? [];
-    const qtsEntry = sigs.find(s => s.type === 'rfc3161_qualified');
+  // Absent = not requested. Do NOT push a skip check -- simply omit.
+  const qtsEntry = stamps.find(s => s.type === 'rfc3161_qualified');
+  const qts = qtsEntry && await checkTimestamp(qtsEntry, { ...context, roots: haveRoots && doCmsChain ? options.qualifiedRoots ?? loadQualifiedRoots() : null, qualified: true });
+  if (qts) checks.push({ name: 'qualifiedTimestamp', ...qts.imprint });
 
-    if (!qtsEntry) {
-      // Absent = not requested. Do NOT push a skip check -- simply omit.
-    } else {
-      try {
-        const result = verifyTimestamp(qtsEntry.token, signedData.hash);
-        if (result.valid) {
-          checks.push({ name: 'qualifiedTimestamp', status: 'pass' });
-          qualifiedTimestampData = { genTime: result.genTime, tsa: qtsEntry.tsa };
-        } else {
-          checks.push({ name: 'qualifiedTimestamp', status: 'fail', detail: 'Qualified timestamp structurally invalid' });
-        }
-      } catch {
-        checks.push({ name: 'qualifiedTimestamp', status: 'fail', detail: 'Qualified timestamp structurally invalid' });
-      }
-    }
+  if (ts && (doCmsChain || !haveRoots)) checks.push({ name: 'timestampChain', ...ts.chain });
+  if (qts && (doCmsChain || !haveRoots)) checks.push({ name: 'qualifiedTimestampChain', ...qts.chain });
+
+  for (const stamp of [ts, qts]) {
+    if (stamp?.late) warnings.push({ code: 'late_timestamp', detail: stamp.late });
   }
-
-  // ---------------------------------------------------------------------------
-  // Check 6: timestampChain (CLI only -- CMS certificate chain validation)
-  // ---------------------------------------------------------------------------
-  if (version === '0.2.0' && tsToken && trustedRoots && trustedRoots.length > 0 && doCmsChain) {
-    try {
-      const cmsResult = await verifyCmsChain(tsToken, trustedRoots, timestampData?.genTime);
-      if (cmsResult.valid) {
-        checks.push({ name: 'timestampChain', status: 'pass' });
-      } else {
-        checks.push({
-          name: 'timestampChain',
-          status: 'fail',
-          detail: cmsResult.detail ?? 'CMS certificate chain verification failed',
-        });
-      }
-    } catch (err) {
-      checks.push({
-        name: 'timestampChain',
-        status: 'fail',
-        detail: 'CMS certificate chain verification failed',
-      });
-    }
-  } else if (version === '0.2.0' && tsToken && (!trustedRoots || trustedRoots.length === 0)) {
-    checks.push({ name: 'timestampChain', status: 'skip', detail: 'No trusted roots provided; certificate chain not checked' });
+  const timeConfirmed = [ts, qts].some(stamp => stamp?.data?.checked === true);
+  if (requireTimestamp && !timeConfirmed) {
+    checks.push({ name: 'timestampRequired', status: 'fail', detail: 'No authority confirms the time of this file' });
   }
 
   // ---------------------------------------------------------------------------
@@ -504,7 +533,7 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   // do not fail verification. A present-but-invalid result DOES fail.
   const verified = checks.every(c => c.status === 'pass' || c.status === 'skip');
 
-  const result = { verified, checks };
+  const result = { verified, timeConfirmed, warnings, checks };
 
   // Attach the metadata when the digest doc is coherent enough to extract
   if (signedData) {
@@ -527,12 +556,9 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
       // Where the browser loaded the page from, as the capture service recorded it
       browserLocation: readBrowserLocation(datapackage.captureSettings),
     };
-    if (timestampData) {
-      subject.timestamp = timestampData;
-    }
-    if (qualifiedTimestampData) {
-      subject.qualifiedTimestamp = qualifiedTimestampData;
-    }
+    // Without a time that failed its checks: anyone can have written it
+    if (ts?.data) subject.timestamp = ts.data;
+    if (qts?.data) subject.qualifiedTimestamp = qts.data;
     result[record ? 'record' : report ? 'report' : 'capture'] = subject;
   }
 

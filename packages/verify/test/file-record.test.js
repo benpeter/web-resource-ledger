@@ -24,6 +24,7 @@ import {
   buildValidToken,
   generateKeyPair,
 } from './helpers/build-wacz.js';
+import { makeAuthority, makeToken, toPem } from './helpers/build-tsa.js';
 
 const CLI_BIN = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'wrl-verify.js');
 const MB = 1024 * 1024;
@@ -77,7 +78,7 @@ describe('verifyWacz -- file record', () => {
     assert.strictEqual(record.toolStatedBy, 'account holder');
     assert.strictEqual(record.statement, datapackage.wrlRecord.statement);
     assert.strictEqual(record.signedAt, '2026-12-24T13:51:54.353Z');
-    assert.strictEqual(record.timestamp.genTime, '2026-03-16T12:00:00.000Z');
+    assert.strictEqual(record.timestamp.genTime, '2026-12-24T13:51:55.000Z');
     assert.deepStrictEqual(record.files, datapackage.resources.map(r => ({
       path: r.path, hash: r.hash, bytes: r.bytes, supplied: true,
     })));
@@ -204,13 +205,18 @@ describe('verifyWacz -- size limit', () => {
 
 describe('CLI -- file record, standard output', () => {
   it('names the app, the files and the times', async () => {
-    const { zipBytes } = await buildTestRecord(priv, pub, { files: THREE_FILES });
-    const { stdout } = runCli(zipBytes);
+    const { root, ca, signer } = await makeAuthority();
+    const { bundleHash } = await buildTestRecord(priv, pub, { files: THREE_FILES });
+    const token = await makeToken(signer, bundleHash, { certs: [signer.cert, ca.cert], genTime: '20261224135155Z' });
+    const { zipBytes } = await buildTestRecord(priv, pub, { files: THREE_FILES, token: () => token });
+    writeFileSync(join(dir, 'root.pem'), toPem(root.cert));
+    const { stdout, status } = runCli(zipBytes, '--trust-root', join(dir, 'root.pem'));
+    assert.strictEqual(status, 0);
     assert.match(stdout, /^ {2}App {7}Slack \(stated by the account holder\)$/m);
     assert.match(stdout, /^ {2}File {6}original\/file-1\.zip \(5 bytes\)$/m);
     assert.match(stdout, /^ {2}File {6}original\/file-3 \(5 bytes\)$/m);
     assert.match(stdout, /^ {2}Signed {4}2026-12-24T13:51:54\.353Z$/m);
-    assert.match(stdout, /^ {2}TSA {7}http:\/\/timestamp\.example\.com at 2026-03-16T12:00:00\.000Z$/m);
+    assert.match(stdout, /^ {2}TSA {7}Test Signer at 2026-12-24T13:51:55\.000Z$/m);
     assert.doesNotMatch(stdout, /capture/i);
   });
 
