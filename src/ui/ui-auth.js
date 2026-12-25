@@ -28,6 +28,9 @@ function apiFetch(path, options) {
   // A longer limit for one slow request, such as an HTML comparison (sites PR 43).
   var timeoutMs = opts.timeoutMs || FETCH_TIMEOUT_MS;
   delete opts.timeoutMs;
+  // The view says itself what happens after a 429 (phase 0317).
+  var own429 = opts.own429;
+  delete opts.own429;
 
   if (_authMethod === 'session') {
     opts.credentials = 'same-origin';
@@ -67,7 +70,7 @@ function apiFetch(path, options) {
     if (res.status === 429) {
       var retryAfter = res.headers.get('Retry-After') || '60';
       // A date is the reset of a used-up quota, which the view explains
-      if (!/^[0-9]+$/.test(retryAfter)) return res;
+      if (own429 || !/^[0-9]+$/.test(retryAfter)) return res;
       var secs = parseInt(retryAfter, 10) || 60;
       showGlobalError('Too many requests. Please wait ' + secs + ' second' + (secs !== 1 ? 's' : '') + ' and try again.');
       return res;

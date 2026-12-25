@@ -248,6 +248,7 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 | What | Default per tenant |
 |---|---|
 | Captures (each URL in a batch counts), file records and started crawls (each counts once) | 10 a minute |
+| Lists of captures (`GET /v1/captures`) | 30 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
 | Cost estimates of schedules (`POST /v1/schedules/estimate`) | 60 a minute |
 | Cost estimates of crawls (`POST /v1/crawls/estimate`) | 10 a minute |

@@ -476,7 +476,7 @@ For request/response schemas, see `openapi.yaml`.
 | POST | `/v1/captures/batch` | dual | capture | public-api |
 | POST | `/v1/sitemap` | dual | sitemap | public-api |
 | POST | `/v1/captures` | dual | capture | public-api |
-| GET | `/v1/captures` | dual | — | public-api |
+| GET | `/v1/captures` | dual | list | public-api |
 | GET | `/v1/captures/{captureId}/status` | none (optional dual) | — | public-api |
 | GET | `/v1/captures/{captureId}` | none (optional dual) | — | public-api |
 | GET | `/v1/captures/{captureId}/artifacts/{type}` | none (optional dual) | — | public-api |
@@ -741,6 +741,7 @@ The rows are marked in one `UPDATE ... RETURNING` before the email is made, so o
 | Group | Default | Overridable |
 |---|---|---|
 | `capture` | 10 req/60s | Yes (ceiling: `BINDING_CEILING = 100`) |
+| `list` | 30 req/60s (`GET /v1/captures`) | Yes (ceiling: `BINDING_CEILING = 100`, and `CAPTURE_IP_GUARD`) |
 | `sitemap` | 10 req/60s | No |
 | `estimate` | 60 req/60s | No |
 | `crawl_estimate` | 10 req/60s | No |

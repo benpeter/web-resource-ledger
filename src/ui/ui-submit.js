@@ -77,6 +77,16 @@ var _currentOffset = 0;
 var _listEl = null;    // the capture-list element
 var _countEl = null;   // the count display element
 var _moreBtn = null;   // "Load more" button
+var _submitNoteEl = null;  // the line under the list: loading, waiting or what went wrong
+var _submitFilter = null;  // what the list shows, from submit_filterFrom()
+var _submitTurn = 0;       // counts up when another list is shown, so late answers are dropped
+var _submitLoading = false;
+var _submitLists = {};     // list id -> its rows and place, for the way back
+var _submitListId = 0;     // the list on screen; the browser history has it as state.list
+var _submitLastId = 0;
+var _submitWanted = 0;     // the list that a "Back to captures" link leads to
+var _submitHash = '';      // the address of the list on screen
+var _submitControlsEl = null;
 var _liveEl = null;    // aria-live region
 var _elapsedTimers = {}; // captureId -> intervalId for "Capturing... Ns" labels
 var _scheduleNudgeShown = false; // the schedule hint shows at most once per page load
@@ -251,6 +261,15 @@ function updateCaptureItem(captureId, statusData) {
 
   var timeCell = item.querySelector('.capture-time');
 
+  // For the way back to this list
+  var capture = _captures.filter(function(c) { return c.id === captureId; })[0];
+  if (capture && (statusData.status === 'complete' || statusData.status === 'failed')) {
+    capture.status = statusData.status;
+    capture.httpStatus = statusData.httpStatus;
+    capture.error = statusData.error;
+    capture[statusData.status === 'complete' ? 'completedAt' : 'failedAt'] = new Date().toISOString();
+  }
+
   if (statusData.status === 'complete') {
     badge.className = 'badge badge--pass';
     badge.textContent = 'Complete';
@@ -385,16 +404,19 @@ function capturesFilterText(schedule) {
   return 'Showing captures from the schedule for ' + schedule.url + '.';
 }
 
-// Empty-list text; a filtered list is empty because the schedule hasn't run yet.
-function capturesEmptyText(filtered) {
-  if (filtered) return 'This schedule has not made any captures yet. Its first one runs at the next scheduled time.';
+// Empty-list text; the list of one schedule is empty because it hasn't run yet.
+function capturesEmptyText(ofSchedule) {
+  if (ofSchedule) return 'This schedule has not made any captures yet. Its first one runs at the next scheduled time.';
   return 'Capture a page to get a screenshot, its HTML and a WACZ web archive, signed and timestamped, with a public link anyone can use to check them.';
 }
 
 // What the empty captures list shows: its text and, for an account without
 // captures, an example URL to fill in and the guides for capturing from code.
-function submit_emptyState(filtered) {
-  if (filtered) return { text: capturesEmptyText(true), example: null, links: [] };
+// why: 'filter' when nothing matches the filter, 'schedule' for the list of one
+// schedule, '' for the whole account.
+function submit_emptyState(why) {
+  if (why === 'filter') return { text: 'No captures match.', example: null, links: [{ href: submit_filterHash({}, location.hash), text: 'Show all captures' }] };
+  if (why === 'schedule') return { text: capturesEmptyText(true), example: null, links: [] };
   return {
     text: capturesEmptyText(false),
     example: { url: 'https://en.wikipedia.org/wiki/Link_rot', label: 'Try it with Wikipedia\u2019s \u201cLink rot\u201d article' },
@@ -407,8 +429,8 @@ function submit_emptyState(filtered) {
 
 // Renders submit_emptyState into the list. The example button only fills the
 // URL box; the capture starts when the user submits it.
-function submit_renderEmptyState(listEl, filtered) {
-  var state = submit_emptyState(filtered);
+function submit_renderEmptyState(listEl, why) {
+  var state = submit_emptyState(why);
   var box = document.createElement('div');
   box.className = 'capture-empty';
   var text = document.createElement('p');
@@ -431,7 +453,7 @@ function submit_renderEmptyState(listEl, filtered) {
   }
   if (state.links.length) {
     var linksRow = document.createElement('p');
-    linksRow.appendChild(document.createTextNode('From code: '));
+    if (why !== 'filter') linksRow.appendChild(document.createTextNode('From code: '));
     state.links.forEach(function(link, i) {
       if (i) linksRow.appendChild(document.createTextNode(' \u00b7 '));
       var a = document.createElement('a');
@@ -492,82 +514,310 @@ function capturesScheduleFilter(query) {
   return m ? m[1] : null;
 }
 
-// Extra query for the captures API when the list is filtered to one schedule.
-function capturesFilterQuery() {
-  return _scheduleFilter ? '&schedule_id=' + encodeURIComponent(_scheduleFilter) : '';
+// ---------------------------------------------------------------------------
+// What the list shows (phase 0317). It is in the address of the page:
+// #/captures?show=failed&find=example.com&from=2026-11-01&to=2026-11-30
+// ---------------------------------------------------------------------------
+
+var SUBMIT_ROWS = 100;       // rows per request, the most the API gives
+var SUBMIT_MAX_WAIT = 60;    // seconds to wait for the rate limit without asking
+var SUBMIT_TYPING_MS = 400;
+var SUBMIT_SHOWS = [['', 'All', ''], ['captured', 'Captured', '&status=complete'], ['failed', 'Failed', '&status=failed'], ['changed', 'Changed', '&changed=true']];
+
+function submit_params(hash) {
+  var at = (hash || '').indexOf('?');
+  return new URLSearchParams(at < 0 ? '' : hash.slice(at + 1));
 }
 
-function loadCaptures() {
-  apiFetch('/v1/captures?limit=20' + capturesFilterQuery()).then(function(res) {
-    if (!res.ok) return;
-    return res.json();
-  }).then(function(body) {
-    if (!body) return;
+function submit_filterFrom(hash) {
+  var params = submit_params(hash);
+  function day(name) {
+    var value = params.get(name) || '';
+    return /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !isNaN(Date.parse(value)) ? value : '';
+  }
+  var show = params.get('show') || '';
+  return {
+    show: SUBMIT_SHOWS.some(function(s) { return s[0] === show; }) ? show : '',
+    find: (params.get('find') || '').trim(),
+    from: day('from'),
+    to: day('to'),
+  };
+}
 
-    var items = body.data || [];
-    _totalCount = (body.pagination && body.pagination.total) || items.length;
-    _hasMore = (body.pagination && body.pagination.hasMore) || false;
-    _currentOffset = items.length;
-    _captures = items.slice();
+function submit_isFiltered(filter) {
+  return Boolean(filter.show || filter.find || filter.from || filter.to);
+}
 
-    if (items.length === 0) {
-      if (_listEl) submit_renderEmptyState(_listEl, !!_scheduleFilter);
-    } else {
-      appendCaptures(items);
-    }
+// The address of the page for a filter. A schedule and a case in it stay.
+function submit_filterHash(filter, hash) {
+  var old = submit_params(hash);
+  var params = new URLSearchParams();
+  ['schedule', 'case'].forEach(function(name) { if (old.get(name)) params.set(name, old.get(name)); });
+  ['show', 'find', 'from', 'to'].forEach(function(name) { if (filter[name]) params.set(name, filter[name]); });
+  var query = params.toString();
+  return '#/captures' + (query ? '?' + query : '');
+}
 
-    updateCount();
-    updateMoreBtn();
-    cases_maybePrompt();
-  }).catch(function() {
-    if (_listEl) {
-      var errEl = document.createElement('p');
-      errEl.className = 'capture-load-error';
-      errEl.textContent = 'Could not load captures. Check your connection.';
-      _listEl.appendChild(errEl);
-    }
+// The same for GET /v1/captures. Days are in UTC, and the last one counts too.
+function submit_filterQuery(filter) {
+  return SUBMIT_SHOWS.filter(function(s) { return s[0] === filter.show; })[0][2] +
+    (filter.find ? '&url_contains=' + encodeURIComponent(filter.find) : '') +
+    (filter.from ? '&created_after=' + filter.from + 'T00:00:00.000Z' : '') +
+    (filter.to ? '&created_before=' + new Date(Date.parse(filter.to) + 86400000).toISOString() : '');
+}
+
+// Extra query for the captures API: the schedule in the address and the filter.
+function capturesFilterQuery() {
+  return (_scheduleFilter ? '&schedule_id=' + encodeURIComponent(_scheduleFilter) : '') + submit_filterQuery(_submitFilter);
+}
+
+// Shows other captures without building the page again, so the focus stays.
+// A search that goes on typing stays one step in the browser history.
+function submit_setFilter(filter) {
+  var old = _submitFilter;
+  var step = filter.show !== old.show || ['find', 'from', 'to'].some(function(name) { return !filter[name] !== !old[name]; });
+  var hash = submit_filterHash(filter, location.hash);
+  if (step) {
+    submit_keepList();
+    _submitListId = ++_submitLastId;
+    window.history.pushState({ list: _submitListId }, '', hash);
+  } else {
+    window.history.replaceState({ list: _submitListId }, '', hash);
+  }
+  _submitFilter = filter;
+  submit_loadList();
+}
+
+// ---------------------------------------------------------------------------
+// The way back to the list: its rows and its place are kept while the page is open
+// ---------------------------------------------------------------------------
+
+// Called before another view or another filter replaces the list.
+function submit_keepList() {
+  if (!_listEl || !_listEl.isConnected || _captures.length === 0) return;
+  _submitLists[_submitListId] = {
+    hash: submit_filterHash(_submitFilter, _submitHash),
+    captures: _captures, total: _totalCount, offset: _currentOffset, hasMore: _hasMore,
+    y: window.scrollY,
+    opened: (/cap_[a-f0-9]{32}$/.exec(location.hash) || [''])[0],
+  };
+}
+
+// For the "Back to captures" links
+function submit_backHash() {
+  var kept = _submitLists[_submitListId];
+  return kept ? kept.hash : '#/captures';
+}
+
+function submit_wantList(e) {
+  if (!e.ctrlKey && !e.metaKey && !e.shiftKey) _submitWanted = _submitListId; // else it opens elsewhere
+}
+
+// Shows the rows from before, when the browser went back to them. The browser
+// keeps the number of a list even when the page was loaded again in between,
+// so the address has to be the same too.
+function submit_restoreList(id) {
+  var kept = _submitLists[id];
+  if (!kept || kept.hash !== submit_filterHash(_submitFilter, location.hash)) return false;
+  _submitListId = id;
+  _captures = kept.captures;
+  _totalCount = kept.total;
+  _currentOffset = kept.offset;
+  _hasMore = kept.hasMore;
+  appendCaptures(_captures);
+  updateCount();
+  updateMoreBtn();
+  window.scrollTo(0, kept.y);
+  var opened = kept.opened && _listEl.querySelector('[data-capture-id="' + kept.opened + '"]');
+  if (opened) opened.focus({ preventScroll: true });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Loading rows
+// ---------------------------------------------------------------------------
+
+function submit_loadList() {
+  stopAllPolling();
+  stopAllElapsedTimers();
+  _submitTurn++;
+  _submitLoading = false;
+  _captures = [];
+  _totalCount = 0;
+  _currentOffset = 0;
+  _hasMore = false;
+  _listEl.textContent = '';
+  updateCount();
+  updateMoreBtn();
+  if (_submitFilter.from && _submitFilter.to && _submitFilter.from > _submitFilter.to) {
+    _submitNoteEl.textContent = 'The first day is after the last day.';
+    return;
+  }
+  submit_loadRows();
+}
+
+// One request for the next rows. When the rate limit is used up and the wait is
+// short, it waits and asks again. Resolves with null when another list is shown.
+function submit_fetchRows(turn) {
+  return apiFetch('/v1/captures?limit=' + SUBMIT_ROWS + '&offset=' + _currentOffset + capturesFilterQuery(), { own429: true }).then(function(res) {
+    if (turn !== _submitTurn) return null;
+    if (res.ok) return res.json();
+    if (res.status !== 429) throw new Error('Could not load the captures. Check your connection and try again.');
+    var seconds = parseInt(res.headers.get('Retry-After'), 10);
+    if (!(seconds > 0 && seconds <= SUBMIT_MAX_WAIT)) throw new Error('Too many requests. Try again later.');
+    _submitNoteEl.textContent = 'That was a lot of requests in one minute. This goes on by itself in less than a minute.';
+    return submit_wait(seconds, turn).then(function() { return turn === _submitTurn ? submit_fetchRows(turn) : null; });
   });
 }
 
-// ---------------------------------------------------------------------------
-// "Load more" pagination
-// ---------------------------------------------------------------------------
+function submit_wait(seconds, turn) {
+  return new Promise(function(resolve) {
+    (function tick(left) {
+      if (left === 0 || turn !== _submitTurn) { resolve(); return; }
+      _moreBtn.textContent = 'Waiting ' + left + ' s...';
+      _moreBtn.style.display = '';
+      setTimeout(function() { tick(left - 1); }, 1000);
+    }(seconds));
+  });
+}
+
+function submit_loadRows() {
+  if (_submitLoading) return;
+  _submitLoading = true;
+  var turn = _submitTurn;
+  var first = _currentOffset === 0;
+  // Not disabled: a disabled button would lose the focus
+  _moreBtn.setAttribute('aria-disabled', 'true');
+  _moreBtn.textContent = 'Loading...';
+  _submitNoteEl.textContent = first ? 'Loading captures...' : '';
+
+  submit_fetchRows(turn).then(function(body) {
+    if (!body || turn !== _submitTurn) return;
+    var items = body.data || [];
+    // A capture made since the last request moves the rows, so one can come twice
+    var have = {};
+    _captures.forEach(function(c) { have[c.id] = true; });
+    var fresh = items.filter(function(c) { return !have[c.id]; });
+    _totalCount = (body.pagination && body.pagination.total) || items.length;
+    _hasMore = (body.pagination && body.pagination.hasMore) || false;
+    _currentOffset += items.length;
+    _captures = _captures.concat(fresh);
+    appendCaptures(fresh);
+    submit_doneLoading('Load more', '');
+    updateCount();
+    if (first) {
+      var filtered = submit_isFiltered(_submitFilter);
+      if (_captures.length === 0) submit_renderEmptyState(_listEl, filtered ? 'filter' : _scheduleFilter ? 'schedule' : '');
+      _submitControlsEl.hidden = _captures.length === 0 && !filtered && !_scheduleFilter;
+      cases_maybePrompt();
+    }
+    if (!first || submit_isFiltered(_submitFilter)) announce(_countEl.textContent || 'No captures match.');
+  }).catch(function(err) {
+    if (turn !== _submitTurn) return;
+    _hasMore = true;
+    submit_doneLoading(first ? 'Try again' : 'Load more', /^(Could|Too)/.test(err.message)
+      ? err.message : 'Could not load the captures. Check your connection and try again.');
+  });
+}
+
+function submit_doneLoading(buttonText, note) {
+  _submitLoading = false;
+  _moreBtn.removeAttribute('aria-disabled');
+  _moreBtn.textContent = buttonText;
+  _submitNoteEl.textContent = note;
+  updateMoreBtn();
+}
 
 function updateMoreBtn() {
   if (!_moreBtn) return;
   _moreBtn.style.display = _hasMore ? '' : 'none';
 }
 
-function loadMoreCaptures() {
-  if (!_hasMore) return;
-  _moreBtn.disabled = true;
-  _moreBtn.textContent = 'Loading...';
+// The search box, the buttons and the dates above the list, as on the page of a crawl.
+function submit_controls() {
+  var box = document.createElement('div');
+  box.className = 'captures-controls';
+  var controls = document.createElement('div');
+  controls.className = 'sites-controls';
 
-  apiFetch('/v1/captures?limit=20&offset=' + _currentOffset + capturesFilterQuery()).then(function(res) {
-    if (!res.ok) return;
-    return res.json();
-  }).then(function(body) {
-    if (!body) return;
+  function field(type, id, text, className) {
+    var label = document.createElement('label');
+    label.htmlFor = id;
+    label.textContent = text;
+    var input = document.createElement('input');
+    input.type = type;
+    input.id = id;
+    input.className = className;
+    input.addEventListener('input', changed);
+    return { label: label, input: input };
+  }
+  var timer = null;
+  function apply(show) {
+    clearTimeout(timer);
+    if (!box.isConnected) return;
+    var filter = { show: show === undefined ? _submitFilter.show : show, find: find.input.value.trim(), from: from.input.value, to: to.input.value };
+    if (submit_filterHash(filter, '') === submit_filterHash(_submitFilter, '')) return;
+    submit_setFilter(filter);
+    press();
+  }
+  function changed() {
+    clearTimeout(timer);
+    timer = setTimeout(function() { apply(); }, SUBMIT_TYPING_MS);
+  }
 
-    var items = body.data || [];
-    _hasMore = (body.pagination && body.pagination.hasMore) || false;
-    _currentOffset += items.length;
-    _captures = _captures.concat(items);
+  var find = field('search', 'captures-find', 'Find by address', 'input sites-search');
+  find.label.className = 'sr-only';
+  find.input.placeholder = 'Find by address';
+  find.input.maxLength = 2048;
+  find.input.autocomplete = 'off';
+  find.input.value = _submitFilter.find;
+  controls.appendChild(find.label);
+  controls.appendChild(find.input);
 
-    appendCaptures(items);
-    updateCount();
-    updateMoreBtn();
-
-    _moreBtn.disabled = false;
-    _moreBtn.textContent = 'Load more';
-  }).catch(function(err) {
-    _moreBtn.disabled = false;
-    _moreBtn.textContent = 'Load more';
-    var isTimeout = err && err.message === 'fetch_timeout';
-    showGlobalError(isTimeout
-      ? 'Connection timed out. Check your network.'
-      : 'Could not load more captures. Check your connection.');
+  var filters = document.createElement('div');
+  filters.className = 'sites-filters';
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', 'Captures to show');
+  var buttons = SUBMIT_SHOWS.map(function(entry) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn--ghost btn--sm sites-filter';
+    button.textContent = entry[1];
+    button.addEventListener('click', function() { apply(entry[0]); });
+    filters.appendChild(button);
+    return button;
   });
+  function press() {
+    buttons.forEach(function(button, i) { button.setAttribute('aria-pressed', String(SUBMIT_SHOWS[i][0] === _submitFilter.show)); });
+  }
+  press();
+  controls.appendChild(filters);
+
+  var dates = document.createElement('div');
+  dates.className = 'captures-dates';
+  dates.setAttribute('role', 'group');
+  dates.setAttribute('aria-label', 'Days, in UTC');
+  var from = field('date', 'captures-from', 'From', 'input');
+  var to = field('date', 'captures-to', 'To', 'input');
+  from.input.value = _submitFilter.from;
+  to.input.value = _submitFilter.to;
+  [from, to].forEach(function(day) {
+    dates.appendChild(day.label);
+    dates.appendChild(day.input);
+  });
+  controls.appendChild(dates);
+  box.appendChild(controls);
+
+  var bySite = document.createElement('p');
+  bySite.className = 'captures-filter';
+  bySite.appendChild(document.createTextNode('To see your captures by website, open '));
+  var sitesLink = document.createElement('a');
+  sitesLink.href = '#/sites';
+  sitesLink.textContent = 'Sites';
+  bySite.appendChild(sitesLink);
+  bySite.appendChild(document.createTextNode('.'));
+  box.appendChild(bySite);
+  return box;
 }
 
 // ---------------------------------------------------------------------------
@@ -798,6 +1048,10 @@ function renderCaptures() {
   _listEl = null;
   _countEl = null;
   _moreBtn = null;
+  _submitTurn++;
+  _submitLoading = false;
+  _submitHash = location.hash;
+  _submitFilter = submit_filterFrom(location.hash);
   var hashQuery = (location.hash || '').split('?')[1];
   _scheduleFilter = capturesScheduleFilter(hashQuery ? '?' + hashQuery : '');
 
@@ -1094,6 +1348,8 @@ function renderCaptures() {
     }).catch(function() {});
   }
 
+  _submitControlsEl = submit_controls();
+  listSection.appendChild(_submitControlsEl);
   listSection.appendChild(headerRow);
 
   // Count line
@@ -1108,6 +1364,13 @@ function renderCaptures() {
   listEl.setAttribute('role', 'list');
   listSection.appendChild(listEl);
   _listEl = listEl;
+
+  // What the list is doing or what went wrong, next to the button
+  var noteEl = document.createElement('p');
+  noteEl.className = 'captures-note';
+  noteEl.setAttribute('role', 'status');
+  listSection.appendChild(noteEl);
+  _submitNoteEl = noteEl;
 
   // "Load more" button
   var moreBtn = document.createElement('button');
@@ -1145,9 +1408,16 @@ function mountCaptures() {
   cases_mountChoices();
 
   if (_moreBtn) {
-    _moreBtn.addEventListener('click', loadMoreCaptures);
+    _moreBtn.addEventListener('click', submit_loadRows);
   }
 
-  loadCaptures();
+  var state = window.history.state;
+  var id = _submitWanted || (state && state.list) || 0;
+  _submitWanted = 0;
+  if (!submit_restoreList(id)) {
+    _submitListId = ++_submitLastId;
+    submit_loadList();
+  }
+  window.history.replaceState({ list: _submitListId }, '');
 }
 `;

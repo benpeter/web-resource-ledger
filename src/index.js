@@ -276,6 +276,7 @@ function getAllowedOrigin(request, env) {
 
 function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/admin/')) return 'admin';
+  if (method === 'GET' && pathname === '/v1/captures') return 'list';
   if (pathname === '/v1/captures' || pathname === '/v1/captures/batch') return 'capture';
   if (pathname === '/v1/schedules/estimate') return 'estimate';
   if (pathname.startsWith('/v1/schedules')) return 'capture';
@@ -923,7 +924,8 @@ export default {
       response.headers.set('X-RateLimit-Limit', String(rateLimitConfig.limit));
     }
 
-    response.headers.set('Referrer-Policy', 'no-referrer');
+    // The page of an emailed sign-in link has a policy of its own (email-login.js).
+    if (!response.headers.has('Referrer-Policy')) response.headers.set('Referrer-Policy', 'no-referrer');
     // Nothing this Worker serves belongs in search results: verification pages
     // and artifacts show pages tenants captured, often as evidence (backlog #64).
     // Docs and the landing page are separate Workers.
@@ -1791,9 +1793,9 @@ async function handleListCaptures(request, env, ctx) {
   );
 
   // Step 2: Per-tenant rate limit (dual-layer for KV auth, IP-only for legacy)
-  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture');
+  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'list');
   if (rl.exceeded) {
-    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'capture_per_tenant';
+    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'list_per_tenant';
     ctx.waitUntil(log(env, 4, 'security', { event: 'security.rate_limit', limiter, tenantId: auth.tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 429, cip }) ?? Promise.resolve());
     if (rl.writePromise) ctx.waitUntil(rl.writePromise);
     const retryAfter = String(rl.resetIn || 60);
@@ -1869,6 +1871,12 @@ async function handleListCaptures(request, env, ctx) {
     urlParam = urlRaw;
   }
 
+  // url_contains: a part of the host or the path (phase 0317)
+  const urlContains = params.get('url_contains') ?? undefined;
+  if (urlContains !== undefined && (urlContains.trim() === '' || urlContains.length > 2048)) {
+    return problemResponse(400, "Query parameter 'url_contains' must be 1 to 2048 characters.");
+  }
+
   // created_after / created_before: ISO 8601 strings
   const createdAfter = params.get('created_after') || undefined;
   const createdBefore = params.get('created_before') || undefined;
@@ -1935,6 +1943,7 @@ async function handleListCaptures(request, env, ctx) {
       limit,
       status: statusParam,
       url: urlParam,
+      url_contains: urlContains,
       created_after: createdAfter,
       created_before: createdBefore,
       sort,

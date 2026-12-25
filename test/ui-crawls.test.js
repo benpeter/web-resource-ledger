@@ -66,7 +66,7 @@ function open(answers = {}, { method = 'session' } = {}) {
     apiFetch = request;
     _authMethod = '${method}';
     return { ${EXPOSED.join(', ')} };`)(
-    document, location, { addEventListener() {} }, request,
+    document, location, { addEventListener() {}, history: { replaceState() {} } }, request,
     (fn, ms) => { timers.set(++lastTimer, { fn, ms }); return lastTimer; }, () => 0, (id) => timers.delete(id), () => {}, FileURL,
     class extends Date { constructor(...args) { super(...(args.length ? args : [NOW])); } static now() { return NOW; } },
   );

@@ -12,6 +12,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- The Captures page of the dashboard has a search box for a part of the address, the buttons **All**, **Captured**, **Failed** and **Changed**, and two dates. The choice is in the page's address, so Back, reload and a bookmark keep it. When you open a capture and go back, the list has the same rows and is where you left it.
+- `GET /v1/captures` takes `url_contains`, a part of the host or the path in any case. MCP `list_captures` has it too.
+- The Sites page has a box to find a website once there are more than ten, and says first that it lists every website you captured.
 - A schedule can crawl a website: send `crawl` with `POST` or `PATCH /v1/schedules`, or choose **A website, by following its links** in the dashboard form. Each run captures all pages again and ends with its own signed list. The estimate says "at most", because nobody knows before a run how many pages it finds. **Put on a schedule** on the page of a crawl fills in the form. Self-hosters apply migration 0034 first.
 - After each of these runs WRL says which pages are new, changed or gone since the run before: `compared` in crawls, in `lastRun` and in the webhook event `crawl.complete`, `change` for each page with a filter in `GET /v1/crawls/{crawlId}/pages`, filters on the page of the run, and a link from each schedule to its runs. The emails about page changes list new and gone pages too.
 - MCP tools `start_crawl`, `get_crawl`, `list_crawls` and `cancel_crawl`, `crawl` in `create_schedule` and `update_schedule`, and `crawl_id` and `changed` in `list_captures`. A crawl or schedule that can cost something starts only after the user has agreed to the highest cost.
@@ -63,6 +66,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- `GET /v1/captures` has its own rate limit, 30 requests a minute per account. It counted against the 10 a minute for captures before.
 - Files such as PDFs can be up to 25 MB. The limit was 10 MB. WRL holds the file in memory once while it signs and packs it, and no longer several times over.
 - Landing page: crawls, schedules with change emails, the Chrome extension, cases and chat exports have their own feature row, and a new question covers chat exports. Two sentences said more than WRL does (a capture has no stylesheets and images, and the process is not "deterministic"). On a phone the header menu no longer runs into the page, and links in texts have the site's color.
 - The content policy says who starts a crawl and what limits it.
@@ -78,6 +82,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
+- **Load more** on the Captures page stopped for good when a request failed, and the reason was at the top of the page. It now brings 100 rows at once, comes back after an error and says next to the button what went wrong. When there were too many requests in a minute, it waits and goes on by itself.
 - Opening several captures in a row no longer shows the sign-in form. The dashboard asks for your session on every page, and these requests used up the limit of 10 sign-in attempts a minute that everybody behind one IP address shares. They have a limit of their own now, 60 a minute for each signed-in browser.
 - The dashboard shows the sign-in form only when WRL says that nobody is signed in. If WRL is busy, has a problem or can't be reached, the page says so and tries again by itself. If signing out fails, it says that you are still signed in.
 - The welcome page has a **Try again** button when your first API key could not be loaded.

@@ -77,7 +77,7 @@ function open(answers, hash = '#/cases', authMethod = 'session') {
     apiFetch = request;
     _authMethod = '${authMethod}';
     return { ${EXPOSED.join(', ')} };`)(
-    document, location, { addEventListener() {} }, request,
+    document, location, { addEventListener() {}, history: { replaceState() {} } }, request,
     (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {}, FileURL, { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } },
   );
   const view = document.getElementById('view');
