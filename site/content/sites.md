@@ -32,6 +32,8 @@ Each capture is compared with the previous complete capture of the same URL in y
 
 The text changed when the two hashes differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
 
+The text itself is at `/v1/captures/{id}/artifacts/text`, and its SHA-256 is the hash.
+
 This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. To see what differs between two captures, compare them: [Page history](#page-history) shows how, and the [API reference](/api-reference/#diffCaptures) has every option.
 
 The comparison works on text only. When a price is part of an image, a new price changes the screenshot but doesn't start a new version.
@@ -100,7 +102,13 @@ The state comes from the latest capture of the page, of any status:
 
 [Captures](https://api.webresourceledger.com/ui#/captures) in the dashboard lists all captures of your account, newest first. Above the list you choose what it shows:
 
-- **Find by address** takes any part of the host or the path, such as `example.com` or `/pricing`, or an address you paste. Upper and lower case are the same, and `http` and `https` too.
+- **Find by word or address** finds the captures whose page has your words, and those whose address contains them:
+  - All words have to be on the page, in any order. `surcharge december` finds a page that has both. The last word can be the beginning of one.
+  - Words in quotation marks have to stand together: `"fuel surcharge"`.
+  - Upper and lower case are the same, and letters with and without accents too.
+  - An address can be any part of the host or the path, such as `example.com` or `/pricing`, or one you paste.
+
+  Under a capture you see the words around the match. WRL searches the title and the first 100,000 characters of a page's text. It finds a file such as a PDF by its address only.
 - The buttons **Captured**, **Failed** and **Changed** show only those captures. A failed one has the reason in its row. A changed one has a different text than the capture of the same page before.
 - **From** and **To** are days in UTC. Both days count.
 
@@ -110,7 +118,9 @@ When you come back after more than four hours, a line above the search box says 
 
 If you know the website but not the page, start with **Sites**. It lists every website you captured, and a page's history has the answer to "What did this page say on" a day.
 
-With the API, `GET /v1/captures` takes `url_contains`, `status`, `changed`, `created_after` and `created_before`; the [API reference](/api-reference/) has them all.
+In a [case](/cases/#find-in-a-case) the same search covers its captures and your notes.
+
+With the API, `GET /v1/captures` takes `q` for the search, and `url_contains`, `status`, `changed`, `created_after` and `created_before`; the [API reference](/api-reference/) has them all.
 
 ## In the dashboard
 

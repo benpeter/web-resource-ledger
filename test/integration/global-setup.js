@@ -33,9 +33,36 @@ export async function setup({ provide }) {
       return;
     }
 
+    // Text files whose address doesn't end like one, in bytes a browser would
+    // change when it reads them as text (phase 0342)
+    if (url.pathname === '/latin1-text' || url.pathname === '/bom-json') {
+      hits.push(url.pathname.slice(1));
+      const json = url.pathname === '/bom-json';
+      res.writeHead(200, { 'Content-Type': json ? 'application/json' : 'text/plain; charset=iso-8859-1' });
+      res.end(json ? Buffer.from('\uFEFF{"price":"5 €"}', 'utf8') : Buffer.from('Gebühr\r\n', 'latin1'));
+      return;
+    }
+
     if (url.pathname === '/ping') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       res.end('pong');
+      return;
+    }
+
+    // A page whose server answers only a browser; any other request gets what
+    // Cloudflare answers when it can't reach a site (phase 0342)
+    if (url.pathname === '/court.html') {
+      hits.push('court.html');
+      if (!/Mozilla/.test(req.headers['user-agent'] ?? '')) {
+        res.writeHead(525, { Server: 'cloudflare' });
+        res.end('error code: 525');
+        return;
+      }
+      res.writeHead(404, [
+        'Server', 'Apache', 'Content-Type', 'text/html; charset=utf-8',
+        'Set-Cookie', 'id=secret1; Path=/', 'Set-Cookie', 'b=secret2; HttpOnly', 'X-Part', 'one', 'X-Part', 'two',
+      ]);
+      res.end('<!DOCTYPE html><html><head><title>Court</title></head><body><h1>This page does not exist</h1><script>document.title = "Court, script ran"</script></body></html>');
       return;
     }
 
@@ -230,6 +257,7 @@ export async function setup({ provide }) {
     // another host name of this server, and to a file
     const redirects = {
       '/moved': '/fast.html?from=moved',
+      '/moved-to-court': '/court.html',
       '/moved-to-other-host': `http://localhost:${req.socket.localPort}/fast.html`,
       '/moved-to-file': '/ping',
       '/site/old': '/site/new/',

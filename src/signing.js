@@ -101,6 +101,34 @@ export async function computeKeyId(publicKeyBytes) {
 }
 
 /**
+ * The list of keys at /.well-known/signing-keys. A key is archived when it signs
+ * for the first time, so its archivedAt is where it starts, and the next one's
+ * is where it ends.
+ *
+ * @param {Array<{ keyId: string, archivedAt: string }>} archived  Oldest first
+ * @param {string|undefined} currentKeyId  The key in use. It is not the last one
+ *   when WRL went back to an older key
+ * @param {string|undefined} compromised  COMPROMISED_KEYS: JSON of key IDs with the
+ *   time from which others may have had the key
+ * @returns {object[]}
+ * @throws {Error} when a compromised key would be missing from the list
+ */
+export function publishedKeys(archived, currentKeyId, compromised) {
+  const since = Object.entries(JSON.parse(compromised || '{}'));
+  for (const [keyId, time] of since) {
+    if (!archived.some((key) => key.keyId === keyId)) throw new Error(`COMPROMISED_KEYS has an unknown key: ${keyId}`);
+    if (typeof time !== 'string' || Number.isNaN(Date.parse(time))) throw new Error(`COMPROMISED_KEYS has no time for ${keyId}`);
+  }
+  const compromisedSince = Object.fromEntries(since);
+  return archived.map((key, i) => ({
+    ...key,
+    validFrom: key.archivedAt,
+    validUntil: key.keyId === currentKeyId ? null : archived[i + 1]?.archivedAt ?? null,
+    ...(compromisedSince[key.keyId] ? { compromisedSince: new Date(compromisedSince[key.keyId]).toISOString() } : {}),
+  }));
+}
+
+/**
  * Signs a Uint8Array with the private CryptoKey, returns base64 signature string.
  *
  * @param {CryptoKey} privateKey

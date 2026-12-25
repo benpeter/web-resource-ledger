@@ -1,6 +1,7 @@
 // tva
 // Combined capture submission form + capture list view.
 // Exports a JS string constant for inline use in the HTML shell.
+import { readableUrl } from '../readable-url.js';
 import { knownSite } from '../site-note.js';
 
 export const SUBMIT_VIEW_JS = `
@@ -26,10 +27,41 @@ function safeUrl(urlStr) {
 // The rule the API uses too, from src/site-note.js
 var submit_knownSite = ${knownSite.toString()};
 
+// An address to read, from src/readable-url.js. Links keep the exact one.
+var submit_readableUrl = ${readableUrl.toString()};
+
 // What to know about the address in the URL field. '' when there is nothing.
 function submit_siteNoteFor(raw) {
   var known = submit_knownSite(bulk_parseList(raw).urls[0] || '');
   return known ? known.note : '';
+}
+
+// The offer wherever WRL can't capture a page (phase 0332): the user saves it,
+// and WRL signs the file. Opens Your files with the address filled in, and with
+// the case the page belongs in, if there is one.
+function submit_ownFileLink(url, caseId) {
+  var link = document.createElement('a');
+  link.className = 'btn btn--ghost btn--sm';
+  link.textContent = 'Sign my own screenshot or PDF';
+  link.href = '#/records?page=' + encodeURIComponent(url || '') + (caseId ? '&case=' + caseId : '');
+  return link;
+}
+
+// Under the address box, next to a note about the site. Hidden without one.
+function submit_ownFileOffer() {
+  var el = document.createElement('p');
+  el.id = 'capture-own-file';
+  el.className = 'capture-own-file';
+  el.hidden = true;
+  return el;
+}
+
+function submit_showOwnFileOffer(el, url) {
+  el.hidden = !url;
+  el.textContent = '';
+  if (!url) return;
+  el.appendChild(document.createTextNode('You can also save the page yourself and have WRL sign the file. '));
+  el.appendChild(submit_ownFileLink(url, cases_fromHash()));
 }
 
 function submit_formatDate(isoStr) {
@@ -138,7 +170,8 @@ function buildCaptureItem(capture) {
   urlCell.title = capture.url || '';
 
   var urlSpan = document.createElement('span');
-  urlSpan.textContent = capture.url || '(unknown URL)';
+  urlSpan.dir = 'ltr';
+  urlSpan.textContent = capture.url ? submit_readableUrl(capture.url) : '(unknown URL)';
   urlCell.appendChild(urlSpan);
 
   if (capture.scheduleId) {
@@ -203,12 +236,25 @@ function buildCaptureItem(capture) {
 
   item.appendChild(badgeCell);
 
-  submit_showErrorAnswer(badgeCell, capture);
+  submit_addWarnings(badgeCell, capture.warnings);
 
   var failReason = submit_failReason(capture);
   if (failReason) item.appendChild(submit_failReasonEl(failReason));
+  if (capture.snippet) item.appendChild(submit_snippetEl(capture.snippet));
 
   return item;
+}
+
+// The words of a page around what a search found
+function submit_snippetEl(snippet) {
+  var el = document.createElement('span');
+  el.className = 'capture-snippet';
+  el.appendChild(document.createTextNode(snippet.before));
+  var mark = document.createElement('mark');
+  mark.textContent = snippet.match;
+  el.appendChild(mark);
+  el.appendChild(document.createTextNode(snippet.after));
+  return el;
 }
 
 // Why a capture failed, for the capture list. null when it did not fail.
@@ -219,22 +265,16 @@ function pageChanged(cs) {
   return cs.text ? cs.text.changed : cs.changed;
 }
 
-// The status of an error answer the site gave, for the capture list: the
-// capture is complete, but it shows a "not found" or a block page. null when
-// there is nothing to say.
-function submit_errorAnswer(capture) {
-  if (!capture || capture.status !== 'complete' || !(capture.httpStatus >= 400)) return null;
-  return 'HTTP ' + capture.httpStatus;
-}
-
-function submit_showErrorAnswer(badgeCell, capture) {
-  var text = submit_errorAnswer(capture);
-  if (!text) return;
-  var badge = document.createElement('span');
-  badge.className = 'badge badge--fail';
-  badge.title = 'The site answered this capture with an error status, so it may show an error page.';
-  badge.textContent = text;
-  badgeCell.appendChild(badge);
+// What is wrong with a complete capture, as badges next to Complete. The API
+// sends the words (src/capture-warnings.js), and none for other captures.
+function submit_addWarnings(parent, warnings) {
+  (warnings || []).forEach(function(warning) {
+    var badge = document.createElement('span');
+    badge.className = 'badge badge--warn';
+    badge.title = warning.text;
+    badge.textContent = warning.label;
+    parent.appendChild(badge);
+  });
 }
 
 function submit_failReason(capture) {
@@ -246,6 +286,12 @@ function submit_failReasonEl(text) {
   var el = document.createElement('span');
   el.className = 'capture-fail-reason';
   el.textContent = text;
+  // The row opens the page of the capture, which has the ways on (phase 0332)
+  el.appendChild(document.createTextNode(' '));
+  var more = document.createElement('span');
+  more.className = 'capture-fail-more';
+  more.textContent = 'See what you can do';
+  el.appendChild(more);
   return el;
 }
 
@@ -269,6 +315,7 @@ function updateCaptureItem(captureId, statusData) {
   if (capture && (statusData.status === 'complete' || statusData.status === 'failed')) {
     capture.status = statusData.status;
     capture.httpStatus = statusData.httpStatus;
+    capture.warnings = statusData.warnings;
     capture.error = statusData.error;
     capture[statusData.status === 'complete' ? 'completedAt' : 'failedAt'] = new Date().toISOString();
   }
@@ -280,9 +327,8 @@ function updateCaptureItem(captureId, statusData) {
       timeCell.textContent = relativeTime(new Date().toISOString());
       timeCell.title = new Date().toISOString();
     }
-    submit_showErrorAnswer(badge.parentNode, statusData);
-    var errorAnswer = submit_errorAnswer(statusData);
-    announce(errorAnswer ? 'Capture complete. The site answered ' + errorAnswer + '.' : 'Capture complete.');
+    submit_addWarnings(badge.parentNode, statusData.warnings);
+    announce(['Capture complete.'].concat((statusData.warnings || []).map(function(w) { return w.text; })).join(' '));
     submit_maybeShowScheduleNudge(captureId);
   } else if (statusData.status === 'failed') {
     badge.className = 'badge badge--fail';
@@ -572,7 +618,7 @@ function submit_filterHash(filter, hash) {
 // The same for GET /v1/captures. Days are in UTC, and the last one counts too.
 function submit_filterQuery(filter) {
   return SUBMIT_SHOWS.filter(function(s) { return s[0] === filter.show; })[0][2] +
-    (filter.find ? '&url_contains=' + encodeURIComponent(filter.find) : '') +
+    (filter.find ? '&q=' + encodeURIComponent(filter.find) : '') +
     (filter.from ? '&created_after=' + (submit_hasTime(filter.from) ? filter.from : filter.from + 'T00:00:00.000Z') : '') +
     (filter.to ? '&created_before=' + new Date(Date.parse(filter.to) + 86400000).toISOString() : '');
 }
@@ -856,9 +902,9 @@ function submit_controls() {
     timer = setTimeout(function() { apply(); }, SUBMIT_TYPING_MS);
   }
 
-  var find = field('search', 'captures-find', 'Find by address', 'input sites-search');
+  var find = field('search', 'captures-find', 'Find by word or address', 'input sites-search');
   find.label.className = 'sr-only';
-  find.input.placeholder = 'Find by address';
+  find.input.placeholder = 'Find by word or address';
   find.input.maxLength = 2048;
   find.input.autocomplete = 'off';
   controls.appendChild(find.label);
@@ -1322,6 +1368,8 @@ function renderCaptures() {
   siteNoteEl.setAttribute('role', 'status');
   form.appendChild(siteNoteEl);
   urlInput.setAttribute('aria-describedby', siteNoteEl.id);
+  var ownFileEl = submit_ownFileOffer();
+  form.appendChild(ownFileEl);
   var siteUseBtn = cases_button('Use this address', 'btn--ghost btn--sm', function() {
     urlInput.value = bulk_withInstead(urlInput.value);
     showSiteNote();
@@ -1332,6 +1380,7 @@ function renderCaptures() {
   function showSiteNote() {
     var note = submit_siteNoteFor(urlInput.value);
     if (siteNoteEl.textContent !== note) siteNoteEl.textContent = note;
+    submit_showOwnFileOffer(ownFileEl, note ? bulk_parseList(urlInput.value).urls[0] : null);
     siteUseBtn.style.display = note && bulk_withInstead(urlInput.value) !== urlInput.value ? '' : 'none';
   }
   urlInput.addEventListener('input', showSiteNote);

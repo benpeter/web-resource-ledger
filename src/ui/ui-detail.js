@@ -96,7 +96,9 @@ function buildMetadataSection(data) {
     urlLink.target = '_blank';
     urlLink.rel = 'noopener noreferrer';
     urlLink.className = 'detail-url-link text-break';
-    urlLink.textContent = data.url || '';
+    urlLink.dir = 'ltr';
+    urlLink.title = data.url;
+    urlLink.textContent = submit_readableUrl(data.url);
     addDataRow(grid, 'URL', urlLink);
   } else {
     var urlText = document.createElement('span');
@@ -109,9 +111,14 @@ function buildMetadataSection(data) {
   if (data.render && data.render.finalUrl) {
     var finalUrlText = document.createElement('span');
     finalUrlText.className = 'text-break';
-    finalUrlText.textContent = data.render.finalUrl;
+    finalUrlText.dir = 'ltr';
+    finalUrlText.title = data.render.finalUrl;
+    finalUrlText.textContent = submit_readableUrl(data.render.finalUrl);
     addDataRow(grid, 'Final Address', finalUrlText);
   }
+
+  // What the page calls itself (phase 0322)
+  if (data.render && data.render.title) addDataRow(grid, 'Page Title', data.render.title);
 
   // Capture ID
   var idSpan = document.createElement('span');
@@ -121,6 +128,19 @@ function buildMetadataSection(data) {
 
   // Status
   addDataRow(grid, 'Status', data.status || '');
+
+  // What is wrong with a complete capture (phase 0322)
+  if (data.warnings && data.warnings.length) {
+    var warningList = document.createElement('ul');
+    warningList.className = 'detail-warnings';
+    data.warnings.forEach(function(warning) {
+      var entry = document.createElement('li');
+      submit_addWarnings(entry, [warning]);
+      entry.appendChild(document.createTextNode(' ' + warning.text));
+      warningList.appendChild(entry);
+    });
+    addDataRow(grid, 'Warnings', warningList);
+  }
 
   // The time on the verification page and the certificate (phase 0320)
   if (data.completedAt) {
@@ -155,22 +175,8 @@ function buildMetadataSection(data) {
 
   // Status of the page's own response as the browser got it (backlog #101)
   if (data.render && data.render.httpStatus) {
-    addDataRow(grid, 'HTTP Status', data.render.httpStatus >= 400
-      ? data.render.httpStatus + ' (the capture shows an error page or a block page)'
-      : String(data.render.httpStatus));
+    addDataRow(grid, 'HTTP Status', String(data.render.httpStatus));
   }
-
-  // The page asks the visitor to log in (phase 0307)
-  var loginText = detail_loginWallText(data.render);
-  if (loginText) addDataRow(grid, 'Login', loginText);
-
-  // Which screenshot stands in for the last one of the whole page (phase 0308)
-  var fallbackText = detail_screenshotFallbackText(data.render);
-  if (fallbackText) addDataRow(grid, 'Screenshot', fallbackText);
-
-  // Where it shows nothing though the page has text (phase 0329)
-  var blankText = detail_screenshotBlankText(data.render);
-  if (blankText) addDataRow(grid, 'Screenshot', blankText);
 
   // Where the browser went out to the web (backlog #108)
   var loc = data.captureSettings && data.captureSettings.browserLocation;
@@ -203,24 +209,6 @@ function buildMetadataSection(data) {
   return section;
 }
 
-// ---------------------------------------------------------------------------
-// Compare captures -- inline picker for arbitrary diff comparison
-// ---------------------------------------------------------------------------
-
-// What the visitor sees when a page asks for a login. null when it doesn't.
-function detail_loginWallText(render) {
-  if (render && render.loginWall === 'dialog') return 'A login dialog was open over the page';
-  if (render && render.loginWall === 'form') return 'The page is a login form';
-  return null;
-}
-
-// Why the screenshot isn't the last one of the whole page. null when it is.
-function detail_screenshotFallbackText(render) {
-  if (render && render.screenshotFallback === 'window') return 'Only the part in the window. The browser could not take the whole page';
-  if (render && render.screenshotFallback === 'earlier') return 'From before the cookie banner was answered or the page changed, as is the HTML. The page then stopped answering';
-  return null;
-}
-
 // The further screenshots of a page that is longer than one, and what part each shows.
 function detail_moreScreenshots(id, render) {
   return ((render && render.moreScreenshots) || []).map(function(part, i) {
@@ -231,13 +219,9 @@ function detail_moreScreenshots(id, render) {
   });
 }
 
-// Which part of the screenshot is blank. null when none is.
-function detail_screenshotBlankText(render) {
-  if (!render || !Array.isArray(render.screenshotBlank) || render.screenshotBlank.length === 0) return null;
-  return 'Blank ' + render.screenshotBlank.map(function(b) {
-    return 'from ' + Number(b.from).toLocaleString('en-US') + ' to ' + Number(b.to).toLocaleString('en-US') + ' px';
-  }).join(' and ') + ', although the page has text there. The HTML has that text';
-}
+// ---------------------------------------------------------------------------
+// Compare captures -- inline picker for arbitrary diff comparison
+// ---------------------------------------------------------------------------
 
 // The schedule nudge on a capture page: signed-in users (the schedules view
 // needs a session), for a capture made by hand rather than by a schedule.
@@ -558,6 +542,7 @@ function renderDetailComplete(view, id, data) {
       addArtifactLink('Screenshot, ' + more.label, more.src);
     });
     addArtifactLink('HTML snapshot', '/v1/captures/' + id + '/artifacts/html');
+    addArtifactLink('Page text', '/v1/captures/' + id + '/artifacts/text');
   }
   addArtifactLink('HTTP headers', '/v1/captures/' + id + '/artifacts/headers');
   if (data.wacz) {
@@ -567,6 +552,7 @@ function renderDetailComplete(view, id, data) {
   }
 
   artifactsSection.appendChild(artList);
+  artifactsSection.appendChild(exhibits_captureForm(data));
   card.appendChild(artifactsSection);
 
   // Compare captures section
@@ -687,6 +673,8 @@ function renderDetailPending(view, id, statusData) {
       renderDetailFailed(v, id, {
         id: id,
         status: 'failed',
+        url: metaData.url,
+        createdAt: metaData.createdAt,
         error: update.error || null,
         retryable: update.retryable || false,
       });
@@ -709,6 +697,63 @@ function renderDetailPending(view, id, statusData) {
 // ---------------------------------------------------------------------------
 // Failed capture layout
 // ---------------------------------------------------------------------------
+
+// Another attempt can help when WRL itself calls the failure one that passes
+// (retryable), or used all its attempts on it, which is what these texts say.
+function detail_worthTryingAgain(data) {
+  if (!data.url) return false;
+  return Boolean(data.retryable) || /(WRL tried \\d+ times\\.|failed \\d+ times without a recorded reason\\.)$/.test(data.error || '');
+}
+
+// The way on from a failed capture (phase 0332): another attempt when that can
+// help, and always a file the user saved.
+function detail_failedNextSection(data) {
+  var section = document.createElement('section');
+  section.className = 'section detail-section detail-next';
+  var h2 = document.createElement('h2');
+  h2.textContent = 'What you can do';
+  section.appendChild(h2);
+
+  if (detail_worthTryingAgain(data)) {
+    var again = document.createElement('p');
+    again.textContent = 'The page may load on another attempt. ';
+    var againBtn = document.createElement('button');
+    againBtn.type = 'button';
+    againBtn.className = 'btn btn--ghost btn--sm';
+    againBtn.textContent = 'Try again';
+    again.appendChild(againBtn);
+    section.appendChild(again);
+    var problem = document.createElement('p');
+    problem.className = 'detail-again-error';
+    problem.setAttribute('role', 'alert');
+    section.appendChild(problem);
+    againBtn.addEventListener('click', function() { detail_tryAgain(data.url, againBtn, problem); });
+  }
+
+  var own = document.createElement('p');
+  own.textContent = 'If the page opens in your own browser, save it there as a screenshot or PDF. WRL signs the file and the time, and the file stays on your device. ';
+  own.appendChild(submit_ownFileLink(data.url));
+  section.appendChild(own);
+  return section;
+}
+
+function detail_tryAgain(url, button, problem) {
+  button.disabled = true;
+  problem.textContent = '';
+  apiFetch('/v1/captures', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: url })
+  }).then(function(res) {
+    return res.json().catch(function() { return null; }).then(function(body) {
+      if (!res.ok || !body || !body.id) throw new Error((body && body.detail) || 'The capture did not start (HTTP ' + res.status + ').');
+      location.hash = '#/captures/' + body.id;
+    });
+  }).catch(function(err) {
+    button.disabled = false;
+    problem.textContent = err.message === 'fetch_timeout' ? 'No answer from WRL. Look at your captures before you try again.' : err.message;
+  });
+}
 
 function renderDetailFailed(view, id, data) {
   view.appendChild(buildBackLink());
@@ -736,6 +781,8 @@ function renderDetailFailed(view, id, data) {
 
     card.appendChild(errorSection);
   }
+
+  card.appendChild(detail_failedNextSection(data));
 
   view.appendChild(card);
 }
@@ -853,6 +900,9 @@ function fetchAndRenderDetail(id) {
               renderDetailFailed(v, id, {
                 id: id,
                 status: 'failed',
+                url: statusData.url || null,
+                createdAt: statusData.createdAt || null,
+                failedAt: statusData.failedAt || null,
                 error: statusData.error || null,
                 retryable: statusData.retryable || false,
               });

@@ -9,7 +9,8 @@
  * Tests: test/certificate.test.js
  */
 
-import { screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { partialBecauseBlank } from './capture-warnings.js';
+import { screenshotBlankText, screenshotFallbackText } from './viewport.js';
 
 const PAYWALL_SIGNALS = {
   isAccessibleForFree: 'schema.org isAccessibleForFree false',
@@ -35,7 +36,7 @@ export function captureNotes(capture) {
     screenshotNote(render),
     screenshotFallbackText(render),
     screenshotBlankText(render),
-    capture.renderQuality === 'partial' && !render.screenshotFallback ? partialNote(render) : null,
+    capture.renderQuality === 'partial' && !render.screenshotFallback && !partialBecauseBlank(render) ? partialNote(render) : null,
     consentNote(capture.captureSettings?.consent, render.screenshotFallback === 'earlier'),
     render.overlayCoverage >= 0.3
       ? `Elements fixed to the window, such as a popup, covered ${Math.round(render.overlayCoverage * 100)}% of it when the screenshot was taken. WRL did not close them.`
@@ -66,8 +67,6 @@ function screenshotNote(render) {
 }
 
 function partialNote(render) {
-  // Partial only for the blank stretch, which has its own note (phase 0329)
-  if (render.screenshotBlank && !render.timedOut && !render.subresourceLimitReached && !render.sizeLimitReached) return null;
   if (render.subresourceLimitReached && !render.timedOut) {
     return 'The page made more requests than WRL allows for one capture. WRL blocked the rest, so images or content that load later may be missing.';
   }

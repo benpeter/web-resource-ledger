@@ -28,16 +28,3 @@ describe('the further screenshots of a long page in the capture view', () => {
     for (const render of [undefined, null, {}]) expect(detail_moreScreenshots('cap_1', render)).toEqual([]);
   });
 });
-
-describe('blank parts of a screenshot in the capture view', () => {
-  const detail_screenshotBlankText = evalFromSource(DETAIL_VIEW_JS, 'detail_screenshotBlankText');
-
-  it('names the blank parts', () => {
-    expect(detail_screenshotBlankText({ screenshotBlank: [{ from: 752, to: 2000 }, { from: 3000, to: 6361 }] }))
-      .toBe('Blank from 752 to 2,000 px and from 3,000 to 6,361 px, although the page has text there. The HTML has that text');
-  });
-
-  it('says nothing about a screenshot without one', () => {
-    for (const render of [undefined, null, {}, { screenshotBlank: [] }]) expect(detail_screenshotBlankText(render)).toBe(null);
-  });
-});

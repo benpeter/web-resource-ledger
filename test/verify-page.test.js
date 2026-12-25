@@ -398,13 +398,13 @@ describe('DESIGN_SYSTEM_CSS sync check', () => {
 // Runs the page's own inline script against a stub document and fetch.
 // ---------------------------------------------------------------------------
 
-async function renderVerifyPage(verifyData, retrievalData = null) {
+async function renderVerifyPage(verifyData, retrievalData = null, elements = {}) {
   const html = await htmlVerifyResponse(TEST_ID, TEST_ORIGIN, TEST_CC).text();
   const script = html.slice(html.indexOf('<script>') + '<script>'.length, html.lastIndexOf('</script>'));
   const result = { innerHTML: '', classList: { add() {} } };
   const loading = { style: {} };
   const document = {
-    getElementById: (id) => ({ result, loading })[id] ?? null,
+    getElementById: (id) => ({ result, loading, ...elements })[id] ?? null,
     querySelector: () => null,
   };
   const fetch = async (url) => (url.includes('/v1/verify/')
@@ -532,6 +532,31 @@ describe('verify page script -- where the capture was made from', () => {
   });
 });
 
+describe('verify page script -- where the response headers come from (phase 0342)', () => {
+  const data = (captureSettings) => ({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-25T10:00:00.000Z', renderQuality: 'full' },
+    signing: {},
+    checks: PASSING_CHECKS,
+    captureSettings,
+  });
+  const artifacts = { html: 'https://a.example/html', headers: 'https://a.example/headers' };
+
+  it('says for an older capture that they come from a separate request', async () => {
+    for (const settings of [{ version: 1 }, null]) {
+      const out = await renderVerifyPage(data(settings), { artifacts });
+      expect(out).toContain('<div class="crypto-label">Response headers</div>');
+      expect(out).toContain('from a separate request');
+    }
+  });
+
+  it('says nothing when they came with the page, for a file, and without headers', async () => {
+    expect(await renderVerifyPage(data({ version: 1, headersSource: 'browser' }), { artifacts })).not.toContain('separate request');
+    expect(await renderVerifyPage(data({ version: 1, method: 'fetch' }), { artifacts })).not.toContain('separate request');
+    expect(await renderVerifyPage(data({ version: 1 }), { artifacts: { html: artifacts.html } })).not.toContain('separate request');
+  });
+});
+
 describe('verify page script -- consent walls (backlog #104, #47)', () => {
   it('says the capture accepted cookies when the banner offered no way to decline', async () => {
     const out = await renderVerifyPage({
@@ -628,6 +653,53 @@ describe('verify page script -- final address (phase 0291)', () => {
   it('has no row for a value that is not a web address', async () => {
     const out = await renderVerifyPage(verifyData, { render: { httpStatus: 200, finalUrl: 'javascript:alert(1)' } });
     expect(out).not.toContain('Final address');
+  });
+});
+
+describe('verify page script -- who confirmed the time (phase 0341)', () => {
+  const STANDARD = { genTime: '2026-12-24T14:19:57.000Z', tsa: 'http://timestamp.digicert.com' };
+  const QUALIFIED = { genTime: '2026-12-26T09:05:00.000Z', tsa: 'https://timestamp.sectigo.com/qualified' };
+  const page = async (stamps, checks) => {
+    const elements = Object.fromEntries(['time-standard', 'time-qualified', 'tsa-name-value', 'tsa-time-value', 'qtsa-name-value', 'qtsa-time-value'].map((id) => [id, {}]));
+    const out = await renderVerifyPage({
+      verified: true,
+      capture: { id: TEST_ID, url: 'https://example.com/', completedAt: '2026-12-24T14:19:57.700Z', renderQuality: 'full' },
+      signing: { bundleHash: `sha256:${'a'.repeat(64)}`, ...stamps },
+      checks: [...PASSING_CHECKS, ...checks],
+    }, null, elements);
+    return { out, text: (id) => elements[id].textContent, has: (id) => out.includes(`id="${id}"`) };
+  };
+  const pass = (name) => ({ name, status: 'pass' });
+
+  it('names both authorities with their times, in the check and in the details', async () => {
+    const { out, text, has } = await page({ timestamp: STANDARD, qualifiedTimestamp: QUALIFIED }, [pass('timestamp'), pass('qualifiedTimestamp')]);
+    expect(out).toContain('Two independent authorities');
+    for (const id of ['time-standard', 'time-qualified', 'tsa-name-value', 'tsa-time-value', 'qtsa-name-value', 'qtsa-time-value']) expect(has(id), id).toBe(true);
+    expect(text('time-standard')).toMatch(/^Timestamp: timestamp\.digicert\.com, .*24/);
+    expect(text('time-qualified')).toMatch(/^Qualified timestamp: timestamp\.sectigo\.com, .*26/);
+    expect(text('qtsa-name-value')).toBe(QUALIFIED.tsa);
+    expect(text('qtsa-time-value')).toMatch(/26/);
+    expect(out).toContain('Qualified timestamp authority (eIDAS)');
+  });
+
+  it('names one when there is one', async () => {
+    const standard = await page({ timestamp: STANDARD }, [pass('timestamp')]);
+    expect(standard.out).toContain('An independent timestamp authority recorded the time of capture (RFC 3161).');
+    expect([standard.has('time-standard'), standard.has('time-qualified'), standard.has('qtsa-name-value')]).toEqual([true, false, false]);
+
+    const qualified = await page({ qualifiedTimestamp: QUALIFIED }, [{ name: 'timestamp', status: 'skip' }, pass('qualifiedTimestamp')]);
+    expect(qualified.out).toContain('Qualified electronic timestamp');
+    expect([qualified.has('time-standard'), qualified.has('time-qualified'), qualified.has('tsa-name-value')]).toEqual([false, true, false]);
+  });
+
+  it('names none without a timestamp', async () => {
+    const { has } = await page({}, [{ name: 'timestamp', status: 'skip' }]);
+    expect([has('time-standard'), has('time-qualified')]).toEqual([false, false]);
+  });
+
+  it('writes nothing from the bundle into the markup', async () => {
+    const { out } = await page({ timestamp: { ...STANDARD, tsa: '<img src=x>' } }, [pass('timestamp')]);
+    expect(out).not.toContain('<img src=x>');
   });
 });
 

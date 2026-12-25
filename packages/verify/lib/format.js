@@ -50,6 +50,9 @@ const CHECK_LABELS = {
   qualifiedTimestamp:   'Qualified timestamp',
   timeVerification:     'Time verification',
   timestampChain:       'Timestamp chain',
+  qualifiedTimestampChain: 'Qualified chain',
+  timestampRequired:    'Timestamp required',
+  signingKey:           'Signing key',
 };
 
 // Fixed display order
@@ -57,8 +60,10 @@ const CHECK_ORDER = [
   'artifactHashes',
   'bundleHash',
   'signature',
+  'signingKey',
   'timeVerification',
   'timestampChain',
+  'qualifiedTimestampChain',
 ];
 
 /**
@@ -83,7 +88,8 @@ export { CHECK_LABELS };
  * in the array, preserving display order. Used only by the human formatter --
  * JSON output is not affected.
  *
- * Status priority: fail > pass > skip.
+ * Status priority: fail > pass > skip. A timestamp whose authority check failed
+ * verifies no time, so it counts as failed here too.
  *
  * @param {Array<{ name: string, status: string, detail?: string }>} checks
  * @returns {Array<{ name: string, status: string, detail?: string }>}
@@ -93,6 +99,7 @@ function mergeTimestampChecks(checks) {
   const qts = checks.find(c => c.name === 'qualifiedTimestamp');
 
   if (!ts && !qts) return checks;
+  const unsigned = checks.some(c => ['timestampChain', 'qualifiedTimestampChain'].includes(c.name) && c.status === 'fail');
 
   // Determine merged status: fail > pass > skip
   let mergedStatus = 'skip';
@@ -100,6 +107,9 @@ function mergeTimestampChecks(checks) {
   if ((ts && ts.status === 'fail') || (qts && qts.status === 'fail')) {
     mergedStatus = 'fail';
     mergedDetail = (ts && ts.status === 'fail') ? ts.detail : qts.detail;
+  } else if (unsigned) {
+    mergedStatus = 'fail';
+    mergedDetail = 'The authority did not confirm this time';
   } else if ((ts && ts.status === 'pass') || (qts && qts.status === 'pass')) {
     mergedStatus = 'pass';
   }
@@ -134,6 +144,38 @@ function mergeTimestampChecks(checks) {
     }
   }
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Files without a timestamp
+// ---------------------------------------------------------------------------
+
+const DATE_BY_WRL = "so the date rests on WRL's statement alone.";
+
+/**
+ * Whether no authority has a say about the date. Older captures are like that,
+ * and later ones when the authority did not answer. WRL's signature does not
+ * record that a timestamp existed, so a removed one looks the same.
+ *
+ * @param {Array<{ name: string, status: string }>} checks
+ * @returns {boolean}
+ */
+export function hasNoTimestamp(checks) {
+  return !checks.some(c => ['timestamp', 'qualifiedTimestamp', 'timeVerification'].includes(c.name) && c.status !== 'skip');
+}
+
+/**
+ * What the checks say about a capture that passed them without a timestamp.
+ *
+ * @returns {string}
+ */
+export function undatedVerdict() {
+  return `Nothing was changed since WRL signed this capture. It has no independent timestamp, ${DATE_BY_WRL}`;
+}
+
+/** Name of the authority from its certificate. tsa is what the file says, which nobody signed. */
+export function authorityName(timestamp) {
+  return timestamp.authority ?? timestamp.tsa;
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +238,10 @@ export function captureQualityNotes(quality) {
 // File records
 // ---------------------------------------------------------------------------
 
+const STATED = '(stated by the account holder)';
+
 const TOOL_LABELS = {
+  webpage:     'Web page',
   slack:       'Slack',
   teams:       'Microsoft Teams',
   google_chat: 'Google Chat',
@@ -216,8 +261,57 @@ const TOOL_LABELS = {
  * @param {object} record  result.record
  * @returns {string}
  */
-export function recordAppText(record) {
-  return `${TOOL_LABELS[record.tool] ?? record.tool ?? 'unknown'} (stated by the account holder)`;
+function recordAppText(record) {
+  return `${TOOL_LABELS[record.tool] ?? record.tool ?? 'unknown'} ${STATED}`;
+}
+
+/**
+ * What a file record says about its files, as label and text: the app, or for a
+ * web page the account holder saved its address and when they saw it.
+ *
+ * @param {object} record  result.record
+ * @returns {Array<[string, string]>}
+ */
+export function recordLines(record) {
+  return [
+    [record.tool === 'webpage' ? 'Kind' : 'App', recordAppText(record)],
+    ...(record.pageUrl ? [['Page', `${record.pageUrl} ${STATED}`]] : []),
+    ...(record.seenAt ? [['Seen', `${record.seenAt} ${STATED}`]] : []),
+  ];
+}
+
+/**
+ * What WRL signed about a file record, or null when the signature does not
+ * cover it: then anyone can have written it.
+ *
+ * @param {object} result  verifyWacz result
+ * @returns {string|null}
+ */
+export function signedStatement({ checks, record }) {
+  const passed = (name) => checks.some(c => c.name === name && c.status === 'pass');
+  return passed('bundleHash') && passed('signature') ? record.statement : null;
+}
+
+/**
+ * The first words on a record that passed. Not "Verified": WRL did not see the
+ * files, so all there is to say is that they have not changed.
+ */
+function recordHeader(record) {
+  const date     = String(record.signedAt).slice(0, 10);
+  const supplied = record.files.filter(f => f.supplied).length;
+  if (supplied === record.files.length) return `Unchanged since ${date}`;
+  return `Signed on ${date}, ${supplied === 0 ? 'files not checked' : 'not all files checked'}`;
+}
+
+/** Breaks a text into lines for the terminal. */
+function wrapLines(text, width = 76) {
+  const lines = [];
+  for (const word of text.split(' ')) {
+    const longer = `${lines.at(-1)} ${word}`;
+    if (lines.length > 0 && longer.length <= width) lines[lines.length - 1] = longer;
+    else lines.push(word);
+  }
+  return lines;
 }
 
 /**
@@ -264,7 +358,7 @@ export function recordVerdict(checks, record) {
       ? 'The files were not checked.'
       : `${supplied} of ${record.files.length} files ${unchanged} The rest were not checked.`);
   }
-  if (!timestamped) sentences.push('The record has no independent timestamp.');
+  if (!timestamped) sentences.push(`The record has no independent timestamp, ${DATE_BY_WRL}`);
   sentences.push('WRL did not receive the files and did not check where they come from.');
   return sentences.join(' ');
 }
@@ -274,13 +368,15 @@ export function recordVerdict(checks, record) {
 // ---------------------------------------------------------------------------
 
 /**
- * "12 captured, 2 not captured, 1 withheld", from the signed record.
+ * "12 captured, 2 not captured, 1 withheld", from the signed record, and how
+ * many items are files of the case owner, which WRL has not seen.
  *
- * @param {{ captured: number|null, notCaptured: number|null, withheld: number|null }} counts
+ * @param {{ captured: number|null, notCaptured: number|null, withheld: number|null, fileRecords?: number|null }} counts
  * @returns {string}
  */
 export function reportCountsText(counts) {
-  return `${counts.captured ?? '?'} captured, ${counts.notCaptured ?? '?'} not captured, ${counts.withheld ?? '?'} withheld`;
+  return `${counts.captured ?? '?'} captured, ${counts.notCaptured ?? '?'} not captured, ${counts.withheld ?? '?'} withheld${
+    counts.fileRecords ? `, ${counts.fileRecords} supplied by the case owner and not seen by WRL` : ''}`;
 }
 
 /**
@@ -295,7 +391,8 @@ export function reportVerdict(checks, report) {
   if (broken.length > 0) {
     return `This case report can't be verified. Failed: ${broken.map(c => checkLabel(c.name)).join(', ')}.`;
   }
-  return `This case report has not been modified since WRL signed it. ${bundlesText(report.captures)}`;
+  const undated = hasNoTimestamp(checks) ? ` It has no independent timestamp, ${DATE_BY_WRL}` : '';
+  return `This case report has not been modified since WRL signed it.${undated} ${bundlesText(report.captures)}`;
 }
 
 function bundlesText(captures) {
@@ -331,8 +428,8 @@ function bundlesText(captures) {
  *     quality?: object|null,
  *     finalUrl?: string|null,
  *     browserLocation?: { colo: string, country: string }|null,
- *     timestamp?: { genTime: string, tsa: string },
- *     qualifiedTimestamp?: { genTime: string, tsa: string }
+ *     timestamp?: { genTime: string, tsa: string, authority: string|null, checked: boolean },
+ *     qualifiedTimestamp?: { genTime: string, tsa: string, authority: string|null, checked: boolean, qualified: boolean }
  *   },
  *   record?: object,  in place of capture for a file record
  *   report?: object,  in place of capture for a case report
@@ -365,10 +462,18 @@ export function formatHuman(result, opts = {}) {
   }
 
   // Line 1: verdict header
+  const undated = hasNoTimestamp(merged);
+  const passed = record ? recordHeader(record) : undated ? 'Unchanged since it was signed' : 'Verified';
   const headerLabel = result.verified
-    ? bold(green('Verified', color), color)
+    ? bold(green(undated ? `${passed}, date stated by WRL only` : passed, color), color)
     : bold(red('FAILED', color), color);
   process.stdout.write(`${headerLabel}  ${result.source}\n\n`);
+
+  const statement = record && signedStatement(result);
+  if (statement) {
+    for (const line of wrapLines(statement)) process.stdout.write(`  ${line}\n`);
+    process.stdout.write('\n');
+  }
 
   // Check table
   const COL_WIDTH = 22; // label column width (padded to align status)
@@ -396,7 +501,7 @@ export function formatHuman(result, opts = {}) {
   process.stdout.write('\n');
 
   if (record) {
-    process.stdout.write(`  App       ${recordAppText(record)}\n`);
+    for (const [label, text] of recordLines(record)) process.stdout.write(`  ${label.padEnd(10)}${text}\n`);
     for (const file of record.files) {
       process.stdout.write(`  File      ${file.path} (${file.bytes} bytes${file.supplied ? '' : ', not supplied'})\n`);
     }
@@ -429,22 +534,23 @@ export function formatHuman(result, opts = {}) {
     process.stdout.write(`  Note      ${note}\n`);
   }
 
+  for (const warning of result.warnings ?? []) {
+    process.stdout.write(`  Note      ${warning.detail}\n`);
+  }
+
   const signedAt = subject?.signedAt;
   if (signedAt) {
     process.stdout.write(`  Signed    ${signedAt}\n`);
   }
 
-  // The time is what a file record is for, so it is shown there
-  const at = (timestamp) => (record ? ` at ${timestamp.genTime}` : '');
-
   const ts = subject?.timestamp;
   if (ts?.tsa) {
-    process.stdout.write(`  TSA       ${ts.tsa}${at(ts)}\n`);
+    process.stdout.write(`  TSA       ${authorityName(ts)} at ${ts.genTime}\n`);
   }
 
   const qts = subject?.qualifiedTimestamp;
   if (qts?.tsa) {
-    process.stdout.write(`  QTSA      ${qts.tsa}${at(qts)} (eIDAS)\n`);
+    process.stdout.write(`  QTSA      ${authorityName(qts)} at ${qts.genTime} (${qts.qualified ? 'eIDAS' : 'not checked as qualified'})\n`);
   }
 
   const kr = result.keyResolution;
@@ -500,23 +606,13 @@ export function formatHuman(result, opts = {}) {
  */
 function buildVerdict(checks) {
   const applicable = checks.filter(c => c.status !== 'skip');
-  const passed     = applicable.filter(c => c.status === 'pass');
   const failed     = applicable.filter(c => c.status === 'fail');
-  const skipped    = checks.filter(c => c.status === 'skip');
 
-  const allPass = failed.length === 0;
-
-  if (allPass && skipped.length === 0) {
+  if (failed.length === 0 && hasNoTimestamp(checks)) return undatedVerdict();
+  if (failed.length === 0) {
     return (
       `All ${applicable.length} cryptographic checks passed. ` +
       `This capture has not been modified since it was signed by the capture service.`
-    );
-  }
-
-  if (allPass && skipped.length > 0) {
-    return (
-      `${passed.length} of ${applicable.length} applicable checks passed. ` +
-      `${skipped.length} check${skipped.length === 1 ? '' : 's'} were not applicable (no timestamp data).`
     );
   }
 
@@ -568,6 +664,8 @@ export function formatJson(result) {
 
   const out = {
     verified:      result.verified ?? null,
+    timeConfirmed: result.timeConfirmed ?? null,
+    warnings:      result.warnings ?? [],
     checks,
     [kind]:        subject,
     keyResolution: result.keyResolution ?? null,

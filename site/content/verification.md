@@ -10,7 +10,7 @@ Every WRL capture produces a WACZ bundle signed with Ed25519 and timestamped by 
 
 ## How to verify
 
-### Command-line (offline, independent)
+### Command-line (on your own machine)
 
 The `@w-r-l/verify` CLI runs entirely on your machine. It fetches the WACZ bundle, resolves the signing key from the operator's public endpoint, and performs all checks without trusting the WRL server for the verification decision itself.
 
@@ -28,6 +28,22 @@ npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com
 
 Requires Node.js 20 or later. No installation needed: `npx` fetches the package on demand.
 
+### Check without WRL
+
+The commands above fetch WRL's public key from WRL. If you may have to prove something years from now, make sure you can check it then without WRL. Do this today:
+
+1. Download the WACZ file of each capture you rely on. Captures can be deleted, and then the link stops working.
+2. Save WRL's public key. Open [api.webresourceledger.com/.well-known/signing-key](https://api.webresourceledger.com/.well-known/signing-key) and copy the value of `publicKey`, without the quotation marks, into a text file named `wrl-key.txt`. In December 2026 the ID of the key (`keyId`) is `ab487612`.
+3. Install the tool, because `npx` asks the npm registry each time: `npm install -g @w-r-l/verify`
+
+Then this works with the network switched off:
+
+```bash
+wrl-verify capture.wacz --key-file wrl-key.txt
+```
+
+The same option checks a [case report](#case-reports) with its bundles, the list of a crawl and a file record. The output names the ID of the key a file was signed with. If it isn't the one you saved, look for it in [the list of all keys](https://api.webresourceledger.com/.well-known/signing-keys).
+
 **Example output (all checks passing):**
 
 ```
@@ -43,7 +59,7 @@ Verified  https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0
   Page      https://example.com/
   From      LAX, US (Cloudflare data center)
   Signed    2026-03-22T10:30:12.350Z
-  TSA       http://timestamp.digicert.com
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2025 1 at 2026-03-22T10:30:12.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:e3b0c44298fc1c14...
 
@@ -56,7 +72,7 @@ Exit code `0` means all checks passed. Exit code `1` means one or more checks fa
 
 For machine-readable output, add `--json`. For a legal report, add `--legal` (see below). For full CLI options, see the [verify package README](https://github.com/benpeter/web-resource-ledger/tree/main/packages/verify).
 
-The CLI also checks file records: ZIPs with files of your own, such as a chat export, whose hashes WRL signed and timestamped. See [Record a Chat Export](/chat-exports/#check-a-record).
+The CLI also checks file records: ZIPs with files of your own, such as a screenshot or a chat export, whose hashes WRL signed and timestamped. Their output starts with "Unchanged since" and a date. See [Record Your Own Files](/chat-exports/#check-a-record).
 
 ### Case reports
 
@@ -67,6 +83,8 @@ npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceled
 ```
 
 The bundles of the captures are separate files. Add `--captures` and a folder that has them, and the CLI finds each bundle by the hash in the report and checks it too. The exit code is `1` when a bundle fails or is missing.
+
+A report can also list files that the owner of the case supplied. The CLI counts them on the line `Captures` as "supplied by the case owner and not seen by WRL". That needs 0.10.0 or later. To check such a file, ask the owner for [its record](/chat-exports/#check-a-record).
 
 [Check a report](/cases/#check-a-report) shows the output, and [What a report shows](/cases/#what-a-report-shows) says what a report does not prove. This needs `@w-r-l/verify` 0.8.0 or later.
 
@@ -136,14 +154,33 @@ Pasted into Slack, Teams, LinkedIn, X, WhatsApp, Discord, Telegram, Mastodon or 
 | **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. From version 0.8.0 on, the CLI also fails when the archive has a file that WRL did not sign, and names it. |
 | **Bundle integrity** (`bundleHash`) | The archive manifest (`datapackage.json`) has not been altered. The hash covers the canonical form of the manifest. The verification page and the certification form call it the manifest hash. It is not the SHA-256 of the WACZ file. |
 | **Digital signature** (`signature`) | The bundle was signed by the operator's Ed25519 private key. The signature is over the bundle hash. |
-| **Time verification** (`timeVerification`) | An independent timestamp authority recorded the time of capture. Shows the strongest available tier: qualified electronic timestamp (eIDAS Art. 41) when present, otherwise standard RFC 3161 timestamp. |
-| **Timestamp chain** (`timestampChain`) | The timestamp was signed by a certificate authority in a trusted chain (CLI only). Confirms the TSA itself is legitimate. |
+| **Time verification** (`timeVerification`) | An independent timestamp authority recorded the time of capture. The verification page and the CLI name each authority with its time: the standard one (RFC 3161), and the qualified one (eIDAS Art. 41) when the capture has it. |
+| **Timestamp chain** (`timestampChain`) | A trusted authority signed the timestamp, and nobody changed it since (CLI only). |
+| **Qualified chain** (`qualifiedTimestampChain`) | The same for a qualified timestamp, when the capture has one (CLI only). |
 
 The browser page and the CLI's readable output show time verification as one row. In the JSON of `GET /v1/verify/{id}` and of the CLI's `--json` it is two checks: `timestamp` for the RFC 3161 timestamp, and `qualifiedTimestamp` for captures that also have an eIDAS-qualified one.
 
 When all checks pass, you know: every byte matches what was captured; the WACZ was assembled by the operator who holds the signing key; and an independent authority recorded the time at capture, so the capture cannot have been backdated. WRL's SHA-256 hashing and documentation practices align with SWGDE Best Practices for Acquiring Online Content sections 7.3 and 7.5; see [SWGDE Alignment](/security/swgde-compliance/) for the full mapping.
 
 For how these technical properties map to legal authentication standards (FRE 901/902, eIDAS), see [Legal Evidence](/legal-evidence/). For a form that someone on your side can sign as a certification under Rule 902(13), use `GET /v1/captures/{captureId}/certificate` or the downloads of the capture in the dashboard; see [Certified records](/legal-evidence/#rule-902-13-certified-records).
+
+### What the timestamp check covers
+
+A timestamp has the hash of the bundle and a time, signed by the authority. WRL's own servers only compare the hash. The CLI checks everything else too, on your machine. Use version 0.10.0 or later, because earlier versions passed a changed time and called any timestamp with that label qualified. A timestamp passes when
+
+- its hash is the bundle hash, and the authority's signature covers this content
+- the certificate that signed it is for timestamps, and each certificate above it signed the next one, up to one that comes with the CLI
+- all of them were valid at the time of the timestamp
+- its time is not before the time WRL signed
+
+| Timestamp | Certificate that comes with the CLI |
+|-----------|-------------------------------------|
+| Standard | DigiCert Trusted Root G4, and DigiCert's timestamp authority of 2025 below it |
+| Qualified | Sectigo Qualified Time Stamping CA R35, as the EU Trusted List of Spain named it on 22 December 2026 |
+
+The CLI doesn't ask whether a certificate was revoked. To trust the certificate of another authority, add `--trust-root` with a PEM file.
+
+A capture without a timestamp passes too, and the first line then says that only WRL states the date. With `--require-timestamp` it fails.
 
 ### Partial captures
 
@@ -222,9 +259,9 @@ All screenshots and `captureSettings`, with the autoconsent version, are in the 
 
 WRL captures what the site answers, also when that is an error. A page that answers `404` or `410` is often exactly what you want on record, and a site that blocks automated visitors may answer `403` with a block page ("Access Denied"). Such a capture completes and is signed like any other, so check `render.httpStatus` on the capture: it is the status of the page's own response as WRL's browser received it, after redirects. With a 4xx or 5xx status the verification page shows a "Site answer" row under the checks ("The site answered with HTTP 403"), the dashboard shows the status in the capture's details, and MCP `get_capture` and `verify_capture` say so. The status is signed into the bundle as `captureQuality.httpStatus`. Captures made before 15 November 2026 don't have it.
 
-The headers artifact can show a different status. WRL fetches the headers in a request of its own, without a browser and without following redirects, so a site may answer that request with a redirect and the browser with a block page.
+The headers artifact has the same status. In captures made before late December 2026 it can be a different one, see [The response headers](#the-response-headers).
 
-The captures list of the dashboard shows an error status as a badge. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
+The captures list of the dashboard shows an error status as a badge, next to other [warnings](/cases/#look-at-the-warnings) such as a login form. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
 
 An error answer with an empty page fails instead, with a reason such as "The site refused WRL's browser (HTTP 403)". So does Cloudflare's block page ("Sorry, you have been blocked"), like its bot check. [Why captures fail](/limits/#why-captures-fail) lists the reasons.
 
@@ -245,7 +282,7 @@ WRL leaves the field out when only the part after `#` differs and when the final
 
 ### Where the capture was made from
 
-Cloudflare runs WRL's browsers in several data centers and picks one for each browser session; so far they have all been in the United States (Los Angeles, Dallas, San Jose). What a site shows can depend on where the visitor is. For example, theguardian.com, slashdot.org and samsung.com showed a cookie banner to WRL's browser in Los Angeles and none to the one in Dallas in November 2026.
+Cloudflare runs WRL's browsers in several data centers and picks one for each browser session. It is usually in the United States (Los Angeles, Dallas, San Jose and others) and sometimes in another country; Canada and Germany have been seen. What a site shows can depend on where the visitor is. For example, theguardian.com, slashdot.org and samsung.com showed a cookie banner to WRL's browser in Los Angeles and none to the one in Dallas in November 2026.
 
 Each capture records where its browser went out to the web, as Cloudflare's trace page (`https://www.cloudflare.com/cdn-cgi/trace`) reported it to that browser: `captureSettings.browserLocation`, with `colo`, the data center's three-letter airport code, and `country`, a two-letter country code. The verification page shows it under "Capture details" ("Captured from: LAX, US (Cloudflare data center)"), and so do the dashboard, the certification form and MCP `get_capture` and `verify_capture`. It is in the WACZ bundle's `datapackage.json` with the rest of `captureSettings`, covered by the signature.
 
@@ -257,7 +294,17 @@ A page can look different in a narrow window: a phone layout, a menu folded into
 
 ### Captures of a file
 
-When the URL answered with a file rather than a web page (a PDF, JSON, an image), WRL signed the file's bytes instead of a screenshot. Usually WRL fetches the file itself; when a site's bot protection turned that fetch away, WRL's browser received the file and `captureSettings.fetchedBy` is `browser`: the WARC record for the URL holds the file with the content type the site sent, and there are no screenshot records. `captureSettings.method` is `fetch`. The verification page shows a "Fetched file" section with a download link instead of the screenshot, the dashboard and MCP `get_capture` list the file, and the certification form describes the fetch instead of the browser steps. Checking the file is the same as for a page: the CLI and the API confirm the WACZ bundle's hashes, signature and timestamp, which cover the file.
+When the URL answered with a file rather than a web page (a PDF, JSON, an image), WRL signed the file's bytes instead of a screenshot. When the address ends like a file, for example in `.pdf`, WRL fetches the file itself. Other files, and those that a site's bot protection keeps from WRL's own fetch, come from WRL's browser, and `captureSettings.fetchedBy` is `browser`. The WARC record for the URL holds the file with the content type the site sent, and there are no screenshot records. `captureSettings.method` is `fetch`. The verification page shows a "Fetched file" section with a download link instead of the screenshot, the dashboard and MCP `get_capture` list the file, and the certification form describes the fetch instead of the browser steps. Checking the file is the same as for a page: the CLI and the API confirm the WACZ bundle's hashes, signature and timestamp, which cover the file.
+
+### The response headers
+
+The headers artifact (`/artifacts/headers`) says what the server answered when WRL's browser loaded the page: `status`, `statusText`, the `headers`, and in `url` the address they belong to. After a redirect that is the page the browser ended at. The same record is in the WACZ bundle, covered by the signature.
+
+The headers are written the way Chromium reports them. Names are in lower case, and a header the server sent several times is one entry with the values joined by commas. A `set-cookie` header stays in the list, but WRL replaces its value with `[redacted]`, because a cookie can identify a visitor.
+
+Until late December 2026 WRL fetched the headers of a page in a separate request, without a browser and without following redirects. A site could answer that request differently. When Cloudflare, which runs WRL, couldn't reach the site with it, the headers are Cloudflare's own error answer, for example status `525` with `server: cloudflare`. So in these older captures, take the status from `render.httpStatus`, which has always come from the browser.
+
+You can tell the two apart. When the headers came with the page, the file has `"source": "browser"` and `captureSettings.headersSource` is `browser`. For older captures the verification page says under "Capture details" that the headers are from a separate request, and so does the certification form. When you compare an older capture with a newer one, WRL leaves the headers out of the comparison (`"compared": false`), because the difference would come from WRL and not from the site.
 
 ### Ed25519 signatures
 
@@ -277,7 +324,11 @@ What this timestamp proves: DigiCert observed this exact bundle hash at this spe
 
 Why this matters: a capture signed only by the operator could theoretically be backdated, because the operator controls the clock. An RFC 3161 timestamp from an independent TSA removes that possibility. A third party (DigiCert) independently confirms when the bundle hash existed.
 
-The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI performs full CMS/PKCS#7 certificate chain validation to confirm the TSA certificate is legitimate.
+The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI checks the TSA's signature and its certificates up to a DigiCert root that comes with it, so a changed time is found. Use version 0.10.0 or later: earlier versions did not notice a time that was changed inside a timestamp.
+
+### Is a quote in the capture?
+
+Add `?quote=` and a text to the address of a verification page, or open **Check a quote** on it. The page then says whether the text is in the captured page and shows the words around it. As JSON it is the field `quote`. [Cite a Web Page](/cite-a-web-page/) says what counts as the same text.
 
 ### WACZ bundle structure
 
@@ -286,16 +337,28 @@ A WRL WACZ bundle is a ZIP archive containing:
 ```
 datapackage.json           Manifest: file list with SHA-256 hashes for each artifact
 datapackage-digest.json    Signing metadata: bundle hash, Ed25519 signature, RFC 3161 timestamp
-pages/pages.jsonl          Page records
+pages/pages.jsonl          Page records, with the text of the page
 archive/                   WARC file(s) containing the captured content
 ```
 
 The hash chain works bottom-up: each artifact file is hashed individually and recorded in `datapackage.json`. The canonical JSON of `datapackage.json` is then hashed to produce the bundle hash. The bundle hash is what gets signed and timestamped. Verification runs the chain in reverse: verify individual files against the manifest, verify the manifest hash, verify the signature over the manifest hash, verify the timestamp over the same hash.
 
+`pages/pages.jsonl` follows the [WACZ format](https://specs.webrecorder.net/wacz/1.1.1/), so [ReplayWeb.page](https://replayweb.page) finds words of the page in a bundle you open there. To print the text yourself:
+
+```bash
+unzip -p capture.wacz pages/pages.jsonl | tail -n 1 | jq -r .text
+```
+
+The bundles of older captures have no text in this file. Their text is at `/v1/captures/{id}/artifacts/text`, worked out from the signed HTML.
+
 ### Key rotation
 
 Old captures continue to verify after the operator rotates signing keys. Each capture records which key signed it. The key archive at `GET /.well-known/signing-keys` lists all historical public keys. During verification, the correct historical key is looked up automatically; you do not need to manage this yourself.
 
+The list says for each key from when to when it signed (`validFrom`, `validUntil`). `validUntil` is `null` for the key in use.
+
 Rotating the signing key does not break existing captures or existing verification links.
+
+If others may have a key, WRL adds `compromisedSince` to it in the list. The CLI, from version 0.10.0 on, then fails each file that was signed with this key, unless a timestamp shows that it is from before that time. No key has this mark today. The CLI sees it only when it gets the key from WRL: a key that you give it with `--key` or `--key-file` is not looked up.
 
 </details>

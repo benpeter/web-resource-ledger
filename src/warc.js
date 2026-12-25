@@ -90,7 +90,8 @@ export async function buildWarc(url, captureDate, artifacts) {
     mime: mainMime,
     digest: htmlDigest,
     type: 'resource',
-    status: '200',
+    // The page's own status, once the headers are those of the page load (phase 0342)
+    status: headers?.source === 'browser' ? String(headers.status) : '200',
     ts14,
   });
 

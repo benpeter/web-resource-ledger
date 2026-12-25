@@ -11,10 +11,20 @@ import { htmlDashboard } from '../src/ui/ui-shell.js';
 import { SCHEDULE, CASE, id, capture, account, open, captures } from './captures-page.js';
 
 describe('the filters above the captures', () => {
+  it('show the words around a match, as text', async () => {
+    const page = await captures(() => [200, {
+      data: [capture(1, { snippet: { before: '… about ', match: '<b>Zeppelin</b>', after: ' freight …' } }), capture(2)],
+      pagination: { total: 2, offset: 0, limit: 100, hasMore: false },
+    }], '#/captures?find=zeppelin');
+    const snippets = page.view.querySelectorAll('.capture-snippet');
+    expect(snippets.map((el) => el.textContent)).toEqual(['… about <b>Zeppelin</b> freight …']);
+    expect(snippets[0].querySelectorAll('mark').map((el) => el.textContent)).toEqual(['<b>Zeppelin</b>']);
+  });
+
   it('are a search box, four buttons and two dates, all with a name', async () => {
     const page = await captures(account(3));
     expect(['All', 'Captured', 'Failed', 'Changed'].map((l) => page.button(l).getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false', 'false']);
-    expect(page.byLabel('Find by address').type).toBe('search');
+    expect(page.byLabel('Find by word or address').type).toBe('search');
     expect([page.byLabel('From').type, page.byLabel('To').type]).toEqual(['date', 'date']);
     expect(page.link('Sites').href).toBe('#/sites');
     expect(page.lists()).toEqual(['limit=100&offset=0']);
@@ -35,27 +45,27 @@ describe('the filters above the captures', () => {
     expect(page.rows()).toHaveLength(71);
     expect(page.button('Failed').getAttribute('aria-pressed')).toBe('true');
     expect(page.button('All').getAttribute('aria-pressed')).toBe('false');
-    await page.type('Find by address', 'bbc.com/news');
+    await page.type('Find by word or address', 'bbc.com/news');
     await page.type('From', '2026-11-01');
     await page.type('To', '2026-11-30');
-    expect(page.lists().at(-1)).toBe('limit=100&offset=0&status=failed&url_contains=bbc.com/news&created_after=2026-11-01T00:00:00.000Z&created_before=2026-12-01T00:00:00.000Z');
+    expect(page.lists().at(-1)).toBe('limit=100&offset=0&status=failed&q=bbc.com/news&created_after=2026-11-01T00:00:00.000Z&created_before=2026-12-01T00:00:00.000Z');
     await page.press('Changed');
-    expect(page.lists().at(-1)).toContain('&changed=true&url_contains=');
+    expect(page.lists().at(-1)).toContain('&changed=true&q=');
     await page.press('Captured');
-    expect(page.lists().at(-1)).toContain('&status=complete&url_contains=');
+    expect(page.lists().at(-1)).toContain('&status=complete&q=');
   });
 
   it('are in the address of the page, and a page opened with that address has them', async () => {
     const page = await captures(account(3));
     await page.press('Failed');
-    await page.type('Find by address', 'a b&show=changed#ü');
+    await page.type('Find by word or address', 'a b&show=changed#ü');
     await page.type('From', '2026-11-01');
     const { hash } = page.location;
     expect(hash).toBe('#/captures?show=failed&find=a+b%26show%3Dchanged%23%C3%BC&from=2026-11-01');
 
     const again = await captures(account(3), hash);
     expect(again.button('Failed').getAttribute('aria-pressed')).toBe('true');
-    expect(again.byLabel('Find by address').value).toBe('a b&show=changed#ü');
+    expect(again.byLabel('Find by word or address').value).toBe('a b&show=changed#ü');
     expect(again.byLabel('From').value).toBe('2026-11-01');
     expect(again.lists()).toEqual([page.lists().at(-1)]);
   });
@@ -76,15 +86,15 @@ describe('the filters above the captures', () => {
 
   it('make one step in the browser history for a search, not one per letter', async () => {
     const page = await captures(account(3));
-    await page.type('Find by address', 'b');
-    await page.type('Find by address', 'bbc');
+    await page.type('Find by word or address', 'b');
+    await page.type('Find by word or address', 'bbc');
     await page.press('Failed');
     await page.back();
-    expect(page.byLabel('Find by address').value).toBe('bbc');
+    expect(page.byLabel('Find by word or address').value).toBe('bbc');
     expect(page.button('Failed').getAttribute('aria-pressed')).toBe('false');
     await page.back();
     expect(page.location.hash).toBe('#/captures');
-    expect(page.byLabel('Find by address').value).toBe('');
+    expect(page.byLabel('Find by word or address').value).toBe('');
   });
 
   it('say so when nothing matches, with a way back to all', async () => {
@@ -197,6 +207,16 @@ describe('Back to the list', () => {
     expect(page.document.activeElement.dataset.captureId).toBe(id(120));
     await page.press('Load more');
     expect(page.lists().at(-1)).toBe('limit=100&offset=200');
+  });
+
+  it('has the warnings of a capture that finished meanwhile (phase 0322)', async () => {
+    const page = await captures(account(1, [capture(1, { status: 'pending', completedAt: undefined })]));
+    page.ui.updateCaptureItem(id(1), { status: 'complete', httpStatus: 403, warnings: [{ code: 'http_error', label: 'HTTP 403', text: 'x' }] });
+    const badges = () => page.view.querySelectorAll('.badge').map((b) => b.textContent);
+    expect(badges()).toEqual(['Complete', 'HTTP 403']);
+    await page.follow(`#/captures/${id(1)}`);
+    await page.back();
+    expect(badges()).toEqual(['Complete', 'HTTP 403']);
   });
 
   it('loads the captures anew when the page is opened by a link', async () => {
