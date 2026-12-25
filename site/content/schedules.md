@@ -79,7 +79,7 @@ curl -X POST https://api.webresourceledger.com/v1/schedules \
   }'
 ```
 
-Each run makes one capture per URL, and all of them carry the schedule's ID, so `GET /v1/captures?schedule_id=...` lists them. A run starts up to 10 captures a minute, so a list of 25 URLs takes about three minutes. Change detection compares each capture with the earlier captures of the same URL. In the schedule record, `url` is the first URL of the list and `lastCaptureId` the capture of the last one.
+Each run makes one capture per URL, and all of them carry the schedule's ID, so `GET /v1/captures?schedule_id=...` lists them. WRL starts up to 10 captures a minute for an account, so the last page of a list of 25 URLs starts after about three minutes. Each capture then takes 20 to 60 seconds. A run takes longer when several URLs are on a host that other accounts capture too, or when many schedules and crawls run: WRL captures at most 20 of their pages at a time, over all accounts. Change detection compares each capture with the earlier captures of the same URL. In the schedule record, `url` is the first URL of the list and `lastCaptureId` the capture of the last one.
 
 Every URL is checked like `url`, and a URL listed twice is refused. Each URL counts against your monthly quota on every run: three URLs captured daily use about 90 captures a month. In the dashboard, put one URL per line in the field **Pages, one address per line**.
 
@@ -341,7 +341,7 @@ Schedules use standard 5-field cron syntax:
 *   *   *   * *
 ```
 
-**Shortest interval: 1 minute.** A cron expression with five fields can't describe a shorter one. How often a long list can run depends on its length: WRL captures about 10 pages a minute per account, so a run of 100 pages takes about 10 minutes. If pages of a run are still waiting when the next run is due, that run is skipped.
+**Shortest interval: 1 minute.** A cron expression with five fields can't describe a shorter one. How often a long list can run depends on its length: WRL starts up to 10 pages a minute per account, so a run of 100 pages takes 10 minutes or more. If pages of a run are still waiting when the next run is due, that run is skipped.
 
 | URLs in the list | Time for one run | Shortest interval that works |
 |---|---|---|

@@ -122,6 +122,7 @@ export function buildWebhookPayload(eventType, captureRecord, env) {
       : {
         screenshot: `${base}/v1/captures/${captureRecord.captureId}/artifacts/screenshot`,
         html: `${base}/v1/captures/${captureRecord.captureId}/artifacts/html`,
+        text: `${base}/v1/captures/${captureRecord.captureId}/artifacts/text`,
         headers: `${base}/v1/captures/${captureRecord.captureId}/artifacts/headers`,
       };
     // Include change detection if available

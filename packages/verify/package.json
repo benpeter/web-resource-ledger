@@ -1,6 +1,6 @@
 {
   "name": "@w-r-l/verify",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Verify cryptographic integrity of WRL WACZ web capture bundles, file records and case reports",
   "license": "Apache-2.0",
   "author": "Ben Peter <bp@ben-peter.com>",

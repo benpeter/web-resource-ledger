@@ -1,14 +1,14 @@
 // tva
-// The Chat exports view (phase 0297), #/records: the browser hashes the files,
+// The view Your files (phase 0297), #/records: the browser hashes the files,
 // WRL signs and timestamps the hashes, and the browser puts the files next to
 // WRL's signature in a ZIP. No file, no part of one and no file name is sent.
 // Exports a JS string constant for inline use in the HTML shell.
 
 export const RECORDS_JS = `
 var RECORDS_DOCS = 'https://docs.webresourceledger.com/chat-exports/';
-// The app as the API takes it, and its name. The docs page has a heading for each.
+// What the files are, as the API takes it, and its name. The docs page has a heading for each app.
 var RECORDS_APPS = {
-  slack: 'Slack', teams: 'Microsoft Teams', google_chat: 'Google Chat', zoom: 'Zoom', discord: 'Discord',
+  webpage: 'Web page', slack: 'Slack', teams: 'Microsoft Teams', google_chat: 'Google Chat', zoom: 'Zoom', discord: 'Discord',
   whatsapp: 'WhatsApp', telegram: 'Telegram', sms: 'SMS', email: 'Email', other: 'Other'
 };
 // The limits of POST /v1/records
@@ -24,6 +24,8 @@ var RECORDS_EXTENSIONS = ('zip 7z rar tar gz tgz json txt md csv tsv xml html ht
 // The record whose ZIP was not downloaded yet: { account, blob, name, record }.
 // It outlives the view, so a look at another one doesn't lose it.
 var _recordsDone = null;
+// The account's cases, as a promise of a list. Empty when they could not be loaded.
+var _recordsCases = null;
 
 // ---------------------------------------------------------------------------
 // Files: hash, CRC-32 and ZIP
@@ -142,7 +144,7 @@ function records_save(blob, name) {
 // What stops a record before anything is read, or null.
 function records_problem(app, files) {
   var bytes = 0;
-  if (!app) return { field: 'app', text: 'Choose the app the export comes from.' };
+  if (!app) return { field: 'app', text: 'Choose what the files are.' };
   if (files.length === 0) return { field: 'files', text: 'Choose at least one file.' };
   if (files.length > RECORDS_MAX_FILES) return { field: 'files', text: 'A record can hold ' + RECORDS_MAX_FILES + ' files.' };
   for (var i = 0; i < files.length; i++) {
@@ -155,8 +157,21 @@ function records_problem(app, files) {
   return null;
 }
 
-// All that WRL gets.
-function records_body(app, read, note, qualified) {
+// The address in the query of '#/records?page=...' (submit_ownFileLink): '' when there is none, its encoding
+// is broken or it isn't http(s). null when the link is not for a web page.
+function records_pageFromHash(hash) {
+  var m = /[?&]page=([^&]*)/.exec(hash || '');
+  if (!m) return null;
+  try {
+    var url = decodeURIComponent(m[1]);
+    return /^https?:/i.test(url) ? url : '';
+  } catch (e) {
+    return ''; // broken percent-encoding: leave the field empty
+  }
+}
+
+// All that WRL gets. page: { url, seenAt }, each only when it was typed in.
+function records_body(app, read, note, qualified, page, caseId) {
   var body = {
     tool: app,
     files: read.map(function(one) {
@@ -165,8 +180,11 @@ function records_body(app, read, note, qualified) {
       return file;
     })
   };
+  if (page && page.url) body.pageUrl = page.url;
+  if (page && page.seenAt) body.seenAt = page.seenAt;
   if (note.trim()) body.note = note.trim();
   if (qualified !== null) body.qualifiedTimestamp = qualified;
+  if (caseId) body.caseId = caseId;
   return body;
 }
 
@@ -175,7 +193,7 @@ function records_errorText(status, data) {
 }
 
 // Hashes the files, has the hashes signed and builds the ZIP.
-function records_create(app, files, note, qualified, onProgress) {
+function records_create(app, files, note, qualified, page, onProgress, caseId) {
   return records_readFiles(files, function(i) {
     onProgress('Reading file ' + (i + 1) + ' of ' + files.length + '\\u2026');
   }).then(function(read) {
@@ -184,7 +202,7 @@ function records_create(app, files, note, qualified, onProgress) {
     return apiFetch('/v1/records', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(records_body(app, read, note, qualified)),
+      body: JSON.stringify(records_body(app, read, note, qualified, page, caseId)),
       timeoutMs: 60000
     }).catch(function() {
       throw new Error('No answer from WRL. Look under Your records before you try again: the record can be there.');
@@ -230,15 +248,15 @@ function records_button(text, className) {
 }
 
 function renderRecords() {
-  document.title = 'Chat exports \\u2014 WRL';
+  document.title = 'Your files \\u2014 WRL';
   var view = document.getElementById('view');
   view.textContent = '';
 
-  var h1 = records_el('h1', 'captures-heading', 'Chat exports');
+  var h1 = records_el('h1', 'captures-heading', 'Your files');
   h1.tabIndex = -1;
   view.appendChild(h1);
-  view.appendChild(records_el('p', 'records-intro', 'Prove that a chat export existed today and has not changed since. ' +
-    "Your browser works out the file's SHA-256 hash and sends WRL the hash, the size, the file type and the app you pick. " +
+  view.appendChild(records_el('p', 'records-intro', 'Show that a file existed today and has not changed since: a screenshot or PDF of a page that WRL can\\'t open, a chat export, or any other file. ' +
+    "Your browser works out the file's SHA-256 hash and sends WRL the hash, the size, the file type and what you type in below. " +
     'The file itself stays on your device.'));
 
   var columns = records_el('div', 'records-columns');
@@ -249,7 +267,7 @@ function renderRecords() {
   var box = records_el('section', 'card');
   box.appendChild(records_el('h2', 'settings-section-heading', 'What a record shows'));
   box.appendChild(records_el('p', '', 'These files existed at the time of the timestamp and have not changed since.'));
-  box.appendChild(records_el('p', '', 'It does not show who wrote the messages, or whether the export was complete or edited before you recorded it.'));
+  box.appendChild(records_el('p', '', 'It does not show who wrote the content, whether it was complete, or whether someone changed it before you recorded it. WRL has not seen the page or the chat.'));
   var check = records_el('a', '', 'How to check a record');
   check.href = RECORDS_DOCS + '#check-a-record';
   sites_docsLink(check);
@@ -266,6 +284,7 @@ function mountRecords() {
     _recordsDone = null;
     records_askBeforeLeaving(false);
   }
+  _recordsCases = cases_send('GET', '/v1/cases').then(function(result) { return result.ok ? result.data.data : []; });
   records_showTop();
   records_loadList('');
 }
@@ -283,41 +302,74 @@ function records_buildForm(top) {
   form.noValidate = true;
   top.setAttribute('aria-label', 'New record');
 
-  function label(text, forId) {
+  function label(text, forId, parent) {
     var el = records_el('label', 'schedule-field-label', text);
     el.htmlFor = forId;
-    form.appendChild(el);
+    (parent || form).appendChild(el);
   }
-  function hint(text, field) {
+  function hint(text, field, parent) {
     var el = records_el('p', 'sites-hint', text);
     el.id = field.id + '-hint';
     field.setAttribute('aria-describedby', el.id);
-    form.appendChild(el);
+    (parent || form).appendChild(el);
   }
 
   var app = records_el('select', 'input');
   app.id = 'records-app';
   app.required = true;
-  app.appendChild(new Option('Choose the app', ''));
-  Object.keys(RECORDS_APPS).forEach(function(value) { app.appendChild(new Option(RECORDS_APPS[value], value)); });
-  label('App', app.id);
+  app.appendChild(new Option('Choose', ''));
+  var chats = document.createElement('optgroup');
+  chats.label = 'Chat or message export';
+  Object.keys(RECORDS_APPS).forEach(function(value) {
+    if (value === 'webpage') app.appendChild(new Option('Web page (screenshot, PDF, HTML)', value));
+    else if (value !== 'other') chats.appendChild(new Option(RECORDS_APPS[value], value));
+  });
+  app.appendChild(chats);
+  app.appendChild(new Option('Other files', 'other'));
+  label('What are the files?', app.id);
   form.appendChild(app);
   var how = records_el('p', 'sites-hint');
   form.appendChild(how);
-  app.addEventListener('change', function() {
+  function showChoice() {
     how.textContent = '';
+    pageFields.hidden = app.value !== 'webpage';
     if (!app.value || app.value === 'other') return;
-    var link = records_el('a', '', 'How to export from ' + RECORDS_APPS[app.value]);
-    link.href = RECORDS_DOCS + '#' + RECORDS_APPS[app.value].toLowerCase().replace(/ /g, '-');
+    var link = records_el('a', '', app.value === 'webpage' ? 'How to save a web page' : 'How to export from ' + RECORDS_APPS[app.value]);
+    link.href = RECORDS_DOCS + '#' + (app.value === 'webpage' ? 'save-a-web-page' : RECORDS_APPS[app.value].toLowerCase().replace(/ /g, '-'));
     how.appendChild(sites_docsLink(link));
-  });
+  }
+  app.addEventListener('change', showChoice);
+
+  // Only for a web page
+  var pageFields = records_el('div', '');
+  pageFields.id = 'records-page-fields';
+  form.appendChild(pageFields);
+  var pageUrl = records_el('input', 'input');
+  pageUrl.id = 'records-page';
+  pageUrl.type = 'url';
+  pageUrl.autocomplete = 'off';
+  pageUrl.placeholder = 'https://example.com/page';
+  label('Address of the page (optional)', pageUrl.id, pageFields);
+  pageFields.appendChild(pageUrl);
+  var seen = records_el('input', 'input');
+  seen.id = 'records-seen';
+  seen.type = 'datetime-local';
+  label('When you saw it, in your local time (optional)', seen.id, pageFields);
+  pageFields.appendChild(seen);
+  hint('The address and the time become part of the signed record, as your statement. WRL does not open the page.', seen, pageFields);
+  var linked = records_pageFromHash(location.hash);
+  if (linked !== null) {
+    app.value = 'webpage';
+    pageUrl.value = linked;
+  }
+  showChoice();
 
   var files = records_el('input', 'input');
   files.id = 'records-files';
   files.type = 'file';
   files.multiple = true;
   files.required = true;
-  label('Export files', files.id);
+  label('Files', files.id);
   form.appendChild(files);
   hint('Up to 20 files, 500 MB together.', files);
 
@@ -361,20 +413,30 @@ function records_buildForm(top) {
   form.addEventListener('submit', function(event) {
     event.preventDefault();
     errorEl.hidden = true;
-    [app, files].forEach(function(field) {
+    [app, pageUrl, seen, files].forEach(function(field) {
       field.classList.remove('input--error');
       field.removeAttribute('aria-invalid');
     });
     var chosen = Array.from(files.files);
     var problem = records_problem(app.value, chosen);
     if (problem) return showError(problem.text, problem.field === 'app' ? app : files);
+    var page = null;
+    if (app.value === 'webpage') {
+      page = { url: pageUrl.value.trim() ? safeUrl(pageUrl.value.trim()) : '', seenAt: '' };
+      if (page.url === null) return showError('Enter the address of the page, for example https://example.com/page, or leave it empty.', pageUrl);
+      if (seen.value) {
+        var time = new Date(seen.value);
+        if (isNaN(time) || time > Date.now()) return showError('Enter a time in the past, or leave it empty.', seen);
+        page.seenAt = time.toISOString();
+      }
+    }
 
     var account = records_account();
     submit.disabled = true;
     records_askBeforeLeaving(true);
-    records_create(app.value, chosen, note.value, qualified_fromValue(qualified.value), function(text) {
+    records_create(app.value, chosen, note.value, qualified_fromValue(qualified.value), page, function(text) {
       progress.textContent = text;
-    }).then(function(done) {
+    }, cases_chosen('records-case')).then(function(done) {
       _recordsDone = { account: account, blob: done.blob, record: done.record };
       records_showTop();
     }).catch(function(err) {
@@ -388,6 +450,23 @@ function records_buildForm(top) {
   });
 
   top.appendChild(form);
+  records_offerCases();
+}
+
+// The choice of a case, for an account that has cases. '#/records?case=...'
+// names one, which goes in at once so that a quick record goes into it too.
+function records_offerCases() {
+  var wanted = cases_fromHash();
+  if (wanted) cases_addSelect('records-case', [{ id: wanted, name: 'The case you came from' }], wanted);
+  _recordsCases.then(function(cases) {
+    if (!document.getElementById('records-qualified')) return; // another view is open, or the record is made
+    var known = cases.some(function(record) { return record.id === wanted; });
+    if (cases.length === 0 && !wanted) return;
+    cases_addSelect('records-case', cases, known ? wanted : null);
+    if (wanted && !known) {
+      document.getElementById('records-case').parentNode.appendChild(records_el('span', 'sites-hint', 'Case not found. The record goes into no case.'));
+    }
+  });
 }
 
 function records_buildDone(top) {
@@ -397,6 +476,7 @@ function records_buildDone(top) {
   heading.tabIndex = -1;
   top.appendChild(heading);
   top.appendChild(records_el('p', '', "Download the record now. It holds your files, WRL's signature and the timestamp. WRL has no copy of your files."));
+  if (done.record.cases.length > 0) top.appendChild(records_casesLine(done.record.cases));
   if (done.record.qualifiedTimestampStatus === 'failed') {
     top.appendChild(records_el('p', 'alert alert--warning', 'The record has the standard timestamp, but no qualified one (eIDAS): that service did not answer. It is not billed.'));
   }
@@ -442,13 +522,13 @@ function records_listSection() {
   var filled = records_el('div', '');
   filled.id = 'records-list-filled';
   filled.hidden = true;
-  var hint = records_el('p', 'sites-hint', 'Signature files: a small ZIP without your files. Use it to show the time and the hashes to someone who may not see the messages, or to rebuild a lost record.');
+  var hint = records_el('p', 'sites-hint', 'Signature files: a small ZIP without your files. Use it to show the time and the hashes to someone who may not see the files, or to rebuild a lost record.');
   hint.id = 'records-signature-hint';
   filled.appendChild(hint);
   var table = records_el('table', 'table records-table');
   table.setAttribute('aria-labelledby', heading.id);
   var head = table.createTHead().insertRow();
-  ['Created (UTC)', 'App', 'Files', 'Size', 'Note'].forEach(function(text) {
+  ['Created (UTC)', 'What', 'Files', 'Size', 'Note'].forEach(function(text) {
     var th = records_el('th', '', text);
     th.scope = 'col';
     head.appendChild(th);
@@ -478,12 +558,13 @@ function records_loadList(cursor) {
   if (!body) return; // another view is open
   var more = document.getElementById('records-list-more');
   more.disabled = true;
-  apiFetch('/v1/records' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')).then(function(res) {
+  Promise.all([apiFetch('/v1/records' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')).then(function(res) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
-  }).then(function(page) {
+  }), _recordsCases]).then(function(loaded) {
+    var page = loaded[0];
     if (!cursor) body.textContent = '';
-    page.data.forEach(function(record) { body.appendChild(records_row(record)); });
+    page.data.forEach(function(record) { body.appendChild(records_row(record, loaded[1])); });
     more.dataset.next = page.next || '';
     more.hidden = !page.next;
     more.disabled = false;
@@ -500,16 +581,82 @@ function records_showCount(text) {
   records_listStatus((text + (empty ? ' No records yet.' : '')).trim());
 }
 
-function records_row(record) {
+// 'In the case NASA on X, item 2', with a link to each case
+function records_casesLine(cases) {
+  var line = records_el('div', 'records-cases', cases.length === 1 ? 'In the case ' : 'In the cases ');
+  cases.forEach(function(held, i) {
+    if (i) line.appendChild(document.createTextNode('; '));
+    line.appendChild(cases_link(cases_hash(held.id), held.name, 'cases-wrap'));
+    line.appendChild(document.createTextNode(', item ' + held.itemNo));
+  });
+  return line;
+}
+
+// What a deletion does to the cases of a record, '' when it is in none.
+function records_leavesCases(cases) {
+  if (cases.length === 0) return '';
+  return 'It is ' + cases.map(function(held) { return 'item ' + held.itemNo + ' of the case \u201c' + held.name + '\u201d'; }).join(' and ') +
+    (cases.length === 1 ? ' and leaves the case too, with its note there. ' : ' and leaves the cases too, with its notes there. ');
+}
+
+// 'Add to case' in the row of a record. replace() gets the record as it is then.
+function records_addToCase(record, cases, which, replace) {
+  var others = cases.filter(function(one) { return !record.cases.some(function(held) { return held.id === one.id; }); });
+  if (others.length === 0) return null;
+  var box = records_el('div', 'records-add-case');
+  var open = records_button('Add to case', 'btn--ghost btn--sm');
+  open.setAttribute('aria-label', 'Add to case' + which);
+  box.appendChild(open);
+  open.addEventListener('click', function() {
+    open.hidden = true;
+    var select = records_el('select', 'input cases-select');
+    select.setAttribute('aria-label', 'Case for the record' + which);
+    others.forEach(function(one) { select.appendChild(new Option(one.name, one.id)); });
+    select.value = others[0].id;
+    var add = records_button('Add', 'btn--primary btn--sm');
+    var cancel = records_button('Cancel', 'btn--ghost btn--sm');
+    var parts = [select, add, cancel];
+    parts.forEach(function(part) { box.appendChild(part); });
+    select.focus();
+    function close() {
+      parts.forEach(function(part) { part.remove(); });
+      open.hidden = false;
+      open.focus();
+    }
+    cancel.addEventListener('click', close);
+    add.addEventListener('click', function() {
+      add.disabled = cancel.disabled = true;
+      records_listStatus('');
+      cases_send('POST', '/v1/cases/' + select.value + '/records', { recordIds: [record.id] }).then(function(result) {
+        if (!result.ok || result.data.notFound.length > 0) {
+          records_listStatus(result.ok ? 'This record is gone. Reload the page.' : cases_detailOf(result, 'The record was not added. Try again.'));
+          close();
+          return;
+        }
+        // The item number is in the record
+        cases_send('GET', '/v1/records/' + record.id).then(function(fresh) {
+          replace(fresh.ok ? fresh.data : record);
+          records_listStatus('Record added to the case.');
+          document.getElementById('records-list-heading').focus();
+        });
+      });
+    });
+  });
+  return box;
+}
+
+function records_row(record, cases) {
   var row = document.createElement('tr');
   var created = record.createdAt.slice(0, 16).replace('T', ' ');
   var bytes = record.files.reduce(function(sum, file) { return sum + file.bytes; }, 0);
   var app = RECORDS_APPS[record.tool];
-  [['Created (UTC)', created], ['App', app], ['Files', String(record.files.length)], ['Size', formatBytes(bytes)], ['Note', record.note || '']].forEach(function(cell) {
+  [['Created (UTC)', created], ['What', app], ['Files', String(record.files.length)], ['Size', formatBytes(bytes)], ['Note', record.note || '']].forEach(function(cell) {
     var td = row.insertCell();
     td.dataset.label = cell[0];
     td.textContent = cell[1];
   });
+  if (record.pageUrl) row.cells[1].appendChild(records_el('div', 'records-page-url', record.pageUrl));
+  if (record.cases.length > 0) row.cells[1].appendChild(records_casesLine(record.cases));
   var which = ', ' + app + ', ' + created;
 
   var cell = row.insertCell();
@@ -534,13 +681,15 @@ function records_row(record) {
   });
   var remove = records_button('Delete', 'btn--ghost btn--sm');
   remove.setAttribute('aria-label', 'Delete' + which);
+  var addToCase = records_addToCase(record, cases, which, function(fresh) { row.replaceWith(records_row(fresh, cases)); });
+  if (addToCase) row.cells[1].appendChild(addToCase);
   cell.appendChild(signature);
   cell.appendChild(remove);
 
   var ask = records_el('div', 'records-confirm');
   ask.setAttribute('role', 'group');
   ask.setAttribute('aria-label', 'Delete record' + which);
-  var question = records_el('p', '', 'Delete this record? WRL deletes its copy. A record you have already downloaded can still be checked.');
+  var question = records_el('p', '', 'Delete this record? ' + records_leavesCases(record.cases) + 'WRL deletes its copy. A record you have already downloaded can still be checked.');
   question.id = 'records-question-' + record.id;
   ask.appendChild(question);
   var confirmBtn = records_button('Delete record', 'btn--primary btn--sm');
@@ -554,6 +703,7 @@ function records_row(record) {
   function asking(on) {
     ask.hidden = !on;
     signature.hidden = remove.hidden = on;
+    if (addToCase) addToCase.hidden = on;
     (on ? cancel : remove).focus();
   }
   remove.addEventListener('click', function() { asking(true); });

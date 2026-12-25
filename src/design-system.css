@@ -113,6 +113,7 @@
 }
 .badge--pass { background: var(--color-success-bg); color: var(--color-success-text); border-color: var(--color-success); }
 .badge--fail { background: var(--color-error-bg);   color: var(--color-error-text);   border-color: var(--color-error); }
+.badge--warn { background: var(--color-warning-bg); color: var(--color-warning-text); border-color: var(--color-warning); }
 .badge--skip { background: var(--color-surface-muted); color: var(--color-text-muted); border-color: var(--color-border); }
 
 /* Card */

@@ -29,8 +29,10 @@ const TOOL_TO_OPERATION = {
   batch_capture: 'batchCapture',
   read_sitemap: 'readSitemap',
   get_capture: 'getCapture',
+  get_capture_text: 'getCaptureArtifact',
   list_captures: 'listCaptures',
   verify_capture: 'verifyCapture',
+  check_quote: 'verifyCapture',
   diff_captures: 'diffCaptures',
   get_usage: 'getAccountUsage',
   list_schedules: 'listSchedules',
@@ -87,10 +89,6 @@ const EXCLUDED_OPERATIONS = {
   // status-only endpoint adds no additional MCP surface.
   getCaptureStatus: 'subset/redundant (getCapture returns full object including status)',
 
-  // Binary content -- MCP tool responses are text; returning raw binary
-  // artifact bytes over MCP is not practical.
-  getCaptureArtifact: 'binary content (not suitable for MCP text response)',
-
   // Public key infrastructure -- signing key lookup is internal
   // infrastructure, not an AI agent workflow.
   getSigningKey: 'public key infrastructure (internal, not an agent workflow)',
@@ -139,6 +137,9 @@ const EXCLUDED_OPERATIONS = {
   deleteCase: 'destructive (a person deletes a case in the dashboard or API)',
   updateCaseCapture: 'editing concern (a person edits notes in the dashboard or API)',
   removeCaseCapture: 'destructive (a person takes captures out in the dashboard or API)',
+  addCaseRecords: 'covered by add_to_case (record_ids)',
+  updateCaseRecord: 'editing concern (a person edits notes in the dashboard or API)',
+  removeCaseRecord: 'destructive (a person takes file records out in the dashboard or API)',
   createCaseReport: 'binary file (a ZIP with a PDF)',
   exportCase: 'binary file (a ZIP with bundles)',
   shareCase: 'sharing concern (a person decides to make a case public)',
