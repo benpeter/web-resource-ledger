@@ -57,8 +57,8 @@ import { EIDAS_FREE_LIMIT } from './pricing.js';
 import { checkQuota, accountRefusalDetail, quotaLimitDetail, readTenantUsage, formatEur, formatStorage, computeQuotaReset, monthlySpending } from './quotas.js';
 import { sendLimitEmail } from './limit-emails.js';
 import { checkUrl, checkUrls } from './threat-check.js';
-import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
-import { pageText, storedText } from './change-detection.js';
+import { compareCaptures, whyNotCompared } from './compare.js';
+import { storedText } from './change-detection.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote, quoteUrl } from './quote.js';
 import { MAX_SEARCH, searchCase, snippets } from './search.js';
 import { MAX_REUSE_SECONDS, reuseCapture } from './reuse.js';
@@ -1535,74 +1535,9 @@ function createMcpServer(env, ctx, auth, origin) {
         };
       }
 
-      // Fetch HTML artifacts for diffing (with size guard)
-      const SIZE_GUARD = 2 * 1024 * 1024;
-      let baseHtml = '';
-      let targetHtml = '';
-      let htmlTruncated = false;
-
-      const baseHtmlKey = base.artifacts?.html;
-      const targetHtmlKey = target.artifacts?.html;
-
-      if (baseHtmlKey && targetHtmlKey) {
-        const [baseMeta, targetMeta] = await Promise.all([
-          env.BUCKET.head(baseHtmlKey),
-          env.BUCKET.head(targetHtmlKey),
-        ]);
-        if ((baseMeta?.size ?? 0) > SIZE_GUARD || (targetMeta?.size ?? 0) > SIZE_GUARD) {
-          htmlTruncated = true;
-        } else {
-          const [baseObj, targetObj] = await Promise.all([
-            env.BUCKET.get(baseHtmlKey),
-            env.BUCKET.get(targetHtmlKey),
-          ]);
-          if (baseObj) baseHtml = await baseObj.text();
-          if (targetObj) targetHtml = await targetObj.text();
-        }
-      }
-
-      // Fetch headers artifacts
-      let baseHeadersRaw = null;
-      let targetHeadersRaw = null;
-      const baseHeadersKey = base.artifacts?.headers;
-      const targetHeadersKey = target.artifacts?.headers;
-      const [baseHeadersObj, targetHeadersObj] = await Promise.all([
-        baseHeadersKey ? env.BUCKET.get(baseHeadersKey) : Promise.resolve(null),
-        targetHeadersKey ? env.BUCKET.get(targetHeadersKey) : Promise.resolve(null),
-      ]);
-      if (baseHeadersObj) {
-        try { baseHeadersRaw = JSON.parse(await baseHeadersObj.text()); }
-        catch { /* parse failure: treat as missing */ }
-      }
-      if (targetHeadersObj) {
-        try { targetHeadersRaw = JSON.parse(await targetHeadersObj.text()); }
-        catch { /* parse failure: treat as missing */ }
-      }
-
-      // Screenshot comparison via R2 etag (hash-only, never fetch full bodies)
-      const baseScreenshotKey = base.artifacts?.screenshot;
-      const targetScreenshotKey = target.artifacts?.screenshot;
-      const [baseSsMeta, targetSsMeta] = await Promise.all([
-        baseScreenshotKey ? env.BUCKET.head(baseScreenshotKey) : Promise.resolve(null),
-        targetScreenshotKey ? env.BUCKET.head(targetScreenshotKey) : Promise.resolve(null),
-      ]);
-      const baseScreenshotHash = baseSsMeta?.etag ?? null;
-      const targetScreenshotHash = targetSsMeta?.etag ?? null;
-
-      // Compute diffs
-      const htmlDiff = htmlTruncated
-        ? { changed: true, truncated: true, stats: { additions: 0, deletions: 0 }, hunks: [] }
-        : diffHtml(baseHtml, targetHtml);
-      const headersDiff = diffHeaders(baseHeadersRaw, targetHeadersRaw);
-      const screenshotDiff = diffScreenshot(baseScreenshotHash, targetScreenshotHash);
-      const summary = computeChangeSummary(htmlDiff, headersDiff, screenshotDiff);
-      const textDiff = htmlTruncated || !baseHtmlKey || !targetHtmlKey
-        ? null
-        : diffText(pageText(baseHtml), pageText(targetHtml));
-
-      const textResult = textDiff
-        ? (textDiff.changed ? `changed (+${textDiff.stats.addedWords} word(s) -${textDiff.stats.removedWords} word(s)${textDiff.truncated ? ', truncated' : ''})` : 'unchanged')
-        : `not compared, because ${htmlTruncated ? 'the HTML is larger than 2 MB' : 'one of the captures has no HTML'}`;
+      const { summary: { sections: summary }, html: htmlDiff, screenshot: screenshotDiff, headers: headersDiff, text: textDiff } = await compareCaptures(env, base, target);
+      const result = (name, part, words) => (part.compared === false ? whyNotCompared(name, part) : part.changed ? words : 'unchanged');
+      const textResult = result('text', textDiff, `changed (+${textDiff.stats.addedWords} word(s) -${textDiff.stats.removedWords} word(s)${textDiff.truncated ? ', truncated' : ''})`);
 
       // Format text output
       const lines = [
@@ -1612,13 +1547,11 @@ function createMcpServer(env, ctx, auth, origin) {
         `Target URL: ${target.url}`,
         '',
         'Summary:',
-        `  HTML:       ${summary.html.changed ? `changed (+${summary.html.additions} -${summary.html.deletions}${htmlTruncated ? ', truncated -- files too large' : ''})` : 'unchanged'}`,
-        `  Screenshot: ${summary.screenshot.changed ? 'changed' : 'unchanged'}`,
-        `  Headers:    ${headersDiff.compared === false ? 'not compared, WRL recorded them in different ways (the older capture in a separate request)' : summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
+        `  HTML:       ${result('HTML', htmlDiff, `changed (+${summary.html.additions} -${summary.html.deletions})`)}`,
+        `  Screenshot: ${result('screenshot', screenshotDiff, 'changed')}`,
+        `  Headers:    ${headersDiff.compared === false ? 'not compared, because one of the captures has no headers or WRL recorded them in different ways (the older capture in a separate request)' : summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
+        `  Text:       ${textResult}`,
       ];
-      if (textDiff) {
-        lines.push(`  Text:       ${textResult}`);
-      }
 
       if (headersDiff.statusChanged) {
         lines.push(`  Status code changed.`);
@@ -1643,7 +1576,7 @@ function createMcpServer(env, ctx, auth, origin) {
         }
       }
 
-      if (textDiff?.changed && textDiff.segments.length > 0) {
+      if (textDiff.changed && textDiff.segments.length > 0) {
         lines.push('');
         lines.push('Text changes (page text without markup; - removed, + added):');
         let shown = 0;
@@ -1658,7 +1591,7 @@ function createMcpServer(env, ctx, auth, origin) {
         }
       }
 
-      if (htmlDiff.changed && !htmlTruncated && htmlDiff.hunks?.length > 0) {
+      if (htmlDiff.hunks.length > 0) {
         lines.push('');
         lines.push(`HTML hunks (${htmlDiff.hunks.length}${htmlDiff.truncated ? ', truncated' : ''}):`);
         for (const hunk of htmlDiff.hunks.slice(0, 10)) {

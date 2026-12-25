@@ -8,11 +8,11 @@ import {
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
-import { compareNext, detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
+import { compareNext, detectChange, storedText, backfillTextHashes } from './change-detection.js';
 import { reportChange } from './change-notifications.js';
 import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
 import { createCapture, getCapture, getDeletedCapture, NOT_STARTED, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck } from './db.js';
-import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
+import { compareCaptures } from './compare.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport, moreScreenshots } from './viewport.js';
 import { parseReuseWithin, reuseCapture } from './reuse.js';
@@ -2533,106 +2533,10 @@ async function handleDiffCaptures(request, env, ctx, match) {
   if (base.status !== 'complete') return notFound;
   if (target.status !== 'complete') return notFound;
 
-  // Step 6: Fetch artifacts from R2 for requested sections
-  let baseHtml = null;
-  let targetHtml = null;
-  let htmlTruncated = false;
-  let baseHeadersRaw = null;
-  let targetHeadersRaw = null;
-  let baseScreenshotHash = null;
-  let targetScreenshotHash = null;
+  // Step 6: Compare the requested sections
+  const { summary, ...parts } = await compareCaptures(env, base, target, [...include]);
 
-  const SIZE_GUARD = 2 * 1024 * 1024; // 2 MB
-
-  if (include.has('html') || include.has('text')) {
-    const baseHtmlKey = base.artifacts?.html;
-    const targetHtmlKey = target.artifacts?.html;
-
-    if (baseHtmlKey && targetHtmlKey) {
-      // Size guard: use head() to avoid fetching large bodies unnecessarily
-      const [baseMeta, targetMeta] = await Promise.all([
-        env.BUCKET.head(baseHtmlKey),
-        env.BUCKET.head(targetHtmlKey),
-      ]);
-
-      if ((baseMeta?.size ?? 0) > SIZE_GUARD || (targetMeta?.size ?? 0) > SIZE_GUARD) {
-        htmlTruncated = true;
-      } else {
-        const [baseObj, targetObj] = await Promise.all([
-          env.BUCKET.get(baseHtmlKey),
-          env.BUCKET.get(targetHtmlKey),
-        ]);
-        if (baseObj) baseHtml = await baseObj.text();
-        if (targetObj) targetHtml = await targetObj.text();
-      }
-    }
-  }
-
-  if (include.has('headers')) {
-    const baseHeadersKey = base.artifacts?.headers;
-    const targetHeadersKey = target.artifacts?.headers;
-
-    const [baseHeadersObj, targetHeadersObj] = await Promise.all([
-      baseHeadersKey ? env.BUCKET.get(baseHeadersKey) : Promise.resolve(null),
-      targetHeadersKey ? env.BUCKET.get(targetHeadersKey) : Promise.resolve(null),
-    ]);
-
-    if (baseHeadersObj) {
-      try { baseHeadersRaw = JSON.parse(await baseHeadersObj.text()); } catch (err) {
-        log(env, 4, 'capture', { event: 'capture.diff_headers_parse_fail', captureId: id1, errorMessage: String(err?.message ?? '').slice(0, 128) });
-      }
-    }
-    if (targetHeadersObj) {
-      try { targetHeadersRaw = JSON.parse(await targetHeadersObj.text()); } catch (err) {
-        log(env, 4, 'capture', { event: 'capture.diff_headers_parse_fail', captureId: id2, errorMessage: String(err?.message ?? '').slice(0, 128) });
-      }
-    }
-  }
-
-  if (include.has('screenshot')) {
-    const baseScreenshotKey = base.artifacts?.screenshot;
-    const targetScreenshotKey = target.artifacts?.screenshot;
-
-    // Hash-only comparison via head() -- never fetch full screenshot bodies
-    const [baseMeta, targetMeta] = await Promise.all([
-      baseScreenshotKey ? env.BUCKET.head(baseScreenshotKey) : Promise.resolve(null),
-      targetScreenshotKey ? env.BUCKET.head(targetScreenshotKey) : Promise.resolve(null),
-    ]);
-
-    // Use etag as the hash; R2 returns etag for all objects
-    baseScreenshotHash = baseMeta?.etag ?? null;
-    targetScreenshotHash = targetMeta?.etag ?? null;
-  }
-
-  // Step 7: Compute diffs
-  const htmlDiff = include.has('html')
-    ? (htmlTruncated
-        ? { changed: true, truncated: true, stats: { additions: 0, deletions: 0 }, hunks: [] }
-        : diffHtml(baseHtml ?? '', targetHtml ?? ''))
-    : null;
-
-  const headersDiff = include.has('headers')
-    ? diffHeaders(baseHeadersRaw, targetHeadersRaw)
-    : null;
-
-  const screenshotDiff = include.has('screenshot')
-    ? diffScreenshot(baseScreenshotHash, targetScreenshotHash)
-    : null;
-
-  // Text diff (sites PR 12): the text the change detection hashes
-  const textDiff = include.has('text')
-    ? (htmlTruncated
-        ? { changed: true, stats: { addedWords: 0, removedWords: 0 }, segments: [], truncated: true }
-        : diffText(pageText(baseHtml ?? ''), pageText(targetHtml ?? '')))
-    : null;
-
-  // Step 8: Build summary using effective diffs for all sections (null = not included)
-  const summaryHtmlDiff = htmlDiff ?? { changed: false, stats: { additions: 0, deletions: 0 } };
-  const summaryHeadersDiff = headersDiff ?? { changed: false, added: [], removed: [], modified: [] };
-  const summaryScreenshotDiff = screenshotDiff ?? { changed: false };
-  const changeSummary = computeChangeSummary(summaryHtmlDiff, summaryHeadersDiff, summaryScreenshotDiff);
-
-  // Step 9: Assemble response
+  // Step 7: Assemble response
   const responseBody = {
     base: {
       id: base.captureId,
@@ -2646,29 +2550,9 @@ async function handleDiffCaptures(request, env, ctx, match) {
       createdAt: target.createdAt,
       completedAt: target.completedAt,
     },
-    summary: {
-      changed: changeSummary.changed,
-      sections: {
-        html: changeSummary.html,
-        screenshot: changeSummary.screenshot,
-        headers: changeSummary.headers,
-      },
-    },
+    summary,
+    ...parts,
   };
-
-  if (include.has('html') && htmlDiff !== null) {
-    responseBody.html = htmlDiff;
-  }
-  if (include.has('screenshot') && screenshotDiff !== null) {
-    responseBody.screenshot = screenshotDiff;
-  }
-  if (include.has('headers') && headersDiff !== null) {
-    responseBody.headers = headersDiff;
-  }
-  if (textDiff !== null) {
-    responseBody.text = textDiff;
-    responseBody.summary.sections.text = { changed: textDiff.changed };
-  }
 
   ctx.waitUntil(log(env, 3, 'diff', {
     event: 'diff.computed',
@@ -2677,7 +2561,7 @@ async function handleDiffCaptures(request, env, ctx, match) {
     captureId2: id2,
     durationMs: Date.now() - start,
     sections: Array.from(include),
-    changed: changeSummary.changed,
+    changed: summary.changed,
   }) ?? Promise.resolve());
 
   return jsonResponse(responseBody, 200, { 'Cache-Control': 'no-store' });

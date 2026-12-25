@@ -253,6 +253,6 @@ describe('diff_captures', () => {
     await complete(1, { html: PAGE });
     await complete(2, { html: PAGE });
     await env.DB.prepare('UPDATE captures SET artifacts = ? WHERE id = ?').bind(JSON.stringify({ resource: 'captures/x/resource' }), id(2)).run();
-    expect((await diff())[0]).toBe('Page text: not compared, because one of the captures has no HTML');
+    expect((await diff())[0]).toBe('Page text: not compared, because one of the captures has no text. The two are not the same.');
   });
 });

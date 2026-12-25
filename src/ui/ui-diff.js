@@ -2,6 +2,8 @@
 // Diff view for WRL Web UI.
 // Exports a JS string constant for inline use in the HTML shell.
 
+import { whyNotCompared } from '../compare.js';
+
 export const DIFF_VIEW_JS = `
 // ---------------------------------------------------------------------------
 // Diff view helpers
@@ -51,22 +53,28 @@ function diff_heading(base, target) {
   return out;
 }
 
+// Why WRL did not compare a part of the two captures, from src/compare.js, or ''
+var diff_whyNotCompared = ${whyNotCompared.toString()};
+function diff_notCompared(name, part) {
+  return part && part.compared === false ? 'N' + diff_whyNotCompared(name, part).slice(1) : '';
+}
+
 // Banner parts: the text result first, then HTML, screenshot and headers.
 function diff_summaryParts(normalised, text) {
   var parts = [];
   if (text) {
-    parts.push(text.changed
+    parts.push(text.compared === false ? 'Text not compared' : text.changed
       ? text.stats.removedWords.toLocaleString('en-US') + ' words removed, ' + text.stats.addedWords.toLocaleString('en-US') + ' added'
       : 'Text unchanged');
   }
   // sites PR 43: the HTML comes in a second request; say nothing until then.
   if (normalised.htmlLoaded !== false) {
     var htmlChangedLines = normalised.htmlChangedLines || 0;
-    parts.push(htmlChangedLines > 0
+    parts.push(normalised.htmlNotCompared ? 'HTML not compared' : htmlChangedLines > 0
       ? htmlChangedLines + ' HTML ' + (htmlChangedLines === 1 ? 'change' : 'changes')
       : 'No HTML changes');
   }
-  parts.push(normalised.screenshotChanged ? 'Screenshot changed' : 'Screenshot identical');
+  parts.push(normalised.screenshotNotCompared ? 'Screenshot not compared' : normalised.screenshotChanged ? 'Screenshot changed' : 'Screenshot identical');
   var headerCount = normalised.headerChanges ? normalised.headerChanges.length : 0;
   if (headerCount > 0) parts.push(headerCount + ' header ' + (headerCount === 1 ? 'change' : 'changes'));
   if (normalised.headersCompared === false) parts.push('Headers not compared');
@@ -85,9 +93,9 @@ function diff_summaryParts(normalised, text) {
 //   data.headers  = { changed, added[{ name, targetValue }],
 //                     removed[{ name, baseValue }],
 //                     modified[{ name, baseValue, targetValue }],
-//                     unchanged (count), statusChanged,
-//                     compared: false when the two were recorded in different ways }
+//                     unchanged (count), statusChanged }
 //   data.screenshot = { changed }
+//   Each of them has compared: false when WRL did not compare it (src/compare.js)
 // ---------------------------------------------------------------------------
 
 function normaliseApiResponse(data) {
@@ -159,6 +167,8 @@ function normaliseApiResponse(data) {
     headersCompared: !(headers && headers.compared === false),
     unchangedHeaderCount: unchangedHeaderCount,
     screenshotChanged: screenshotChanged,
+    screenshotNotCompared: diff_notCompared('screenshot', screenshot),
+    htmlNotCompared: diff_notCompared('HTML', html),
     htmlChangedLines: htmlChangedLines,
     htmlLoaded: !!html,
   };
@@ -223,6 +233,13 @@ function buildScreenshotSection(id1, id2, normalised) {
   var h2 = document.createElement('h2');
   h2.textContent = 'Screenshot Comparison';
   section.appendChild(h2);
+  if (normalised.screenshotNotCompared) {
+    var notCompared = document.createElement('p');
+    notCompared.className = 'diff-no-changes';
+    notCompared.textContent = normalised.screenshotNotCompared;
+    section.appendChild(notCompared);
+    return section;
+  }
 
   var captionEl = document.createElement('p');
   captionEl.className = 'diff-screenshot-caption';
@@ -698,8 +715,8 @@ function buildTextDiffSection(text) {
   var whole = diff_mostText(text);
   var intro = document.createElement('p');
   intro.className = 'diff-text-intro';
-  if (!text.changed) {
-    intro.textContent = 'The text of the page is the same in both captures.';
+  if (!text.changed || text.compared === false) {
+    intro.textContent = diff_notCompared('text', text) || 'The text of the page is the same in both captures.';
     section.appendChild(intro);
     return section;
   }
@@ -708,13 +725,6 @@ function buildTextDiffSection(text) {
     ? 'Most of the text is different, so the old and new passages are shown whole. Markup, scripts and styles are left out.'
     : 'Removed text is struck through, added text is underlined; markup, scripts and styles are left out.');
   section.appendChild(intro);
-
-  if (text.segments.length === 0) {
-    var big = document.createElement('p');
-    big.textContent = 'The pages are too large to compare their text here.';
-    section.appendChild(big);
-    return section;
-  }
 
   // SECURITY: captured text, rendered with textContent only
   var box = document.createElement('div');
@@ -763,7 +773,7 @@ function buildTextDiffSection(text) {
 // HTML diff section
 // ---------------------------------------------------------------------------
 
-function buildHtmlDiffSection(hunks, truncated) {
+function buildHtmlDiffSection(hunks, truncated, notCompared) {
   var section = document.createElement('section');
   section.className = 'section detail-section';
 
@@ -774,7 +784,7 @@ function buildHtmlDiffSection(hunks, truncated) {
   if (!hunks || hunks.length === 0) {
     var noChange = document.createElement('p');
     noChange.className = 'diff-no-changes';
-    noChange.textContent = 'No HTML changes detected.';
+    noChange.textContent = notCompared || 'No HTML changes detected.';
     section.appendChild(noChange);
     return section;
   }
@@ -873,7 +883,7 @@ function buildHeaderDiffSection(headerChanges, unchangedHeaderCount, headersComp
     var noChange = document.createElement('p');
     noChange.className = 'diff-no-changes';
     noChange.textContent = headersCompared === false
-      ? 'WRL recorded the headers of these two captures in different ways, so it does not compare them. The newer way keeps the headers the browser received with the page. Before that, WRL fetched them in a separate request.'
+      ? 'Not compared, because one of the captures has no headers or WRL recorded them in different ways. The newer way keeps the headers the browser received with the page. Before that, WRL fetched them in a separate request.'
       : 'No header changes detected.';
     section.appendChild(noChange);
 
@@ -1052,10 +1062,11 @@ function diff_loadHtml(id1, id2, normalised, text) {
     var section = document.getElementById('diff-html-section');
     if (!section) return;
     var htmlPart = normaliseApiResponse(data);
-    section.parentNode.replaceChild(buildHtmlDiffSection(htmlPart.hunks, htmlPart.htmlTruncated), section);
+    section.parentNode.replaceChild(buildHtmlDiffSection(htmlPart.hunks, htmlPart.htmlTruncated, htmlPart.htmlNotCompared), section);
     normalised.htmlLoaded = true;
     normalised.hunks = htmlPart.hunks;
     normalised.htmlTruncated = htmlPart.htmlTruncated;
+    normalised.htmlNotCompared = htmlPart.htmlNotCompared;
     normalised.htmlChangedLines = htmlPart.htmlChangedLines;
     var banner = document.querySelector('.diff-summary-banner');
     if (banner) banner.textContent = diff_summaryParts(normalised, text).join(' | ');
