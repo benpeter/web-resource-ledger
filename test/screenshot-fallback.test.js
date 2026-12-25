@@ -21,11 +21,11 @@ function fakePage(fail = {}) {
     off: () => {},
     viewportSize: () => size,
     setViewportSize: async (next) => { size = next; calls.push(`window ${next.height}`); },
-    evaluate: async () => 5000,
+    evaluate: async (fn) => (fn.name === 'pageExtent' ? { scrolled: 0, pageWidth: 1280 } : 5000),
     // Nothing is fixed to the window
     evaluateHandle: async () => ({ evaluate: async () => 0 }),
     screenshot: async (options) => {
-      const kind = options.fullPage ? 'page' : 'window';
+      const kind = options.fullPage || size.height === 5000 ? 'page' : 'window';
       calls.push(`screenshot of the ${kind}, ${options.timeout} ms`);
       if (fail[kind]) throw new Error(fail[kind]);
       return PNG;

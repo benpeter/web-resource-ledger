@@ -13,20 +13,20 @@ import { takeCappedScreenshot, MAX_PAGE_HEIGHT, DEVICE_SCALE_FACTOR } from '../s
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 // Fake Playwright page. evaluate() runs the real function against a stub
-// document, so the height measurement itself is tested.
-function fakePage({ bodyHeight, docHeight = bodyHeight, viewport = { width: 1280, height: 720 } }) {
+// document, so the measurements themselves are tested.
+function fakePage({ bodyHeight, docHeight = bodyHeight, docWidth = 1280, scrollY = 0, viewport = { width: 1280, height: 720 } }) {
   const calls = { screenshot: [], setViewportSize: [] };
   return {
     calls,
     viewportSize: () => viewport,
     setViewportSize: async (size) => { calls.setViewportSize.push(size); },
     evaluate: async (fn) => {
-      const previous = globalThis.document;
-      globalThis.document = { body: { scrollHeight: bodyHeight }, documentElement: { scrollHeight: docHeight } };
+      vi.stubGlobal('document', { body: { scrollHeight: bodyHeight, scrollWidth: 0 }, documentElement: { scrollHeight: docHeight, scrollWidth: docWidth } });
+      vi.stubGlobal('scrollY', scrollY);
       try {
         return fn();
       } finally {
-        globalThis.document = previous;
+        vi.unstubAllGlobals();
       }
     },
     screenshot: async (options) => { calls.screenshot.push(options); return PNG; },
@@ -59,6 +59,30 @@ describe('takeCappedScreenshot', () => {
       { fullPage: true, type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: MAX_PAGE_HEIGHT } },
     ]);
     expect(page.calls.setViewportSize).toEqual([]);
+  });
+
+  // For a screenshot of the page Playwright lets Chromium draw beyond the window, and
+  // Cloudflare's browser crashes at that on some pages (phase 0375).
+  it('takes the window when it shows all that the screenshot needs', async () => {
+    const whole = fakePage({ bodyHeight: 5000, viewport: { width: 1280, height: 5000 } });
+    await takeCappedScreenshot(whole);
+    expect(whole.calls.screenshot).toEqual([{ type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: 5000 } }]);
+
+    const top = fakePage({ bodyHeight: 21860, viewport: { width: 1280, height: MAX_PAGE_HEIGHT } });
+    await takeCappedScreenshot(top);
+    expect(top.calls.screenshot).toEqual([{ type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: MAX_PAGE_HEIGHT } }]);
+  });
+
+  it('takes the page when it is wider than the window or scrolled down', async () => {
+    const wide = fakePage({ bodyHeight: 5000, docWidth: 1500, viewport: { width: 1280, height: 5000 } });
+    await takeCappedScreenshot(wide);
+    expect(wide.calls.screenshot).toEqual([{ fullPage: true, type: 'png', timeout: 90000 }]);
+
+    const scrolled = fakePage({ bodyHeight: 21860, scrollY: 300, viewport: { width: 1280, height: MAX_PAGE_HEIGHT } });
+    await takeCappedScreenshot(scrolled);
+    expect(scrolled.calls.screenshot).toEqual([
+      { fullPage: true, type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: MAX_PAGE_HEIGHT } },
+    ]);
   });
 
   // A wider viewport gets a lower cap, so the screenshot holds no more pixels
