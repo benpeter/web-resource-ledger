@@ -33,7 +33,7 @@ Requires Node.js 20 or later. No installation needed: `npx` fetches the package 
 The commands above fetch WRL's public key from WRL. If you may have to prove something years from now, make sure you can check it then without WRL. Do this today:
 
 1. Download the WACZ file of each capture you rely on. Captures can be deleted, and then the link stops working.
-2. Save WRL's public key. Open [api.webresourceledger.com/.well-known/signing-key](https://api.webresourceledger.com/.well-known/signing-key) and copy the value of `publicKey`, without the quotation marks, into a text file named `wrl-key.txt`. In December 2026 the ID of the key (`keyId`) is `ab487612`.
+2. Save WRL's public key. Open [api.webresourceledger.com/.well-known/signing-key](https://api.webresourceledger.com/.well-known/signing-key) and copy the value of `publicKey`, without the quotation marks, into a text file named `wrl-key.txt`. In December 2026 the ID of the key (`keyId`) is `ab487612`. The verification page shows the ID for each capture under "Cryptographic details".
 3. Install the tool, because `npx` asks the npm registry each time: `npm install -g @w-r-l/verify`
 
 Then this works with the network switched off:
@@ -73,6 +73,12 @@ Exit code `0` means all checks passed. Exit code `1` means one or more checks fa
 For machine-readable output, add `--json`. For a legal report, add `--legal` (see below). For full CLI options, see the [verify package README](https://github.com/benpeter/web-resource-ledger/tree/main/packages/verify).
 
 The CLI also checks file records: ZIPs with files of your own, such as a screenshot or a chat export, whose hashes WRL signed and timestamped. Their output starts with "Unchanged since" and a date. See [Record Your Own Files](/chat-exports/#check-a-record).
+
+### Check a file you were given
+
+The verification page checks the copy that WRL stores. If somebody gave you a WACZ file, it can be a changed one, and the page of the same capture still says "Verified". Open **Check the file you were given** on that page and choose the file. Your browser works out its SHA-256 hash and compares it with the one of WRL's file. Nothing is uploaded.
+
+This works up to 300 MB. For a larger file, or without JavaScript, the page shows the hash and the command to work out yours. The command-line check above finds a change too, and tells you what was changed.
 
 ### Case reports
 
@@ -156,6 +162,8 @@ Pasted into Slack, Teams, LinkedIn, X, WhatsApp, Discord, Telegram, Mastodon or 
 | **Timestamp chain** (`timestampChain`) | The timestamp was signed by a certificate authority in a trusted chain (CLI only). Confirms the TSA itself is legitimate. |
 
 The browser page and the CLI's readable output show time verification as one row. In the JSON of `GET /v1/verify/{id}` and of the CLI's `--json` it is two checks: `timestamp` for the RFC 3161 timestamp, and `qualifiedTimestamp` for captures that also have an eIDAS-qualified one.
+
+The verification page starts with "Verified: unchanged since" and a time. It is the time of the independent authority, or that of WRL's own clock when no authority confirmed one, and the page then says so. A page that answered with an error is verified too, because the record shows what the site answered. [What a record can't show](/what-a-record-cant-show/) lists what the checks leave open and how to back a record up.
 
 When all checks pass, you know: every byte matches what was captured; the WACZ was assembled by the operator who holds the signing key; and an independent authority recorded the time at capture, so the capture cannot have been backdated. WRL's SHA-256 hashing and documentation practices align with SWGDE Best Practices for Acquiring Online Content sections 7.3 and 7.5; see [SWGDE Alignment](/security/swgde-compliance/) for the full mapping.
 

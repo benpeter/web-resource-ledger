@@ -19,7 +19,7 @@ One thing rests on WRL's word:
 
 - **Content**: WRL's browser received this page from this address and recorded it as it was. No signature can show that from the outside, whichever tool made the capture. The capture process and its [source code](https://github.com/benpeter/web-resource-ledger) are public, and each capture says how it was made.
 
-A capture doesn't show who runs the site, whether the page is true, or that other visitors saw the same page.
+A capture doesn't show who runs the site, whether the page is true, or that other visitors saw the same page. [What a record can't show](/what-a-record-cant-show/) lists what the other side can ask, and how to back a record up.
 
 For a full explanation of how verification works and what each check confirms, see [Verification](/verification/). For the cryptographic implementation details behind signing and timestamping, see the [Security Whitepaper — Encryption section](/security/whitepaper/#5-encryption).
 
