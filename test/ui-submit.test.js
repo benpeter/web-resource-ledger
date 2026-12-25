@@ -149,6 +149,62 @@ describe('bulk_parseList -- pasted URL list', () => {
   });
 });
 
+describe('bulk_parseList -- rows pasted from a spreadsheet', () => {
+  const run = (name) => (...args) => evalFromSource(SUBMIT_VIEW_JS, name)(...args);
+  const parse = run('bulk_parseList');
+
+  it('takes the cell that is an address and keeps the others as the note', () => {
+    const r = parse('https://www.bellingcat.com/about/\tBellingcat about page\ten\n\thttps://example.com/b\t\t \r\n3\tShop X\texample.org/item?id=1\tasked twice');
+    expect(r.urls).toEqual(['https://www.bellingcat.com/about/', 'https://example.com/b', 'https://example.org/item?id=1']);
+    expect(r.notes).toEqual({
+      'https://www.bellingcat.com/about/': 'Bellingcat about page\nen',
+      'https://example.org/item?id=1': '3\nShop X\nasked twice',
+    });
+    expect(r.invalid).toEqual([]);
+    expect(r.spaced).toEqual([]);
+  });
+
+  it('prefers an address with https to a cell that only looks like a host name', () => {
+    expect(parse('report.pdf\thttps://example.com/a').urls).toEqual(['https://example.com/a']);
+    expect(parse('me@example.com\tpr\u00fcfung.de/seite').urls).toEqual(['https://xn--prfung-3ya.de/seite']);
+  });
+
+  it('reads a cell in quotes as one cell', () => {
+    const r = parse('https://example.com/a\t"first line\nsecond ""line"""\ten\nhttps://example.com/b\tx');
+    expect(r.urls).toEqual(['https://example.com/a', 'https://example.com/b']);
+    expect(r.notes['https://example.com/a']).toBe('first line second "line"\nen');
+  });
+
+  it('names a row without an address, such as the column titles', () => {
+    expect(parse('Address\tNote\nhttps://example.com/a\tx').invalid).toEqual(['Address | Note']);
+  });
+
+  it('puts the notes of the same address together', () => {
+    const r = parse('https://example.com/a\tone\nhttps://example.com/a\ttwo\nhttps://example.com/a\ttwo');
+    expect(r.urls).toEqual(['https://example.com/a']);
+    expect(r.notes).toEqual({ 'https://example.com/a': 'one\ntwo' });
+  });
+
+  it('sets an address with a space in it apart', () => {
+    const r = parse('https://example.com/about/ About page\nhttps://example.com/my file.pdf\ta note\nhttps://example.com/b ');
+    expect(r.urls).toEqual(['https://example.com/b']);
+    expect(r.spaced).toEqual(['https://example.com/about/ About page', 'https://example.com/my file.pdf']);
+    const taken = parse('https://example.com/my file.pdf\ta note', true);
+    expect(taken.urls).toEqual(['https://example.com/my%20file.pdf']);
+    expect(taken.spaced).toEqual([]);
+    expect(taken.notes).toEqual({ 'https://example.com/my%20file.pdf': 'a note' });
+  });
+
+  it('gives the forms for crawls and schedules the address of each line', () => {
+    expect(run('bulk_lines')('https://example.com/a\tnote\n\nexample.com/b\nAddress\tNote')).toEqual(['https://example.com/a', 'example.com/b', 'Address | Note']);
+  });
+
+  it('puts another address in the place of one, and leaves the rest of the list', () => {
+    const list = 'https://t.me/s/durov/1\tfirst\nhttps://t.me/durov/12\nhttps://example.com/a\tsee https://t.me/durov/1';
+    expect(run('bulk_withInstead')(list)).toBe('https://t.me/durov/1?embed=1&mode=tme\tfirst\nhttps://t.me/durov/12?embed=1&mode=tme\nhttps://example.com/a\tsee https://t.me/durov/1');
+  });
+});
+
 describe('bulk_nextStep -- pacing batches by the rate-limit headers', () => {
   const bulk_nextStep = (headers) => evalFromSource(SUBMIT_VIEW_JS, 'bulk_nextStep')(headers);
   const h = (obj) => ({ get: (name) => (name in obj ? String(obj[name]) : null) });
