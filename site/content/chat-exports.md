@@ -180,7 +180,7 @@ Unchanged since 2026-12-25  record.zip
   Seen      2026-12-25T09:30:00.000Z (stated by the account holder)
   File      original/file-1.png (482113 bytes)
   Signed    2026-12-25T10:05:59.908Z
-  TSA       http://timestamp.digicert.com at 2026-12-25T10:06:00.000Z
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 at 2026-12-25T10:06:00.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:ea5fc931e68f2a18...
 

@@ -59,7 +59,7 @@ Verified  https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0
   Page      https://example.com/
   From      LAX, US (Cloudflare data center)
   Signed    2026-03-22T10:30:12.350Z
-  TSA       http://timestamp.digicert.com
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2025 1 at 2026-03-22T10:30:12.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:e3b0c44298fc1c14...
 
@@ -292,7 +292,7 @@ What this timestamp proves: DigiCert observed this exact bundle hash at this spe
 
 Why this matters: a capture signed only by the operator could theoretically be backdated, because the operator controls the clock. An RFC 3161 timestamp from an independent TSA removes that possibility. A third party (DigiCert) independently confirms when the bundle hash existed.
 
-The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI performs full CMS/PKCS#7 certificate chain validation to confirm the TSA certificate is legitimate.
+The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI checks the TSA's signature and its certificates up to a DigiCert root that comes with it, so a changed time is found. Use version 0.10.0 or later: earlier versions did not notice a time that was changed inside a timestamp.
 
 ### Is a quote in the capture?
 

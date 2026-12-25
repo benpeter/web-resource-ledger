@@ -120,7 +120,7 @@ Verified  wrl-case-report.zip
   Case      Northwind Ltd, website and job ads
   Captures  2 captured, 1 not captured, 0 withheld
   Signed    2026-12-24T14:12:38.000Z
-  TSA       http://timestamp.digicert.com
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 at 2026-12-24T14:12:40.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:678487e5f9459233...
 
