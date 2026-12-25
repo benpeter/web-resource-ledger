@@ -23,12 +23,12 @@ describe('sites_checkSummary with changed pages', () => {
     expect(checkSummary({ pagesRead: 7, newPages: 1, changedPages: 2, captured: 3, leftOutCount: 0, withLastmod: 7 }))
       .toBe('7 pages in the sitemap, 1 without a capture, 2 changed since their last capture, 3 captures started.');
     expect(checkSummary({ pagesRead: 7, newPages: 0, changedPages: 0, captured: 0, leftOutCount: 0, withLastmod: 7 }))
-      .toBe('7 pages in the sitemap, all of them captured before.');
+      .toBe('7 pages in the sitemap, all of them captured before, so nothing was captured.');
   });
 
   it('says when the sitemap has no last-modified dates', () => {
     expect(checkSummary({ pagesRead: 7, newPages: 0, changedPages: 0, captured: 0, leftOutCount: 0, withLastmod: 0 }))
-      .toBe('7 pages in the sitemap, all of them captured before. The sitemap has no last-modified dates, so a check finds new pages but not edited ones.');
+      .toBe('7 pages in the sitemap, all of them captured before, so nothing was captured. The sitemap has no last-modified dates, so a check finds new pages but not edited ones.');
   });
 
   it('says when the sitemap seems to stamp all pages', () => {

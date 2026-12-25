@@ -146,7 +146,7 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `update_schedule` | Rename, retarget, reschedule, pause or resume a schedule | `capture` |
 | `delete_schedule` | Delete a capture schedule | `capture` |
 | `set_change_notifications` | Turn emails about page changes on or off for a schedule, a site or a page | `capture` |
-| `get_certificate` | Get evidence certificate metadata | `read` |
+| `get_certificate` | Get the certification forms of a capture | `read` |
 | `list_sites` | List the websites you have captures of | `read` |
 | `list_site_pages` | List the pages of one site, with versions and state | `read` |
 | `get_page_history` | The versions of one page, and what it said on a date | `read` |
@@ -400,7 +400,7 @@ Found 2 capture(s) (57 total):
 Next page: pass offset=2 to list_captures for the next page.
 ```
 
-A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`.
+A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`. A complete one has a `Warning:` line for each thing that is wrong with it, for example "HTTP 403. The site answered with HTTP 403, so the capture can show an error page or a block page."
 
 ---
 
@@ -541,7 +541,7 @@ A site is the captures your account has of one host. See [Sites](/sites/).
 
 #### `list_sites`
 
-List the hosts your account has captures of. Sites with settings come first, with how they are kept current, how many pages need attention, the ownership status and, after a check, how many pages the sitemap lists and how many of them are captured; then the others, most pages first.
+List the hosts your account has captures of. Sites with settings come first, with the daily sitemap check and the publish hook, how many pages need attention, the ownership status and, after a check, how many pages the sitemap lists and how many of them are captured; then the others, most pages first.
 
 **Requires:** `read` scope
 
@@ -552,7 +552,7 @@ No parameters.
 ```
 2 site(s):
   example.com: 298 pages, 1204 captures, last capture 2026-11-29T06:00:41.000Z
-    kept current: on publish and daily check; 2 need attention; ownership confirmed
+    daily sitemap check: on; publish hook: set up; 2 need attention; ownership confirmed
     sitemap: 312 pages, 297 captured
   docs.example.com: 41 pages, 41 captures, last capture 2026-10-12T08:14:11.000Z
 ```
@@ -601,7 +601,7 @@ The versions of one page, newest first: when each was first and last seen, its c
 
 ```
 https://example.com/pricing: 14 capture(s), 4 version(s).
-At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:12.000Z (version 3), first after cap_9a... at 2026-10-08T06:00:09.000Z (version 3).
+At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:55.000Z (version 3), first after cap_9a... at 2026-10-08T06:01:02.000Z (version 3).
 Both show the same text, so the page most likely said this in between.
 
 Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.000Z, 3 capture(s), text sha256:9f2c...
@@ -680,8 +680,8 @@ Verify the cryptographic integrity of a capture. Checks artifact hashes, WACZ bu
 ```
 Verification PASSED for capture cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.
 Captured URL: https://example.com
-Captured: 2026-03-22T10:30:00.000Z
-Completed: 2026-03-22T10:30:12.481Z
+Captured: 2026-03-22T10:30:12.481Z
+Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
 HTTP status: 200
@@ -753,7 +753,7 @@ The text section compares what a reader sees: markup, scripts and styles are lef
 
 #### `get_certificate`
 
-Retrieve certificate metadata for a complete capture, summarizing FRE 902(13) attestation details, bundle hash, Ed25519 key ID, and timestamp status. Returns formatted text, not a binary PDF. Use the certificate URL in the response to download the actual PDF.
+Get the links to the two [certification forms](/legal-evidence/#rule-902-13-certified-records) of a complete capture (FRE 902(13)), with what the capture shows and does not show, its hashes, the key ID and the timestamp status. Returns text; the forms are PDFs. Have a lawyer read a form before it is signed.
 
 **Requires:** `read` scope
 
@@ -770,15 +770,21 @@ Captured URL:   https://example.com
 Captured at:    2026-03-22T10:30:12.481Z
 Render quality: full
 
+What this capture shows:
+  - The screenshot shows the top 8,000 px of a 20,694 px page. The HTML in the file has the whole page.
+  - WRL declined a cookie banner (Onetrust). The screenshot shows the page after that.
+
 Integrity evidence:
-  Bundle hash (SHA-256): sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  Manifest hash (SHA-256, `bundleHash` in the API): sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  SHA-256 of the WACZ file: sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
   Signing algorithm:     Ed25519
   Key ID:                ab487612
   RFC 3161 timestamp:    present
   eIDAS qualified ts:    skipped
 
-Certificate URL (PDF):
-  https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate
+Forms to sign (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.
+  For the person who ordered the capture: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=requester
+  For another qualified person, such as an examiner: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=qualified-person
 
 Verification URL:
   https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
@@ -885,7 +891,7 @@ List your cases, last changed first, with the case ID and the number of captures
 
 #### `get_case`
 
-Read a case: the description, and each capture with its item number, ID, state, verification link and note. Lists up to 100 captures and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
+Read a case: the description, and each capture with its item number, ID, state, page title, place, warnings, verification link and note. Lists up to 100 captures and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
 
 **Requires:** `read` scope
 
@@ -906,6 +912,9 @@ Description:
 1. https://example.com/
   Capture ID: cap_86fc003e357f41f8960cc88f6b444814
   Status: complete, 2026-12-24T10:00:48.000Z
+  Page title: "Northwind Ltd - Offices"
+  Captured from: DFW, US (Cloudflare data center)
+  Warning: Page partly covered. A popup or another fixed element covered 45% of the window in the screenshot.
   Verification: https://api.webresourceledger.com/v1/verify/cap_86fc003e357f41f8960cc88f6b444814
   Note:
     Lists the Leeds office, which the company denies having.

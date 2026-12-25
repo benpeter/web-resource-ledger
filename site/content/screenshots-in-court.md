@@ -60,7 +60,7 @@ The eIDAS Regulation (Regulation (EU) No 910/2014) adds a rule that matters here
 
 Web Resource Ledger (WRL) captures a page from its URL in a browser on WRL's servers and packages it as a WACZ file: the page's HTML and network traffic as WARC, screenshots, a SHA-256 hash of each file, an Ed25519 signature over those hashes, and an RFC 3161 timestamp from DigiCert. Accounts can add an eIDAS-qualified timestamp. Each capture also records which Cloudflare data center and country the browser loaded the page from.
 
-Anyone can check a capture from its verification link, without an account, or on their own machine with `npx @w-r-l/verify`. Each capture also comes with a certification PDF that describes the capture process, written to support a Rule 902(13) foundation. A qualified person still has to adopt and sign that certification. [Legal Evidence](/legal-evidence/) explains how each part maps to the rules.
+Anyone can check a capture from its verification link, without an account, or on their own machine with `npx @w-r-l/verify`. Each capture also has a form for a certification under Rule 902(13), one for the person who ordered the capture and one for another qualified person, with WRL's description of the process attached. Someone on your side has to sign it, and a lawyer should read it first. [Legal Evidence](/legal-evidence/) explains how each part maps to the rules.
 
 WRL has limits worth knowing before a case depends on it. It loads each page in a fresh browser, so it cannot capture what only a signed-in user sees. It does not provide witnesses or testimony; [Page Vault](/compare/page-vault/) does. And it can only capture a page from now on: for what a page showed last year, the [Wayback Machine](/compare/wayback-machine/) may have a copy.
 

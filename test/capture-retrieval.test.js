@@ -282,6 +282,10 @@ describe('GET /v1/captures/{id}/status -- status of the site\'s answer (phase 03
     const body = await (await SELF.fetch(`https://worker.test/v1/captures/${CAP_A}/status`)).json();
     expect(body.status).toBe('complete');
     expect(body.httpStatus).toBe(403);
+    // Phase 0322: with the words for it, here and in the whole record
+    const warnings = [{ code: 'http_error', label: 'HTTP 403', text: 'The site answered with HTTP 403, so the capture can show an error page or a block page.' }];
+    expect(body.warnings).toEqual(warnings);
+    expect((await (await SELF.fetch(`https://worker.test/v1/captures/${CAP_A}`)).json()).warnings).toEqual(warnings);
   });
 
   it('leaves it out when it is not on record', async () => {

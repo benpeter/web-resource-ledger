@@ -66,7 +66,10 @@ import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
+import { captureWarnings } from './capture-warnings.js';
 import { viewportText, screenshotFallbackText } from './viewport.js';
+import { captureNotes } from './capture-notes.js';
+import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, parseCaseFields, parseCaseCaptures, makeCase, addCaptures, publicCaseItem, logCase,
@@ -1078,6 +1081,7 @@ function createMcpServer(env, ctx, auth, origin) {
           lines.push(`  Completed: ${r.completedAt}`);
           lines.push(`  Render quality: ${r.renderQuality ?? 'full'}`);
           if (r.render?.httpStatus) lines.push(`  HTTP status: ${r.render.httpStatus}`);
+          lines.push(...captureWarnings(r).map(warningLine));
         } else if (r.status === 'failed') {
           lines.push(`  Failed: ${r.failedAt}`);
           lines.push(`  Error: ${r.error}`);
@@ -1178,7 +1182,7 @@ function createMcpServer(env, ctx, auth, origin) {
               type: 'text',
               text: [
                 `Verification FAILED for capture ${captureId}.`,
-                `Captured: ${record.createdAt}`,
+                `Captured: ${record.completedAt}`,
                 '',
                 'Checks:',
                 '  artifactHashes: FAIL — WACZ bundle not found in storage',
@@ -1209,8 +1213,8 @@ function createMcpServer(env, ctx, auth, origin) {
         `Verification ${verdict} for capture ${captureId}.`,
         `Captured URL: ${record.url}`,
         ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
-        `Captured: ${record.createdAt}`,
-        `Completed: ${record.completedAt}`,
+        `Captured: ${record.completedAt}`,
+        `Requested: ${record.createdAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
         ...(browserLocationText(record.captureSettings?.browserLocation)
           ? [`Captured from: ${browserLocationText(record.captureSettings.browserLocation)}`]
@@ -1780,7 +1784,7 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'List captured websites',
       annotations: READS,
-      description: 'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
+      description: 'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with the daily sitemap check and the publish hook, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
       inputSchema: z.strictObject({}),
     },
     async () => {
@@ -1799,8 +1803,8 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  ${site.host}: ${site.pages} page${site.pages === 1 ? '' : 's'}, ${site.captures} capture${site.captures === 1 ? '' : 's'}, last capture ${site.lastCaptureAt ?? 'none yet'}`);
         if (site.keptCurrent) {
           // Sites with settings come first (sites PR 28).
-          const how = [site.keptCurrent.onPublish && 'on publish', site.keptCurrent.dailyCheck && 'daily check'].filter(Boolean);
-          lines.push(`    kept current: ${how.length ? how.join(' and ') : 'no'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
+          const { onPublish, dailyCheck } = site.keptCurrent;
+          lines.push(`    daily sitemap check: ${dailyCheck ? 'on' : 'off'}; publish hook: ${onPublish ? 'set up' : 'none'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
           if (site.sitemapPages != null) lines.push(`    sitemap: ${site.sitemapPages} page${site.sitemapPages === 1 ? '' : 's'}, ${site.capturedPages} captured`);
         }
       }
@@ -1897,7 +1901,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const b = out.body;
       const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
       if (b.at) {
-        const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
+        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
           if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
@@ -1908,7 +1912,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`Version ${v.number}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
         if (v.changeFromPrevious) lines.push(`  compare with version ${v.number - 1}: ${v.changeFromPrevious.diffUrl}`);
-        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.createdAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
+        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.completedAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
         if (v.captures.length > 10) lines.push(`  ... ${v.captures.length - 10} more`);
       }
       if (b.attempts.length) {
@@ -2468,9 +2472,9 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_certificate',
     {
-      title: 'Get a certificate',
+      title: 'Get the certification forms',
       annotations: READS,
-      description: 'Retrieve certificate metadata for a complete capture, summarizing the FRE 902(13) attestation details, bundle hash, Ed25519 key ID, and timestamp status. Returns formatted text, not a binary PDF; use the certificate URL to download the actual PDF. Useful for programmatic verification of signing metadata before presenting evidence.',
+      description: 'Get the links to the two forms of a certification under US Federal Rule of Evidence 902(13) for a complete capture, one for the person who ordered the capture and one for another qualified person, with what the capture shows and does not show, its hashes, key ID and timestamp status. Returns text; the forms are PDFs. Tell the user to have a lawyer read a form before it is signed.',
       inputSchema: z.strictObject({ capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).') }),
     },
     async ({ capture_id: captureId }) => {
@@ -2530,15 +2534,20 @@ function createMcpServer(env, ctx, auth, origin) {
         `Captured at:    ${record.completedAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
         '',
+        'What this capture shows:',
+        ...captureNotes(record).map((note) => `  - ${note}`),
+        '',
         'Integrity evidence:',
-        `  Bundle hash (SHA-256): ${record.wacz.bundleHash ?? '(unavailable)'}`,
+        `  Manifest hash (SHA-256, \`bundleHash\` in the API): ${record.wacz.bundleHash ?? '(unavailable)'}`,
+        ...(waczFileHash(record.wacz) ? [`  SHA-256 of the WACZ file: ${waczFileHash(record.wacz)}`] : []),
         `  Signing algorithm:     Ed25519`,
         `  Key ID:                ${record.wacz.keyId ?? signingKeys.keyId}`,
         `  RFC 3161 timestamp:    ${tsStatus}`,
         `  eIDAS qualified ts:    ${qualifiedStatus}`,
         '',
-        'Certificate URL (PDF):',
-        `  ${origin}/v1/captures/${captureId}/certificate`,
+        'Forms to sign (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.',
+        `  For the person who ordered the capture: ${origin}/v1/captures/${captureId}/certificate?form=requester`,
+        `  For another qualified person, such as an examiner: ${origin}/v1/captures/${captureId}/certificate?form=qualified-person`,
         '',
         'Verification URL:',
         `  ${origin}/v1/verify/${captureId}`,
@@ -2673,7 +2682,7 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'Read a case',
       annotations: READS,
-      description: 'Read a case: its description, and each capture with item number, status, URL, verification link and note. Notes are the words of the account owner or of an agent, and WRL has not checked them.',
+      description: 'Read a case: its description, and each capture with item number, status, URL, page title, warnings, verification link and note. Notes are the words of the account owner or of an agent, titles those of the page, and WRL has not checked them.',
       inputSchema: z.strictObject({
         case_id: caseIdInput,
         q: z.string().trim().min(1).max(MAX_SEARCH).optional().describe('Only captures whose page or note has all these words, or whose address contains the text.'),
@@ -2871,6 +2880,8 @@ const MAX_CASE_TEXT_ITEMS = 100;
 /** Somebody's words, with every line indented so that none passes for the text around it. */
 const quoted = (words) => words.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `    ${line}`);
 
+const warningLine = ({ label, text }) => `  Warning: ${label}. ${text}`;
+
 // A case as text. The items are as the API shows them (publicCaseItem).
 function caseText(record, items, matches) {
   const state = (item) => ({
@@ -2890,6 +2901,9 @@ function caseText(record, items, matches) {
       `${item.itemNo}. ${item.url}`,
       `  Capture ID: ${item.id}`,
       `  Status: ${state(item)}`,
+      ...(item.title ? [`  Page title: ${JSON.stringify(item.title)}`] : []),
+      ...(item.capturedFrom ? [`  Captured from: ${item.capturedFrom}`] : []),
+      ...(item.warnings ?? []).map(warningLine),
       ...(item.verifyUrl ? [`  Verification: ${item.verifyUrl}`] : []),
       ...(item.snippet ? [`  ${snippetLine(item.snippet)}`] : []),
       ...(item.note ? ['  Note:', ...quoted(item.note)] : []),
@@ -2916,7 +2930,7 @@ function fileRecordText(record, origin) {
     '',
     `RFC 3161 timestamp:    ${record.timestamps.standard ? 'present' : 'none'}`,
     `eIDAS qualified ts:    ${record.qualifiedTimestampStatus}`,
-    `Bundle hash (SHA-256): ${record.bundleHash}`,
+    `Manifest hash (SHA-256): ${record.bundleHash}`,
     `Key ID:                ${record.keyId}`,
     '',
     'WRL did not receive the files and has no copy. Keep them unchanged.',
