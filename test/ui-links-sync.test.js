@@ -47,6 +47,17 @@ describe('the terms and the content policy on the landing site', () => {
     .map((block) => plain(block.trim().replace(/^[-#]+ /, '').replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')))
     .filter((block) => block && !block.startsWith('Content Moderation Policy'));
 
+  // Every page linked the copy on GitHub, and the landing site had an older one
+  it('nothing links another copy', () => {
+    expect(matches(/(github\.com\/[^'" ]*(?:TERMS|CONTENT-POLICY)\.md)/g)).toEqual([]);
+    expect(read('openapi.yaml')).not.toMatch(/github\.com\S*(TERMS|CONTENT-POLICY)\.md/);
+  });
+
+  it('accepting the terms records the date they have', () => {
+    const [, effective] = read('TERMS.md').match(/Effective: (\d{4}-\d\d-\d\d)/);
+    expect(read('src/ui/ui-tos.js')).toContain(`tosVersion: '${effective}'`);
+  });
+
   it.each([['TERMS.md', 'terms'], ['CONTENT-POLICY.md', 'content-policy']])('%s is on the page word for word', (path, name) => {
     const text = page(name);
     expect(blocks(path).length).toBeGreaterThan(20);
