@@ -8,6 +8,7 @@ import { TOS_JS } from './ui-tos.js';
 import { QUALIFIED_JS } from './ui-qualified.js';
 import { CHANGES_JS } from './ui-changes.js';
 import { SETTINGS_JS } from './ui-settings.js';
+import { LEAVE_JS } from './ui-leave.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
 import { CASES_JS } from './ui-cases.js';
@@ -68,6 +69,9 @@ ${CHANGES_JS}
 
 // === SETTINGS ===
 ${SETTINGS_JS}
+
+// === LEAVING WRL ===
+${LEAVE_JS}
 
 // === BILLING ===
 ${BILLING_JS}

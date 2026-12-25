@@ -30,7 +30,7 @@ let testEnv;
 
 /** Capture n of the page, taken n hours after T0. Returns what reportChange found. */
 async function version(n, body, {
-  status = 200, url = PAGE, quality = 'full', scheduleId = null, tenantId = 'default', head = '', file = null,
+  status = 200, url = PAGE, quality = 'full', render = {}, scheduleId = null, tenantId = 'default', head = '', file = null,
 } = {}) {
   const id = capId(n);
   await createCapture(env.DB, id, url, '1.2.3.4', tenantId, scheduleId);
@@ -39,7 +39,7 @@ async function version(n, body, {
   const artifacts = { headers: `${prefix}/headers.json`, [file ? 'resource' : 'html']: `${prefix}/${file ? 'resource' : 'rendered.html'}` };
   await env.BUCKET.put(artifacts.headers, JSON.stringify({ status, headers: { date: at(n) } }));
   await env.BUCKET.put(artifacts.resource ?? artifacts.html, file ?? `<html><head>${head}</head><body>${body}</body></html>`);
-  await completeCapture(env.DB, id, artifacts, null, quality, { httpStatus: status });
+  await completeCapture(env.DB, id, artifacts, null, quality, { httpStatus: status, ...render });
   await detectChange(env, id);
   return reportChange(testEnv, id);
 }
@@ -144,6 +144,18 @@ describe('what counts as a change', () => {
     expect(await version(3, 'one two three')).toBeNull();
     await version(4, 'one two three four');
     expect(await events()).toMatchObject([{ capture_id: capId(4), previous_capture_id: capId(1) }]);
+  });
+
+  it('compares a capture that is partial only because the picture has a blank part', async () => {
+    const blank = { quality: 'partial', render: { timedOut: false, subresourceLimitReached: false, sizeLimitReached: false, screenshotBlank: [{ from: 752, to: 6361 }] } };
+    await watchPage();
+    await hook();
+    await version(1, 'one two three', blank);
+    expect(await version(2, 'one two four', blank)).toMatchObject({ kind: 'text', previousCaptureId: capId(1) });
+    expect(await events()).toMatchObject([{ capture_id: capId(2), previous_capture_id: capId(1), added_words: 1, removed_words: 1 }]);
+    expect(payloads()).toHaveLength(1);
+    // Here the page also ran out of time, so its text may be cut off
+    expect(await version(3, 'one', { ...blank, render: { ...blank.render, timedOut: true } })).toBeNull();
   });
 
   it('does not report the first capture of a page', async () => {

@@ -136,9 +136,7 @@ describe('runSiteCheck with lastmod', () => {
   it('notes a sitemap that seems to stamp all pages with the build time', async () => {
     for (let n = 1; n <= 6; n++) await seed(n, `https://example.com/p${n}`, '2026-11-01T10:00:00.000Z');
     const entries = [1, 2, 3, 4, 5, 6].map((n) => [`https://example.com/p${n}`, '2026-11-29T06:00:00Z']);
-    const result = await check(entries, 2);
-    expect(result.allStamped).toBe(true);
-    const few = await check([['https://example.com/p1', '2026-11-30T06:00:00Z']], 2);
-    expect(few.allStamped).toBe(false);
+    expect(await check(entries, 2)).toMatchObject({ allStamped: true, stampedPages: 6 });
+    expect(await check([['https://example.com/p1', '2026-11-30T06:00:00Z']], 2)).toMatchObject({ allStamped: false, stampedPages: 0 });
   });
 });
