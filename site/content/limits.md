@@ -29,6 +29,8 @@ Each tenant is assigned a tier that determines their monthly limits.
 | Free (no payment method) | 200 | 10 GB |
 | Pay per capture (payment method on file) | No limit | No limit |
 
+Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there.
+
 ### Checking Usage
 
 Every successful capture response includes `X-Quota-*` headers so you can monitor usage without making a separate request.
@@ -235,7 +237,11 @@ Unauthenticated or low-trust requests are subject to per-IP rate limiting. The l
 | What | Limit per IP address |
 |---|---|
 | Verification and signing keys (`/v1/verify/{id}`, `/.well-known/signing-key`, `/.well-known/signing-keys`), shared cases (`/v1/shared-cases/{token}`), capture records, status, artifact and certificate downloads without an API key (`/v1/captures/{id}`, `/status`, `/artifacts/...`, `/certificate`), and MCP tool listing without a key | 60 a minute, shared |
-| `GET /v1/account/usage`, sign-in and the dashboard's account routes | 10 a minute, shared |
+| `GET /v1/account/usage` with an API key, sign-in, and changes to the account in the dashboard | 10 a minute, shared |
+
+### Per-Session Limits
+
+A signed-in browser can read its own session, usage and settings 60 times a minute. This doesn't count toward the limits of the IP address, so several people in one office don't block each other.
 
 ### Per-Tenant Limits
 
@@ -244,6 +250,7 @@ Authenticated requests are rate-limited per tenant. The count starts again at th
 | What | Default per tenant |
 |---|---|
 | Captures (each URL in a batch counts), file records and started crawls (each counts once) | 10 a minute |
+| Lists of captures (`GET /v1/captures`) | 30 a minute |
 | Sitemap reads (`POST /v1/sitemap` and `POST /v1/sites/{host}/sitemap` together) | 10 a minute |
 | Cost estimates of schedules (`POST /v1/schedules/estimate`) | 60 a minute |
 | Cost estimates of crawls (`POST /v1/crawls/estimate`) | 10 a minute |
@@ -348,7 +355,7 @@ WRL opens a page as a visitor who isn't signed in, with a browser in a Cloudflar
 
 | Site | What a capture shows |
 |---|---|
-| Telegram, public channels | The posts, at `https://t.me/s/channel` for a channel and `https://t.me/s/channel/123` for one post. The address the app copies, `https://t.me/channel/123`, shows only a card of the channel. |
+| Telegram, public channels | The latest posts at `https://t.me/s/channel`, and one post at `https://t.me/channel/123?embed=1&mode=tme`. The address the app copies, `https://t.me/channel/123`, shows only a card of the channel. `https://t.me/s/channel/123` shows many posts, and the one you mean can be below the end of the screenshot. |
 | Reddit | Subreddits on `www.reddit.com`, with their posts. `old.reddit.com` shows a login page. |
 | Bluesky | Profiles, with their posts. |
 | YouTube, LinkedIn, Threads | Part of the page, with a sign-in notice or dialog over the rest. |
@@ -359,7 +366,7 @@ WRL opens a page as a visitor who isn't signed in, with a browser in a Cloudflar
 
 X refuses every request with the `Signature-Agent` header, which Cloudflare's browser sends to say that it is automated. WRL can't take that header out and doesn't hide what it is, so another attempt ends the same way.
 
-The dashboard says so when you type an address of X or of a single Telegram post. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
+The dashboard says so when you type or paste such an address, for a list before you send it. For a Telegram post and for `old.reddit.com` it offers the address that works. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
 
 WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. When WRL recognizes a login dialog or a login page, the capture says so: `render.loginWall` in the API, a "Login" row on the verification page and in the dashboard. It doesn't recognize all of them, so open the screenshot before you rely on a capture.
 

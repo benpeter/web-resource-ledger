@@ -435,9 +435,11 @@ components:
           type: string
           description: >
             What is known about this site before the capture runs, for people to
-            read. Present for addresses of X (x.com, twitter.com), which refuses
-            WRL's browser, and for the address of a single Telegram post
-            (t.me/channel/123), which shows only a card. The capture runs anyway.
+            read. Present for sites that refuse WRL's browser (X) or show it a
+            login (Instagram, Facebook, TikTok, YouTube, LinkedIn, Threads,
+            old.reddit.com), and for addresses of a single Telegram post that
+            don't show the post alone. With another address that works, the text
+            names it. The capture runs anyway.
           examples:
             - X refuses WRL's browser, so this capture will probably fail. Failed captures are not counted or billed.
 
@@ -1587,6 +1589,7 @@ components:
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         keptCurrent:
           type: ['object', 'null']
           description: >
@@ -1625,9 +1628,11 @@ components:
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1675,9 +1680,11 @@ components:
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1757,10 +1764,11 @@ components:
               firstSeenAt:
                 type: string
                 format: date-time
-                description: Time of the version's first capture. WRL knows nothing about the time between two captures.
+                description: When WRL made the version's first capture (its `completedAt`). WRL knows nothing about the time between two captures.
               lastSeenAt:
                 type: string
                 format: date-time
+                description: When WRL made the version's last capture (its `completedAt`).
               changeFromPrevious:
                 type: ['object', 'null']
                 description: The last capture of the version before and the first of this one, with their comparison. Null for version 1.
@@ -1817,13 +1825,18 @@ components:
               description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
-      required: [id, createdAt, version]
+      required: [id, createdAt, completedAt, version]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         version:
           type: integer
         httpStatus:
@@ -1831,13 +1844,18 @@ components:
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         source:
           $ref: '#/components/schemas/CaptureSource'
         scheduleId:
@@ -2046,7 +2064,7 @@ components:
               at:
                 type: string
                 format: date-time
-                description: When WRL made the capture with the new text.
+                description: When WRL made the capture with the new text (its `completedAt`).
               captureId:
                 $ref: '#/components/schemas/CaptureId'
               version:
@@ -5685,11 +5703,14 @@ paths:
       description: >
         Returns a paginated list of captures for the authenticated tenant in
         descending chronological order (newest first by default). Supports
-        filtering by status, URL prefix, and date range, with configurable
-        sort order.
+        filtering by status, URL prefix, a part of the address, and date range,
+        with configurable sort order.
 
         Pagination is offset-based. Use `offset` and `limit` to navigate
         pages. The response includes a `total` count for the matched query.
+
+        Up to 30 requests a minute per account. They don't count toward the limit for
+        captures.
       tags: [captures]
       security:
         - bearerAuth: []
@@ -5733,6 +5754,20 @@ paths:
             Filter by URL prefix match. Minimum 4 characters. Must not contain
             `%` or `_` wildcard characters. Returns captures whose URL starts
             with the given string.
+        - name: url_contains
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+            example: example.com/news
+          description: >
+            Only captures whose URL contains this text in the host, the port, the path
+            or the query. Upper and lower case are the same, and there are no
+            wildcards. `http://` or `https://` at the start is ignored, so a pasted
+            address finds captures of both. Letters that a URL stores encoded, such as
+            in `münchen.de`, are found too.
         - name: created_after
           in: query
           required: false
@@ -7188,7 +7223,7 @@ paths:
                 properties:
                   base:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7198,9 +7233,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   target:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7210,6 +7250,11 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   summary:
                     type: object
                     required: [changed, sections]
@@ -9897,8 +9942,9 @@ paths:
         key includes it) or a dashboard session; it is the only `/v1/account/` route that
         takes an API key. MCP's `get_usage` tool returns the same numbers.
 
-        It allows 10 requests a minute per IP address, shared with sign-in and the
-        dashboard's account routes.
+        With an API key it allows 10 requests a minute per IP address, shared with
+        sign-in and changes to the account in the dashboard. With a dashboard session
+        it allows 60 a minute per session.
       tags: [account]
       security:
         - bearerAuth: []
@@ -13863,7 +13909,8 @@ paths:
         the count matches `versions` in the pages list. Captures that are not
         complete are listed under `attempts` and belong to no version. With
         `at`, the answer also names the last complete capture at or before
-        that time and the first after it. Covers the latest 5,000 captures of
+        that time and the first after it, by the time WRL made them
+        (`completedAt`). Covers the latest 5,000 captures of
         the page.
       tags: [sites]
       security:

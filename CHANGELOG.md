@@ -12,6 +12,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- The Captures page of the dashboard has a search box for a part of the address, the buttons **All**, **Captured**, **Failed** and **Changed**, and two dates. The choice is in the page's address, so Back, reload and a bookmark keep it. When you open a capture and go back, the list has the same rows and is where you left it.
+- `GET /v1/captures` takes `url_contains`, a part of the host or the path in any case. MCP `list_captures` has it too.
+- The Sites page has a box to find a website once there are more than ten, and says first that it lists every website you captured.
 - A schedule can crawl a website: send `crawl` with `POST` or `PATCH /v1/schedules`, or choose **A website, by following its links** in the dashboard form. Each run captures all pages again and ends with its own signed list. The estimate says "at most", because nobody knows before a run how many pages it finds. **Put on a schedule** on the page of a crawl fills in the form. Self-hosters apply migration 0034 first.
 - After each of these runs WRL says which pages are new, changed or gone since the run before: `compared` in crawls, in `lastRun` and in the webhook event `crawl.complete`, `change` for each page with a filter in `GET /v1/crawls/{crawlId}/pages`, filters on the page of the run, and a link from each schedule to its runs. The emails about page changes list new and gone pages too.
 - MCP tools `start_crawl`, `get_crawl`, `list_crawls` and `cancel_crawl`, `crawl` in `create_schedule` and `update_schedule`, and `crawl_id` and `changed` in `list_captures`. A crawl or schedule that can cost something starts only after the user has agreed to the highest cost.
@@ -37,6 +40,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - `urlCount` in schedules, and `lastRun.endReason`, which says why a run ended. The dashboard and MCP `list_schedules` show the last run of each schedule.
 - A capture says when the page asked the visitor to log in. `render.loginWall` is `dialog` when a login dialog was open over the page and `form` when the page is a login form. The verification page and the dashboard show a "Login" row, MCP `get_capture` has a line, and the value is signed into the bundle as `captureQuality.loginWall`. WRL doesn't sign in and doesn't close login dialogs.
 - WRL says before a capture what it knows about the site. X refuses WRL's browser, and the address of a single Telegram post shows only a card. The dashboard shows this under the URL field, `POST /v1/captures` in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs.
+- The dashboard says what WRL knows about a site for a list too, before the list is sent, and it knows more sites: Instagram, Facebook, TikTok, YouTube, LinkedIn, Threads and `old.reddit.com` show WRL a login. For a single Telegram post it names the address that shows only that post, and one click takes it. `siteNote` in the API and the `Note:` line in MCP say the same.
 - `httpStatus`, the status the site answered with, is in `GET /v1/captures`, in `GET /v1/captures/{id}/status` and in MCP `list_captures`. The dashboard's list shows an error status as a badge, so a "not found" or a block page is easy to spot.
 - A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
 - Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
@@ -66,6 +70,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- `GET /v1/captures` has its own rate limit, 30 requests a minute per account. It counted against the 10 a minute for captures before.
 - Files such as PDFs can be up to 25 MB. The limit was 10 MB. WRL holds the file in memory once while it signs and packs it, and no longer several times over.
 - Landing page: crawls, schedules with change emails, the Chrome extension, cases and chat exports have their own feature row, and a new question covers chat exports. Two sentences said more than WRL does (a capture has no stylesheets and images, and the process is not "deterministic"). On a phone the header menu no longer runs into the page, and links in texts have the site's color.
 - The content policy says who starts a crawl and what limits it.
@@ -81,7 +86,16 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A capture has the same time everywhere: when WRL made it, as on the verification page and the certificate. The site pages, the page history, the list to compare a capture with, both CSV files and the change emails gave the time the capture was requested, up to six minutes earlier, and called it the capture time. A capture's page now has "Captured" and "Requested". In the API, page histories and comparisons have `completedAt` next to `createdAt`, and `firstSeenAt`, `lastSeenAt`, `firstCaptureAt`, `lastCaptureAt`, `lastChangeAt`, the `at` of a change, and the `at`, `since` and `before` parameters go by it. `createdAt` is still the time of the request.
+- The page of a site says what WRL does for it instead of "Kept current: on publish and by a daily check". The daily check captures new pages and those the sitemap dates later than their last capture, so a page whose date in the sitemap never changes was not captured again, and nothing said so. It says now what the check misses, when the publish hook was last called, and offers **Capture all pages on a schedule**, which shows its cost before you save it. MCP `list_sites` has the same facts.
+- Settings says what the storage number is: the new storage of this month. "Storage 9.8 GB of 32.2 GB. Resets Jan 1, 2027" read as if captures were deleted then.
+- A comparison of two captures whose text is mostly different shows the old and new passages whole, next to each other, and the screenshots first. Old and new words alternated one by one. Small changes still have their words marked.
+- Rows copied from Excel or Google Sheets can be pasted into the box for a list of URLs, and into the forms for crawls and schedules. WRL takes the cell that is an address. It used to glue the cells together and capture addresses that don't exist. When the list goes into a case, the other cells become the note of the capture. WRL asks before it captures an address with a space in it.
 - Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
+- **Load more** on the Captures page stopped for good when a request failed, and the reason was at the top of the page. It now brings 100 rows at once, comes back after an error and says next to the button what went wrong. When there were too many requests in a minute, it waits and goes on by itself.
+- Opening several captures in a row no longer shows the sign-in form. The dashboard asks for your session on every page, and these requests used up the limit of 10 sign-in attempts a minute that everybody behind one IP address shares. They have a limit of their own now, 60 a minute for each signed-in browser.
+- The dashboard shows the sign-in form only when WRL says that nobody is signed in. If WRL is busy, has a problem or can't be reached, the page says so and tries again by itself. If signing out fails, it says that you are still signed in.
+- The welcome page has a **Try again** button when your first API key could not be loaded.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.
 - The HTML of a capture no longer has WRL's own `data-wrl-wall` attributes on buttons that stayed on screen after a cookie wall was answered.

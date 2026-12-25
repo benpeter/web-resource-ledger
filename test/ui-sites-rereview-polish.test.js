@@ -30,15 +30,15 @@ const daily = { onPublish: false, dailyCheck: true };
 
 describe('re-review polish', () => {
   it('says that an ended verification ended', () => {
-    expect(secondLine({ keptCurrent: daily, attention: 0, ownership: 'ended' })).toBe('Kept current: by a daily check. Ownership verification ended.');
-    expect(secondLine({ keptCurrent: daily, attention: 0, ownership: 'failing' })).toBe('Kept current: by a daily check. Ownership check failing.');
+    expect(secondLine({ keptCurrent: daily, attention: 0, ownership: 'ended' })).toBe('Sitemap checked once a day. Ownership verification ended.');
+    expect(secondLine({ keptCurrent: daily, attention: 0, ownership: 'failing' })).toBe('Sitemap checked once a day. Ownership check failing.');
     expect(ownershipNote({ status: 'ended' })).toBe('Ownership verification ended.');
     expect(ownershipNote({ status: 'failing' })).toBe('Ownership check failing.');
   });
 
   it('names the pages that need attention', () => {
-    expect(secondLine({ keptCurrent: daily, attention: 1 })).toBe('Kept current: by a daily check. 1 page needs attention.');
-    expect(secondLine({ keptCurrent: daily, attention: 3 })).toBe('Kept current: by a daily check. 3 pages need attention.');
+    expect(secondLine({ keptCurrent: daily, attention: 1 })).toBe('Sitemap checked once a day. 1 page needs attention.');
+    expect(secondLine({ keptCurrent: daily, attention: 3 })).toBe('Sitemap checked once a day. 3 pages need attention.');
   });
 
   it('names the later verification link', () => {
