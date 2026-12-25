@@ -13,6 +13,7 @@
   `captureQuality.moreScreenshots` has the list signed.
 - The verification page and the dashboard show them below the first, each with the part of the
   page it covers. MCP `get_capture` has a line with the address of each.
+- The PDF exhibits (`src/ui/ui-exhibits.js`) go on through all screenshots.
 - Docs: limits, verification, MCP, terms history, cases (what a bundle doesn't contain),
   SWGDE page, API reference, terms, internals and the list of log events.
 

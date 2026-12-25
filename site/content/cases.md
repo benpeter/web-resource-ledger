@@ -137,7 +137,7 @@ When a note has at least three words in quotation marks, WRL adds the link **Che
 
 ## Make exhibits
 
-**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
+**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. The screenshots of a page of more than 8,000 px follow each other, one below the other. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
 
 1. Type a label if you need one, such as "Exhibit A". The number after it is the item number of the case, so item 3 becomes "Exhibit A-3".
 2. Choose US letter or A4.

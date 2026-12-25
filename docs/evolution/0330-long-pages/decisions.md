@@ -31,5 +31,10 @@
   published verifier checks that file as a whole.
 - **Not a failed capture.** When a further screenshot fails, the ones before it count, the log
   has `render.default.more_screenshots_fail`, and `screenshotClipped` is true.
+- **The PDF exhibits have all of them.** An exhibit was made from the first screenshot and
+  got its warning "Top of the page only" from `screenshotClipped`. That is false now for most
+  long pages, so an exhibit with only the top would have said nothing. The browser puts the
+  screenshots one below the other, with only one decoded at a time, and the first page of the
+  exhibit has the hash of each.
 - **A comparison of two captures compares the first screenshot only.** The text comparison
   covers the whole page already.
