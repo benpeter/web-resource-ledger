@@ -435,9 +435,11 @@ components:
           type: string
           description: >
             What is known about this site before the capture runs, for people to
-            read. Present for addresses of X (x.com, twitter.com), which refuses
-            WRL's browser, and for the address of a single Telegram post
-            (t.me/channel/123), which shows only a card. The capture runs anyway.
+            read. Present for sites that refuse WRL's browser (X) or show it a
+            login (Instagram, Facebook, TikTok, YouTube, LinkedIn, Threads,
+            old.reddit.com), and for addresses of a single Telegram post that
+            don't show the post alone. With another address that works, the text
+            names it. The capture runs anyway.
           examples:
             - X refuses WRL's browser, so this capture will probably fail. Failed captures are not counted or billed.
 
