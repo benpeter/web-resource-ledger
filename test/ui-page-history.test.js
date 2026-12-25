@@ -20,10 +20,10 @@ const historyHash = evalFromSource(SITES_JS, 'sites_historyHash');
 const history = {
   url: 'https://example.com/pricing',
   versions: [
-    { number: 2, textHash: 'sha256:b', captures: [{ id: 'cap_2', createdAt: '2026-10-15T06:00:00.000Z', source: 'publish', verifyUrl: 'https://x/v1/verify/cap_2' }] },
+    { number: 2, textHash: 'sha256:b', captures: [{ id: 'cap_2', completedAt: '2026-10-15T06:00:00.000Z', source: 'publish', verifyUrl: 'https://x/v1/verify/cap_2' }] },
     { number: 1, textHash: 'sha256:a', captures: [
-      { id: 'cap_1b', createdAt: '2026-10-08T06:00:00.000Z', source: 'check', verifyUrl: 'https://x/v1/verify/cap_1b' },
-      { id: 'cap_1a', createdAt: '2026-10-01T06:00:00.000Z', source: 'request', verifyUrl: 'https://x/v1/verify/cap_1a' },
+      { id: 'cap_1b', completedAt: '2026-10-08T06:00:00.000Z', source: 'check', verifyUrl: 'https://x/v1/verify/cap_1b' },
+      { id: 'cap_1a', completedAt: '2026-10-01T06:00:00.000Z', source: 'request', verifyUrl: 'https://x/v1/verify/cap_1a' },
     ] },
   ],
 };
@@ -39,7 +39,7 @@ describe('sites_historyCsv', () => {
   });
 
   it('leaves a missing text hash empty', () => {
-    const csv = historyCsv({ versions: [{ number: 1, textHash: null, captures: [{ id: 'cap_1', createdAt: 't', source: 'request', verifyUrl: 'v' }] }] });
+    const csv = historyCsv({ versions: [{ number: 1, textHash: null, captures: [{ id: 'cap_1', completedAt: 't', source: 'request', verifyUrl: 'v' }] }] });
     expect(csv.split('\n')[1]).toBe('t,cap_1,,1,request,,,,,v');
   });
 });

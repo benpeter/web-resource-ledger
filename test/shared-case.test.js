@@ -100,7 +100,10 @@ describe('the link of a case', () => {
 
 describe('the shared page', () => {
   const mixed = [
-    complete({ wacz: { ...complete().wacz, qualifiedTimestampStatus: 'present' } }),
+    complete({
+      wacz: { ...complete().wacz, qualifiedTimestampStatus: 'present' }, captureSettings: { browserLocation: { colo: 'DFW', country: 'US' } },
+      render: { httpStatus: 403, title: 'Pardon <i>our</i> interruption' },
+    }),
     { status: 'failed', error: 'SECRET-REASON' },
     { status: 'pending' },
     complete({ url: 'https://flagged.example/' }),
@@ -122,11 +125,13 @@ describe('the shared page', () => {
       captures: [
         {
           itemNo: 1, id: cap(1), url: 'https://example.com/1', completedAt: '2026-12-23T09:01:38.544Z', timestamps: { standard: true, qualified: true },
+          title: 'Pardon <i>our</i> interruption', capturedFrom: 'DFW, US (Cloudflare data center)',
+          warnings: [{ code: 'http_error', label: 'HTTP 403', text: 'The site answered with HTTP 403, so the capture can show an error page or a block page.' }],
           bundleHash: hash('b'), verifyUrl: `https://verify.webresourceledger.com/v1/verify/${cap(1)}`,
           waczUrl: `https://verify.webresourceledger.com/v1/captures/${cap(1)}/artifacts/wacz`, waczBytes: 205940,
         },
         {
-          itemNo: 5, id: cap(5), url: 'https://example.com/5', completedAt: '2026-12-23T09:01:38.544Z', timestamps: { standard: false, qualified: false },
+          itemNo: 5, id: cap(5), url: 'https://example.com/5', completedAt: '2026-12-23T09:01:38.544Z', timestamps: { standard: false, qualified: false }, warnings: [],
         },
       ],
       withheld: [{ itemNo: 4, url: 'https://flagged.example/' }],
@@ -149,7 +154,9 @@ describe('the shared page', () => {
     expect(page).toContain('<meta name="robots" content="noindex">');
     const shown = plain(page);
     for (const words of [
-      'Northwind Ltd', '2 captures. This page shows the case as it is now.', '1 https://example.com/1', 'Captured 23 Dec 2026, 09:01 UTC · Qualified timestamp (eIDAS)',
+      'Northwind Ltd', '2 captures, 1 with a warning. This page shows the case as it is now.',
+      '1 Pardon <i>our</i> interruption https://example.com/1', 'Captured from DFW, US (Cloudflare data center)',
+      'HTTP 403. The site answered with HTTP 403, so the capture can show an error page or a block page.', 'Captured 23 Dec 2026, 09:01 UTC · Qualified timestamp (eIDAS)',
       'Download bundle (WACZ, 0.2 MB)', '4 https://flagged.example/', 'Withheld. A security check flagged this page, so its files are closed.',
       '5 https://example.com/5 Captured 23 Dec 2026, 09:01 UTC · No independent timestamp WRL could not make a signed bundle of this capture.',
       '2 captures did not finish and are not listed.', 'Terms · Report Abuse',
@@ -158,6 +165,14 @@ describe('the shared page', () => {
     expect(page).toContain(`href="https://verify.webresourceledger.com/v1/verify/${cap(1)}"`);
     expect(page).toContain(`href="https://verify.webresourceledger.com/v1/captures/${cap(1)}/artifacts/wacz"`);
     for (const hidden of [cap(2), cap(3), cap(4), cap(5), 'SECRET-REASON', 'href="https://example.com', 'href="https://flagged']) expect(page).not.toContain(hidden);
+  });
+
+  it('shows an address in its own letters, and gives programs the exact one', async () => {
+    const url = 'https://ar.example/%D9%85%D8%B1%D8%AD%D8%A8%D8%A7';
+    const id = await makeCase(undefined, [complete({ url })]);
+    const path = pathOf(await share(id));
+    expect(await html(path)).toContain('<bdi dir="ltr">https://ar.example/مرحبا</bdi>');
+    expect((await json(path)).captures[0].url).toBe(url);
   });
 
   it('has the words of the owner only when the owner shows them', async () => {

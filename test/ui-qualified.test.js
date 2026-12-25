@@ -107,7 +107,7 @@ describe('request bodies', () => {
   });
 
   it('a schedule edit sends the choice when it differs, null included', () => {
-    const updateBody = evalFromSource(SCHEDULES_JS, 'scheduleUpdateBody');
+    const updateBody = evalFromSource(SCHEDULES_JS + SUBMIT_VIEW_JS, 'scheduleUpdateBody');
     const same = { name: 'Homepage', url: 'https://example.com/', cron: '0 * * * *' };
     const schedule = { ...same, urls: [same.url], qualifiedTimestamp: true };
     expect(updateBody(schedule, { ...same, qualifiedTimestamp: true })).toEqual({});

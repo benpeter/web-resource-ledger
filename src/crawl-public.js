@@ -298,7 +298,7 @@ ${listHtml(record)}
 <p>It has all pages with their hashes, WRL's signature and the timestamp. With Node.js, this checks it on your computer:</p>
 <code>${escapeHtml(checkCommand(listFileName(site, row.finished_at), origin))}</code></section>` : '<section><p>The pages are not shown, because the stored list is not the one WRL signed.</p></section>'}
 </main>
-<footer>Web Resource Ledger · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md">Terms</a> · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md#abuse-reporting">Report Abuse</a></footer>
+<footer>Web Resource Ledger · <a href="https://webresourceledger.com/terms">Terms</a> · <a href="https://webresourceledger.com/content-policy#abuse-reporting">Report Abuse</a></footer>
 </div>
 </body>
 </html>`;

@@ -11,6 +11,7 @@ import { SETTINGS_JS } from './ui-settings.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
 import { CASES_JS } from './ui-cases.js';
+import { EXHIBITS_JS } from './ui-exhibits.js';
 import { RECORDS_JS } from './ui-records.js';
 import { CRAWLS_JS } from './ui-crawls.js';
 import { BILLING_JS } from './ui-billing.js';
@@ -82,6 +83,9 @@ ${SITES_JS}
 // === CASES ===
 ${CASES_JS}
 
+// === EXHIBITS ===
+${EXHIBITS_JS}
+
 // === RECORDS ===
 ${RECORDS_JS}
 
@@ -133,7 +137,8 @@ function route() {
     return;
   }
 
-  // /captures, optionally ?schedule=sch_... (phase 0132) or ?case=case_... (phase 0300)
+  // /captures, optionally ?schedule=sch_... (phase 0132), ?case=case_... (phase 0300)
+  // or a filter such as ?show=failed&find=example.com (phase 0317)
   if (path === '/captures' || path.indexOf('/captures?') === 0) {
     updateNavCurrent('/captures');
     renderCaptures();
@@ -319,6 +324,7 @@ window.addEventListener('hashchange', function () {
   // Clear global error on navigation
   var ge = document.getElementById('global-error');
   if (ge) ge.remove();
+  submit_keepList();
   route();
 });
 

@@ -108,7 +108,7 @@ curl https://api.webresourceledger.com/v1/captures \
   -H "Authorization: Bearer YOUR_API_KEY"
 
 # Download a specific artifact (no auth required for public captures)
-curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/screenshot.png \
+curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/screenshot \
   -o screenshot.png
 ```
 

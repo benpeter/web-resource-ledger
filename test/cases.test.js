@@ -135,7 +135,8 @@ describe('GET /v1/cases/{caseId}', () => {
     const at = '2026-12-24T10:00:12.000Z';
     await seedCapture(env.DB, cap(1), {
       tenantId: TENANT, status: 'complete', url: 'https://example.com/', createdAt: at, completedAt: '2026-12-24T10:00:48.000Z',
-      renderQuality: 'full', render: { httpStatus: 200, finalUrl: 'https://example.com/home' },
+      renderQuality: 'full', render: { httpStatus: 200, finalUrl: 'https://example.com/home', title: 'Offices', overlayCoverage: 1 },
+      captureSettings: { browserLocation: { colo: 'DFW', country: 'US' } },
       wacz: { key: `captures/${'a'.repeat(64)}.wacz`, bundleHash: `sha256:${'b'.repeat(64)}`, size: 205940, keyId: 'ab487612', timestampStatus: 'present', qualifiedTimestampStatus: 'skipped' },
     });
     await seedCapture(env.DB, cap(2), {
@@ -155,7 +156,8 @@ describe('GET /v1/cases/{caseId}', () => {
       {
         itemNo: 1, note: 'Lists the Leeds office.', addedAt, id: cap(1), status: 'complete', url: 'https://example.com/',
         createdAt: at, completedAt: '2026-12-24T10:00:48.000Z', renderQuality: 'full', httpStatus: 200,
-        finalUrl: 'https://example.com/home',
+        finalUrl: 'https://example.com/home', title: 'Offices', capturedFrom: 'DFW, US (Cloudflare data center)',
+        warnings: [{ code: 'covered', label: 'Page covered', text: expect.any(String) }],
         bundleHash: `sha256:${'b'.repeat(64)}`, waczBytes: 205940, timestamps: { standard: true, qualified: false },
         verifyUrl: `https://worker.test/v1/verify/${cap(1)}`,
       },
@@ -173,8 +175,8 @@ describe('GET /v1/cases/{caseId}', () => {
     const { id } = await makeCase();
     await add(id, { captureIds: [cap(1)] });
     const [item] = (await read(id)).captures;
-    expect(item).toMatchObject({ httpStatus: null, renderQuality: 'full' });
-    for (const field of ['bundleHash', 'waczBytes', 'timestamps', 'verifyUrl', 'finalUrl']) expect(item).not.toHaveProperty(field);
+    expect(item).toMatchObject({ httpStatus: null, renderQuality: 'full', warnings: [] });
+    for (const field of ['title', 'capturedFrom', 'bundleHash', 'waczBytes', 'timestamps', 'verifyUrl', 'finalUrl']) expect(item).not.toHaveProperty(field);
   });
 });
 

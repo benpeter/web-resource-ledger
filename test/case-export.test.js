@@ -102,7 +102,10 @@ describe('the parts of a case', () => {
 describe('GET /v1/cases/{caseId}/export', () => {
   it('sends the bundles as WRL stored them, with the length the case lists', async () => {
     const id = await makeCase([
-      complete(1),
+      complete(1, {
+        captureSettings: { browserLocation: { colo: 'DFW', country: 'US' } },
+        render: { httpStatus: 403, finalUrl: 'https://example.com/%D0%B0', title: '=HYPERLINK("https://bad.test")', loginWall: 'form' },
+      }),
       { status: 'failed', failedAt: '2026-12-23T09:02:00.000Z', error: 'The site refused the connection.', url: 'https://shop.test/a,b' },
       complete(3),
       complete(4, { quarantined: true }),
@@ -128,15 +131,17 @@ describe('GET /v1/cases/{caseId}/export', () => {
     expect(files[names[0]]).toEqual(bundle(1));
     expect(files[names[1]]).toEqual(bundle(3));
     expect(text(files['captures.csv'])).toBe([
-      'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file',
-      `1,${cap(1)},complete,https://Example.com/page-1,2026-12-23T09:01:38.544Z,${hash('b1')},${hash(1)},${names[0]}`,
-      `2,${cap(2)},failed,"https://shop.test/a,b",,,,`,
-      `3,${cap(3)},complete,https://Example.com/page-3,2026-12-23T09:01:38.544Z,${hash('b3')},${hash(3)},${names[1]}`,
-      `4,${cap(4)},quarantined,https://Example.com/page-4,2026-12-23T09:01:38.544Z,,,`,
+      'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file,title,final_url,http_status,warnings,captured_from,verify_url',
+      `1,${cap(1)},complete,https://Example.com/page-1,2026-12-23T09:01:38.544Z,${hash('b1')},${hash(1)},${names[0]},"'=HYPERLINK(""https://bad.test"")",https://example.com/%D0%B0,403,HTTP 403; Login asked for,"DFW, US (Cloudflare data center)",${ORIGIN}/v1/verify/${cap(1)}`,
+      `2,${cap(2)},failed,"https://shop.test/a,b",,,,,,,,,,`,
+      `3,${cap(3)},complete,https://Example.com/page-3,2026-12-23T09:01:38.544Z,${hash('b3')},${hash(3)},${names[1]},,,,,,${ORIGIN}/v1/verify/${cap(3)}`,
+      `4,${cap(4)},quarantined,https://Example.com/page-4,2026-12-23T09:01:38.544Z,,,,,,,,,`,
       '',
     ].join('\r\n'));
     expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify@latest FILE.wacz --origin ${ORIGIN}`);
     expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify@latest REPORT.zip --origin ${ORIGIN} --captures FOLDER`);
+    expect(text(files['README.txt'])).toContain(`${ORIGIN}/.well-known/signing-key\n`);
+    expect(text(files['README.txt'])).toContain('wrl-verify FILE.wacz --key-file wrl-key.txt');
     expect(text(bytes)).not.toContain('Private words');
   });
 
