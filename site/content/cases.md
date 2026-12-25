@@ -55,7 +55,7 @@ A capture is complete when WRL recorded and signed what the site sent. That can 
 |---|---|
 | **HTTP 403**, **HTTP 404** and other numbers from 400 | The site answered with an error status. The capture can show an error page or a block page |
 | **Login asked for** | A login dialog was open over the page, or the page is a login form |
-| **Page covered**, **Page partly covered** | A popup or another fixed element covered 90% of the window or more, or from 30% |
+| **Page covered**, **Page partly covered** | A popup or another fixed element covered 90% of the window or more, or from 30%. If the Escape key closed it, the capture has another screenshot without it |
 | **Blank part** | A part of the screenshot is blank where the page has text. The HTML has that text |
 | **Top of the page only** | The page is longer than the screenshot. The HTML has the whole page |
 | **Partial** | The page did not load completely |
@@ -73,7 +73,7 @@ Some sites refuse WRL. When you have a screenshot or PDF of such a page, or a ch
 
 The file gets the next item number and can have a note, like a capture. It is not a capture, though, and it is marked everywhere: "File supplied by the owner of the case. WRL has not seen its content." The case, the shared page and the report show what you said the file is, the address and the time you typed in, its size and its hash. The file itself stays with you, so keep the ZIP you downloaded.
 
-When you delete a record under Your files, it leaves its cases too, with its notes there. The dashboard names the case and asks first. To take a record out of a case and keep it, click **Remove** on the page of the case.
+When you delete a record under Your files, it leaves its cases too, with its notes there. The dashboard names the case and asks first. To take a record out of a case and keep it, click **Remove** on the page of the case. The same goes for a capture that you delete on its page: the other items keep their numbers.
 
 ## Add notes
 

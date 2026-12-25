@@ -523,6 +523,18 @@ describe('GET /v1/captures/{id} -- further screenshots of a long page', () => {
     expect(new Uint8Array(await res.arrayBuffer())[4]).toBe(2);
   });
 
+  it('has the address of the one without a popup, and serves it (phase 0331)', async () => {
+    const uncovered = `captures/${CAP_A}/screenshot-uncovered.png`;
+    await env.BUCKET.put(uncovered, new Uint8Array([137, 80, 78, 71, 9]));
+    await completeCapture(env.DB, CAP_A, { ...CAP_A_ARTIFACTS, screenshotUncovered: uncovered }, CAP_A_WACZ, 'full', { popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 } });
+    const { artifacts } = await (await SELF.fetch(base)).json();
+    expect(artifacts.screenshotUncovered).toBe(`${base}/artifacts/screenshot-uncovered`);
+    const res = await SELF.fetch(artifacts.screenshotUncovered);
+    expect(res.headers.get('Content-Type')).toBe('image/png');
+    expect(res.headers.get('Content-Disposition')).toContain('-uncovered.png"');
+    expect(new Uint8Array(await res.arrayBuffer())[4]).toBe(9);
+  });
+
   it('has no list on a page that one screenshot shows, and no such file', async () => {
     await completeCapture(env.DB, CAP_A, CAP_A_ARTIFACTS, CAP_A_WACZ);
     expect((await (await SELF.fetch(base)).json()).artifacts.moreScreenshots).toBeUndefined();

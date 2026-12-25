@@ -470,6 +470,19 @@ input, select, textarea {
   margin: 0;
 }
 
+.detail-delete p {
+  max-width: 40rem;
+  margin: 0 0 var(--space-3);
+}
+
+.detail-delete p:empty {
+  margin: 0;
+}
+
+.detail-delete [role="group"] .btn {
+  margin: 0 var(--space-2) var(--space-2) 0;
+}
+
 .detail-again-error {
   color: var(--color-error-text);
 }

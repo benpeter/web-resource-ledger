@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><title>WRL Integration Test - A Popup Over A Product</title>
+<style>
+  body { margin: 0; }
+  main { display: flow-root; height: 9000px; background: rgb(0, 128, 0); }
+  #popup { position: fixed; inset: 0; background: rgb(255, 0, 0); }
+</style>
+</head>
+<body>
+<!--
+  A green product page of 9000 px with a red popup over the window.
+  ?          Escape closes the popup, half a second later
+  ?stuck     Escape does nothing (dhgate.com)
+  ?moves     Escape leads to another page
+  ?paywall   an offer to subscribe that Escape would close
+-->
+<main><h1>Hiking boot, 49.90</h1></main>
+<div id="popup">Get 15% off your first order</div>
+<script>
+  const variant = location.search.slice(1);
+  const popup = document.getElementById('popup');
+  if (variant === 'paywall') popup.className = 'paywall';
+  addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || variant === 'stuck') return;
+    if (variant === 'moves') location.href = '/fast.html';
+    else setTimeout(() => popup.remove(), 500);
+  });
+</script>
+</body></html>

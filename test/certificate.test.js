@@ -392,6 +392,20 @@ describe('certificate generation -- further screenshots (phase 0330)', () => {
   });
 });
 
+describe('certificate generation -- a popup over the page (phase 0331)', () => {
+  const words = (popup) => pdfWords(mockCapture({ render: { httpStatus: 200, overlayCoverage: 1, popup } }));
+  const PRESSED = 'After the first screenshot and the HTML were recorded, WRL pressed the Escape key once.';
+
+  it('says that WRL pressed Escape, and what came of it', async () => {
+    expect(await words({ pressed: 'Escape', closed: true, screenshotHeight: 8000 })).toContain(`${PRESSED} It closed, and WRL took another screenshot of the top of the page.`);
+    expect(await words({ pressed: 'Escape', closed: false })).toContain(`${PRESSED} It did not close.`);
+  });
+
+  it('says nothing about it when WRL pressed nothing', async () => {
+    expect(await words(undefined)).not.toContain('Escape');
+  });
+});
+
 describe('certificate generation -- fetch capture (backlog #58)', () => {
   it('describes fetching the file instead of rendering it in a browser', async () => {
     const signingKeys = await getSigningKeys(env);
@@ -534,6 +548,11 @@ describe('certificate generation -- what the capture shows (phase 0326)', () => 
 
   it('says that something covered the page, that it asked for a login and that the site answered with an error', async () => {
     expect(await words({ overlayCoverage: 1 })).toContain('covered 100% of it when the screenshot was taken. WRL did not close them.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 } }))
+      .toContain('covered 100% of it when the screenshot was taken. WRL then pressed Escape, and another screenshot shows the page without them.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true } }))
+      .toContain('WRL then pressed Escape, which closed them, but has no screenshot of that.');
+    expect(await words({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: false } })).toContain('WRL then pressed Escape, which did not close them.');
     expect(await words({ overlayCoverage: 0.1 })).not.toContain('covered 10%');
     expect(await words({ loginWall: 'dialog' })).toContain('A login dialog was open over the page.');
     expect(await words({ loginWall: 'form' })).toContain('The page is a login form.');

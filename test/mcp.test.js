@@ -698,6 +698,22 @@ describe('tool: get_capture -- further screenshots of a long page (phase 0330)',
   });
 });
 
+describe('tool: get_capture -- the screenshot without a popup (phase 0331)', () => {
+  afterEach(cleanupCaptures);
+
+  it('links it and says what WRL pressed', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'a', screenshotUncovered: 'b', html: 'c' }, null, 'full', {
+      durationMs: 4000, overlayCoverage: 1, popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 },
+    });
+    const { content: [{ text }], structuredContent } = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result;
+    expect(structuredContent.artifacts.screenshotUncovered).toMatch(/\/artifacts\/screenshot-uncovered$/);
+    expect(text).toMatch(/Screenshot \(after Escape\): https?:\S+\/artifacts\/screenshot-uncovered\n/);
+    expect(text).toContain('covered 100% of it in the screenshot. WRL then pressed Escape, and another screenshot shows the page without them.');
+  });
+});
+
 describe('tool: get_capture -- requests held back during the screenshots', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
@@ -732,7 +748,7 @@ describe('tool: get_capture -- overlays and paywall signals (#51)', () => {
   it('says what covered the window and why the page looks paywalled', async () => {
     const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
     const text = (await res.json()).result.content[0].text;
-    expect(text).toContain('Elements fixed to the window, such as a popup, covered 58% of it in the screenshot; WRL did not close them.');
+    expect(text).toContain('Elements fixed to the window, such as a popup, covered 58% of it in the screenshot. WRL did not close them.');
     expect(text).toContain('Paywall signs: schema.org isAccessibleForFree false, an element named paywall.');
   });
 });

@@ -336,6 +336,7 @@ software development.
 | [0328-find-your-page](0328-find-your-page/) | The landing page shows a real record and links guides by what somebody needs to prove; a page for people an online shop took money from, and a table of what WRL gets from each marketplace |
 | [0329-blank-picture](0329-blank-picture/) | A popup no longer leaves the picture below it blank, a part that is blank anyway is named in the capture, and an answered cookie banner gets time to close |
 | [0330-long-pages](0330-long-pages/) | A page longer than 8,000 px has up to four further screenshots, signed into the bundle and shown below the first |
+| [0331-second-picture-popup](0331-second-picture-popup/) | WRL presses Escape at a popup over the page and keeps a second screenshot without it |
 | [0332-own-files](0332-own-files/) | A web page the user saved is signed as a file record, and every failed capture leads there; "Chat exports" is "Your files" |
 | [0333-files-in-cases](0333-files-in-cases/) | A case holds file records next to captures, marked everywhere as supplied by its owner and not seen by WRL |
 | [0334-refused-sites](0334-refused-sites/) | The docs say what to do when a site refuses WRL, on a computer and on a phone, and what a file of your own shows |
@@ -355,4 +356,6 @@ software development.
 | [0348-read-the-page](0348-read-the-page/) | The capture page and the verification page have the title and the text of the captured page, for everybody who can't make out the screenshot |
 | [0350-same-window](0350-same-window/) | A capture is compared with the last one in a window of the same size, versions are counted per size, and a refusal or a login form is no version |
 | [0351-publish-hook-paths](0351-publish-hook-paths/) | A line the publish hook can't read is listed under `rejected` and the other pages are captured; 202 only when something was started |
+| [0352-crawl-pace](0352-crawl-pace/) | Free slots go to the account and the crawl with the fewest captures in progress, then to the one that has waited longest; the time left comes from the pace so far |
+| [0355-delete-a-capture](0355-delete-a-capture/) | An owner deletes a single capture, with a question before it. The ID, the times and the hashes stay, and a link to it answers "deleted by its owner" with HTTP 410 |
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |

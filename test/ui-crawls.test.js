@@ -100,7 +100,7 @@ const crawl = (over = {}) => ({
   sitemap: true, robots: 'respect', qualifiedTimestamp: null, status: 'running', endReason: null, waitingUntil: null,
   leftOutReasons: {}, linksOutsideScope: 0, notListed: 0,
   hosts: [{ host: 'old.example.edu', robots: { status: 200, startAllowed: true, crawlDelay: null }, sitemapUrls: 96, sitemapError: null, refused: null, startsPerMinute: 10 }],
-  createdAt: '2026-12-28T09:14:02.000Z', finishedAt: null, estimatedEndAt: '2026-12-28T09:34:10.000Z',
+  createdAt: '2026-12-28T09:14:02.000Z', finishedAt: null, estimatedEndAt: '2026-12-28T09:34:10.000Z', waitingForOthers: false,
   dashboardUrl: 'https://api.webresourceledger.com/ui#/crawls/x', manifestUrl: null, verifyUrl: null, ...over,
   counts: { found: 257, queued: 120, capturing: 8, captured: 84, failed: 2, leftOut: 43, ...over.counts },
 });
@@ -223,6 +223,7 @@ describe('the state of a crawl', () => {
     expect(text(crawl())).toBe('Running since 28 Dec 2026, 09:14 UTC. About 12 minutes left.');
     expect(text(crawl({ estimatedEndAt: null }))).toBe('Running since 28 Dec 2026, 09:14 UTC.');
     expect(text(crawl({ estimatedEndAt: '2026-12-28T09:22:20.000Z' }))).toBe('Running since 28 Dec 2026, 09:14 UTC. About 1 minute left.');
+    expect(text(crawl({ estimatedEndAt: null, waitingForOthers: true }))).toBe('Running since 28 Dec 2026, 09:14 UTC. Waiting for other captures.');
   });
 
   it('when it is done', () => {
@@ -497,6 +498,10 @@ describe('#/crawls/{id}', () => {
     expect(list.text()).toContain('86 of 214 pages');
     const full = await show(crawl({ maxPages: 150 }));
     expect(full.text()).toContain('86 of 150 pages');
+    // 94 of the 150 pages have started, so 56 of the 120 found ones can be captured
+    expect(full.text()).toContain('56 waiting');
+    expect(full.text()).toContain('64 over the page limit');
+    expect(full.text()).not.toContain('120 waiting');
   });
 
   it('cancels after a question', async () => {

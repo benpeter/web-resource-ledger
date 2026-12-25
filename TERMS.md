@@ -48,7 +48,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 
 **What WRL stores for each capture:**
 - The submitted URL
-- Screenshots (PNG) of the page from its top down to a height limit (several for a long page), and one from before a cookie banner was answered
+- Screenshots (PNG) of the page from its top down to a height limit (several for a long page), one from before a cookie banner was answered, and one after a popup over the page was closed
 - Rendered HTML (the DOM after JavaScript execution)
 - HTTP response headers from the target server
 - Timestamps (creation and completion)
@@ -63,7 +63,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 - Credentials or authentication tokens from the target site
 - Your IP address in the capture record (rate limiting uses IP transiently)
 
-**Retention:** Captures are stored indefinitely unless removed by the operator.
+**Retention:** Captures are stored until you delete them or the operator removes them.
 
 **Personal data in captures:** If the captured web page contains third-party personal data, you (the submitter) are the data controller for that data under GDPR. The operator processes it on your instruction (the capture request). You are responsible for ensuring you have a lawful basis for capturing content that includes personal data.
 

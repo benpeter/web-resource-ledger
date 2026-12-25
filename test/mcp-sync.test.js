@@ -105,6 +105,7 @@ const EXCLUDED_OPERATIONS = {
   // File records -- an agent makes one and reads it back (phase 0298)
   listFileRecords: 'dashboard and API only',
   deleteFileRecord: 'dashboard and API only',
+  deleteCapture: 'destructive (a person deletes a capture in the dashboard or API)',
   getFileRecordBundle: 'binary content (not suitable for MCP text response)',
 
   // UI / settings concern -- notification preferences and unsubscribe are

@@ -108,6 +108,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 4 | `render.default.earlier_kept` | The page stopped answering after the consent step or after it changed; the capture keeps the screenshot and the HTML from before and ends as partial (errorMessage, consentResult, button). `button` is what the wall step clicked last |
 | 3 | `render.default.more_screenshots` | Further screenshots of a page of more than 8000 px (screenshots, moreScreenshotsMs, screenshotBytes). `screenshots` counts the further ones, 0 to 4; screenshotBytes is the size of all screenshots of the capture so far |
 | 4 | `render.default.more_screenshots_fail` | A further screenshot failed; those before it are in the capture (screenshots, errorMessage) |
+| 3 | `render.default.popup` | WRL pressed Escape at a popup over the page (pressed, closed, screenshotHeight, leftPage, popupMs, popupBytes). No screenshotHeight: no screenshot without the popup. leftPage: Escape led to another page |
+| 4 | `render.default.popup_fail` | The page stopped answering after Escape, or the screenshot failed; the capture is kept without it (errorMessage) |
 | 3 | `render.default.screenshot_after` | Post-consent screenshot taken or reused (screenshotMs, tookAfterScreenshot, screenshotBytes, windowHeight, fallback). `fallback` is `window` or `earlier` when another screenshot stands in for the last one, else null |
 | 3 | `render.default.blank_check` | WRL looked for blank stretches in the last screenshot (blankCheckMs, blankPx). blankPx is their height in CSS pixels where the page has text; above 0 the capture is partial |
 | 4 | `render.default.blank_check_fail` | That check failed; the capture goes on without it (errorMessage) |
