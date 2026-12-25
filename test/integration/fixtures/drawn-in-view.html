@@ -17,7 +17,10 @@
   ?          as described
   ?window    three sections as high as the window instead (heatds.com)
   ?backdrop  a popup with a backdrop over the window (a newsletter, a login)
-  ?shadow    the same in a shadow root and with a long text, as some cookie
+  ?locked    the same, and the page itself is cut off at the height of the window while the
+             popup is open (allbirds.com, brooklinen.com)
+  ?dialog    a popup that covers any window, however high: its backdrop belongs to the browser
+  ?shadow    the same as ?backdrop in a shadow root and with a long text, as some cookie
              banners are
   ?list      three sections to begin with; three more come 300 ms after the last
              one is in the window (Mastodon, YouTube)
@@ -40,7 +43,7 @@
   const add = (count) => {
     for (let i = 0; i < count; i++) {
       const section = document.createElement('section');
-      section.textContent = `Section ${main.children.length + 1}`;
+      section.textContent = `Section ${main.children.length + 1} has a few words about what WRL draws while it is in the window.`;
       main.append(section);
       if (variant !== 'window') observer.observe(section);
     }
@@ -50,6 +53,14 @@
 
   if (variant === 'backdrop') {
     document.body.insertAdjacentHTML('beforeend', '<div id="backdrop"><div id="box">Get more stories like this in your inbox.</div></div>');
+  }
+  if (variant === 'locked') {
+    document.body.insertAdjacentHTML('beforeend', '<div id="backdrop"><div id="box">Get 15% off your first order.</div></div>');
+    for (const el of [document.documentElement, document.body]) el.style.cssText = 'overflow: hidden; position: absolute; inset: 0px;';
+  }
+  if (variant === 'dialog') {
+    document.body.insertAdjacentHTML('beforeend', '<style>dialog::backdrop { background: rgba(0, 0, 0, 0.8); }</style><dialog>Get more stories like this in your inbox.</dialog>');
+    document.querySelector('dialog').showModal();
   }
   if (variant === 'shadow') {
     const host = document.createElement('div');

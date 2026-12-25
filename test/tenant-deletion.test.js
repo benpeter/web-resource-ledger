@@ -164,6 +164,8 @@ describe('DELETE /v1/admin/tenants/{id}', () => {
     await seedUsageCounter(env.DB, { tenantId: TENANT, period: '2026-11', captureCount: 3 });
     await upsertNotificationPreferences(env.DB, TENANT, { email: 'gone@example.org', emailVerified: true, emailSource: 'manual' });
     await env.DB.prepare("INSERT INTO notification_sent (tenant_id, period, event_type) VALUES (?, '2026-11', 'limit_reached')").bind(TENANT).run();
+    // What stays of a capture that was deleted before (phase 0355)
+    await env.DB.prepare("INSERT INTO deleted_captures (id, tenant_id, deleted_at) VALUES (?, ?, '2026-11-01T00:00:00Z')").bind('cap_' + 'f'.repeat(32), TENANT).run();
     await env.KV.put(`first_key:${TENANT}`, 'wrl_live_raw');
     await requestedDaysAgo(TENANT, 31);
 
@@ -176,7 +178,7 @@ describe('DELETE /v1/admin/tenants/{id}', () => {
 
     const left = async (sql, ...args) => (await env.DB.prepare(sql).bind(...args).first()).n;
     expect(await left('SELECT COUNT(*) AS n FROM tenants WHERE id = ?', TENANT)).toBe(0);
-    for (const table of ['api_keys', 'captures', 'github_users', 'email_users', 'sessions', 'schedules',
+    for (const table of ['api_keys', 'captures', 'deleted_captures', 'github_users', 'email_users', 'sessions', 'schedules',
       'crawls', 'webhooks', 'usage_counters', 'notification_preferences', 'notification_sent']) {
       expect(await left(`SELECT COUNT(*) AS n FROM ${table} WHERE tenant_id = ?`, TENANT), table).toBe(0);
     }

@@ -297,6 +297,7 @@ export async function describeCrawls(env, tenantId, rows, now) {
       id: row.id,
       name: row.name ?? null,
       scheduleId: row.schedule_id ?? null,
+      caseId: row.case_id ?? null,
       startUrls: row.start_urls ? JSON.parse(row.start_urls) : of(starts, row).map((r) => r.url),
       scope: row.scope,
       pathPrefix: row.path_prefix ?? null,

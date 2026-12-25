@@ -1,7 +1,10 @@
 // tva
 // Capture detail view for WRL Web UI.
 
+import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
+
 export const DETAIL_VIEW_JS = `
+${PAGE_LOAD_ROWS_JS}
 // ---------------------------------------------------------------------------
 // Detail view helpers
 // ---------------------------------------------------------------------------
@@ -23,6 +26,30 @@ function formatDatetime(isoStr) {
 // ---------------------------------------------------------------------------
 // Shared structure builders
 // ---------------------------------------------------------------------------
+
+var _detailLiveEl = null;
+
+function detail_announce(message) {
+  if (!_detailLiveEl) return;
+  _detailLiveEl.textContent = '';
+  setTimeout(function() { _detailLiveEl.textContent = message; }, 50);
+}
+
+// Empties the view, except for the live region: one that is new isn't read out
+function detail_clear() {
+  var view = document.getElementById('view');
+  while (view && view.lastChild && view.lastChild !== _detailLiveEl) view.removeChild(view.lastChild);
+  return view;
+}
+
+// The heading, the title of the tab and the focus of the page of a capture.
+// Older captures have no title.
+function detail_heading(view, url, title) {
+  var h1 = cases_heading(title ? 'Capture of \\u201c' + title + '\\u201d' : url ? 'Capture of ' + submit_readableUrl(url) : 'Capture');
+  view.appendChild(h1);
+  document.title = h1.textContent + ' - Web Resource Ledger';
+  h1.focus();
+}
 
 function buildBackLink() {
   var back = document.createElement('a');
@@ -190,6 +217,11 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Viewport', vp.width + ' x ' + vp.height + ' CSS pixels');
   }
 
+  // Which server answered and in which browser (phase 0343)
+  pageLoad_rows(data.captureSettings).forEach(function (row) {
+    addDataRow(grid, row[0], row[1]);
+  });
+
   // Timestamp status (only when WACZ is present and timestamps field exists)
   if (data.wacz && data.timestamps) {
     var tsSpan = document.createElement('span');
@@ -207,6 +239,20 @@ function buildMetadataSection(data) {
 
   section.appendChild(grid);
   return section;
+}
+
+// The further screenshots of a capture and what each shows: the page without its
+// popup, and the parts of a page that is longer than one screenshot.
+function detail_moreScreenshots(id, render) {
+  var base = '/v1/captures/' + id + '/artifacts/screenshot-';
+  var uncovered = render && render.popup && render.popup.screenshotHeight
+    ? [{ src: base + 'uncovered', label: 'after WRL pressed Escape' }] : [];
+  return uncovered.concat(((render && render.moreScreenshots) || []).map(function(part, i) {
+    return {
+      src: base + (i + 2),
+      label: Number(part.from).toLocaleString('en-US') + ' to ' + Number(part.to).toLocaleString('en-US') + ' px'
+    };
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -421,6 +467,7 @@ function detail_compareItem(capture, currentId, currentCapturedAt) {
 function renderDetailComplete(view, id, data) {
   // Back link
   view.appendChild(buildBackLink());
+  detail_heading(view, data.url, data.render && data.render.title);
 
   // Status banner
   view.appendChild(buildStatusBanner('complete'));
@@ -489,6 +536,23 @@ function renderDetailComplete(view, id, data) {
       screenshotSection.appendChild(singleFigure);
     }
 
+    // The page without its popup (phase 0331), and the rest of a long page (phase 0330)
+    detail_moreScreenshots(id, data.render).forEach(function(more) {
+      var moreFigure = document.createElement('figure');
+      moreFigure.className = 'detail-screenshot-figure detail-screenshot-more';
+      var moreCaption = document.createElement('figcaption');
+      moreCaption.className = 'detail-screenshot-caption';
+      moreCaption.textContent = more.label.charAt(0).toUpperCase() + more.label.slice(1);
+      var moreImg = document.createElement('img');
+      moreImg.loading = 'lazy';
+      moreImg.src = more.src;
+      moreImg.alt = 'Screenshot of ' + (data.url || '') + ', ' + more.label;
+      moreImg.className = 'detail-screenshot-img';
+      moreFigure.appendChild(moreCaption);
+      moreFigure.appendChild(moreImg);
+      screenshotSection.appendChild(moreFigure);
+    });
+
     card.appendChild(screenshotSection);
   }
 
@@ -519,6 +583,9 @@ function renderDetailComplete(view, id, data) {
     addArtifactLink('Fetched file', '/v1/captures/' + id + '/artifacts/resource');
   } else {
     addArtifactLink('Screenshot', '/v1/captures/' + id + '/artifacts/screenshot');
+    detail_moreScreenshots(id, data.render).forEach(function(more) {
+      addArtifactLink('Screenshot, ' + more.label, more.src);
+    });
     addArtifactLink('HTML snapshot', '/v1/captures/' + id + '/artifacts/html');
     addArtifactLink('Page text', '/v1/captures/' + id + '/artifacts/text');
   }
@@ -556,7 +623,95 @@ function renderDetailComplete(view, id, data) {
     card.appendChild(verifySection);
   }
 
+  if (data.status === 'complete') {
+    card.appendChild(detail_deleteSection(data, 'WRL deletes ' + (isFetchCapture ? 'the file' : 'the screenshot, the HTML, the text') +
+      (data.wacz ? ' and the signed file' : '') + '. This can\\u2019t be undone.' + (data.wacz ? ' If you may need the capture later, download the WACZ archive first.' : '')));
+  }
+
   view.appendChild(card);
+}
+
+// The owner deletes the capture (phase 0355). what: the files that go
+function detail_deleteSection(data, what) {
+  var section = cases_el('section', 'section detail-section detail-delete');
+  section.appendChild(cases_el('h2', '', 'Delete'));
+  var open = cases_button('Delete', 'btn--ghost', function() {
+    open.disabled = true;
+    cases_send('GET', '/v1/cases?capture_id=' + data.id).then(function(result) {
+      open.disabled = false;
+      inCases.textContent = result.ok ? detail_leavesCases(result.data.data) : 'If it is in a case, it leaves the case too, with its note there.';
+      asking(true);
+    });
+  });
+  section.appendChild(open);
+
+  var ask = cases_el('div');
+  ask.setAttribute('role', 'group');
+  ask.setAttribute('aria-label', 'Delete this capture');
+  ask.hidden = true;
+  var question = cases_el('div');
+  question.id = 'detail-delete-question';
+  question.appendChild(cases_el('p', '', 'Delete this capture? ' + what));
+  var inCases = cases_el('p');
+  question.appendChild(inCases);
+  if (data.wacz) question.appendChild(cases_el('p', '', 'Links to it stop working. They say that its owner deleted it, with its ID, its time and its hashes, but not the address of the page.'));
+  if (data.scheduleId) question.appendChild(cases_el('p', '', 'The schedule that made it goes on capturing the page.'));
+  ask.appendChild(question);
+  var confirm = cases_button('Delete capture', 'btn--primary', function() {
+    confirm.disabled = cancel.disabled = true;
+    problem.textContent = '';
+    cases_send('DELETE', '/v1/captures/' + data.id).then(function(result) {
+      // 410: deleted elsewhere, so it is gone as asked
+      if (result.ok || result.status === 410) { fetchAndRenderDetail(data.id); return; }
+      confirm.disabled = cancel.disabled = false;
+      problem.textContent = 'The capture was not deleted. ' + cases_detailOf(result, 'Try again.');
+    });
+  });
+  var cancel = cases_button('Cancel', 'btn--ghost', function() { asking(false); });
+  cancel.setAttribute('aria-describedby', question.id);
+  ask.appendChild(confirm);
+  ask.appendChild(cancel);
+  var problem = cases_el('p', 'detail-again-error');
+  problem.setAttribute('role', 'alert');
+  ask.appendChild(problem);
+  section.appendChild(ask);
+
+  function asking(on) {
+    ask.hidden = !on;
+    open.hidden = on;
+    problem.textContent = '';
+    (on ? cancel : open).focus();
+  }
+  return section;
+}
+
+function detail_leavesCases(cases) {
+  var names = cases.map(function(record) { return '\\u201c' + record.name + '\\u201d'; });
+  if (names.length === 0) return '';
+  if (names.length === 1) return 'It is in the case ' + names[0] + ' and leaves it too, with its note there.';
+  return 'It is in ' + names.length + ' cases, ' + names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] + ', and leaves them too, with its notes there.';
+}
+
+// What stays of a capture that was deleted. kept: the answer of the API, HTTP 410
+function detail_renderDeleted(view, kept) {
+  view.appendChild(buildBackLink());
+  var card = cases_el('div', 'card detail-card');
+  var section = cases_el('section', 'section detail-section detail-delete');
+  var heading = cases_el('h2', '', 'This capture was deleted');
+  heading.tabIndex = -1;
+  section.appendChild(heading);
+  section.appendChild(cases_el('p', '', 'WRL keeps what is below, so that a link to the capture says what happened to it.'));
+  var grid = cases_el('dl', 'data-grid detail-data-grid');
+  addDataRow(grid, 'Capture ID', cases_el('span', 'text-mono', kept.id));
+  if (kept.completedAt) addDataRow(grid, 'Captured', formatDatetime(kept.completedAt));
+  addDataRow(grid, 'Deleted', formatDatetime(kept.deletedAt));
+  if (kept.waczSha256) addDataRow(grid, 'SHA-256 of the signed file', cases_el('span', 'text-mono text-break', kept.waczSha256));
+  if (kept.bundleHash) addDataRow(grid, 'Manifest hash', cases_el('span', 'text-mono text-break', kept.bundleHash));
+  section.appendChild(grid);
+  card.appendChild(section);
+  view.appendChild(card);
+  document.title = 'Deleted capture - Web Resource Ledger';
+  heading.focus();
 }
 
 // The two forms of a certification for a US court (phase 0326): who signs decides
@@ -586,6 +741,7 @@ function detail_certificateForms(id) {
 
 function renderDetailPending(view, id, statusData) {
   view.appendChild(buildBackLink());
+  detail_heading(view, statusData && statusData.url);
   view.appendChild(buildStatusBanner('pending'));
 
   var card = document.createElement('div');
@@ -617,8 +773,6 @@ function renderDetailPending(view, id, statusData) {
   var pollLabel = document.createElement('span');
   pollLabel.id = 'detail-poll-label';
   pollLabel.className = 'detail-poll-label';
-  pollLabel.setAttribute('role', 'status');
-  pollLabel.setAttribute('aria-live', 'polite');
   pollLabel.textContent = 'Capturing... 0s';
   pollRow.appendChild(pollLabel);
 
@@ -642,12 +796,10 @@ function renderDetailPending(view, id, statusData) {
     clearInterval(elapsedTimer);
 
     if (update.status === 'complete') {
-      fetchAndRenderDetail(id);
+      fetchAndRenderDetail(id, 'Capture complete.');
     } else if (update.status === 'failed') {
-      var v = document.getElementById('view');
+      var v = detail_clear();
       if (!v) return;
-      // Safe: clearing the view container before re-render
-      v.innerHTML = '';
       renderDetailFailed(v, id, {
         id: id,
         status: 'failed',
@@ -656,17 +808,14 @@ function renderDetailPending(view, id, statusData) {
         error: update.error || null,
         retryable: update.retryable || false,
       });
+      detail_announce('Capture failed.');
     } else if (update.status === 'timeout') {
-      var v2 = document.getElementById('view');
+      var v2 = detail_clear();
       if (!v2) return;
-      // Safe: clearing the view container before re-render
-      v2.innerHTML = '';
       renderDetailError(v2, 'The capture is taking longer than expected. Try refreshing the page.');
     } else if (update.status === 'poll_error') {
-      var v3 = document.getElementById('view');
+      var v3 = detail_clear();
       if (!v3) return;
-      // Safe: clearing the view container before re-render
-      v3.innerHTML = '';
       renderDetailError(v3, update.message || 'Could not check capture status.');
     }
   });
@@ -735,6 +884,7 @@ function detail_tryAgain(url, button, problem) {
 
 function renderDetailFailed(view, id, data) {
   view.appendChild(buildBackLink());
+  detail_heading(view, data.url);
   view.appendChild(buildStatusBanner('failed'));
 
   var card = document.createElement('div');
@@ -761,6 +911,7 @@ function renderDetailFailed(view, id, data) {
   }
 
   card.appendChild(detail_failedNextSection(data));
+  card.appendChild(detail_deleteSection(data, 'WRL deletes the address of the page and the error. This can\\u2019t be undone.'));
 
   view.appendChild(card);
 }
@@ -829,11 +980,10 @@ function renderDetailLoading(view) {
 // Fetch dispatch -- tries complete endpoint, falls back to status for pending/failed
 // ---------------------------------------------------------------------------
 
-function fetchAndRenderDetail(id) {
-  var view = document.getElementById('view');
+// news: what to announce once the complete capture is there
+function fetchAndRenderDetail(id, news) {
+  var view = detail_clear();
   if (!view) return;
-  // Safe: clearing the view container before loading state
-  view.innerHTML = '';
   renderDetailLoading(view);
 
   apiFetch('/v1/captures/' + id).then(function(res) {
@@ -841,20 +991,24 @@ function fetchAndRenderDetail(id) {
 
     if (res.ok) {
       res.json().then(function(data) {
-        var v = document.getElementById('view');
+        var v = detail_clear();
         if (!v) return;
-        // Safe: clearing the view container before re-render
-        v.innerHTML = '';
         renderDetailComplete(v, id, data);
-        document.title = 'Capture ' + id + ' - Web Resource Ledger';
-        var firstFocusable = v.querySelector('a, button, [tabindex="-1"]');
-        if (firstFocusable) firstFocusable.focus();
+        if (news) detail_announce(news);
       }).catch(function() {
-        var v = document.getElementById('view');
+        var v = detail_clear();
         if (!v) return;
-        // Safe: clearing the view container before re-render
-        v.innerHTML = '';
         renderDetailError(v, 'Could not parse capture data.');
+      });
+      return;
+    }
+
+    if (res.status === 410) {
+      res.json().then(function(kept) {
+        var gone = document.getElementById('view');
+        // Safe: clearing the view container before re-render
+        gone.innerHTML = '';
+        detail_renderDeleted(gone, kept);
       });
       return;
     }
@@ -866,14 +1020,12 @@ function fetchAndRenderDetail(id) {
 
         if (statusRes.ok) {
           statusRes.json().then(function(statusData) {
-            var v = document.getElementById('view');
+            var v = detail_clear();
             if (!v) return;
-            // Safe: clearing the view container before re-render
-            v.innerHTML = '';
 
             if (statusData.status === 'pending') {
               renderDetailPending(v, id, statusData);
-              document.title = 'Capture ' + id + ' - Web Resource Ledger';
+              detail_announce('Capturing.');
             } else if (statusData.status === 'failed') {
               renderDetailFailed(v, id, {
                 id: id,
@@ -884,7 +1036,6 @@ function fetchAndRenderDetail(id) {
                 error: statusData.error || null,
                 retryable: statusData.retryable || false,
               });
-              document.title = 'Capture ' + id + ' - Web Resource Ledger';
             } else if (statusData.status === 'complete') {
               // Race condition: completed between the two requests -- retry
               fetchAndRenderDetail(id);
@@ -893,31 +1044,23 @@ function fetchAndRenderDetail(id) {
               document.title = 'Capture Not Found - Web Resource Ledger';
             }
           }).catch(function() {
-            var v = document.getElementById('view');
+            var v = detail_clear();
             if (!v) return;
-            // Safe: clearing the view container before re-render
-            v.innerHTML = '';
             renderDetailNotFound(v);
           });
         } else if (statusRes.status === 404) {
-          var v = document.getElementById('view');
+          var v = detail_clear();
           if (!v) return;
-          // Safe: clearing the view container before re-render
-          v.innerHTML = '';
           renderDetailNotFound(v);
           document.title = 'Capture Not Found - Web Resource Ledger';
         } else {
-          var v = document.getElementById('view');
+          var v = detail_clear();
           if (!v) return;
-          // Safe: clearing the view container before re-render
-          v.innerHTML = '';
           renderDetailError(v, 'Could not load capture (HTTP ' + statusRes.status + ').');
         }
       }).catch(function(err) {
-        var v = document.getElementById('view');
+        var v = detail_clear();
         if (!v) return;
-        // Safe: clearing the view container before re-render
-        v.innerHTML = '';
         var msg = (err && err.message === 'fetch_timeout')
           ? 'Connection timed out. Check your network and try again.'
           : 'Connection failed. Check your network and try again.';
@@ -927,16 +1070,12 @@ function fetchAndRenderDetail(id) {
     }
 
     // Other HTTP error from the complete endpoint
-    var v = document.getElementById('view');
+    var v = detail_clear();
     if (!v) return;
-    // Safe: clearing the view container before re-render
-    v.innerHTML = '';
     renderDetailError(v, 'Could not load capture (HTTP ' + res.status + ').');
   }).catch(function(err) {
-    var v = document.getElementById('view');
+    var v = detail_clear();
     if (!v) return;
-    // Safe: clearing the view container before re-render
-    v.innerHTML = '';
     var msg = (err && err.message === 'fetch_timeout')
       ? 'Connection timed out. Check your network and try again.'
       : 'Connection failed. Check your network and try again.';
@@ -952,6 +1091,10 @@ function renderDetail(id) {
   var view = document.getElementById('view');
   // Safe: clearing the view container
   view.innerHTML = '';
+  _detailLiveEl = cases_el('div', 'sr-only');
+  _detailLiveEl.setAttribute('role', 'status');
+  _detailLiveEl.setAttribute('aria-live', 'polite');
+  view.appendChild(_detailLiveEl);
   document.title = 'Capture Detail - Web Resource Ledger';
   renderDetailLoading(view);
 }

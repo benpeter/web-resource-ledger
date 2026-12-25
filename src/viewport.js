@@ -60,3 +60,47 @@ export function screenshotFallbackText(render) {
   }
   return null;
 }
+
+/**
+ * The further screenshots of a page that is longer than one (phase 0330), from the top
+ * of the page down: the artifact name and storage key of each, and the part of the page
+ * it shows in CSS pixels. Each begins where the one before ends.
+ *
+ * @param {{ artifacts?: object|null, render?: { moreScreenshots?: Array<{ from: number, to: number }> }|null }} record
+ * @returns {Array<{ name: string, key: string, from: number, to: number }>}
+ */
+export function moreScreenshots({ artifacts, render }) {
+  return (render?.moreScreenshots ?? []).map(({ from, to }, i) => (
+    { name: `screenshot-${i + 2}`, key: artifacts?.[`screenshot${i + 2}`], from, to }
+  ));
+}
+
+/**
+ * What WRL did about a popup over the page (phase 0331): the sentence after
+ * "Elements fixed to the window, such as a popup, covered 58% of it."
+ *
+ * @param {{ popup?: { pressed: string, closed: boolean, screenshotHeight?: number } }} render
+ * @returns {string}
+ */
+export function popupText({ popup }) {
+  if (!popup) return 'WRL did not close them.';
+  if (!popup.closed) return 'WRL then pressed Escape, which did not close them.';
+  return popup.screenshotHeight
+    ? 'WRL then pressed Escape, and another screenshot shows the page without them.'
+    : 'WRL then pressed Escape, which closed them, but has no screenshot of that.';
+}
+
+/**
+ * Where the screenshot shows nothing though the page has text (phase 0329), or null.
+ *
+ * @param {{ screenshotBlank?: Array<{ from: number, to: number }> }|null|undefined} render
+ * @returns {string|null}
+ */
+export function screenshotBlankText(render) {
+  if (!Array.isArray(render?.screenshotBlank)) return null;
+  const parts = render.screenshotBlank
+    .filter(({ from, to }) => Number.isInteger(from) && Number.isInteger(to))
+    .map(({ from, to }) => `from ${from.toLocaleString('en-US')} to ${to.toLocaleString('en-US')} px`);
+  if (parts.length === 0) return null;
+  return `The screenshot is blank ${parts.join(' and ')}, although the page has text there. The HTML has that text.`;
+}

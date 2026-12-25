@@ -21,7 +21,7 @@ const MAX_HOSTS_CHECKED = 100;
 
 /** What only a crawl that follows links has. */
 const LINK_FIELDS = ['pathPrefix', 'maxDepth', 'maxPages', 'sitemap', 'robots'];
-const FIELDS = ['url', 'urls', 'scope', ...LINK_FIELDS, 'qualifiedTimestamp', 'name'];
+const FIELDS = ['url', 'urls', 'scope', ...LINK_FIELDS, 'qualifiedTimestamp', 'name', 'caseId'];
 
 const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
 
@@ -36,6 +36,7 @@ const isWhole = (value, min, max) => Number.isInteger(value) && value >= min && 
  * @property {boolean} sitemap
  * @property {'respect'|'ignore'} robots
  * @property {boolean|null} qualifiedTimestamp  null follows the account
+ * @property {unknown} caseId  As sent: checkCrawlCase (cases.js) checks it
  */
 
 /**
@@ -86,6 +87,7 @@ export async function validateCrawlSettings(body, env, { resolvers } = {}) {
       ...links.fields,
       ...(isList ? { maxPages: startUrls.length, sitemap: false } : {}),
       qualifiedTimestamp: qualified.value,
+      caseId: body.caseId ?? null,
     },
   };
 }

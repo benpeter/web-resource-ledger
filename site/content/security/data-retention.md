@@ -6,7 +6,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 # Data Retention and Deletion
 
-> **Summary:** WRL retains capture data indefinitely while your account is active; that is the product's purpose. Ephemeral data (sessions, rate limit counters) expires automatically within minutes to days. When you close your account, a 30-day grace period lets you export your data before everything is permanently deleted. **Deletion is currently operator-initiated via a support request. Automated self-service deletion is planned.** See the [Privacy Policy](https://webresourceledger.com/privacy) for the full data retention table and your GDPR rights.
+> **Summary:** WRL retains capture data indefinitely while your account is active; that is the product's purpose. Ephemeral data (sessions, rate limit counters) expires automatically within minutes to days. When you close your account, a 30-day grace period lets you export your data before everything is permanently deleted. You start it yourself in Settings, and can take it back until then. See the [Privacy Policy](https://webresourceledger.com/privacy) for the full data retention table and your GDPR rights.
 
 ---
 
@@ -15,8 +15,9 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Data category | Where it lives | Retention |
 |---|---|---|
 | Tenant account record | D1 database | Until deletion request, plus 30-day grace period |
-| Capture metadata (URLs, timestamps, status) | D1 database | Indefinite while active; purged 30 days after account deletion |
+| Capture metadata (URLs, timestamps, status) | D1 database | Until you delete the capture, or 30 days after account deletion |
 | Capture artifacts (screenshot, HTML, headers, WACZ) | R2 object storage (wrl-captures) | Same as capture metadata |
+| What stays of a capture you deleted (ID, times, two hashes) | D1 database | Until 30 days after account deletion |
 | File records (hashes, sizes, app name, page address and time if entered, note, signature) | D1 database | Until you delete them, or 30 days after account deletion |
 | API key hashes | D1 database | Until individually revoked or account deletion |
 | Usage counters | D1 database | Current billing period plus 12 prior periods |
@@ -39,7 +40,16 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 ### Notes on specific categories
 
-**Capture data is kept indefinitely by design.** WRL exists to create tamper-evident archival records. Deleting captures on a schedule would undermine that purpose. If you need to remove specific captures before account closure, contact support.
+**Capture data is kept indefinitely by design.** WRL exists to create tamper-evident archival records. Deleting captures on a schedule would undermine that purpose.
+
+**You can delete a single capture yourself**, with **Delete** at the end of its page in the dashboard or with [`DELETE /v1/captures/{captureId}`](/api-reference/#deleteCapture). This can't be undone:
+
+- The screenshot, the HTML, the text, the HTTP headers, the signed file and the address of the page are gone at once. So are the words in the search index, unless another of your captures has the same text, and the passages in reported page changes.
+- The capture leaves your list and its cases, with its notes there. A report you made before is a file you have, and stays as it is.
+- WRL keeps the ID, the time of the capture, the time of the deletion and two hashes: the manifest hash and the SHA-256 of the signed file. The link to the capture answers with them and says that its owner deleted it (HTTP 410). So nobody takes it for a capture that never was, and somebody who saved the signed file can still check it. The address isn't kept, because it can be the reason for the deletion.
+- If a crawl made the capture, the page leaves the crawl too. WRL signs the [list of the crawl](/crawls/#the-signed-list) again, and the new list says which capture was deleted.
+- What you used of your monthly quota, and what you pay, stays the same.
+- Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so the address can still be in those backups. The files can't be restored.
 
 **You can delete a case yourself.** Its name, description and notes are gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted case can still be in those backups.
 
@@ -59,71 +69,76 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 ## How account deletion works
 
-Deletion is a two-phase process with a 30-day window for you to export your data.
+You delete your account in the dashboard: open **Settings**, choose **Delete account** at the end of the page, and type your GitHub username or the email address you sign in with. Can't sign in? Write to [hello@webresourceledger.com](mailto:hello@webresourceledger.com) with that name or address. We confirm within 2 business days.
 
-### Phase 1: Immediate actions (day 0)
+You then have 30 days to download your data or to change your mind.
 
-When you request deletion:
+### Day 0
 
-1. Your account is immediately blocked. No new captures can be submitted (capture requests answer 403 with the deletion date) and all scheduled captures are paused.
-2. Existing capture data remains readable. You can still access your capture history and download artifacts during the grace period.
-3. You receive a confirmation with the exact date your data will be permanently deleted.
+1. Your account makes no new captures. Capture requests answer 403 with the date of the deletion, and your schedules stop.
+2. Everything in the account stays readable. You can sign in, look at your captures and download them.
+3. Your API keys keep working for reading, so a script can download everything too. If you worry that somebody else has a key, revoke it in Settings.
+4. WRL sends you an email with the date of the deletion. It goes to the address you sign in with, or after a GitHub sign-in to your verified address for notifications. Without one there is no email, and the dashboard shows the date on every page.
 
-### Phase 2: Permanent deletion (day 30)
+### Day 30
 
-After the 30-day grace period ends:
+After 30 days an hourly job deletes the account. One with thousands of captures takes it a few hours.
 
 1. All capture artifacts are deleted from R2 object storage.
 2. All capture metadata records and file records are removed from the database.
-3. All sessions and API keys are invalidated.
+3. All sessions and API keys are invalidated. Links to your captures and shared cases stop working.
 4. Your tenant record, GitHub or email sign-in identity, usage counters, cases, schedules and their runs, change notifications, webhooks, and notification preferences are permanently removed.
-5. Your Stripe subscription is cancelled. Any unused prepaid captures are non-refundable after the grace period ends; see the [Refund Policy](https://webresourceledger.com/refund-policy).
+5. Your customer record at Stripe is deleted, with the payment method. Captures you made before are still on your next invoice. WRL bills captures after they are made, so there is no balance to pay out; see the [Refund Policy](https://webresourceledger.com/refund-policy).
 6. Coralogix operational logs are deleted automatically after about two days, and never kept longer than 90 days. Because they are pseudonymized, they cannot be attributed to your account after deletion.
 
-**Deletion is irreversible once the grace period ends.** There is no recovery path after day 30.
-
-### How to request deletion
-
-Email [hello@webresourceledger.com](mailto:hello@webresourceledger.com) with the subject line "Account Deletion Request". Include your GitHub username or the email address you sign in with so we can locate your account. You will receive confirmation within 2 business days.
-
-> **Note:** Automated self-service deletion from the dashboard is planned. Until it is available, deletion requires a support request as described above.
+You get an email when it is done. **From day 30 on, nobody can bring the account back.**
 
 ---
 
-## Cancelling a deletion request
+## Keep the account after all
 
-You can cancel a deletion request at any time during the 30-day grace period by emailing [hello@webresourceledger.com](mailto:hello@webresourceledger.com). After the grace period ends, cancellation is not possible.
+Sign in within the 30 days and choose **Keep account** in the notice at the top of the page. Captures and schedules work again at once, with the same API keys.
 
 ---
 
-## Exporting your data before deletion
+## Download everything
 
-During the grace period you retain full read access to your account. Use the API or the web UI to download capture artifacts before the deletion date.
+You can do this at any time, not only before you delete the account.
 
-To export all captures programmatically:
+**In the dashboard**, open **Settings** and go to **Download everything**:
+
+- **List of captures (CSV)** has a line for each capture, with its address, times, hashes, title, warnings and links.
+- **List of captures, cases with your notes, and file records (JSON)** has the same and more, for a program to read.
+- **Show signed files** lists ZIP files with the signed WACZ file of every capture. Each has up to 500 captures and 500 MB. The signature files of your [file records](/chat-exports/) are in the last one.
+
+You can check a signed file after the account is gone: see [Verification](/verification/). For the captures of one matter, use a [case](/cases/) and its **Download bundles**.
+
+**With the API**, read the list and fetch the signed file of each capture:
 
 ```bash
-# List all your captures
-curl https://api.webresourceledger.com/v1/captures \
+# List your captures, 100 at a time. Go on with offset=100, then offset=200.
+curl "https://api.webresourceledger.com/v1/captures?limit=100&offset=0" \
   -H "Authorization: Bearer YOUR_API_KEY"
 
-# Download a specific artifact (no auth required for public captures)
-curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/screenshot \
-  -o screenshot.png
+# Download the signed WACZ file of one capture. It needs no key.
+curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/wacz \
+  -o capture.wacz
 ```
 
-Capture records and artifact URLs are in the response from `GET /v1/captures`. See the [API Reference](https://docs.webresourceledger.com/api-reference/) for full details.
+The list has the ID, address, status and times of each capture. The address of a file is made from the ID, as in the second command. The WACZ file contains the screenshot, the HTML, the headers, the signature and the timestamps. To fetch one part alone, replace `wacz` with `screenshot`, `html`, `text` or `headers`. See the [API Reference](https://docs.webresourceledger.com/api-reference/#getCaptureArtifact) for all of them.
 
 ---
 
 <details>
 <summary>Implementation details for infosec reviewers</summary>
 
-**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, cases with their notes, captures, the runs of schedules with their pages, schedules, change notifications with the changes that were reported, webhooks, API keys, usage counters, site settings, file records, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
+**Account deletion.** The hourly job (`purgeDueAccounts` in `src/account-deletion.js`) takes the accounts whose request is at least 30 days old. It deletes their captures one by one, with their R2 objects, up to 1,000 per run, then the customer at Stripe, the signed lists of crawls and the rows of the account. A step that fails is logged and tried again an hour later.
+
+**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, cases with their notes, captures, what stayed of deleted captures, the runs of schedules with their pages, schedules, change notifications with the changes that were reported, webhooks, API keys, usage counters, site settings, file records, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
 
 **R2 artifact resolution.** Artifact objects in R2 are keyed by capture ID (e.g., `captures/{captureId}/screenshot.png`); the WACZ bundle is stored under its content hash (`captures/{hash}.wacz`). The capture row lists both, so deletion reads the row first, deletes the R2 objects, then deletes the row. A WACZ object that another capture still references is kept.
 
-**Edge cache purge.** Artifacts are not cached at the edge, but verification responses for verified captures (they name the captured URL and its times) are kept in Cloudflare's per-location cache for up to 24 hours. Deletion ends with a call to the Cloudflare Cache Purge API so these responses stop being served once deletion completes; any that the purge misses expire within those 24 hours.
+**Edge cache purge.** Artifacts are not cached at the edge, but verification responses for verified captures (they name the captured URL and its times) are kept in Cloudflare's per-location cache for up to 24 hours. When an owner deletes a capture, WRL purges its responses, and doesn't serve one that is still there: it looks for the capture before it looks into the cache. Deletion of an account ends with a call to the Cloudflare Cache Purge API so these responses stop being served once deletion completes; any that the purge misses expire within those 24 hours.
 
 **Quarantine purge.** Quarantined captures are purged by a weekly scheduled job (Mondays 09:00 UTC, `0 9 * * MON` in `wrangler.toml`, code in `src/retention.js`). It deletes the R2 objects and D1 rows (the capture and its threat checks) of captures quarantined more than 90 days earlier, up to 100 per run. Quarantined artifacts are not served, so no cache purge is needed. This runs independently of the tenant deletion flow.
 

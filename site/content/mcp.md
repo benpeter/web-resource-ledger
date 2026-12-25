@@ -181,6 +181,7 @@ Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendere
 | `wait_seconds` | integer | no | Wait up to this many seconds for the capture to finish, 0 to 50 (default 0). The answer comes as soon as it has, and then includes what `get_capture` shows. A capture that takes longer goes on, and the answer says it is pending |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 | `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `create_case` |
+| `reuse_within` | integer | no | Return your capture of this address if it was made within this many seconds, 1 to 3600, instead of making a new one. Also while it still runs, so a repeated call doesn't make a second capture. Leave it out to get a new one |
 
 **Example output:**
 
@@ -247,7 +248,7 @@ https://example.com/contact
 
 #### `get_capture`
 
-Get the status and details of a capture by ID. Returns `pending`, `complete`, or `failed`. When complete, includes artifact URLs for screenshot, HTML, headers, WACZ bundle, and a verification link. When the page was taller than the screenshot, it adds a line such as `Screenshot covers the top 8000 px of a 21860 px page; the HTML has the whole page.` When the page made more than 2000 requests, `Render quality` is `partial` and it adds `The page made more requests than WRL allows for one capture; WRL blocked the rest.` When the site redirected WRL's browser, `Final address` after `URL` is the address of the page the capture shows. `HTTP status` is the status of the page's own response as WRL's browser received it; when it is 400 or higher, the next line says `The site answered with an error status; the capture shows that answer, which can be an error page or a block page.`
+Get the status and details of a capture by ID. Returns `pending`, `complete`, or `failed`. When complete, includes artifact URLs for screenshot, HTML, headers, WACZ bundle, and a verification link. A page of more than 8,000 px has further screenshots, each on a line such as `Screenshot (8000 to 16000 px)` with its address; the structured answer calls them `screenshot2` to `screenshot5`. When a popup covered the page and Escape closed it, the line `Screenshot (after Escape)` has the address of a screenshot without it, `screenshotUncovered` in the structured answer. When the page goes on below the last one, it adds a line such as `Screenshot covers the top 40000 px of a 62902 px page; the HTML has the whole page.` When the page made more than 2000 requests, `Render quality` is `partial` and it adds `The page made more requests than WRL allows for one capture; WRL blocked the rest.` When the site redirected WRL's browser, `Final address` after `URL` is the address of the page the capture shows. `HTTP status` is the status of the page's own response as WRL's browser received it; when it is 400 or higher, the next line says `The site answered with an error status; the capture shows that answer, which can be an error page or a block page.`
 
 **Requires:** `read` scope
 
@@ -265,6 +266,9 @@ Created: 2026-03-22T10:30:00.000Z
 Completed: 2026-03-22T10:30:12.481Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
+Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Artifacts:
@@ -421,6 +425,7 @@ Capture a whole website, or a part of it. WRL starts at a page, follows the link
 | `max_pages` | integer | no | At most this many pages, 1 to 10,000 (default 100). Each page counts as one capture |
 | `sitemap` | boolean | no | `false`: don't use the sitemap of the site |
 | `name` | string | no | A name for your own list, 1 to 128 characters on one line |
+| `case_id` | string | no | Put every capture of the crawl into this case (`case_` and 32 hex characters). A case holds 500 captures and file records, and `max_pages` has to fit |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture, `false` for none. Leave out to use the account setting |
 | `max_cost_eur` | number | only if the crawl can cost something | The highest cost in euros that the user has agreed to |
 
@@ -685,6 +690,9 @@ Captured: 2026-03-22T10:30:12.481Z
 Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
+Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Checks:
@@ -772,7 +780,7 @@ Captured at:    2026-03-22T10:30:12.481Z
 Render quality: full
 
 What this capture shows:
-  - The screenshot shows the top 8,000 px of a 20,694 px page. The HTML in the file has the whole page.
+  - The screenshot shows the top 40,000 px of a 62,902 px page. The HTML in the file has the whole page.
   - WRL declined a cookie banner (Onetrust). The screenshot shows the page after that.
 
 Integrity evidence:
@@ -861,7 +869,7 @@ Get one file record of your account by ID, with the output of `create_file_recor
 
 ### Cases
 
-A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url` and `batch_capture`, or add captures you already made. A file record can be in a case too. It is marked as a file the owner supplied, whose content WRL has not seen.
+A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url`, `batch_capture`, `start_crawl` or `create_schedule`, or add captures you already made. A file record can be in a case too. It is marked as a file the owner supplied, whose content WRL has not seen.
 
 #### `create_case`
 
@@ -918,7 +926,7 @@ Description:
   Status: complete, 2026-12-24T10:00:48.000Z
   Page title: "Northwind Ltd - Offices"
   Captured from: DFW, US (Cloudflare data center)
-  Warning: Page partly covered. A popup or another fixed element covered 45% of the window in the screenshot.
+  Warning: Page partly covered. A popup or another fixed element covered 45% of the window in the screenshot. WRL then pressed Escape, and another screenshot shows the page without it.
   Verification: https://api.webresourceledger.com/v1/verify/cap_86fc003e357f41f8960cc88f6b444814
   Note:
     Lists the Leeds office, which the company denies having.
@@ -1033,6 +1041,7 @@ Register a recurring capture schedule for a URL, for a watch list of up to 10,00
 | `name` | string | yes | Human-readable name, 1 to 128 characters on one line |
 | `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
 | `crawl` | object | no | [Crawl a website](/schedules/#crawl-a-website) on each run, starting at `url` or at up to 100 `urls`. Fields, all optional: `scope` (`host` or `subdomains`), `path_prefix`, `max_depth`, `max_pages` (default 100) and `sitemap`, as in `start_crawl`. `{}` takes the defaults |
+| `case_id` | string or null | no | Put captures of this schedule into this case: the first one of each page, and then those whose text has changed. See [Collect the changes in a case](/schedules/#collect-the-changes-in-a-case) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 | `change_emails` | string | no | Emails when a page of the schedule changed: `daily` (one a day), `immediate` (one per run, at most one an hour) or `off`. Off if left out. See [Change Notifications](/change-notifications/) |
 | `max_cost_eur` | number | only if the schedule costs something | The highest cost in euros a month that the user has agreed to. It is checked in this call and is not a spending limit |
@@ -1077,6 +1086,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, let i
 | `urls` | string[] | no | New watch list of 1 to 10,000 URLs, replacing the current URL or list; not together with `url` |
 | `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |
 | `crawl` | object or null | no | New settings of the crawl, with the fields of `create_schedule`. They replace all there are. `null` captures only the URL or the list again |
+| `case_id` | string or null | no | The case that gets the changed pages, as in `create_schedule`. `null`: no case |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
 | `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
 | `change_emails` | string | no | Emails when a page of the schedule changed: `daily`, `immediate` or `off` |
@@ -1158,6 +1168,7 @@ Not every WRL API endpoint is exposed as an MCP tool. The following are delibera
 - **Binary artifact downloads**: `get_capture` returns artifact URLs. MCP is text-based; binary transfer belongs in the HTTP layer. Agents receive URLs and can fetch them as needed.
 - **Health, CORS, and signing-key endpoints**: Infrastructure, not agent tasks.
 - **Notification and unsubscribe UI endpoints**: Browser-rendered HTML flows, not API operations.
+- **Deleting captures**: A deleted capture can't be restored, so a person decides, on the page of the capture or with `DELETE /v1/captures/{captureId}`.
 - **Sharing and deleting cases, and taking captures out**: Making a case public and deleting notes are decisions of a person. Both are in the dashboard under Cases and in the REST API.
 - **The report of a case and the download of its bundles**: Binary files. `get_case` names the endpoint for the report, and `GET /v1/cases/{caseId}` lists the download links.
 - **Listing and deleting file records**: In the dashboard under Your files, or with `GET` and `DELETE` on `/v1/records`.
@@ -1261,7 +1272,7 @@ Google Web Risk lists the URL as malware, social engineering (phishing) or unwan
 
 ### "Account is blocked" or "This account is scheduled for deletion"
 
-The account can't capture: it is blocked for non-payment, or a deletion was requested. The read tools keep working. Contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com); a deletion can be cancelled during the 30 days before it is carried out.
+The account can't capture: it is blocked for non-payment, or a deletion was requested. The read tools keep working. To keep an account that is scheduled for deletion, sign in to the dashboard and choose **Keep account**. For a blocked account, contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 
 ### "Payload Too Large" or "arguments contain more than the maximum of 5000 elements"
 

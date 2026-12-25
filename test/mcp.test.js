@@ -1,6 +1,7 @@
 // tva
 import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { fetchMock } from './fetch-mock.js';
+import { stubTsa } from './tsa-stub.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { hashApiKey } from '../src/auth.js';
 import { seedApiKey, seedSchedule, seedTenantWithTier, seedUsageCounter, cleanDb, TEST_SCHEDULE_ID, TEST_URL, TEST_IP, partialRenderer, consentNotDetectedRenderer } from './fixtures.js';
@@ -680,6 +681,39 @@ describe('tool: get_capture -- clipped screenshot', () => {
   });
 });
 
+describe('tool: get_capture -- further screenshots of a long page (phase 0330)', () => {
+  afterEach(cleanupCaptures);
+
+  it('links each one with the part of the page it shows', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'a', screenshot2: 'b', screenshot3: 'c', html: 'd' }, null, 'full', {
+      durationMs: 4000, pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false, moreScreenshots: [{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }],
+    });
+    const { content: [{ text }], structuredContent } = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result;
+    expect(structuredContent.artifacts.screenshot3).toMatch(/\/artifacts\/screenshot-3$/);
+    expect(text).toMatch(/Screenshot \(8000 to 16000 px\): https?:\S+\/artifacts\/screenshot-2\n/);
+    expect(text).toMatch(/Screenshot \(16000 to 18060 px\): https?:\S+\/artifacts\/screenshot-3\n/);
+    expect(text).not.toContain('covers the top');
+  });
+});
+
+describe('tool: get_capture -- the screenshot without a popup (phase 0331)', () => {
+  afterEach(cleanupCaptures);
+
+  it('links it and says what WRL pressed', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'a', screenshotUncovered: 'b', html: 'c' }, null, 'full', {
+      durationMs: 4000, overlayCoverage: 1, popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 },
+    });
+    const { content: [{ text }], structuredContent } = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result;
+    expect(structuredContent.artifacts.screenshotUncovered).toMatch(/\/artifacts\/screenshot-uncovered$/);
+    expect(text).toMatch(/Screenshot \(after Escape\): https?:\S+\/artifacts\/screenshot-uncovered\n/);
+    expect(text).toContain('covered 100% of it in the screenshot. WRL then pressed Escape, and another screenshot shows the page without them.');
+  });
+});
+
 describe('tool: get_capture -- requests held back during the screenshots', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
@@ -714,7 +748,7 @@ describe('tool: get_capture -- overlays and paywall signals (#51)', () => {
   it('says what covered the window and why the page looks paywalled', async () => {
     const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
     const text = (await res.json()).result.content[0].text;
-    expect(text).toContain('Elements fixed to the window, such as a popup, covered 58% of it in the screenshot; WRL did not close them.');
+    expect(text).toContain('Elements fixed to the window, such as a popup, covered 58% of it in the screenshot. WRL did not close them.');
     expect(text).toContain('Paywall signs: schema.org isAccessibleForFree false, an element named paywall.');
   });
 });
@@ -738,6 +772,18 @@ describe('tool: get_capture -- another screenshot in place of the last one (phas
   it('says that the screenshot and the HTML are from an earlier moment', async () => {
     const text = await textFor({ screenshotFallback: 'earlier' });
     expect(text).toContain('The page stopped answering before the last screenshot; the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed.');
+  });
+});
+
+describe('tool: get_capture -- blank part of the screenshot (phase 0329)', () => {
+  afterEach(cleanupCaptures);
+
+  it('says where nothing is drawn', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'x', html: 'y' }, null, 'partial', { durationMs: 4000, screenshotBlank: [{ from: 752, to: 6361 }] });
+    const text = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result.content[0].text;
+    expect(text).toContain('The screenshot is blank from 752 to 6,361 px, although the page has text there. The HTML has that text.');
   });
 });
 
@@ -824,7 +870,7 @@ describe('tool: get_capture -- where the capture was made from', () => {
       screenshot: `captures/${COMPLETE_ID}/screenshot.png`,
       html: `captures/${COMPLETE_ID}/rendered.html`,
     }, null, 'full', { waitUntilReached: 'load', timedOut: false, durationMs: 4000 },
-    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' } });
+    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' }, browserVersion: '159.0.8154.112', pageLoad: { steps: [{ url: 'http://example.com/', status: 200 }] } });
   });
 
   afterEach(cleanupCaptures);
@@ -839,6 +885,13 @@ describe('tool: get_capture -- where the capture was made from', () => {
     const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
     const text = (await res.json()).result.content[0].text;
     expect(text).toContain('Viewport: 390 x 844 CSS pixels');
+  });
+
+  it('says which server answered and in which browser (phase 0343)', async () => {
+    const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
+    const text = (await res.json()).result.content[0].text;
+    expect(text).toContain('Server: The connection to example.com was not encrypted (http)');
+    expect(text).toContain('Browser: Chromium 159.0.8154.112');
   });
 });
 
@@ -1081,6 +1134,35 @@ describe('tool: verify_capture -- site answered with an error status', () => {
   });
 });
 
+describe('tool: verify_capture -- two timestamps', () => {
+  const STAMPED_ID = 'cap_' + 'a1'.repeat(16);
+
+  beforeEach(async () => {
+    await cleanupCaptures();
+    fetchMock.activate();
+    fetchMock.disableNetConnect();
+    // Header fetch runs alongside rendering; answer it so it never hits the network.
+    fetchMock.get(new URL(TEST_URL).origin).intercept({ path: () => true, method: () => true }).reply(200, '', { headers: { 'content-type': 'text/html' } }).persist();
+    stubTsa(fetchMock, env.TSA_URL, '20261224141957Z');
+    stubTsa(fetchMock, env.QUALIFIED_TSA_URL, '20261224141958Z');
+    await createCapture(env.DB, STAMPED_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, STAMPED_ID, 'default', undefined, consentNotDetectedRenderer, 1, true);
+  });
+
+  afterEach(async () => {
+    fetchMock.deactivate();
+    await cleanupCaptures();
+  });
+
+  it('names both authorities with their times', async () => {
+    const res = await mcpPost(toolCall('verify_capture', { capture_id: STAMPED_ID }));
+    const text = (await res.json()).result.content[0].text;
+    expect(text).toContain('qualifiedTimestamp: PASS');
+    expect(text).toContain(`  Timestamp: 2026-12-24T14:19:57.000Z\n  TSA: ${env.TSA_URL}`);
+    expect(text).toContain(`  Qualified timestamp: 2026-12-24T14:19:58.000Z\n  Qualified TSA: ${env.QUALIFIED_TSA_URL}`);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Tool: batch_capture
 // ---------------------------------------------------------------------------
@@ -1201,6 +1283,29 @@ describe('tool: diff_captures -- text diff', () => {
     expect(text).toContain('- 29');
     expect(text).toContain('+ 39');
     expect(text).toContain('The plan costs');
+  });
+});
+
+describe('tool: diff_captures -- headers from different sources (phase 0342)', () => {
+  const OLD_ID = 'cap_' + 'b'.repeat(31) + '1';
+  const NEW_ID = 'cap_' + 'b'.repeat(31) + '2';
+  afterEach(cleanupCaptures);
+
+  it('says that they are not compared', async () => {
+    await cleanupCaptures();
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    for (const [id, headers] of [
+      [OLD_ID, { status: 525, headers: { server: 'cloudflare' } }],
+      [NEW_ID, { source: 'browser', url: 'https://example.com/', status: 200, headers: { server: 'Apache' } }],
+    ]) {
+      await create(env.DB, id, 'https://example.com/', '1.2.3.4', 'default');
+      await env.BUCKET.put(`captures/${id}/headers.json`, JSON.stringify(headers));
+      await complete(env.DB, id, { headers: `captures/${id}/headers.json` }, null, 'full');
+    }
+    const text = (await (await mcpPost(toolCall('diff_captures', { base_id: OLD_ID, target_id: NEW_ID }))).json()).result.content[0].text;
+    expect(text).not.toContain('Status code changed');
+    expect(text).toContain('Headers:    not compared');
+    expect(text).not.toContain('cloudflare');
   });
 });
 

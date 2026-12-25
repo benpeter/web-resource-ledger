@@ -17,7 +17,7 @@
  * twice or more pages than allowed.
  */
 
-import { computePeriod, failCapture, getTenantConfig } from './db.js';
+import { addCaseItemIfRoomStatements, computePeriod, failCapture, getTenantConfig } from './db.js';
 import { reportFailedCapture } from './capture-failure.js';
 import { quotaRoom, limitReachedEmailData } from './quotas.js';
 import { getEffectiveLimit } from './rate-limits.js';
@@ -91,11 +91,12 @@ const ALL_READ = `(scope = 'list' OR (
  * @param {number} [crawl.maxPages]  Required, except for a list: its limit is the number of its pages
  * @param {boolean} [crawl.sitemap]
  * @param {boolean} [crawl.ignoreRobots]  On the start hosts, while the account owns them
+ * @param {string|null} [crawl.caseId]  The case its captures go into; the caller has checked it
  * @returns {Promise<{ id: string, pages: number }>}
  */
 export async function createCrawl(db, {
   tenantId, scheduleId = null, scope, urls, qualifiedTimestamp = null, now,
-  name = null, pathPrefix = null, maxDepth = null, maxPages, sitemap = false, ignoreRobots = false,
+  name = null, pathPrefix = null, maxDepth = null, maxPages, sitemap = false, ignoreRobots = false, caseId = null,
 }) {
   const id = 'crl_' + crypto.randomUUID().replace(/-/g, '');
   const at = now.toISOString();
@@ -113,15 +114,15 @@ export async function createCrawl(db, {
   const statements = [
     db.prepare(
       `INSERT INTO crawls (id, tenant_id, schedule_id, name, scope, start_urls, path_prefix, max_depth, max_pages, use_sitemap, ignore_robots,
-                           qualified_timestamp, hosts, manifest_state, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                           qualified_timestamp, hosts, manifest_state, case_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(
       id, tenantId, scheduleId, name, scope, isList ? null : JSON.stringify(unique), pathPrefix, maxDepth,
       isList ? unique.length : maxPages, Number(sitemap), Number(ignoreRobots),
       qualifiedTimestamp === null ? null : Number(qualifiedTimestamp), isList ? null : JSON.stringify(hosts),
       // Runs of a list schedule get no manifest and are deleted after 30 days (retention.js).
       // The others keep their pages, and say so from the start.
-      scheduleId && isList ? null : 'due', at,
+      scheduleId && isList ? null : 'due', caseId, at,
     ),
   ];
   let before = 0;
@@ -420,7 +421,7 @@ async function loadAccounts(env, ctx, now) {
                 -- Of two that wait since the same tick, the one that got no start in it goes first
                 ROW_NUMBER() OVER (PARTITION BY tenantId ORDER BY COALESCE(lastStart, createdAt), lastStart IS NOT NULL, createdAt, id) AS rn
          FROM (
-           SELECT id, tenant_id AS tenantId, schedule_id AS scheduleId, scope, qualified_timestamp AS qualifiedTimestamp, hosts,
+           SELECT id, tenant_id AS tenantId, schedule_id AS scheduleId, case_id AS caseId, scope, qualified_timestamp AS qualifiedTimestamp, hosts,
                   max_pages - ${STARTED} AS left, created_at AS createdAt, ${LAST_START} AS lastStart
            FROM ${ACTIVE_CRAWLS} AND status = 'running' AND max_pages > ${STARTED}
              AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')
@@ -653,6 +654,8 @@ async function startPage(env, ctx, account, crawl, page, { now, slots, dns }) {
       `UPDATE schedules SET last_capture_id = ?1, last_capture_status = 'pending'
        WHERE id = (SELECT schedule_id FROM captures WHERE id = ?1)`,
     ).bind(captureId),
+    // A capture of a schedule goes in when it is done, if the page has changed (addWatchedCapture)
+    ...(crawl.caseId && !crawl.scheduleId ? addCaseItemIfRoomStatements(env.DB, tenantId, crawl.caseId, captureId, new Date(clock).toISOString()) : []),
   ]);
   if (claim.meta.changes === 0) return null;
 

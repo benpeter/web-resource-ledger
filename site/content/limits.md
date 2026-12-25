@@ -110,9 +110,9 @@ The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the 
 An account that is blocked for non-payment, or that has a pending deletion, can't capture at all. Capture requests answer `403` instead of `429`, and the MCP capture tools return the same text as a tool error:
 
 - "Account is blocked. Contact support to restore access."
-- "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."
+- "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."
 
-Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com). A deletion can be cancelled during the 30 days before it is carried out (see [Data Retention](/security/data-retention/)).
+Retrying doesn't help. For a blocked account, contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com). An account that is scheduled for deletion you can [keep](/security/data-retention/#keep-the-account-after-all).
 
 ---
 
@@ -190,6 +190,12 @@ For captures and file records it is `"case_captures"`, and nothing in the call i
 - "A case can hold 500 captures and file records. This one has 490, and you asked to add 34. Nothing was added."
 
 `POST /v1/captures`, `POST /v1/captures/batch` and `POST /v1/records` with a `caseId` check this before they capture or sign anything, and the MCP tools return the same text as a tool error.
+
+`POST /v1/crawls` with a `caseId` answers `409` too when the case has less room than the crawl can have pages:
+
+- "A case can hold 500 captures and file records. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100."
+
+A schedule can't be saved with a full case. When its case fills up later, the schedule goes on and the case gets no more.
 
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
@@ -288,13 +294,25 @@ When you receive a rate-limit `429`, wait the number of seconds in `Retry-After`
 
 ## Screenshot Size
 
-Pages render in a window 1,280 by 720 CSS pixels, and screenshots cover the top 8,000 CSS pixels of a page. Screenshots are taken at twice that resolution, so the largest is 2,560 by 16,000 pixels. A screenshot that would be larger than about 24 MB that way, on a page full of photos for example, has one pixel per CSS pixel instead. So does the screenshot of a second or later attempt, because a large one can crash the browser's tab on a page with many ads. On a taller page the screenshot stops there; the rendered HTML in the WACZ bundle still holds the whole page.
+Pages render in a window 1,280 by 720 CSS pixels. The screenshot covers the top 8,000 CSS pixels of a page, at twice that resolution, so the largest is 2,560 by 16,000 pixels. A screenshot that would be larger than about 24 MB that way, on a page full of photos for example, has one pixel per CSS pixel instead. So does the screenshot of a second or later attempt, because a large one can crash the browser's tab on a page with many ads.
 
-`POST /v1/captures` takes another window size as `viewport`, for example a phone's `{"width": 390, "height": 844}`: width 320 to 1,920 and height 320 to 1,440 CSS pixels. Up to 1,280 wide the screenshot still covers 8,000 pixels of the page; a wider window gets less height, so the screenshot never holds more pixels (5,333 at 1,920 wide). Batch captures, schedules, MCP and the dashboard render at 1,280 by 720. The capture records the size as `captureSettings.viewport`, signed into the WACZ bundle. Captures are [compared with those of the same size](/sites/#how-wrl-decides-the-text-changed) only.
+A longer page goes on in further screenshots: from 8,000 to 16,000 pixels, from 16,000 to 24,000 and so on. A capture has up to five, which is 40,000 pixels. The further ones have one pixel per CSS pixel. Each begins where the one before ends. WRL scrolls down for them, and what is fixed to the window, such as a menu bar or a popup, is in the first one only. WRL takes no further one once the screenshots of a capture have 64 MB together, or after 30 seconds. A page that gets longer while a visitor scrolls, such as a timeline, is covered down to where it ended at the first screenshot.
 
-The capture record says when that happened: `render.screenshotClipped` is `true`, `render.pageHeight` is the page's height and `render.screenshotHeight` how much of it the screenshot shows. The same three fields are signed into the WACZ bundle's `captureQuality`, the verification page notes it under the screenshot, and MCP `get_capture` mentions it.
+`artifacts.moreScreenshots` in the capture record has the address of each further screenshot and the part of the page it shows, for example `{"from": 8000, "to": 16000}`. They are in the WACZ bundle, and `captureQuality` lists the parts, signed. The verification page and the dashboard show them below the first. A comparison of two captures compares the first screenshot only. Captures made before 26 December 2026 have no further screenshots.
 
-Before it takes the screenshot, WRL makes the window as high as the page, up to those 8,000 pixels. Many pages draw a section only while it is in the window, and in a window of 720 pixels the rest of the screenshot was blank. The first two steps, scrolling and answering the cookie banner, happen in the window the page was loaded in. Two kinds of pages keep that window for the screenshot too: those that grow by more than 5% of the screenshot when the window gets higher, such as a page whose first section is always as high as the window, and those where a popup or a cookie wall lies over half of the window or more. On these a section further down can still be blank. `render.windowHeight` says how high the window was. Captures made before 25 December 2026 don't have it; their window was never made higher.
+The rendered HTML in the bundle has the whole page, however long it is.
+
+`POST /v1/captures` takes another window size as `viewport`, for example a phone's `{"width": 390, "height": 844}`: width 320 to 1,920 and height 320 to 1,440 CSS pixels. Up to 1,280 wide each screenshot covers 8,000 pixels of the page; in a wider window it covers less, so it never has more pixels (5,333 at 1,920 wide). Batch captures, schedules, MCP and the dashboard render at 1,280 by 720. The capture records the size as `captureSettings.viewport`, signed into the WACZ bundle. Captures are [compared with those of the same size](/sites/#how-wrl-decides-the-text-changed) only.
+
+When the page goes on below the last screenshot, `render.screenshotClipped` is `true`. `render.pageHeight` is the height of the page and `render.screenshotHeight` how far down the screenshots reach. The same three fields are signed into the WACZ bundle's `captureQuality`, the verification page says it under the screenshot, and so do the certification form and MCP `get_capture`.
+
+Before it takes the screenshot, WRL makes the window as high as the page, up to those 8,000 pixels. Many pages draw a section only while it is in the window, and in a window of 720 pixels the rest of the screenshot was blank. The first two steps, scrolling and answering the cookie banner, happen in the window the page was loaded in. Pages that grow by more than 5% of the screenshot when the window gets higher keep that window for the screenshot too, such as a page whose first section is always as high as the window. `render.windowHeight` says how high the window was. Captures made before 25 December 2026 don't have it; their window was never made higher.
+
+When a popup or a cookie wall covers half of the window or more, WRL holds it at the place and size it has for a visitor while the window is higher. The screenshot shows it over the first screen and the page below it. Some popups also cut the page off at the height of the window, so that nobody can scroll; for the screenshot such a page gets its whole height. The signed HTML has none of these changes. If the popup doesn't stay in place, the window keeps its usual height. Before 26 December 2026 such pages always kept it, and the screenshot could be blank below the popup.
+
+After this screenshot WRL presses Escape once when a popup covers 30% of the window or more. If that closes the popup, WRL takes another screenshot of the top of the page, `artifacts.screenshotUncovered`, with one pixel per CSS pixel. The first screenshot stays, and the HTML is from before Escape. The [verification page](/verification/#partial-captures) says what WRL pressed. Escape doesn't close every popup. WRL doesn't press it at a login dialog, an offer to subscribe or a cookie banner it couldn't answer.
+
+After the last screenshot WRL looks for a stretch of 300 pixels or more in one colour where the page has text. Then the capture is [partial](/verification/#partial-captures), and `render.screenshotBlank` says from where to where the screenshot is blank. The HTML has the text.
 
 When the browser can't take a screenshot of the whole page, WRL takes one of the part in the window. When the page stops answering after the cookie banner was answered, WRL keeps the screenshot and the HTML from before that. Both are [partial captures](/verification/#partial-captures), and `render.screenshotFallback` says which of the two it was. Before 25 December 2026 such captures failed.
 
@@ -310,7 +328,7 @@ The page's HTML has its own limit, because WRL holds it in memory to sign it and
 
 ## Files: PDF, JSON, images
 
-A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is fetched, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot, no rendered HTML and no `text`. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. WRL doesn't follow redirects when it fetches a file. A URL that redirects, or a site whose bot protection turns WRL's fetch away, is opened in the browser; when the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
+A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is recorded as a file, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot, no rendered HTML and no `text`. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. When the address ends like a file, for example in `.pdf` or `.json`, WRL fetches it directly and doesn't follow redirects. Any other address is opened in the browser, and so is one that redirects or whose site turns WRL's fetch away. When the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
 
 ## Why Captures Fail
 

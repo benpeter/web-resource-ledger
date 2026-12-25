@@ -140,8 +140,8 @@ function concat(...arrays) {
 
 /**
  * Verifies a stored RFC 3161 timestamp token against a bundle hash.
- * Does NOT verify the TSA's cryptographic signature (deferred --
- * X.509 chain validation is handled by cms-verify.js in the CLI).
+ * Does NOT verify the TSA's cryptographic signature: that is what
+ * cms-verify.js does, and only both together say something about the time.
  *
  * @param {string} tokenBase64        Base64-encoded raw DER TimeStampToken
  * @param {string} expectedBundleHash Hash string "sha256:<64 hex chars>"
@@ -171,6 +171,17 @@ export function verifyTimestamp(tokenBase64, expectedBundleHash) {
  * Extracts messageImprint hash hex, genTime ISO string, and optional nonce hex
  * from a TimeStampToken (ContentInfo SEQUENCE) at tagOffset inside buf.
  *
+ * @param {Uint8Array} buf
+ * @param {number} tagOffset  Byte offset of the ContentInfo tag byte
+ * @returns {{ messageImprintHex: string, genTime: string, nonceHex: string|null }}
+ */
+export function extractTSTInfo(buf, tagOffset) {
+  return parseTSTInfo(extractContent(buf, tagOffset));
+}
+
+/**
+ * Finds the TSTInfo, the content the authority signed, in a TimeStampToken (ContentInfo SEQUENCE) at tagOffset inside buf.
+ *
  * Navigation path through CMS SignedData:
  *
  *   ContentInfo SEQUENCE                             -- tagOffset
@@ -191,9 +202,9 @@ export function verifyTimestamp(tokenBase64, expectedBundleHash) {
  *
  * @param {Uint8Array} buf
  * @param {number} tagOffset  Byte offset of the ContentInfo tag byte
- * @returns {{ messageImprintHex: string, genTime: string, nonceHex: string|null }}
+ * @returns {Uint8Array}  DER of the TSTInfo
  */
-export function extractTSTInfo(buf, tagOffset) {
+export function extractContent(buf, tagOffset) {
   // ContentInfo SEQUENCE
   const contentInfo = readTLV(buf, tagOffset);
   if (contentInfo.tag !== 0x30) throw new Error('DER: ContentInfo must be SEQUENCE');
@@ -237,8 +248,7 @@ export function extractTSTInfo(buf, tagOffset) {
     throw new Error(`DER: eContent expected OCTET STRING (0x04), got 0x${octetStr.tag.toString(16)}`);
   }
 
-  // Parse TSTInfo from the OCTET STRING payload
-  return parseTSTInfo(octetStr.value);
+  return octetStr.value;
 }
 
 /**
@@ -248,7 +258,7 @@ export function extractTSTInfo(buf, tagOffset) {
  *   child 0: INTEGER version
  *   child 1: OID policy
  *   child 2: MessageImprint SEQUENCE
- *               child 0: AlgorithmIdentifier SEQUENCE (skipped)
+ *               child 0: AlgorithmIdentifier SEQUENCE (SHA-256)
  *               child 1: OCTET STRING hashedMessage
  *   child 3: INTEGER serialNumber
  *   child 4: GeneralizedTime genTime
@@ -280,8 +290,10 @@ export function parseTSTInfo(buf) {
         if (child.tag !== 0x30) throw new Error('DER: TSTInfo MessageImprint must be SEQUENCE');
         const miVS = child.end - child.length;
         const miVE = child.end;
-        // child 0: AlgorithmIdentifier (skip)
+        // child 0: AlgorithmIdentifier SEQUENCE { OID, NULL }
         const algId = childAt(buf, miVS, miVE, 0);
+        const algOid = childAt(buf, algId.end - algId.length, algId.end, 0);
+        if (!Buffer.from(algOid.value).equals(OID_SHA256)) throw new Error('TSTInfo messageImprint must use SHA-256');
         // child 1: OCTET STRING hashedMessage
         const hashOctet = childAt(buf, miVS, miVE, 1);
         if (hashOctet.tag !== 0x04) throw new Error('DER: messageImprint hashedMessage must be OCTET STRING');
@@ -324,6 +336,7 @@ export function parseTSTInfo(buf) {
  */
 export function parseGeneralizedTime(gt) {
   if (!gt.endsWith('Z')) throw new Error('GeneralizedTime must be UTC (trailing Z required)');
+  if (!/^\d{14}(\.\d+)?Z$/.test(gt)) throw new Error('GeneralizedTime is not a time');
   const s = gt.slice(0, -1);
   const year   = s.slice(0, 4);
   const month  = s.slice(4, 6);
@@ -332,8 +345,8 @@ export function parseGeneralizedTime(gt) {
   const minute = s.slice(10, 12);
   const second = s.slice(12, 14);
   const frac   = s.length > 14 ? s.slice(14) : '';
-  const ms     = frac
-    ? String(Math.round(parseFloat('0' + frac) * 1000)).padStart(3, '0')
-    : '000';
-  return `${year}-${month}-${day}T${hour}:${minute}:${second}.${ms}Z`;
+  const ms     = frac.slice(1, 4).padEnd(3, '0');
+  const time   = `${year}-${month}-${day}T${hour}:${minute}:${second}.${ms}Z`;
+  if (Number.isNaN(Date.parse(time))) throw new Error('GeneralizedTime is not a time');
+  return time;
 }

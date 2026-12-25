@@ -11,7 +11,8 @@
  * Captures older than CAPTURE_RETENTION_DAYS are deleted hourly from the
  * per-minute cron, when that variable is set (phase 0196). Staging sets 30;
  * production leaves it unset and keeps captures. The admin route that deletes
- * one tenant's captures uses the same per-capture deletion.
+ * one tenant's captures uses the same per-capture deletion, and so does an owner
+ * who deletes a capture (deleteOwnCapture, phase 0355).
  *
  * purgeExpiredSignIns runs hourly from the per-minute cron instead: expired
  * sessions, and sign-in links a day past their expiry.
@@ -20,6 +21,9 @@
  */
 import { log } from './log.js';
 import { deleteExpiredSessions, deleteExpiredLoginTokens } from './db.js';
+import { listKey } from './crawl-manifest.js';
+import { waczFileHash } from './wacz.js';
+import { showsPageSql, windowSql } from './page-version.js';
 
 export const QUARANTINE_RETENTION_DAYS = 90;
 export const USAGE_RETENTION_PERIODS = 12;
@@ -54,15 +58,26 @@ function r2KeysOf(row) {
   return { keys, waczKey: typeof waczKey === 'string' && waczKey ? waczKey : null };
 }
 
+// The changes of the page with this capture, in the settings of its account
+const CHANGES_OF_PAGE = `watch_id IN (SELECT w.id FROM change_watches w JOIN captures c ON c.tenant_id = w.tenant_id WHERE c.id = ?1)
+  AND url = (SELECT url FROM captures WHERE id = ?1)`;
+
 /**
- * Delete one capture: its R2 objects, then its threat checks and its row.
- * Re-running after a partial failure is safe, since deleting a missing R2 key
- * is a no-op.
+ * Delete one capture: its R2 objects, then its threat checks, the changes that
+ * were reported about it and its row. The row takes its places in cases and in
+ * the search index with it (migrations 0036 and 0041). Re-running after a partial
+ * failure is safe, since deleting a missing R2 key is a no-op.
  *
+ * @param {object} env
+ * @param {{ id: string, artifacts: string|null, wacz: string|null }} row
+ * @param {D1PreparedStatement[]} [first]  Run in the same transaction, while the row is still there
  * @returns {Promise<number>} R2 objects deleted
  */
-async function deleteCapture(env, row) {
-  const { keys, waczKey } = r2KeysOf(row);
+async function deleteCapture(env, row, first = []) {
+  const { keys: named, waczKey } = r2KeysOf(row);
+  // An attempt before the last one can have left a file the row doesn't name
+  const { objects } = await env.BUCKET.list({ prefix: `captures/${row.id}/` });
+  const keys = [...new Set([...named, ...objects.map((object) => object.key)])];
   if (waczKey) {
     // A WACZ key is content-addressed; keep the object if another capture uses it.
     const shared = await env.DB.prepare(
@@ -72,10 +87,70 @@ async function deleteCapture(env, row) {
   }
   if (keys.length > 0) await env.BUCKET.delete(keys);
   await env.DB.batch([
+    ...first,
+    env.DB.prepare(`DELETE FROM change_events WHERE capture_id = ?1 AND ${CHANGES_OF_PAGE}`).bind(row.id),
+    env.DB.prepare(`UPDATE change_events SET before_text = NULL WHERE previous_capture_id = ?1 AND ${CHANGES_OF_PAGE}`).bind(row.id),
     env.DB.prepare('DELETE FROM threat_checks WHERE capture_id = ?').bind(row.id),
     env.DB.prepare('DELETE FROM captures WHERE id = ?').bind(row.id),
   ]);
   return keys.length;
+}
+
+const SECURITY_CLOSED = `A security check closed this capture, so you can't delete it yourself. WRL deletes it ${QUARANTINE_RETENTION_DAYS} days after the check. Questions: hello@webresourceledger.com.`;
+
+/**
+ * Delete a capture for its owner (phase 0355). Its ID, its times and its hashes
+ * stay in deleted_captures, for those who have a link to it. The address of the
+ * page also leaves the crawl that found it, whose signed list is made again.
+ *
+ * @param {object} env
+ * @param {string} tenantId
+ * @param {string} captureId
+ * @returns {Promise<{ row: object|null, refusal?: string }>}  row: the capture as it was, null for an
+ *   unknown one and another tenant's. refusal: why it was not deleted
+ */
+export async function deleteOwnCapture(env, tenantId, captureId) {
+  const row = await env.DB.prepare(
+    `SELECT id, tenant_id, url, host, created_at, completed_at, status, quarantined, artifacts, wacz, crawl_id,
+            ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
+     FROM captures WHERE id = ? AND tenant_id = ?`,
+  ).bind(captureId, tenantId).first();
+  if (!row) return { row: null };
+  if (row.quarantined) return { row, refusal: SECURITY_CLOSED };
+  if (row.status === 'pending') return { row, refusal: 'This capture is still running. Delete it when it has finished.' };
+
+  const crawl = row.crawl_id && await env.DB.prepare(
+    'SELECT id, finished_at, manifest_hash FROM crawls WHERE id = ? AND tenant_id = ?',
+  ).bind(row.crawl_id, tenantId).first();
+  if (crawl && !crawl.finished_at) {
+    return { row, refusal: `The crawl that made this capture is still running and could capture the page again. Wait until it ends, or cancel it with POST /v1/crawls/${crawl.id}/cancel.` };
+  }
+
+  const now = new Date().toISOString();
+  const wacz = parseJson(row.wacz);
+  if (crawl?.manifest_hash) await env.BUCKET.delete(listKey(crawl.id, crawl.manifest_hash));
+  await deleteCapture(env, row, [
+    env.DB.prepare(
+      `INSERT OR IGNORE INTO deleted_captures (id, tenant_id, crawl_id, completed_at, bundle_hash, wacz_sha256, deleted_at)
+       SELECT id, tenant_id, crawl_id, completed_at, ?, ?, ? FROM captures WHERE id = ? AND tenant_id = ?`,
+    ).bind(wacz?.bundleHash ?? null, waczFileHash(wacz), now, row.id, tenantId),
+    env.DB.prepare('UPDATE cases SET updated_at = ? WHERE tenant_id = ? AND id IN (SELECT case_id FROM case_items WHERE capture_id = ?)')
+      .bind(now, tenantId, row.id),
+    ...(crawl ? await leaveCrawlStatements(env.DB, crawl.id, row.id) : []),
+  ]);
+  return { row };
+}
+
+/** The page and its duplicates leave the crawl. The tick signs its list again (crawl-manifest.js). */
+async function leaveCrawlStatements(db, crawlId, captureId) {
+  const { results } = await db.prepare("SELECT url FROM crawl_pages WHERE crawl_id = ? AND capture_id = ? AND found_by = 'start'").bind(crawlId, captureId).all();
+  return [
+    db.prepare('DELETE FROM crawl_pages WHERE crawl_id = ? AND capture_id = ?').bind(crawlId, captureId),
+    db.prepare("UPDATE crawls SET list_tries = 0, manifest_state = IIF(manifest_state = 'done', 'due', manifest_state) WHERE id = ?").bind(crawlId),
+    // In the JSON text, so that two deletions at a time don't undo each other
+    ...results.map(({ url }) => db.prepare('UPDATE crawls SET start_urls = REPLACE(start_urls, ?, ?) WHERE id = ?')
+      .bind(JSON.stringify(url), JSON.stringify(`${new URL(url).origin}/[deleted]`), crawlId)),
+  ];
 }
 
 /**

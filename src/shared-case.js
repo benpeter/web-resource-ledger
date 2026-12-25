@@ -61,7 +61,8 @@ export async function sharedCaseResponse(request, env, token) {
     : [];
   // Read again: the owner may have turned the link off meanwhile
   if (record?.share?.token !== token) {
-    return html ? htmlResponse(deadLinkPage(), 404) : problemResponse(404, 'Shared case not found', HEADERS);
+    return html ? deadLinkResponse('The owner may have turned it off, or the address is incomplete.')
+      : problemResponse(404, 'Shared case not found', HEADERS);
   }
   const shared = sharedCase(record, items, files.map(caseFile), new URL(request.url).origin);
   return html ? htmlResponse(sharedCasePage(shared)) : jsonResponse(shared, 200, HEADERS);
@@ -132,7 +133,7 @@ ${SHARED_FILE_STYLE}`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** 23 Dec 2026, 09:01 UTC */
-function utc(iso) {
+export function utc(iso) {
   const [, day, month, year, time] = new Date(iso).toUTCString().split(' ');
   return `${Number(day)} ${month} ${year}, ${time.slice(0, 5)} UTC`;
 }
@@ -184,12 +185,17 @@ ${items.length > 0 ? `<ul class="items">${items.join('\n')}</ul>` : '<p>This cas
 ${counts.notListed > 0 ? `<p>${plural(counts.notListed, 'capture')} did not finish and ${counts.notListed === 1 ? 'is' : 'are'} not listed.</p>` : ''}`);
 }
 
-function deadLinkPage() {
-  return page('Link does not work - Web Resource Ledger', '', `<h1>This link does not work</h1>
-<p>The owner may have turned it off, or the address is incomplete. Ask the person who sent it to you.</p>`);
+function deadLinkResponse(why) {
+  return htmlResponse(page('Link does not work - Web Resource Ledger', '', `<h1>This link does not work</h1>
+<p>${why} Ask the person who sent it to you.</p>`), 404);
 }
 
-function page(title, meta, main) {
+/** The page for a verification link in a browser that opens nothing. */
+export function noRecordResponse() {
+  return deadLinkResponse('WRL has no finished record at this address. The address may be incomplete, the capture may still be running, or it may have been deleted.');
+}
+
+export function page(title, meta, main) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -215,6 +221,6 @@ ${main}
 </html>`;
 }
 
-function htmlResponse(html, status = 200) {
+export function htmlResponse(html, status = 200) {
   return new Response(html, { status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': CSP, ...HEADERS } });
 }

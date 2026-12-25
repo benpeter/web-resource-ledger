@@ -2,10 +2,21 @@
 
 ## v0.10.0 (2026-12-25)
 
+**Check important files again with 0.10.0.** Versions 0.1.0 to 0.9.0 did not notice when somebody changed the time or the hash inside a timestamp. WRL's own timestamps are genuine, and no file has to be made again: a file that WRL made and nobody changed still passes. All versions noticed a change to the captured content, the manifest or WRL's signature.
+
+- A changed time or hash inside a timestamp fails. The tool checked the signature of the authority, but not that it belongs to the content of the timestamp
+- A timestamp from a certificate that only names DigiCert as its issuer fails. The tool compared names, and now checks the signature on each certificate, that each issuer is an authority, and that all were valid at the time of the timestamp
+- A qualified timestamp gets the same checks, against the certificate of the Sectigo service on the EU Trusted List. Versions since 0.2.1 only compared its hash, so any timestamp with that label was called qualified, and since 0.3.0 the `--legal` report named the legal presumption of eIDAS Article 41(2) for it. Now a timestamp with a wrong label fails, and the report names the presumption only for one that passed. The new check is `qualifiedTimestampChain`
+- A timestamp from before the time WRL signed fails. One that is more than an hour later gets a note with both times, and `warnings` in `--json`
+- A file without a timestamp starts with `Unchanged since it was signed, date stated by WRL only`, and the verdict and the `--legal` report say so too. The exit code is still 0. `--require-timestamp` makes it 1
+- The output shows the time of each timestamp, and the name of the authority from its certificate. A time that failed the checks is not shown. In `--json`, `timestamp` and `qualifiedTimestamp` have `authority` and `checked`, and there is `timeConfirmed`
+- When WRL's list of keys says that others may have a key (`compromisedSince`), a file signed with it passes only with a timestamp from before that time. The new check is `signingKey`. No key has this mark today
+- Unknown digest algorithms and SHA-1 fail. An unknown one was treated as SHA-256
 - A file record that passes starts with `Unchanged since` and the date in place of `Verified`: WRL never saw the files, so all it can say is that they have not changed. Without all of its files (`--without-files`) it starts with `Signed on` and says what was not checked. Scripts should read `verified` in `--json` or the exit code, which are the same as before
 - The statement WRL signed comes right after the first line, and at the top of the `--legal` report. It is only shown when the signature is valid
 - File records of a web page the account holder saved (`tool` is `webpage`): the output names the page and when it was seen, as the statement of the account holder. `record.pageUrl` and `record.seenAt` in `--json` and `--legal --json`
 - A case report can list files the owner of the case supplied. The line `Captures` counts them as "supplied by the case owner and not seen by WRL", and `report.counts` has `fileRecords`, null in reports made before
+- Say where the screenshot is blank although the page has text there, in the output and in the `--legal` report. `capture.quality.screenshotBlank` has the stretches in `--json` and `--legal --json`. Such a capture is partial, and without this the note said that the page had not finished loading. WRL records it since 26 December 2026
 
 ## v0.9.0 (2026-12-24)
 

@@ -8,34 +8,36 @@ import {
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
-import { detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
+import { compareNext, detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
 import { reportChange } from './change-notifications.js';
 import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
-import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
+import { createCapture, getCapture, getDeletedCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
-import { parseViewport } from './viewport.js';
+import { parseViewport, moreScreenshots } from './viewport.js';
+import { parseReuseWithin, reuseCapture } from './reuse.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
-  checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
+  addWatchedCapture, checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
   handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
-import { sharedCaseResponse } from './shared-case.js';
+import { noRecordResponse, sharedCaseResponse } from './shared-case.js';
 import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
 import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
-import { getSigningKeys } from './signing.js';
+import { getSigningKeys, publishedKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
 import { backfillSearch, searchError, snippets } from './search.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
-import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
+import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures, deleteOwnCapture } from './retention.js';
+import { deletedCaptureResponse } from './deleted-capture.js';
 import { failStaleCaptures } from './stale-captures.js';
 import { reportFailedCapture } from './capture-failure.js';
 import { advanceCrawls } from './crawls.js';
@@ -52,7 +54,7 @@ import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
 import { computeCip } from './ip-hash.js';
-import { handleAdminCreateKey, handleAdminListKeys, handleAdminRevokeKey, handleAdminGetUsage, handleAdminCachePurge, handleAdminRequestDeletion, handleAdminCancelDeletion, handleAdminPurgeTenant, handleAdminPurgeTenantCaptures, handleAdminReleaseQuarantine } from './admin.js';
+import { handleAdminCreateKey, handleAdminListKeys, handleAdminRevokeKey, handleAdminGetUsage, handleAdminCachePurge, handleAdminRequestDeletion, handleAdminCancelDeletion, handleAdminPurgeTenant, handleAdminPurgeTenantCaptures, handleAdminReleaseQuarantine, purgeDeletedCapture } from './admin.js';
 import { handleAdminListTenants, handleAdminGetTenant, handleAdminGetOverview } from './admin-dashboard.js';
 import { handleMcp } from './mcp.js';
 import { buildCacheKey, buildSimpleCacheKey, getCache, wantsHtml } from './cache.js';
@@ -65,6 +67,8 @@ import { handleEmailMessage, handleEmailDlqMessage, dispatchNotification } from 
 import { handleAuthLogin, handleAuthCallback, handleAuthLogout, handleAuthSession, handleFirstKey, handleFirstKeyAck } from './oauth.js';
 import { handleEmailLoginRequest, handleEmailLoginPage, handleEmailLoginConfirm } from './email-login.js';
 import { handleAccountListKeys, handleAccountCreateKey, handleAccountRevokeKey, handleAccountAcceptTos, handleAccountGetUsage, handleGetSettings, handleUpdateSettings } from './account.js';
+import { handleExportPlan, handleExportList, handleExportBundles } from './account-export.js';
+import { handleRequestDeletion, handleKeepAccount, purgeDueAccounts } from './account-deletion.js';
 import { handleGetNotificationPreferences, handleUpdateNotificationPreferences, handleResendVerification, handleWeeklyDigest } from './notifications.js';
 import { handleGetUnsubscribe, handlePostUnsubscribe } from './unsubscribe.js';
 import { handleGetVerifyEmail, handlePostVerifyEmail } from './email-verify.js';
@@ -125,11 +129,14 @@ const routes = [
   ['GET',    /^\/v1\/captures$/, handleListCaptures],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/status$/, handleCaptureStatus],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleGetCapture],
-  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
+  ['DELETE', /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleDeleteCapture],
+  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot-uncovered|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
   ['GET',    /^\/v1\/verify\/(crl_[a-f0-9]{32})$/, handleVerifyCrawl],
+  // Any other address under it, so a cut off link gets a page that says so
+  ['GET',    /^\/v1\/verify(\/|$)/, handleWrongVerifyLink],
   ['GET',    /^\/\.well-known\/signing-key$/, handleGetSigningKey],
   ['GET',    /^\/\.well-known\/signing-keys$/, handleGetSigningKeys],
   ['GET',    /^\/\.well-known\/security\.txt$/, handleSecurityTxt],
@@ -239,6 +246,12 @@ const routes = [
   ['GET',    /^\/v1\/account\/usage$/, handleAccountGetUsage],
   ['GET',    /^\/v1\/account\/settings$/, handleGetSettings],
   ['PATCH',  /^\/v1\/account\/settings$/, handleUpdateSettings],
+  // Leaving WRL (phase 0356)
+  ['GET',    /^\/v1\/account\/export$/, handleExportPlan],
+  ['GET',    /^\/v1\/account\/export\/list\.(csv|json)$/, handleExportList],
+  ['GET',    /^\/v1\/account\/export\/bundles$/, handleExportBundles],
+  ['POST',   /^\/v1\/account\/deletion$/, handleRequestDeletion],
+  ['DELETE', /^\/v1\/account\/deletion$/, handleKeepAccount],
   ['GET',    /^\/v1\/account\/notifications$/, handleGetNotificationPreferences],
   ['PUT',    /^\/v1\/account\/notifications$/, handleUpdateNotificationPreferences],
   ['POST',   /^\/v1\/account\/notifications\/resend-verification$/, handleResendVerification],
@@ -268,7 +281,7 @@ const HEAD_PATHS = [
   /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
   /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
   /^\/v1\/shared-cases\/[^/]+$/,
-  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource))?$/,
+  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot-uncovered|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
 ];
@@ -466,6 +479,13 @@ async function handleCaptureMessage(msg, env, ctx) {
         // Graceful degradation: change_summary stays NULL, badge just does not show
         log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
       }
+      if (scheduleId) {
+        try {
+          await addWatchedCapture(env, captureId);
+        } catch (err) {
+          log(env, 5, 'case', { event: 'case.watched_capture_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+        }
+      }
       if (crawlId) {
         try {
           await readLinks(env, captureId);
@@ -658,6 +678,11 @@ export default {
       ctx.waitUntil(failStaleCaptures(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredSignIns(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredCaptures(env, new Date(controller.scheduledTime)));
+      // Accounts whose owner asked for the deletion 30 days ago (phase 0356)
+      ctx.waitUntil(purgeDueAccounts(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'account', {
+        event: 'account.purge_job_fail',
+        errorMessage: String(err?.message ?? '').slice(0, 128),
+      })));
     }
   },
 
@@ -711,7 +736,7 @@ export default {
     // serve verification-related paths -- all other paths return 404.
     if (url.hostname.startsWith('verify')) {
       const VERIFY_ALLOWLIST = [
-        /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
+        /^\/v1\/verify(\/|$)/,
         /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
         /^\/v1\/shared-cases\/[^/]+$/,
         // The verification page loads the keyless capture record from its own origin.
@@ -720,7 +745,7 @@ export default {
         /^\/\.well-known\/security\.txt$/,
         /^\/health$/,
         /^\/favicon\.ico$/,
-        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/,
+        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot-uncovered|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource)$/,
       ];
       const allowed = VERIFY_ALLOWLIST.some(p => p.test(pathname));
       if (!allowed) {
@@ -1182,6 +1207,23 @@ async function handleCreateCapture(request, env, ctx) {
   // Optional caseId (phase 0299)
   const caseCheck = await checkCaptureCase(env, tenantId, body.caseId);
   if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+  // Optional reuseWithin (phase 0339): the capture of the last hour instead of a new one
+  const reuseCheck = parseReuseWithin(body.reuseWithin);
+  if (!reuseCheck.ok) return problemResponse(400, reuseCheck.detail);
+  const recent = await reuseCapture(env, tenantId, body.url, {
+    seconds: reuseCheck.seconds, viewport: viewportCheck.viewport, qualified: qualifiedCheck.value, caseId: caseCheck.caseId,
+  });
+  if (recent) {
+    ctx.waitUntil(log(env, 3, 'capture', { event: 'capture.reused', captureId: recent.captureId, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 200, cip }) ?? Promise.resolve());
+    return jsonResponse({
+      id: recent.captureId,
+      statusUrl: new URL(`/v1/captures/${recent.captureId}/status`, request.url).href,
+      note: 'This page was captured within the time you gave, so there is no new capture.',
+      reused: true,
+      createdAt: recent.createdAt,
+      ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
+    }, 200, { ...(recent.status === 'pending' ? { 'Retry-After': '10' } : {}), ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
+  }
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1220,7 +1262,7 @@ async function handleCreateCapture(request, env, ctx) {
 
   // Step 8: Write pending record to KV (synchronously before returning 202)
   try {
-    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
+    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId, body.viewport ? viewportCheck.viewport : null);
   } catch (err) {
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.kv_create_fail',
@@ -2085,6 +2127,42 @@ async function handlePutTenantConfig(request, env, ctx, match) {
   return jsonResponse(saved);
 }
 
+/**
+ * The answer when there is no such capture: 404, or 410 when its owner deleted it
+ * (phase 0355). An authenticated request of another account gets the 404.
+ *
+ * @param {object} env
+ * @param {string} captureId
+ * @param {{ tenantId: string }|null|undefined} auth  Of a request that has a key or a session
+ */
+async function captureNotFound(env, captureId, auth) {
+  const deleted = await getDeletedCapture(env.DB, captureId);
+  if (deleted && (!auth || deleted.tenantId === auth.tenantId)) return deletedCaptureResponse(deleted.kept);
+  return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+}
+
+// DELETE /v1/captures/{id} -- the owner deletes a capture (phase 0355)
+async function handleDeleteCapture(request, env, ctx, match) {
+  const captureId = match[1];
+  const auth = await verifyAuth(request, env, { requiredScope: 'capture' });
+  if (!auth.ok) return auth.response;
+
+  const { row, refusal } = await deleteOwnCapture(env, auth.tenantId, captureId);
+  if (!row) return captureNotFound(env, captureId, auth);
+  if (refusal) return problemResponse(409, refusal);
+
+  ctx.waitUntil(log(env, 3, 'capture', {
+    event: 'capture.deleted', captureId, tenantId: auth.tenantId, authMethod: auth.authMethod, keyHashPrefix: auth.keyHashPrefix, responseStatus: 204,
+  }) ?? Promise.resolve());
+  // The capture is gone already, so an error here is logged and changes no answer
+  const afterwards = (event, work) => ctx.waitUntil(work.catch((err) => log(env, 4, 'capture', {
+    event, captureId, errorMessage: String(err?.message ?? err).slice(0, 200),
+  })));
+  afterwards('capture.purge_fail', purgeDeletedCapture(env, request, captureId));
+  afterwards('capture.compare_next_fail', compareNext(env, row));
+  return new Response(null, { status: 204 });
+}
+
 // Public endpoint -- no authentication required for individual captures (#169).
 // Response MUST NOT include: ip, raw R2 keys (artifacts.* values, wacz.key).
 // Static 404 message for all non-200 cases -- no enumeration of ID existence.
@@ -2100,9 +2178,7 @@ async function handleGetCapture(request, env, ctx, match) {
 
   const record = await getCapture(env.DB, captureId);
 
-  if (!record) {
-    return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
-  }
+  if (!record) return captureNotFound(env, captureId, captureAuth);
 
   // Tenant isolation: only enforced when the request is authenticated.
   // Public (unauthenticated) requests can access any capture by ID.
@@ -2147,6 +2223,13 @@ async function handleGetCapture(request, env, ctx, match) {
   }
   if (record.artifacts?.screenshotBefore) {
     artifacts.screenshotBefore = `${artifactBase}/screenshot-before`;
+  }
+  if (record.artifacts?.screenshotUncovered) {
+    artifacts.screenshotUncovered = `${artifactBase}/screenshot-uncovered`;
+  }
+  const more = moreScreenshots(record);
+  if (more.length > 0) {
+    artifacts.moreScreenshots = more.map(({ name, from, to }) => ({ url: `${artifactBase}/${name}`, from, to }));
   }
 
   const body = {
@@ -2216,15 +2299,13 @@ const RESOURCE_EXTENSIONS = {
 
 function buildArtifactFilename(record, artifactName, contentType) {
   const extensions = {
-    'screenshot-before': 'png',
-    screenshot: 'png',
     html:       'html',
     text:       'txt',
     headers:    'json',
     wacz:       'wacz',
     resource:   RESOURCE_EXTENSIONS[String(contentType ?? '').split(';')[0].trim().toLowerCase()] ?? 'bin',
   };
-  const ext = extensions[artifactName] ?? 'bin';
+  const ext = extensions[artifactName] ?? 'png'; // the screenshots
 
   try {
     const hostname = new URL(record.url).hostname
@@ -2236,19 +2317,17 @@ function buildArtifactFilename(record, artifactName, contentType) {
     // SECURITY: sanitize raw DB value before embedding in HTTP header
     const date = (record.createdAt ?? '').slice(0, 10).replace(/[^0-9-]/g, '');
 
-    const suffix = artifactName === 'screenshot-before' ? '-before' : '';
+    const suffix = artifactName.match(/^screenshot(-.+)$/)?.[1] ?? '';
     return `capture-${hostname}-${date}${suffix}.${ext}`;
   } catch (_) {
     // URL parse failure or other unexpected error -- use safe generic names
     const generics = {
-      'screenshot-before': 'screenshot-before.png',
-      screenshot: 'screenshot.png',
       html:       'rendered.html',
       text:       'text.txt',
       headers:    'headers.json',
       wacz:       'bundle.wacz',
     };
-    return generics[artifactName] ?? `artifact.${ext}`;
+    return generics[artifactName] ?? `${artifactName}.${ext}`;
   }
 }
 
@@ -2278,9 +2357,7 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
 
   const record = await getCapture(env.DB, captureId);
 
-  if (!record) {
-    return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
-  }
+  if (!record) return captureNotFound(env, captureId, captureAuth);
 
   // Tenant isolation: only enforce when authenticated.
   // Public requests can access any capture's artifacts by capture ID.
@@ -2324,8 +2401,8 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
     });
   }
 
-  // Map kebab artifact names to camelCase KV keys
-  const artifactKey = artifactName === 'screenshot-before' ? 'screenshotBefore' : artifactName;
+  // Map kebab artifact names to camelCase KV keys: screenshotBefore, screenshot2
+  const artifactKey = artifactName.replace(/-(\w)/, (_, c) => c.toUpperCase());
 
   const r2Key = artifactName === 'wacz'
     ? record.wacz?.key
@@ -2342,8 +2419,6 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
   }
 
   const contentTypes = {
-    'screenshot-before': 'image/png',
-    screenshot: 'image/png',
     html:       'text/plain',       // CRITICAL: never text/html (XSS)
     headers:    'application/json',
     wacz:       'application/wacz+zip',
@@ -2353,12 +2428,11 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
 
   const filename = buildArtifactFilename(record, artifactName, obj.httpMetadata?.contentType);
 
-  const buffer = await obj.arrayBuffer();
-
-  return new Response(buffer, {
+  // Passed on as it comes: a bundle can have 80 MB
+  return new Response(obj.body, {
     status: 200,
     headers: {
-      'Content-Type': contentTypes[artifactName],
+      'Content-Type': contentTypes[artifactName] ?? 'image/png', // the screenshots
       'Content-Disposition': `attachment; filename="${filename}"`,
       'Content-Length': String(obj.size),
       'Cache-Control': 'public, max-age=31536000, immutable',
@@ -2407,9 +2481,7 @@ async function handleGetCertificate(request, env, ctx, match) {
 
   const record = await getCapture(env.DB, captureId);
 
-  if (!record) {
-    return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
-  }
+  if (!record) return captureNotFound(env, captureId, captureAuth);
 
   // Tenant isolation: only enforced when authenticated.
   if (captureAuth && record.tenantId !== captureAuth.tenantId) {
@@ -2552,8 +2624,8 @@ async function handleDiffCaptures(request, env, ctx, match) {
   // Tenant isolation + existence + status checks -- identical 404 for all failure cases (no enumeration)
   const notFound = problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
 
-  if (!base || base.tenantId !== tenantId) return notFound;
-  if (!target || target.tenantId !== tenantId) return notFound;
+  if (!base || !target) return captureNotFound(env, base ? id2 : id1, { tenantId });
+  if (base.tenantId !== tenantId || target.tenantId !== tenantId) return notFound;
 
   // Check for quarantine before status check (451 takes precedence over 404)
   if (base.status === 'quarantined' || target.status === 'quarantined') {
@@ -2724,6 +2796,10 @@ async function handleVerifyCrawl(request, env, ctx, match) {
   return await limitPublicCaptureRequest(request, env, ctx, null, 'verify_crawl') ?? crawlVerifyResponse(request, env, ctx, match[1]);
 }
 
+function handleWrongVerifyLink(request) {
+  return wantsHtml(request) ? noRecordResponse() : problemResponse(404, 'The requested resource does not exist.');
+}
+
 // Public endpoint -- no authentication. Rate-limited per IP.
 // Caches verified results publicly; non-verified results are not cached.
 async function handleVerifyCapture(request, env, ctx, match) {
@@ -2778,6 +2854,14 @@ async function handleVerifyCapture(request, env, ctx, match) {
     }));
   }
 
+  // Before the cache too: a deleted capture's page may still be in it
+  const deleted = qRecord ? null : await getDeletedCapture(env.DB, captureId);
+  if (deleted) {
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 410, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withInstrumentHeaders(deletedCaptureResponse(deleted.kept, { html: contentType === 'html' }));
+  }
+
   // A quote to look for in the text of the page (phase 0336)
   const quote = (new URL(request.url).searchParams.get('quote') ?? '').trim();
   if (quote.length > MAX_QUOTE || (quote && isEmptyQuote(quote))) {
@@ -2809,7 +2893,7 @@ async function handleVerifyCapture(request, env, ctx, match) {
     if (verification.reason === 'not_found') {
       const durationMs = Date.now() - start;
       ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 404, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
-      return withInstrumentHeaders(problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' }));
+      return withInstrumentHeaders(contentType === 'html' ? noRecordResponse() : problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' }));
     }
     if (verification.reason === 'key_unavailable') {
       ctx.waitUntil(log(env, 5, 'security', {
@@ -2887,7 +2971,19 @@ async function handleVerifyCapture(request, env, ctx, match) {
 
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
-    const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
+    // An authority's time is there only when its timestamp passed the check
+    const { signedAt, timestamp, qualifiedTimestamp } = result.capture ?? {};
+    const confirmedTime = (timestamp ?? qualifiedTimestamp)?.genTime;
+    const card = {
+      url: record.url,
+      completedAt: record.completedAt,
+      verified: result.verified,
+      since: confirmedTime ?? signedAt ?? record.completedAt,
+      timeConfirmed: Boolean(confirmedTime),
+      httpStatus: record.render?.httpStatus,
+      fileHash: waczFileHash(record.wacz),
+      keyId: record.wacz.keyId,
+    };
     const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });
@@ -3019,11 +3115,22 @@ async function handleGetSigningKeys(request, env, ctx) {
   const archived = await listArchivedSigningKeys(env.DB);
   const originDur = Date.now() - originStart;
 
+  let keys;
+  try {
+    keys = publishedKeys(archived, (await getSigningKeys(env))?.keyId, env.COMPROMISED_KEYS);
+  } catch (err) {
+    // Rather no list than one that hides a compromised key
+    ctx.waitUntil(log(env, 5, 'security', { event: 'signing.compromised_keys_invalid', errorMessage: String(err?.message ?? '').slice(0, 200), cip }) ?? Promise.resolve());
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 5, 'verify', { event: 'signing_keys.request', responseStatus: 503, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withTimingHeader(problemResponse(503, 'The list of signing keys is not configured correctly'));
+  }
+
   cacheStatus = 'miss';
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'signing_keys.request', responseStatus: 200, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
 
-  const resp = jsonResponse({ keys: archived }, 200, {
+  const resp = jsonResponse({ keys }, 200, {
     'Cache-Control': 'public, max-age=3600, stale-while-revalidate=300',
     'Access-Control-Allow-Origin': '*',
   });
@@ -3046,7 +3153,7 @@ async function handleCaptureStatus(request, env, ctx, match) {
   // Public endpoint (#169): no auth required for individual captures.
   // If env._captureAuth is set (authenticated request), enforce tenant isolation.
   // SECURITY: Return identical 404 for cross-tenant (not 403) to prevent enumeration.
-  if (!record) return problemResponse(404, 'Capture not found');
+  if (!record) return captureNotFound(env, captureId, captureAuth);
   if (captureAuth && record.tenantId !== captureAuth.tenantId) {
     return problemResponse(404, 'Capture not found');
   }
