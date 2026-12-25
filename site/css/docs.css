@@ -370,6 +370,8 @@ body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 0.1em 0.35em;
+  /* A long address must not make the page wider than a phone */
+  overflow-wrap: anywhere;
 }
 
 /* Code blocks — must break out of 42rem prose column */

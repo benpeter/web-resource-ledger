@@ -14,6 +14,8 @@ This guide walks you from your first API call to a verified capture in under fiv
 
 You don't need the API to capture a page. [Sign in](https://api.webresourceledger.com/ui?from=docs) with GitHub or an emailed link, paste a URL into the capture form in the [web UI](https://api.webresourceledger.com/ui), and WRL produces the same signed, timestamped bundle as an API call. Each capture has a verification page you can share with anyone, no account needed.
 
+There are guides for what you want to show: what [an online shop](/use-cases/online-shop/) or [a seller on a marketplace](/use-cases/marketplace-evidence/) offered you, [a website before it goes offline](/use-cases/preserve-a-site/), or [your own website](/use-cases/website-record/).
+
 The rest of this guide uses the API.
 
 ## Prerequisites
