@@ -183,6 +183,8 @@ function quotaReason(quota) {
       return 'monthly capture quota used up';
     case 'storage_limit':
       return 'storage quota used up';
+    case 'monthly_limit':
+      return 'monthly limit reached';
     case 'deletion_requested':
       return 'account scheduled for deletion';
     case 'billing_blocked':
@@ -216,10 +218,10 @@ export async function capturePages(env, ctx, { tenantId, host, urls, source, del
   }
   if (todo.length === 0) return result;
 
-  const { room, quota } = await quotaRoom(env.DB, tenantId);
+  const { room, quota } = await quotaRoom(env.DB, tenantId, qualifiedTimestamp);
   if (room < todo.length) {
-    // With some room left, only the number of captures can be the reason
-    const reason = quotaReason(quota.allowed ? { reason: 'capture_limit' } : quota);
+    // With some room left, only the number of captures or their cost can be the reason
+    const reason = quotaReason(quota.allowed ? { reason: room === quota.affordable ? 'monthly_limit' : 'capture_limit' } : quota);
     for (const url of todo.slice(room)) result.leftOut.push({ url, reason });
     todo = todo.slice(0, room);
     if (todo.length === 0) return result;

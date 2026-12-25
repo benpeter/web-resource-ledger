@@ -33,7 +33,7 @@ import { siteNote } from './site-note.js';
 import { parseHost, parsePagesQuery, publicPage, siteRequest, pageHistory, siteChanges } from './sites.js';
 import { hostOf } from './host.js';
 import {
-  createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
+  createCapture, getCapture, NOT_STARTED, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
@@ -45,8 +45,8 @@ import { prepareCrawl, startCrawl, stopCrawl, listCrawls, readBefore } from './c
 import { describeCrawls, getCrawlRow, listCrawlPages, PAGE_CHANGES, PAGE_STATES } from './crawl-store.js';
 import { parseScheduleCrawl, DEFAULT_CRAWL_PAGES, MAX_CRAWL_PAGES } from './crawl-settings.js';
 import { PAGE_REASON_TEXT } from './crawl-reasons.js';
-import { emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
-import { estimateSchedule, durationText } from './estimate.js';
+import { EMAIL_CHOICES, emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
+import { estimateSchedule, durationText, monthlyLimitRefusal } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
 import { log } from './log.js';
@@ -54,9 +54,9 @@ import { isName, NAME_ERROR } from './names.js';
 import { getEffectiveLimit, RATE_LIMITS } from './rate-limits.js';
 import { readSitemap } from './sitemap.js';
 import { EIDAS_FREE_LIMIT } from './pricing.js';
-import { checkQuota, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData, batchRefusedEmailData, readTenantUsage, formatStorage, computeQuotaReset } from './quotas.js';
+import { checkQuota, accountRefusalDetail, quotaLimitDetail, readTenantUsage, formatEur, formatStorage, computeQuotaReset, monthlySpending } from './quotas.js';
+import { sendLimitEmail } from './limit-emails.js';
 import { checkUrl, checkUrls } from './threat-check.js';
-import { dispatchNotification } from './email-dispatch.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { pageText, storedText } from './change-detection.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote, quoteUrl } from './quote.js';
@@ -79,6 +79,7 @@ import {
   MAX_CASE_CAPTURES, MAX_CASE_NAME_LENGTH, MAX_CASE_TEXT_LENGTH,
 } from './cases.js';
 import { fileTitle, suppliedNotice } from './case-files.js';
+import { worthTryingAgain } from './failed-capture.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
 // The largest real input is the URL list of a schedule: 256 KB hold about 2,500 URLs
@@ -168,10 +169,11 @@ async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
 // Returns { refusal } with a tool error result, or { refusal: null } and the
 // account's eIDAS setting when the capture may go ahead.
 // batchSize is the number of URLs for batch_capture; leave it out for capture_url.
-async function mcpQuotaCheck(env, ctx, auth, batchSize) {
+// qualified: whether the call asks for a qualified timestamp, null for the account setting.
+async function mcpQuotaCheck(env, ctx, auth, qualified, batchSize) {
   // The legacy key has no D1 tenant record, so it has no quota (as on REST)
   if (auth.authMethod === 'legacy') return { refusal: null, eidasQualified: false };
-  const quotaCheck = await checkQuota(env.DB, auth.tenantId, batchSize ?? 1);
+  const quotaCheck = await checkQuota(env.DB, auth.tenantId, batchSize ?? 1, qualified);
   if (quotaCheck.allowed) return { refusal: null, eidasQualified: Boolean(quotaCheck.eidasQualified) };
 
   const refusal = accountRefusalDetail(quotaCheck);
@@ -196,17 +198,7 @@ async function mcpQuotaCheck(env, ctx, auth, batchSize) {
     ...(batchSize ? { requested: batchSize } : {}),
     responseStatus: 429,
   }) ?? Promise.resolve());
-  const limitEmail = limitReachedEmailData(env, quotaCheck);
-  if (limitEmail) {
-    ctx.waitUntil(dispatchNotification(env, auth.tenantId, 'limit_reached', limitEmail)
-      .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId: auth.tenantId })));
-  }
-  // A batch bigger than the free captures left (backlog #35)
-  const batchEmail = batchRefusedEmailData(env, quotaCheck);
-  if (batchEmail) {
-    ctx.waitUntil(dispatchNotification(env, auth.tenantId, 'limit_reached', batchEmail, { dedupKey: 'batch_refused' })
-      .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId: auth.tenantId })));
-  }
+  ctx.waitUntil(sendLimitEmail(env, auth.tenantId, quotaCheck));
   return { refusal: { isError: true, content: [{ type: 'text', text: quotaLimitDetail(quotaCheck, batchSize) }] } };
 }
 
@@ -293,9 +285,8 @@ function scheduleCostText({ cost, captures, atMost, hasPaymentMethod, allSchedul
   return `free, but ${needs} ${count(allSchedules.captures)} captures a month and only ${count(free.perMonth)} are free. Without a payment method it captures nothing more once they are used.`;
 }
 
-const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
-const EMAIL_TEXTS = { off: 'off', daily: 'once a day', immediate: 'as it happens, at most one email an hour' };
-const changeEmailsParam = z.enum(EMAIL_CHOICES).optional().describe('Emails when a page of the schedule changed: "daily" is one email a day with all changes, "immediate" one email per run and at most one an hour, "off" none. Off by default. They go to the verified address of the account only. For a smallest change or parts to ignore use set_change_notifications.');
+const EMAIL_TEXTS = { off: 'off', weekly: 'once a week, on Monday, also when nothing changed', daily: 'once a day', immediate: 'as it happens, at most one email an hour' };
+const changeEmailsParam = z.enum(EMAIL_CHOICES).optional().describe('Emails when a page of the schedule changed: "weekly" is one email every Monday with all changes, also when there are none, "daily" one email a day with all changes, "immediate" one email per run and at most one an hour, "off" none. Off by default. They go to the verified address of the account only. For a smallest change or parts to ignore use set_change_notifications.');
 
 const changeEmailsText = (watch) => EMAIL_TEXTS[watch?.email ?? 'off'];
 
@@ -570,6 +561,9 @@ function captureText(record, origin) {
       `Failed: ${record.failedAt}`,
       `Error: ${record.error}`,
       `Retryable: ${record.retryable}`,
+      '',
+      ...(worthTryingAgain(record) ? ['The page may load on another attempt: call capture_url again.'] : []),
+      'If the page opens in the browser of the user, they can save it as a screenshot or PDF, and create_file_record signs that file.',
     ].join('\n');
   }
 
@@ -724,7 +718,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const rateLimit = await mcpCaptureRateLimit(env, ctx, auth);
       if (rateLimit.refusal) return rateLimit.refusal;
       // Monthly quota and account state
-      const quota = await mcpQuotaCheck(env, ctx, auth);
+      const quota = await mcpQuotaCheck(env, ctx, auth, qualifiedTimestamp);
       if (quota.refusal) return quota.refusal;
       const recent = await reuseCapture(env, auth.tenantId, url, { seconds: reuseWithin, qualified: qualifiedTimestamp, caseId });
       if (recent) {
@@ -825,7 +819,7 @@ function createMcpServer(env, ctx, auth, origin) {
           enqueuedAt: Date.now(), qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified,
         });
       } catch (err) {
-        await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
+        await failCapture(env.DB, captureId, NOT_STARTED, true);
         ctx.waitUntil(log(env, 5, 'capture', {
           event: 'capture.enqueue_fail', captureId, tenantId: auth.tenantId, cip: 'mcp',
           errorMessage: String(err?.message ?? '').slice(0, 256),
@@ -1335,7 +1329,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const rateLimit = await mcpCaptureRateLimit(env, ctx, auth, batchSize);
       if (rateLimit.refusal) return rateLimit.refusal;
       // Monthly quota and account state, for the whole batch
-      const quota = await mcpQuotaCheck(env, ctx, auth, batchSize);
+      const quota = await mcpQuotaCheck(env, ctx, auth, qualifiedTimestamp, batchSize);
       if (quota.refusal) return quota.refusal;
       if (env.GLOBAL_CAPTURE_LIMITER) {
         const { success } = await env.GLOBAL_CAPTURE_LIMITER.limit({ key: 'global' });
@@ -1424,7 +1418,7 @@ function createMcpServer(env, ctx, auth, origin) {
             qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified,
           }, { delaySeconds: rateLimit.delays[accepted] });
         } catch (err) {
-          await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
+          await failCapture(env.DB, captureId, NOT_STARTED, true);
           ctx.waitUntil(log(env, 5, 'capture', {
             event: 'capture.enqueue_fail', captureId, tenantId: auth.tenantId, cip: 'mcp',
             errorMessage: String(err?.message ?? '').slice(0, 256),
@@ -1777,6 +1771,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const period = usage.period ?? '(unknown)';
 
       const publicBillingStatus = (billingStatus === 'active' && !hasPaymentMethod) ? 'free' : billingStatus;
+      const { monthlyLimit, cost } = monthlySpending(usage);
 
       const capLimitText = (captureLimit === undefined || captureLimit === Infinity || hasPaymentMethod)
         ? 'unlimited'
@@ -1792,6 +1787,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Billing status: ${publicBillingStatus}`,
         `Payment method on file: ${hasPaymentMethod ? 'yes' : 'no'}`,
         ...(usage.planEndsAt ? [`Paid plan ends: ${usage.planEndsAt}`] : []),
+        `Monthly limit: ${monthlyLimit === null ? 'none' : `${formatEur(monthlyLimit)}${hasPaymentMethod ? ` (${formatEur(cost)} used)` : ''}`}`,
         '',
         `Captures used:   ${captureCount} / ${capLimitText}`,
         `Storage used:    ${formatStorage(storageBytes)} / ${storLimitText}`,
@@ -2226,6 +2222,9 @@ function createMcpServer(env, ctx, auth, origin) {
       const estimate = await estimateSchedule(env.DB, auth.tenantId, {
         cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedTimestamp ?? null, crawl,
       });
+      // First: no agreement of the user gets a schedule past the limit
+      const tooDear = monthlyLimitRefusal(estimate);
+      if (tooDear) return toolError(tooDear);
       const costRefusal = mcpCostRefusal('create_schedule', estimate, maxCostEur);
       if (costRefusal) return costRefusal;
 
@@ -2437,6 +2436,8 @@ function createMcpServer(env, ctx, auth, origin) {
       // pausing a schedule doesn't
       const estimate = await estimateUpdate(env.DB, auth.tenantId, existing, checked.fields);
       const before = await estimateUpdate(env.DB, auth.tenantId, existing);
+      const tooDear = monthlyLimitRefusal(estimate, before);
+      if (tooDear) return toolError(tooDear);
       if (estimate.cost.amount > before.cost.amount) {
         const costRefusal = mcpCostRefusal('update_schedule', estimate, maxCostEur);
         if (costRefusal) return costRefusal;
@@ -2484,7 +2485,7 @@ function createMcpServer(env, ctx, auth, origin) {
       inputSchema: z.strictObject({
         scope: z.enum(['schedule', 'site', 'page']).describe('What the setting is for: the captures of a schedule, all pages of a site, or one page.'),
         target: z.string().describe('The schedule ID (sch_ followed by 32 hex characters), the host (example.com), or the address of the page exactly as it is captured.'),
-        email: z.enum(EMAIL_CHOICES).optional().describe('"daily": one email a day at 07:00 UTC with all changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
+        email: z.enum(EMAIL_CHOICES).optional().describe('"weekly": one email every Monday at 07:00 UTC with all changes, also when nothing changed. "daily": one email a day at 07:00 UTC with all changes, on days with changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
         min_words: z.number().int().min(1).max(10_000).optional().describe('Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1.'),
         ignore_numbers: z.boolean().optional().describe('true: numbers do not count, for counters, clocks and dates. Price changes are then ignored too.'),
         ignore_selectors: z.array(z.string()).optional().describe('Up to 10 CSS selectors of parts of the page to leave out, such as ".cookie-banner". Replaces the list there is.'),
@@ -2652,7 +2653,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       const rateLimit = await mcpCaptureRateLimit(env, ctx, auth);
       if (rateLimit.refusal) return rateLimit.refusal;
-      const quota = await mcpQuotaCheck(env, ctx, auth);
+      const quota = await mcpQuotaCheck(env, ctx, auth, qualifiedTimestamp);
       if (quota.refusal) return quota.refusal;
 
       const caseRefusal = await mcpCaseRefusal(env, auth, caseId);

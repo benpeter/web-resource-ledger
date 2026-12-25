@@ -12,10 +12,10 @@ import { cleanDb } from './fixtures.js';
 const AUTH = 'Bearer test-api-key-for-vitest';
 const id = (n) => 'cap_' + String(n).padStart(32, '0');
 
-async function seed(n, url, { at, status = 'complete', textChanged = null, quality = 'full', httpStatus = 200, tenant = 'default', quarantined = 0 } = {}) {
+async function seed(n, url, { at, status = 'complete', textChanged = null, quality = 'full', httpStatus = 200, title, tenant = 'default', quarantined = 0 } = {}) {
   await createCapture(env.DB, id(n), url, '1.2.3.4', tenant);
   if (status === 'complete') {
-    await completeCapture(env.DB, id(n), { html: `captures/${id(n)}/rendered.html` }, null, quality, { httpStatus });
+    await completeCapture(env.DB, id(n), { html: `captures/${id(n)}/rendered.html` }, null, quality, { httpStatus, title });
   } else if (status === 'failed') {
     await failCapture(env.DB, id(n), 'timeout', false);
   }
@@ -32,7 +32,7 @@ beforeEach(async () => {
   // example.com: four pages
   await seed(1, 'https://example.com/', { at: '2026-11-01T00:00:00.000Z' });
   await seed(2, 'https://example.com/', { at: '2026-11-02T00:00:00.000Z', textChanged: 0 });
-  await seed(3, 'https://example.com/', { at: '2026-11-03T00:00:00.000Z', textChanged: 1 });
+  await seed(3, 'https://example.com/', { at: '2026-11-03T00:00:00.000Z', textChanged: 1, title: 'Example, Inc.' });
   await seed(4, 'http://example.com/pricing', { at: '2026-11-01T00:00:00.000Z' });
   await seed(5, 'https://example.com/blog/a', { at: '2026-11-01T00:00:00.000Z', httpStatus: 404 });
   await seed(6, 'https://example.com/blog/b', { at: '2026-11-01T00:00:00.000Z' });
@@ -124,6 +124,21 @@ describe('GET /v1/sites/{host}/pages', () => {
     expect(home.last).toMatchObject({ id: id(3), status: 'complete', httpStatus: 200, renderQuality: 'full' });
     expect(home.last.verifyUrl).toMatch(new RegExp(`/v1/verify/${id(3)}$`));
     expect(body.next).toBeNull();
+  });
+
+  it('has the title of the latest capture and of each capture of the history, null without one', async () => {
+    const pages = (await (await get('/v1/sites/example.com/pages')).json()).data;
+    expect(Object.fromEntries(pages.map((p) => [p.path, p.last.title]))).toEqual({ '/pricing': null, '/': 'Example, Inc.', '/blog/a': null, '/blog/b': null, '/blog/c': null, '/slow': null });
+    const history = await (await get('/v1/sites/example.com/history?url=' + encodeURIComponent('https://example.com/'))).json();
+    expect(history.versions.map((v) => v.captures.map((c) => c.title))).toEqual([['Example, Inc.'], [null, null]]);
+  });
+
+  it('withholds the title of a capture that a security check holds back', async () => {
+    await env.DB.prepare('UPDATE captures SET quarantined = 1 WHERE id = ?').bind(id(3)).run();
+    const pages = (await (await get('/v1/sites/example.com/pages')).json()).data;
+    expect(pages.find((p) => p.path === '/').last).toMatchObject({ id: id(3), title: null });
+    const history = await (await get('/v1/sites/example.com/history?url=' + encodeURIComponent('https://example.com/'))).json();
+    expect(history.versions[0].captures[0]).toMatchObject({ id: id(3), title: null });
   });
 
   it('says what state each page is in', async () => {

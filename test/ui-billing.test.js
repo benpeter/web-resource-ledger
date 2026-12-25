@@ -124,6 +124,19 @@ describe('BILLING_JS -- the end of the paid plan', () => {
     expect(ui.payment(PLAN).textContent).not.toContain('ends on');
   });
 
+  it.each(['free', 'active', 'grace_period', 'blocked'])('links the docs page about bills, status %s', (billingStatus) => {
+    const link = ui.payment({ billingStatus, hasPaymentMethod: billingStatus === 'active', planEndsAt: null }).querySelector('a');
+    expect(link?.textContent).toBe('When the bill comes, failed payments and how to cancel');
+    expect(link.href).toBe('https://docs.webresourceledger.com/billing/');
+  });
+
+  it('keeps the way to the invoices after the plan has ended', () => {
+    const buttons = (hasBillingPortal) => ui.payment({ billingStatus: 'free', hasPaymentMethod: false, planEndsAt: null, hasBillingPortal })
+      .querySelectorAll('button').map((b) => b.textContent);
+    expect(buttons(true)).toEqual(['Set up billing', 'See your invoices']);
+    expect(buttons(false)).toEqual(['Set up billing']);
+  });
+
   it('asks to pay the bill when the account is blocked', () => {
     const banner = ui.banner({ billingStatus: 'blocked', hasPaymentMethod: false });
     expect(banner.textContent).toBe("Captures are paused because a bill isn't paid. Pay it, and they work again.Pay the bill");
@@ -368,5 +381,81 @@ describe('BILLING_JS -- Embedded Checkout', () => {
 
   it('J7: the setup button no longer says the user leaves the site', () => {
     expect(BILLING_JS).toContain("setupBtn.setAttribute('aria-describedby', 'billing-checkout-desc')");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The monthly limit (phase 0365)
+// ---------------------------------------------------------------------------
+
+describe('BILLING_JS -- the monthly limit', () => {
+  const PAYING = { billingStatus: 'active', hasPaymentMethod: true, planEndsAt: null, resetsAt: '2027-01-01T00:00:00.000Z' };
+  const limited = (over) => ({ ...PAYING, billing: { monthlyLimit: { amount: 20, currency: 'EUR', used: 12.4, reached: false, ...over } } });
+  const settle = () => new Promise((resolve) => { setTimeout(resolve, 80); });
+
+  function page(answer = { ok: true, status: 200, json: async () => ({}) }) {
+    const doc = miniDocument();
+    const calls = [];
+    const apiFetch = async (path, options) => { calls.push([path, options]); return answer; };
+    // eslint-disable-next-line no-new-func
+    const ui = new Function('document', 'apiFetch', BILLING_JS + `
+      refreshBillingData = function() { return Promise.resolve(); };
+      return { section: billing_buildLimitSection, live: function(el) { _billingLiveEl = el; } };`)(doc, apiFetch);
+    const live = doc.createElement('div');
+    ui.live(live);
+    return { ui, calls, live };
+  }
+
+  it('suggests a limit when a payment method is there and none is set', () => {
+    const section = page().ui.section({ ...PAYING, billing: { monthlyLimit: null } });
+    expect(section.textContent).toContain('No limit is set, so the bill grows with every capture. Set an amount, and WRL stops for the month before it costs more.');
+    expect(section.querySelector('label').textContent).toBe('Stop at EUR  a month');
+    expect(section.querySelector('input').value).toBe('');
+    expect(section.querySelector('button').textContent).toBe('Set limit');
+  });
+
+  it('shows none to an account that pays nothing', () => {
+    expect(page().ui.section({ billingStatus: 'free', hasPaymentMethod: false, billing: { monthlyLimit: null } })).toBeNull();
+  });
+
+  it('shows how much of the limit is used', () => {
+    const section = page().ui.section(limited());
+    expect(section.textContent).toContain('EUR 12.40 of EUR 20.00');
+    const bar = section.querySelector('[role="progressbar"]');
+    expect([bar.getAttribute('aria-label'), bar.getAttribute('aria-valuetext')]).toEqual(['Monthly limit', 'EUR 12.40 of EUR 20.00']);
+    expect(section.querySelector('input').value).toBe('20');
+    expect(section.querySelector('button').textContent).toBe('Save');
+    expect(section.querySelector('.alert')).toBeNull();
+  });
+
+  it('says when captures go on after the limit is reached', () => {
+    const day = new Date(PAYING.resetsAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    expect(page().ui.section(limited({ used: 20, reached: true })).querySelector('.alert').textContent)
+      .toBe(`The limit is reached. WRL captures nothing more until ${day}, or until you raise the limit.`);
+  });
+
+  it.each([
+    ['25.5', 25.5, 'Monthly limit set to EUR 25.50.'],
+    ['0', 0, 'Monthly limit set to EUR 0.00.'],
+    ['', null, 'Monthly limit removed.'],
+  ])('saves %j as %j', async (typed, sent, said) => {
+    const { ui, calls, live } = page();
+    const section = ui.section(limited());
+    section.querySelector('input').value = typed;
+    section.querySelector('form').dispatch('submit');
+    await settle();
+    expect(calls[0][0]).toBe('/v1/account/settings');
+    expect(calls[0][1]).toMatchObject({ method: 'PATCH', headers: { 'X-WRL-CSRF': '1' } });
+    expect(JSON.parse(calls[0][1].body)).toEqual({ monthlyLimit: sent });
+    expect(live.textContent).toBe(said);
+  });
+
+  it('shows what the API says when it refuses, and can be tried again', async () => {
+    const { ui } = page({ ok: false, status: 400, json: async () => ({ detail: "Field 'monthlyLimit' must be an amount" }) });
+    const section = ui.section(limited());
+    section.querySelector('form').dispatch('submit');
+    await settle();
+    expect(section.querySelector('[role="alert"]').textContent).toBe("Field 'monthlyLimit' must be an amount");
+    expect(section.querySelector('button').disabled).toBe(false);
   });
 });

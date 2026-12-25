@@ -576,20 +576,25 @@ function sites_loadChanges(host, list, more, before) {
   });
 }
 
+// A title is text in a spreadsheet, also when it starts like a formula
+function sites_inert(text) {
+  return /^[=+\\-@]/.test(text || '') ? "'" + text : text || '';
+}
+
 // One row per capture, oldest first: the list an auditor or lawyer asks for.
 function sites_historyCsv(h) {
   var rows = [];
   var add = function(c, number, textHash, viewport) {
     rows.push([c.completedAt, c.id, h.url || '', number, c.source, textHash || '', c.bundleHash || '',
-      c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl, sites_window(viewport) || '1280 x 720']);
+      c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl, sites_window(viewport) || '1280 x 720', sites_inert(c.title)]);
   };
   (h.versions || []).forEach(function(v) {
-    (v.captures || []).forEach(function(c) { add(c, v.number, v.textHash, v.viewport); });
+    (v.captures || []).forEach(function(c) { add(c, v.number, c.textHash || v.textHash, v.viewport); });
   });
   (h.withoutPage || []).forEach(function(c) { add(c, '', '', c.viewport); });
   rows.sort(function(a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
+  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window,title'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
 // One row per page of the site, in URL order: the list for an audit of the
@@ -599,10 +604,10 @@ function sites_pagesCsv(pages) {
     var last = p.last || {};
     return [p.url, p.path || '/', p.state, p.captures || 0, p.versions || 0,
       p.firstCaptureAt || '', p.lastCaptureAt || '', p.lastChangeAt || '',
-      last.id || '', last.status || '', last.httpStatus || '', last.verifyUrl || ''];
+      last.id || '', last.status || '', last.httpStatus || '', last.verifyUrl || '', sites_inert(last.title)];
   });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,latest_http_status,verify_url']
+  return ['url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,latest_http_status,verify_url,latest_title']
     .concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
@@ -652,10 +657,11 @@ function sites_formatDateTime(isoStr) {
   }
 }
 
-// Saves a CSV as {name}.csv. Characters that a file name can't have become '-'.
+// Saves a CSV as {name}.csv, with the mark that makes Excel read it as UTF-8.
+// Characters that a file name can't have become '-'.
 function sites_saveCsv(name, csv) {
   var link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  link.href = URL.createObjectURL(new Blob(['\\ufeff' + csv], { type: 'text/csv' }));
   link.download = name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 90) + '.csv';
   document.body.appendChild(link);
   link.click();

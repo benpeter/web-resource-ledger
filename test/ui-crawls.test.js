@@ -259,6 +259,8 @@ describe('the state of a crawl', () => {
     expect(text(waiting)).toBe('Waiting. The free captures of this month are used up. 200 pages are captured, at least 112 are left. The crawl goes on when you add a payment method or when a new month starts on 1 Jan 2027.');
     expect(ui.crawls_statusText({ ...waiting, waitingUntil: '2026-12-30T10:00:00.000Z' }, NOW))
       .toContain('The crawl goes on when you add a payment method, or ends on 30 Dec 2026.');
+    expect(text(waiting, { hasPaymentMethod: true, billing: { monthlyLimit: { amount: 20, currency: 'EUR', used: 20, reached: true } } }))
+      .toBe('Waiting. The monthly limit of \u20ac20.00 is reached. 200 pages are captured, at least 112 are left. The crawl goes on when you raise the limit or when a new month starts on 1 Jan 2027.');
     expect(text(waiting, { hasPaymentMethod: true })).toBe('Waiting. The captures of this account for this month are used up. 200 pages are captured, at least 112 are left. The crawl goes on when a new month starts on 1 Jan 2027.');
   });
 
@@ -308,10 +310,10 @@ describe('a page of a crawl', () => {
   });
 
   it('as a line of the CSV', () => {
-    expect(ui.crawls_csv([item(2, '/a"b,c'), item(3, '/x', { state: 'left_out', reason: 'robots', captureId: null, httpStatus: null, capturedAt: null, bundleHash: null, verifyUrl: null, foundOn: null })])).toBe([
-      'url,state,reason,depth,found_on,capture_id,captured_at,http_status,bundle_hash,verify_url',
-      `"https://old.example.edu/a""b,c",captured,,1,https://old.example.edu/,${CAP},2026-12-28T09:16:40.000Z,200,sha256:ab,https://api.webresourceledger.com/v1/verify/${CAP}`,
-      'https://old.example.edu/x,left_out,robots,1,,,,,,',
+    expect(ui.crawls_csv([item(2, '/a"b,c', { title: '+1 "x"' }), item(3, '/x', { state: 'left_out', reason: 'robots', captureId: null, httpStatus: null, capturedAt: null, bundleHash: null, verifyUrl: null, foundOn: null })])).toBe([
+      'url,state,reason,depth,found_on,capture_id,captured_at,http_status,bundle_hash,verify_url,title',
+      `"https://old.example.edu/a""b,c",captured,,1,https://old.example.edu/,${CAP},2026-12-28T09:16:40.000Z,200,sha256:ab,https://api.webresourceledger.com/v1/verify/${CAP},"'+1 ""x"""`,
+      'https://old.example.edu/x,left_out,robots,1,,,,,,,',
       '',
     ].join('\r\n'));
   });

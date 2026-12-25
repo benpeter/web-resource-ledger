@@ -86,7 +86,7 @@ describe('a name with HTML in it', () => {
       changesEachTime: false, capturedAt: '2026-12-25T10:00:00.000Z', comparedAt: '2026-12-24T10:00:00.000Z', compareUrl: 'https://x.test/d', verifyUrl: 'https://x.test/v', settingsUrl: 'https://x.test/s',
     });
     const { html } = pageChangesEmail({
-      unsubscribeUrl: 'https://x.test/u', settingsUrl: 'https://x.test/s', summary: { from: '2026-12-24T10:00:00.000Z', to: '2026-12-25T10:00:00.000Z' }, pageCount: 2, more: 0,
+      unsubscribeUrl: 'https://x.test/u', settingsUrl: 'https://x.test/s', summary: { from: '2026-12-24T10:00:00.000Z', to: '2026-12-25T10:00:00.000Z' }, notCompared: { total: 0, pages: [] }, pageCount: 2, more: 0,
       sections: [{ scope: 'schedule', name: NAME, run: null, from: '2026-12-25T10:00:00.000Z', to: '2026-12-25T10:00:00.000Z', pages: [page(1), page(2)], size: 2, added: null, gone: null }],
     });
     expect(html).toContain('&lt;img src=x');

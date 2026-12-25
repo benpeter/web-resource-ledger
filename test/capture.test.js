@@ -336,7 +336,7 @@ describe('performCapture -- Playwright-specific errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('Browser session was unexpectedly closed');
+    expect(result.error).toBe('The browser tab crashed on this page, often because the page needs too much memory');
   });
 
   it('handles stale session (browser has been closed) as retryable', async () => {
@@ -349,7 +349,7 @@ describe('performCapture -- Playwright-specific errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('Browser session was unexpectedly closed');
+    expect(result.error).toBe("WRL's browser stopped before the capture was done");
   });
 
   // Phase 0212 (backlog #15): heavy staging pages crashed the tab during the
@@ -375,7 +375,7 @@ describe('performCapture -- Playwright-specific errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('Browser session was unexpectedly closed');
+    expect(result.error).toBe("WRL's browser stopped before the capture was done");
   });
 
   it('handles session pool exhaustion as retryable', async () => {
@@ -388,7 +388,7 @@ describe('performCapture -- Playwright-specific errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('No browser session available; try again shortly');
+    expect(result.error).toBe('WRL had no browser free for this capture');
   });
 });
 
@@ -405,7 +405,7 @@ describe('performCapture -- session lifecycle errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('Browser session expired');
+    expect(result.error).toBe("WRL's browser stopped before the capture was done");
   });
 
   it('handles "session has been closed" as retryable', async () => {
@@ -416,7 +416,7 @@ describe('performCapture -- session lifecycle errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('Browser session expired');
+    expect(result.error).toBe("WRL's browser stopped before the capture was done");
   });
 
   it('handles "Protocol error" as retryable', async () => {
@@ -427,7 +427,7 @@ describe('performCapture -- session lifecycle errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('The browser hit an internal error');
+    expect(result.error).toBe("WRL's browser stopped before the capture was done");
   });
 
   it('handles "Connection refused" as retryable', async () => {
@@ -438,7 +438,7 @@ describe('performCapture -- session lifecycle errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('Browser connection refused');
+    expect(result.error).toBe("WRL's browser stopped before the capture was done");
   });
 
   it('handles "ECONNREFUSED" as retryable', async () => {
@@ -449,7 +449,7 @@ describe('performCapture -- session lifecycle errors', () => {
     expect(record.status).toBe('pending');
     expect(result.ok).toBe(false);
     expect(result.retryable).toBe(true);
-    expect(result.error).toBe('Browser connection refused');
+    expect(result.error).toBe("WRL's browser stopped before the capture was done");
   });
 });
 

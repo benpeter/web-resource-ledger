@@ -230,6 +230,7 @@ export function publicPage(row, origin) {
     lastChangeAt: row.captures ? (row.last_change_at ?? null) : null,
     last: {
       id: row.last_id,
+      title: row.last_title ?? null,
       status: row.last_status,
       httpStatus: row.last_http_status ?? null,
       renderQuality: row.last_render_quality ?? null,
@@ -654,12 +655,14 @@ export function buildPageHistory(rows, origin, at = null) {
     }
     const capture = {
       id: row.id,
+      title: row.title ?? null,
       createdAt: row.created_at,
       completedAt: row.captured_at,
       source: captureSource(row),
       scheduleId: row.schedule_id ?? null,
       renderQuality: row.render_quality ?? null,
       httpStatus: row.http_status ?? null,
+      textHash: row.text_hash ?? null,
       bundleHash: row.bundle_hash ?? null,
       verifyUrl: `${origin}/v1/verify/${row.id}`,
     };

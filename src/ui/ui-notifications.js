@@ -52,15 +52,15 @@ function notificationLabel(key) {
 function notificationDescription(key) {
   var descriptions = {
     capture_failure: 'Get notified when a web capture fails',
-    approaching_limit: 'Warning when nearing your free capture limit',
-    limit_reached: 'Alert when your free capture limit is reached',
+    approaching_limit: 'Warning at 80% of your free captures, free storage or monthly limit',
+    limit_reached: 'Alert when a capture is refused because one of these limits is reached',
     payment_failure: 'Alert when a payment attempt fails',
     invoice_generated: 'Notification when a new invoice is created',
-    weekly_digest: 'Weekly summary of your captures, in weeks with captures',
+    weekly_digest: 'Weekly summary of your captures, in weeks with captures. What changed on a page is in the emails about page changes.',
     site_check_problems: 'When a site check left pages out or could not read the sitemap three times in a row; at most once a month per site',
     site_ownership: 'When a 30-day ownership check does not find your token, and when a verification ends',
     site_first_run: 'When the first run of a site you added is done: how many pages were captured and how many failed',
-    page_changes: 'When a page you watch changed. Only for the schedules, sites and pages where you turned it on.',
+    page_changes: 'What changed on the pages you watch: once a week, once a day or as it happens. Only for the schedules, sites and pages where you turned it on.',
     crawl_finished: 'When a crawl you started is done, stopped or waits for captures, if it took longer than 5 minutes'
   };
   return descriptions[key] || '';

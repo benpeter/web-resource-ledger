@@ -2274,6 +2274,11 @@ ${CAPTURED_TEXT_CSS}
   border-radius: var(--radius-sm);
 }
 
+.detail-cite p {
+  margin-bottom: var(--space-3);
+  overflow-wrap: anywhere;
+}
+
 /* Compare captures picker */
 
 .compare-toggle {

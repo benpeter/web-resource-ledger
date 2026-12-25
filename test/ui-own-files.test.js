@@ -84,13 +84,20 @@ describe('the page of a failed capture', () => {
     expect(page.text().toLowerCase()).not.toContain('embed');
   });
 
+  it('says what happened, in full', async () => {
+    const long = 'The browser tab crashed on this page, often because the page needs too much memory. The files of this page add up to 272 MB. WRL tried 4 times.';
+    const page = await openFailed({ error: long });
+    expect(page.view.querySelectorAll('h2').map((h) => h.textContent)).toContain('What happened');
+    expect(page.view.querySelectorAll('.alert--error').map((el) => el.textContent)).toEqual([long]);
+  });
+
   it('offers another try only when that can help', async () => {
     expect((await openFailed({ error: REFUSED })).button('Try again')).toBeUndefined();
     expect((await openFailed({ error: TIMED_OUT })).button('Try again')).toBeDefined();
     const { ui } = open();
     expect(ui.detail_worthTryingAgain({ url: URL_X, error: 'WRL lost track of this capture before it finished.', retryable: true })).toBe(true);
     expect(ui.detail_worthTryingAgain({ url: URL_X, error: 'The capture failed 4 times without a recorded reason.' })).toBe(true);
-    expect(ui.detail_worthTryingAgain({ url: null, error: TIMED_OUT, retryable: true })).toBe(false);
+    expect((await openFailed({ url: null, error: TIMED_OUT, retryable: true })).button('Try again')).toBeUndefined();
   });
 
   it('captures the page again and opens the new capture', async () => {

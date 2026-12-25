@@ -571,6 +571,7 @@ describe('the paid plan ends', () => {
     expect(await usage(session)).toMatchObject({
       billingStatus: 'free',
       hasPaymentMethod: false,
+      hasBillingPortal: true,
       captures: { used: 120, limit: 200, remaining: 80 },
     });
   });
@@ -588,7 +589,7 @@ describe('the paid plan ends', () => {
     await subscriptionEnds('cancellation_requested');
 
     expect(await checkQuota(env.DB, session.tenantId)).toMatchObject({ allowed: false, reason: 'payment_required', used: 900, limit: 200 });
-    expect((await usage(session)).captures).toEqual({ used: 900, limit: 200, remaining: 0 });
+    expect(await usage(session)).toMatchObject({ hasBillingPortal: true, captures: { used: 900, limit: 200, remaining: 0 } });
   });
 
   it('cancelled: a new checkout works, with the same Stripe customer', async () => {

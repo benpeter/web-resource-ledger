@@ -13,11 +13,11 @@ import { verifySession } from './session.js';
 import { problemResponse, jsonResponse } from './responses.js';
 import { log } from './log.js';
 import { SCHEDULE_ID_RE, incrementUsage } from './db.js';
-import { quotaRoom, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData } from './quotas.js';
+import { quotaRoom, accountRefusalDetail, quotaField, quotaLimitDetail } from './quotas.js';
+import { sendLimitEmail } from './limit-emails.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { rateLimitCounter } from './kv.js';
-import { dispatchNotification } from './email-dispatch.js';
 import { hostOf } from './host.js';
 import { readBodyCapped } from './sites.js';
 import { fetchRobots, parseRobots } from './robots.js';
@@ -278,16 +278,12 @@ function refuseWithoutRoom(env, ctx, tenantId, quota) {
     event: refusal ? 'security.account_refused' : 'security.quota_exceeded', tenantId, reason: quota.reason, responseStatus: refusal ? 403 : 429,
   }) ?? Promise.resolve());
   if (refusal) return { status: 403, detail: refusal };
-  const limitEmail = limitReachedEmailData(env, quota);
-  if (limitEmail) ctx.waitUntil(dispatchNotification(env, tenantId, 'limit_reached', limitEmail));
+  ctx.waitUntil(sendLimitEmail(env, tenantId, quota));
   return {
     status: 429,
     detail: quotaLimitDetail(quota),
     headers: { 'Retry-After': new Date(quota.resetsAt).toUTCString() },
-    extra: {
-      limitType: 'quota',
-      quota: { limit: quota.limit, used: quota.used, resource: quota.reason === 'storage_limit' ? 'storage' : 'captures', resetsAt: quota.resetsAt },
-    },
+    extra: { limitType: 'quota', quota: quotaField(quota) },
   };
 }
 

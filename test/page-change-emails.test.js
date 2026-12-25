@@ -5,7 +5,7 @@
 
 import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createCapture, completeCapture, upsertNotificationPreferences } from '../src/db.js';
+import { createCapture, completeCapture, failCapture, upsertNotificationPreferences } from '../src/db.js';
 import { detectChange } from '../src/change-detection.js';
 import { reportChange } from '../src/change-notifications.js';
 import { saveWatch, deleteWatch } from '../src/change-watches.js';
@@ -27,13 +27,15 @@ let captures;
 
 const tick = (time, overrides = {}) => sendChangeEmails({ ...testEnv, ...overrides }, new Date(time.includes('T') ? time : day(time)));
 
-async function capture(at, body, { url = PAGE, status = 200, tenantId = 'default', scheduleId = null, crawlId = null, viewport = null } = {}) {
+async function capture(at, body, {
+  url = PAGE, status = 200, tenantId = 'default', scheduleId = null, crawlId = null, viewport = null, quality = 'full', render = {},
+} = {}) {
   const id = capId(++captures);
   await createCapture(env.DB, id, url, '1.2.3.4', tenantId, scheduleId);
   await env.DB.prepare('UPDATE captures SET created_at = ?, crawl_id = ? WHERE id = ?').bind(at, crawlId, id).run();
   const artifacts = { html: `captures/${id}/rendered.html`, headers: `captures/${id}/headers.json` };
   await env.BUCKET.put(artifacts.html, `<html><body>${body}</body></html>`);
-  await completeCapture(env.DB, id, artifacts, null, 'full', { httpStatus: status }, viewport && { viewport });
+  await completeCapture(env.DB, id, artifacts, null, quality, { httpStatus: status, ...render }, viewport && { viewport });
   await env.DB.prepare('UPDATE captures SET completed_at = ? WHERE id = ?').bind(at, id).run();
   await detectChange(env, id);
   return id;
@@ -588,12 +590,292 @@ describe('once a day', () => {
     expect(sent[0].text).toContain(`And 3 more pages: ${UI}/captures`);
   });
 
+  it('names the pages that could not be compared since the day before, below the changes (phase 0362)', async () => {
+    await watch('site', 'example.com', { email: 'daily' });
+    const careers = { url: 'https://example.com/careers', quality: 'partial', render: { sizeLimitReached: true } };
+    await capture(FIRST, 'one');
+    await capture('2026-12-25T06:00:00.000Z', 'x', { url: 'https://example.com/old', status: 403 });
+    await capture(day('05:00'), 'x', careers);
+    await change(day('06:00'), 'two');
+    await tick('07:00');
+    expect(sent[0].subject).toBe('Page changes on 26 Dec 2026: 1 page');
+    expect(sent[0].text).toContain('\n\nNot compared:\n  https://example.com/careers: larger than 50 MB\n\nYou get this summary once a day');
+    expect(sent[0].text).not.toContain('https://example.com/old');
+    expect(sent[0].text).not.toContain('checked');
+  });
+
   it('sends nothing on a day without changes', async () => {
     await watch('site', 'example.com', { email: 'daily' });
     await capture(FIRST, 'one');
     expect(await reportChange(testEnv, await capture(day('06:00'), 'one'))).toBeNull();
     await tick('07:00');
     expect(sent).toEqual([]);
+  });
+});
+
+describe('once a week, on Monday (phase 0362)', () => {
+  // 28 December 2026 is a Monday
+  const MONDAY = '2026-12-28T07:00:00.000Z';
+  const NEXT_MONDAY = '2027-01-04T07:00:00.000Z';
+  const weekly = (scope, target) => watch(scope, target, { email: 'weekly' });
+  const textOf = (message) => message.text.split('\n---\n')[0].trimEnd();
+
+  async function fail(at, url, error) {
+    const id = capId(++captures);
+    await createCapture(env.DB, id, url, '1.2.3.4', 'default');
+    await failCapture(env.DB, id, error);
+    await env.DB.prepare('UPDATE captures SET created_at = ?1, failed_at = ?1 WHERE id = ?2').bind(at, id).run();
+  }
+
+  it('sends all changes since the last one at 07:00 UTC, once', async () => {
+    await weekly('site', 'example.com');
+    const other = 'https://example.com/terms';
+    const first = await capture(FIRST, 'Team plan $49');
+    await capture(FIRST, 'same', { url: other });
+    await change(day('09:00'), 'Team plan $59');
+    const last = await change('2026-12-27T09:00:00.000Z', 'Team plan $69');
+    await capture('2026-12-27T09:00:00.000Z', 'same', { url: other });
+
+    await tick('2026-12-27T07:00:00.000Z');
+    await tick('2026-12-28T06:59:00.000Z');
+    expect(sent).toEqual([]);
+    await tick(MONDAY);
+    expect(sent.map((m) => m.subject)).toEqual(['Page changes in the week to 28 Dec 2026: 1 page']);
+    expect(textOf(sent[0])).toBe([
+      'PAGE CHANGES',
+      '============',
+      '',
+      'From 25 Dec 2026, 12:00 UTC to 28 Dec 2026, 07:00 UTC',
+      '2 pages checked, 1 changed',
+      '',
+      'SITE: EXAMPLE.COM',
+      '-----------------',
+      'https://example.com/pricing (changed 2 times)',
+      '  1 word added, 1 word removed',
+      '  Before: Team plan $49',
+      '  Now:    Team plan $69',
+      `  Compare: ${UI}/diff/${first}/${last}`,
+      '',
+      'You get this email every Monday, also when nothing changed.',
+      `Change or stop it: ${UI}/notifications`,
+    ].join('\n'));
+    await tick('2026-12-28T07:01:00.000Z');
+    await tick('2026-12-29T07:00:00.000Z');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('comes also when all is quiet', async () => {
+    await weekly('site', 'example.com');
+    for (const url of pages(15)) await capture(FIRST, 'one', { url });
+    for (const url of pages(15)) expect(await reportChange(testEnv, await capture(day('09:00'), 'one', { url }))).toBeNull();
+    await tick(MONDAY);
+    expect(sent.map((m) => m.subject)).toEqual(['No page changes in the week to 28 Dec 2026']);
+    expect(textOf(sent[0])).toContain('07:00 UTC\n15 pages checked, nothing changed\n\nYou get this email every Monday');
+    expect(sent[0].html).toContain('15 pages checked, nothing changed');
+  });
+
+  it('says so when the settings left a change out', async () => {
+    await watch('page', PAGE, { email: 'weekly', minWords: 5 });
+    await capture(FIRST, 'one');
+    expect(await reportChange(testEnv, await capture(day('09:00'), 'two'))).toBeNull();
+    await tick(MONDAY);
+    expect(sent[0].text).toContain('1 page checked, nothing changed that your settings report\n');
+  });
+
+  it('does not call a page unchanged that was captured for the first time', async () => {
+    await weekly('site', 'example.com');
+    for (const url of pages(2)) await capture(day('09:00'), 'one', { url });
+    await tick(MONDAY);
+    expect(textOf(sent[0])).toContain('07:00 UTC\n2 pages captured for the first time. WRL compares them from the next capture on.\n\nYou');
+    expect(sent[0].text).not.toContain('checked');
+  });
+
+  it('names the settings without a capture, so that quiet is not mistaken for broken', async () => {
+    await weekly('site', 'example.com');
+    await weekly('schedule', TEST_SCHEDULE_ID);
+    await capture(FIRST, 'one');
+    await capture(day('09:00'), 'one');
+    await tick(MONDAY);
+    expect(sent[0].text).toContain('1 page checked, nothing changed\n\nNothing captured:\n  Schedule: Competitor pricing\n\nYou');
+    await tick(NEXT_MONDAY);
+    expect(sent[1].subject).toBe('No captures in the week to 4 Jan 2027');
+    expect(sent[1].text).toContain('From 28 Dec 2026, 07:00 UTC to 4 Jan 2027, 07:00 UTC\nNo page was captured.\n\nNothing captured:\n  Schedule: Competitor pricing\n  Site: example.com\n\nYou');
+  });
+
+  it('names the pages that could not be compared, with the reason', async () => {
+    await weekly('site', 'example.com');
+    const at = day('09:00');
+    const page = (name) => `https://example.com/${name}`;
+    await capture(FIRST, 'one');
+    await capture(at, 'one');
+    await capture(at, 'x', { url: page('careers'), quality: 'partial', render: { sizeLimitReached: true } });
+    await capture(at, 'x', { url: page('feed'), quality: 'partial', render: { subresourceLimitReached: true } });
+    await capture(at, 'x', { url: page('slow'), quality: 'partial', render: { timedOut: true } });
+    await capture(at, 'x', { url: page('tall'), quality: 'partial', render: { screenshotFallback: 'window' } });
+    await capture(at, 'x', { url: page('login'), render: { loginWall: 'form' } });
+    await capture(at, 'x', { url: page('refused'), status: 403 });
+    await capture(at, 'x', { url: page('broken'), status: 500 });
+    await fail(at, page('blocked'), 'The site answered HTTP 429 (too many requests).');
+    await fail(at, page('agreement'), 'The browser could not take a screenshot of this page. WRL tried 4 times.');
+    const unsafe = await capture(at, 'x', { url: page('unsafe') });
+    await env.DB.prepare('UPDATE captures SET quarantined = 1 WHERE id = ?').bind(unsafe).run();
+    // One capture that can be compared is enough
+    await capture(FIRST, 'one', { url: page('once') });
+    await capture(at, 'one', { url: page('once') });
+    await capture(day('10:00'), 'x', { url: page('once'), status: 503 });
+    await tick(MONDAY);
+    expect(sent[0].subject).toBe('No page changes in the week to 28 Dec 2026, 10 pages not compared');
+    expect(textOf(sent[0])).toContain([
+      '2 pages checked, nothing changed',
+      '',
+      'Not compared:',
+      '  https://example.com/agreement: The browser could not take a screenshot of this page. WRL tried 4 times.',
+      '  https://example.com/blocked: the site refused WRL (HTTP 429)',
+      '  https://example.com/broken: it answers HTTP 500',
+      '  https://example.com/careers: larger than 50 MB',
+      '  https://example.com/feed: it makes more than 2,000 requests',
+      '  https://example.com/login: it shows only a login form',
+      '  https://example.com/refused: the site refused WRL (HTTP 403)',
+      '  https://example.com/slow: it did not finish loading in time',
+      '  https://example.com/tall: the browser could not capture all of it',
+      '  https://example.com/unsafe: flagged as unsafe',
+      '',
+      'You get',
+    ].join('\n'));
+  });
+
+  it('does not list a page twice that is reported with an error', async () => {
+    await weekly('site', 'example.com');
+    await capture(FIRST, 'one');
+    await change(day('09:00'), 'Not found', { status: 404 });
+    await tick(MONDAY);
+    expect(sent[0].text).toContain('1 page checked, 1 changed\n');
+    expect(sent[0].text).toContain('The page now answers HTTP 404.');
+    expect(sent[0].text).not.toContain('Not compared');
+    // It is still gone a week later
+    await capture('2026-12-30T09:00:00.000Z', 'Not found', { status: 404 });
+    await tick(NEXT_MONDAY);
+    expect(sent[1].subject).toBe('No page compared in the week to 4 Jan 2027');
+    expect(sent[1].text).toContain('Not compared:\n  https://example.com/pricing: it answers HTTP 404\n');
+  });
+
+  it('lists 20 pages that could not be compared and counts the rest', async () => {
+    await weekly('site', 'example.com');
+    for (const url of pages(22)) await capture(day('09:00'), 'x', { url, status: 403 });
+    await tick(MONDAY);
+    expect(sent[0].text.match(/the site refused WRL/g)).toHaveLength(20);
+    expect(sent[0].text).toContain('  And 2 more pages\n');
+  });
+
+  it('counts a page by the setting that covers it', async () => {
+    await weekly('schedule', TEST_SCHEDULE_ID);
+    await watch('site', 'example.com', { email: 'daily' });
+    await watch('page', 'https://example.com/muted', { email: 'weekly', muted: true });
+    const scheduled = { scheduleId: TEST_SCHEDULE_ID };
+    for (const at of [FIRST, day('09:00')]) {
+      await capture(at, 'one', scheduled);
+      await capture(at, 'one', { url: 'https://example.com/by-hand' });
+      await capture(at, 'one', { url: 'https://example.com/muted', ...scheduled });
+      await capture(at, 'one', { tenantId: 'other' });
+    }
+    await tick(MONDAY);
+    expect(sent.map((m) => m.to)).toEqual(['owner@example.com']);
+    expect(sent[0].text).toContain('1 page checked, nothing changed\n\nYou');
+  });
+
+  it('has the new and gone pages of a crawl', async () => {
+    await weekly('schedule', TEST_SCHEDULE_ID);
+    await run(RUN, day('08:00'), day('08:10'), 2);
+    await env.DB.prepare("UPDATE crawls SET scope = 'host', compared = ? WHERE id = ?").bind(JSON.stringify({ previousCrawlId: RUN_2, at: day('08:11') }), RUN).run();
+    const url = 'https://example.com/new';
+    const id = await capture(day('08:05'), 'one', { url, scheduleId: TEST_SCHEDULE_ID, crawlId: RUN });
+    await env.DB.prepare(
+      "INSERT INTO crawl_pages (crawl_id, n, url, url_key, host, depth, found_by, state, capture_id, http_status, change) VALUES (?, 1, ?, ?, 'example.com', 0, 'start', 'captured', ?, 200, 'new')",
+    ).bind(RUN, url, url, id).run();
+    await tick(MONDAY);
+    expect(sent[0].subject).toBe('Page changes in the week to 28 Dec 2026: 1 page');
+    expect(sent[0].text).toContain('1 page checked, 1 new\n');
+    expect(sent[0].text).toContain('New pages:\n  https://example.com/new\n');
+    expect(sent[0].text).not.toContain('for the first time');
+  });
+
+  it('two crons at the same time send one email', async () => {
+    await weekly('site', 'example.com');
+    await Promise.all([tick(MONDAY), tick(MONDAY)]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('starts with the Monday after the choice, with the changes that were waiting', async () => {
+    await watch('site', 'example.com', { email: 'daily' });
+    await capture(FIRST, 'one');
+    await change(day('09:00'), 'two');
+    await saveWatch(env.DB, 'default', 'site', 'example.com', { email: 'weekly' }, new Date(day('10:00')));
+    await tick(day('10:01'));
+    await tick('2026-12-27T07:00:00.000Z');
+    expect(sent).toEqual([]);
+    // Another field leaves the week as it is
+    await saveWatch(env.DB, 'default', 'site', 'example.com', { minWords: 2 }, new Date('2026-12-28T07:00:30.000Z'));
+    await saveWatch(env.DB, 'default', 'site', 'example.com', { email: 'weekly' }, new Date('2026-12-28T07:00:30.000Z'));
+    await tick('2026-12-28T07:01:00.000Z');
+    expect(sent.map((m) => m.subject)).toEqual(['Page changes in the week to 28 Dec 2026: 1 page']);
+    expect(sent[0].text).toContain('1 page checked, 1 changed\n');
+  });
+
+  it('goes back to once a day', async () => {
+    await weekly('site', 'example.com');
+    await capture(FIRST, 'one');
+    await change(day('09:00'), 'two');
+    await watch('site', 'example.com', { email: 'daily' });
+    expect((await settings()).data).toMatchObject([{ email: 'daily' }]);
+    await tick('2026-12-27T07:00:00.000Z');
+    expect(sent.map((m) => m.subject)).toEqual(['Page changes on 27 Dec 2026: 1 page']);
+    await tick(MONDAY);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('nothing goes to an address that is not verified, also not later', async () => {
+    await upsertNotificationPreferences(env.DB, 'default', { emailVerified: false });
+    await weekly('site', 'example.com');
+    await capture(FIRST, 'one');
+    await change(day('09:00'), 'two');
+    await tick(MONDAY);
+    await verifyAddress();
+    await tick('2026-12-28T07:01:00.000Z');
+    expect(sent).toEqual([]);
+  });
+
+  it('stops when a Worker from before the choice turned the emails off', async () => {
+    await weekly('site', 'example.com');
+    // That one does not know the column weekly
+    await env.DB.prepare("UPDATE change_watches SET email = 'off'").run();
+    await tick(MONDAY);
+    expect(sent).toEqual([]);
+    expect((await settings()).data).toMatchObject([{ email: 'off' }]);
+  });
+
+  it('shows the choice in the API', async () => {
+    await weekly('site', 'example.com');
+    expect((await settings()).data).toMatchObject([{ scope: 'site', email: 'weekly' }]);
+    expect((await settings()).data[0]).not.toHaveProperty('weekly');
+  });
+});
+
+describe('the first Monday after the deploy (phase 0362)', () => {
+  // Settings from before have weekly = 0, from the migration
+  const quietPages = async () => {
+    await capture(FIRST, 'one');
+    await capture('2026-12-27T12:00:00.000Z', 'one');
+    await capture('2026-12-27T12:00:00.000Z', 'x', { url: 'https://example.com/careers', quality: 'partial', render: { sizeLimitReached: true } });
+  };
+
+  it.each(['off', 'daily', 'immediate'])('sends nothing about quiet pages with "%s"', async (email) => {
+    await env.DB.prepare(
+      "INSERT INTO change_watches (id, tenant_id, scope, target, email, created_at, updated_at) VALUES ('wat_1', 'default', 'site', 'example.com', ?1, ?2, ?2)",
+    ).bind(email, FIRST).run();
+    await quietPages();
+    for (const time of ['07:00', '07:01', '08:00']) await tick(`2026-12-28T${time}:00.000Z`);
+    expect(sent).toEqual([]);
+    expect((await settings()).data).toMatchObject([{ email }]);
   });
 });
 

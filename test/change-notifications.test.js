@@ -560,8 +560,8 @@ describe('/v1/change-notifications', () => {
     [{ ignoreSelectors: ['.' + 'a'.repeat(200)] }, "Field 'ignoreSelectors[0]' is longer than 200 characters"],
     [{ muted: 'yes' }, "Field 'muted' must be true or false"],
     [{ regex: 'x' }, "Unknown field(s): 'regex'. Allowed fields: email, minWords, ignoreNumbers, ignoreSelectors, muted"],
-    [{ email: 'weekly' }, "Field 'email' must be 'off', 'daily' or 'immediate'"],
-    [{ email: null }, "Field 'email' must be 'off', 'daily' or 'immediate'"],
+    [{ email: 'monthly' }, "Field 'email' must be 'off', 'weekly', 'daily' or 'immediate'"],
+    [{ email: null }, "Field 'email' must be 'off', 'weekly', 'daily' or 'immediate'"],
     [[], 'Request body must be a JSON object'],
     ['{', 'Request body must be valid JSON'],
   ])('refuses %j', async (body, detail) => {
@@ -635,7 +635,7 @@ describe('changeNotifications of a schedule', () => {
     const post = (changeNotifications) => api('POST', '/v1/schedules', { ...schedule, changeNotifications });
     expect(await post({ ignoreSelectors: ['p:has(b)'] })).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications.ignoreSelectors[0]' is not a CSS selector WRL supports: p:has(b)" } });
     expect(await post({ muted: true })).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications.muted' applies to a page only" } });
-    expect(await post({ email: true })).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications.email' must be 'off', 'daily' or 'immediate'" } });
+    expect(await post({ email: true })).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications.email' must be 'off', 'weekly', 'daily' or 'immediate'" } });
     expect(await post('daily')).toMatchObject({ status: 400, json: { detail: "Field 'changeNotifications' must be an object or null" } });
     expect((await api('GET', '/v1/schedules')).json.data).toEqual([]);
   });

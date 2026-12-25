@@ -114,6 +114,10 @@ function schedules_costLines(estimate, cron) {
     lines.push('With your other schedules: ' + (all.atMost ? 'at most ' : 'about ') + schedules_count(all.captures, 'capture') +
       (paying ? ' and ' + schedules_eur(all.amount) : '') + ' a month.');
   }
+  var limit = estimate.monthlyLimit;
+  if (paying && limit !== null && limit !== undefined && all.amount > limit) {
+    lines.push('That is more than your monthly limit of ' + schedules_eur(limit) + '. Raise the limit on the Billing page, or capture less.');
+  }
   return lines.concat(estimate.notes);
 }
 
@@ -304,12 +308,15 @@ function schedules_lastRunText(schedule) {
     (run.changed > 0 ? ' ' + schedules_number(run.changed) + ' changed.' : '');
 }
 
-// Link that opens this view with the create form's URL filled in and the daily
-// email about changes selected: the schedule nudge on capture pages and in the
+// What the schedule of the nudge below makes: one capture each Monday
+var SCHEDULE_NUDGE_COST = '4 or 5 captures a month. 200 a month are free.';
+
+// Link that opens this view with the create form filled in: the URL, each Monday,
+// and the weekly email about changes. The schedule nudge on capture pages and in the
 // captures list. Null for non-http(s) URLs.
 function scheduleNudgeHref(url) {
   if (!/^https?:/i.test(url || '')) return null;
-  return '#/schedules?url=' + encodeURIComponent(url) + '&notify=daily';
+  return '#/schedules?url=' + encodeURIComponent(url) + '&cron=' + encodeURIComponent('0 0 * * 1') + '&notify=weekly';
 }
 
 // The URL to fill in from a schedules query ('?url=...'), or '' when there is
@@ -326,9 +333,16 @@ function schedulePrefillUrl(query) {
   return /^https?:/i.test(url) ? url : '';
 }
 
-// The choice of emails about changes in a schedules query ('?notify=daily').
+// How often, from a schedules query ('?cron=...'), if the list has it.
+function schedulePrefillCron(query) {
+  var m = /[?&]cron=([^&]*)/.exec(query || '');
+  var known = SCHEDULE_FREQUENCIES.filter(function(frequency) { return m && m[1] === encodeURIComponent(frequency.cron); })[0];
+  return known ? known.cron : SCHEDULE_DEFAULT_CRON;
+}
+
+// The choice of emails about changes in a schedules query ('?notify=weekly').
 function schedulePrefillEmail(query) {
-  var m = /[?&]notify=(daily|immediate)(&|$)/.exec(query || '');
+  var m = /[?&]notify=(weekly|daily|immediate)(&|$)/.exec(query || '');
   return m ? m[1] : 'off';
 }
 
@@ -622,7 +636,7 @@ function renderSchedules() {
     opt.textContent = frequency.label;
     freqSelect.appendChild(opt);
   });
-  freqSelect.value = SCHEDULE_DEFAULT_CRON;
+  freqSelect.value = schedulePrefillCron(hashQuery ? '?' + hashQuery : '');
   form.appendChild(freqSelect);
 
   // Custom cron input (hidden until Custom is selected)

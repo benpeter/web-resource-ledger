@@ -24,6 +24,7 @@ The docs answer the most common questions:
 
 - **Why did a capture fail?** The capture's `error` field says why, and [Why Captures Fail](/limits/#why-captures-fail) lists every message.
 - **Why was a request refused?** [Limits & Quotas](/limits/) explains rate limits and the monthly allowance.
+- **When does the bill come, and how do I cancel?** See [Billing](/billing/).
 - **How do I check a capture?** See [Verification](/verification/).
 
 If you write about a specific capture, include its ID (it starts with `cap_`). The logs can then be searched without a round of follow-up questions.

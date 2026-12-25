@@ -1,6 +1,8 @@
 // tva
 // Capture detail view for WRL Web UI.
 
+import { citation } from '../citation.js';
+import { worthTryingAgain } from '../failed-capture.js';
 import { CAPTURED_TEXT_JS } from '../captured-text.js';
 import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
 
@@ -219,7 +221,7 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Viewport', vp.width + ' x ' + vp.height + ' CSS pixels');
   }
 
-  // Which server answered and in which browser (phase 0343)
+  // The redirects and the browser (phase 0343)
   pageLoad_rows(data.captureSettings).forEach(function (row) {
     addDataRow(grid, row[0], row[1]);
   });
@@ -255,6 +257,41 @@ function detail_moreScreenshots(id, render) {
       label: Number(part.from).toLocaleString('en-US') + ' to ' + Number(part.to).toLocaleString('en-US') + ' px'
     };
   }));
+}
+
+// The words of a citation, as on the verification page, from src/citation.js
+var detail_citation = ${citation.toString()};
+
+// What to write under a quotation or into a list of sources (phase 0370)
+function detail_citeSection(data) {
+  var cited = detail_citation({
+    id: data.id, title: data.render && data.render.title, url: data.url, completedAt: data.completedAt,
+    fileHash: data.wacz.sha256, link: window.location.origin + '/v1/verify/' + data.id
+  });
+  var section = cases_el('section', 'section detail-section detail-cite');
+  section.appendChild(cases_el('h2', '', 'Cite'));
+  section.appendChild(cases_el('p', '', cited.text));
+  var actions = cases_el('div', 'cases-actions');
+  var result = cases_el('p', 'cases-result');
+  result.setAttribute('role', 'status');
+  if (navigator.clipboard) {
+    actions.appendChild(cases_button('Copy', 'btn--ghost', function() {
+      navigator.clipboard.writeText(cited.text).then(function() {
+        result.textContent = 'Copied.';
+      }, function() { result.textContent = 'The browser did not allow copying. Select the text instead.'; });
+    }));
+  }
+  [
+    ['Download BibTeX', 'application/x-bibtex', '.bib', cited.bibtex],
+    ['Download RIS', 'application/x-research-info-systems', '.ris', cited.ris]
+  ].forEach(function(file) {
+    var link = cases_link('data:' + file[1] + ';charset=utf-8,' + encodeURIComponent(file[3]), file[0], 'btn btn--ghost');
+    link.download = data.id + file[2];
+    actions.appendChild(link);
+  });
+  section.appendChild(actions);
+  section.appendChild(result);
+  return section;
 }
 
 // ---------------------------------------------------------------------------
@@ -405,12 +442,11 @@ function buildCompareSection(currentId, data) {
   if (nudgeHref) {
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
-    nudge.appendChild(document.createTextNode('To hear about it when this page changes, '));
     var nudgeLink = document.createElement('a');
     nudgeLink.href = nudgeHref;
-    nudgeLink.textContent = 'watch this page';
+    nudgeLink.textContent = 'Capture this page every Monday and email me what changed';
     nudge.appendChild(nudgeLink);
-    nudge.appendChild(document.createTextNode('.'));
+    nudge.appendChild(document.createTextNode('. ' + SCHEDULE_NUDGE_COST));
     section.appendChild(nudge);
   }
 
@@ -634,6 +670,7 @@ function renderDetailComplete(view, id, data) {
     verifySection.appendChild(verifyLink);
 
     card.appendChild(verifySection);
+    if (data.wacz.sha256) card.appendChild(detail_citeSection(data));
   }
 
   if (data.status === 'complete') {
@@ -838,12 +875,8 @@ function renderDetailPending(view, id, statusData) {
 // Failed capture layout
 // ---------------------------------------------------------------------------
 
-// Another attempt can help when WRL itself calls the failure one that passes
-// (retryable), or used all its attempts on it, which is what these texts say.
-function detail_worthTryingAgain(data) {
-  if (!data.url) return false;
-  return Boolean(data.retryable) || /(WRL tried \\d+ times\\.|failed \\d+ times without a recorded reason\\.)$/.test(data.error || '');
-}
+// Whether another attempt can help, from src/failed-capture.js
+var detail_worthTryingAgain = ${worthTryingAgain.toString()};
 
 // The way on from a failed capture (phase 0332): another attempt when that can
 // help, and always a file the user saved.
@@ -854,7 +887,7 @@ function detail_failedNextSection(data) {
   h2.textContent = 'What you can do';
   section.appendChild(h2);
 
-  if (detail_worthTryingAgain(data)) {
+  if (data.url && detail_worthTryingAgain(data)) {
     var again = document.createElement('p');
     again.textContent = 'The page may load on another attempt. ';
     var againBtn = document.createElement('button');
@@ -910,14 +943,13 @@ function renderDetailFailed(view, id, data) {
     errorSection.className = 'section detail-section';
 
     var errH2 = document.createElement('h2');
-    errH2.textContent = 'Error';
+    errH2.textContent = 'What happened';
     errorSection.appendChild(errH2);
 
     var errDiv = document.createElement('div');
     errDiv.className = 'alert alert--error';
     errDiv.setAttribute('role', 'alert');
-    var errMsg = typeof data.error === 'string' ? data.error : String(data.error);
-    errDiv.textContent = errMsg.length > 200 ? errMsg.slice(0, 200) + '...' : errMsg;
+    errDiv.textContent = data.error;
     errorSection.appendChild(errDiv);
 
     card.appendChild(errorSection);

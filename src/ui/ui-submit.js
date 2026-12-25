@@ -76,6 +76,8 @@ function submit_formatDate(isoStr) {
 function submit_quotaMessage(data) {
   var quota = (data && data.quota) || {};
   var resetDate = quota.resetsAt ? submit_formatDate(quota.resetsAt) : '';
+  // The monthly limit of the account: the API says what it is and what helps
+  if (quota.resource === 'cost') return data.detail.replace(/ Resets .*$/, resetDate ? ' It starts on ' + resetDate + '.' : '');
   var needsPayment = !!(data && typeof data.detail === 'string' && data.detail.indexOf('Add a payment method') !== -1);
   return (quota.resource === 'storage' ? 'Monthly storage limit reached.' : 'Monthly capture limit reached.') +
     (resetDate ? ' Your quota resets on ' + resetDate + '.' : '') +
@@ -541,12 +543,11 @@ function submit_maybeShowScheduleNudge(captureId) {
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
     nudge.setAttribute('role', 'status');
-    nudge.appendChild(document.createTextNode('To hear about it when ' + truncate(capture.url, 60) + ' changes, '));
     var link = document.createElement('a');
     link.href = href;
-    link.textContent = 'watch this page';
+    link.textContent = 'Capture ' + truncate(capture.url, 60) + ' every Monday and email me what changed';
     nudge.appendChild(link);
-    nudge.appendChild(document.createTextNode('. '));
+    nudge.appendChild(document.createTextNode('. ' + SCHEDULE_NUDGE_COST + ' '));
     var dismiss = document.createElement('button');
     dismiss.type = 'button';
     dismiss.className = 'btn btn--ghost btn--sm schedule-nudge-dismiss';

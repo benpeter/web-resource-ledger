@@ -27,6 +27,7 @@
 
 import { hostOf } from './host.js';
 import { addressParts, searchCondition } from './search.js';
+import { titleSql } from './page-title.js';
 import { windowSql, showsPageSql } from './page-version.js';
 /** Regex for valid tenant IDs -- single source of truth, also exported from kv.js */
 export const TENANT_ID_RE = /^[a-z0-9_-]{1,64}$/;
@@ -179,6 +180,9 @@ export async function completeCapture(db, captureId, artifacts, wacz = null, ren
 
   if (result.meta.changes === 0) return; // Capture not found -- nothing to update
 }
+
+/** The reason of a capture that the queue did not take. */
+export const NOT_STARTED = 'WRL could not start this capture, because of a fault at WRL';
 
 /**
  * Update a capture to failed status.
@@ -732,24 +736,22 @@ export async function listCaseSources(db, tenantId, caseId) {
 
 /**
  * The case that a capture of a schedule may go into, or null when it has none or
- * the capture doesn't show the page. sameText: the newest capture in the case that
- * can be compared with it (src/page-version.js) has the same text.
+ * the capture doesn't show the page. newestId: the newest capture in the case that can
+ * be compared with it (src/page-version.js).
  *
- * @returns {Promise<{ tenantId: string, caseId: string, items: number, sameText: boolean } | null>}
+ * @returns {Promise<{ tenantId: string, caseId: string, items: number, newestId: string|null } | null>}
  */
 export async function findWatchedCase(db, captureId) {
   const row = await db.prepare(
     `SELECT cap.tenant_id, r.case_id,
             (SELECT COUNT(*) FROM case_items WHERE case_id = r.case_id) + (SELECT COUNT(*) FROM case_records WHERE case_id = r.case_id) AS items,
-            cap.text_hash = (
-              SELECT old.text_hash FROM case_items i JOIN captures old ON old.id = i.capture_id
-              WHERE i.case_id = r.case_id AND old.url = cap.url AND ${showsPageSql('old')} AND ${windowSql('old')} = ${windowSql('cap')}
-              ORDER BY old.created_at DESC, i.item_no DESC LIMIT 1
-            ) AS same_text
+            (SELECT old.id FROM case_items i JOIN captures old ON old.id = i.capture_id
+             WHERE i.case_id = r.case_id AND old.url = cap.url AND ${showsPageSql('old')} AND ${windowSql('old')} = ${windowSql('cap')}
+             ORDER BY old.created_at DESC, i.item_no DESC LIMIT 1) AS newest_id
      FROM captures cap JOIN crawls r ON r.id = cap.crawl_id
      WHERE cap.id = ? AND ${showsPageSql('cap')} AND r.schedule_id IS NOT NULL AND r.case_id IS NOT NULL`,
   ).bind(captureId).first();
-  return row && { tenantId: row.tenant_id, caseId: row.case_id, items: row.items, sameText: row.same_text === 1 };
+  return row && { tenantId: row.tenant_id, caseId: row.case_id, items: row.items, newestId: row.newest_id };
 }
 
 /** Puts one capture into a case that has room. @returns {Promise<boolean>} false when it was full or had it */
@@ -1995,6 +1997,18 @@ export async function setEidasQualified(db, tenantId, enabled) {
        eidas_qualified = excluded.eidas_qualified,
        updated_at = excluded.updated_at`,
   ).bind(tenantId, enabled ? 1 : 0, updatedAt).run();
+}
+
+/**
+ * Set the most an account wants to pay a month (phase 0365).
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {number|null} cents  null for no limit
+ */
+export async function setMonthlyLimit(db, tenantId, cents) {
+  await db.prepare('UPDATE tenants SET monthly_limit_cents = ?, updated_at = ? WHERE id = ?')
+    .bind(cents, new Date().toISOString(), tenantId).run();
 }
 
 /**
@@ -3763,7 +3777,7 @@ export async function listSitePages(db, tenantId, host, { state, prefixes, after
   if (after) { conditions.push('url > ?'); params.push(after); }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { results } = await db.prepare(
-    `${SITE_PAGES_CTE} SELECT * FROM pages ${where} ORDER BY url LIMIT ?`,
+    `${SITE_PAGES_CTE} SELECT *, (SELECT ${titleSql()} FROM captures WHERE id = last_id) AS last_title FROM pages ${where} ORDER BY url LIMIT ?`,
   ).bind(...params, limit + 1).all();
   const rows = results ?? [];
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
@@ -4047,7 +4061,7 @@ export async function listPageCaptures(db, tenantId, url, limit = 5000) {
   const { results } = await db.prepare(
     `SELECT id, created_at, COALESCE(completed_at, created_at) AS captured_at, status, error, source, schedule_id, render_quality, quarantined,
             text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
-            json_extract(render, '$.loginWall') AS login_wall, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
+            json_extract(render, '$.loginWall') AS login_wall, ${titleSql()} AS title, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
             json_extract(wacz, '$.bundleHash') AS bundle_hash
      FROM captures WHERE tenant_id = ? AND url = ?
      ORDER BY created_at DESC, id DESC LIMIT ?`,

@@ -104,6 +104,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `grace_period_end` | TEXT | nullable | ISO 8601. Set with `billing_status = 'grace_period'`, kept when that turns into `blocked` |
 | `payment_method_added_at` | TEXT | nullable | ISO 8601. Set when `checkout.session.completed` fires, cleared when the subscription ends (`endPaidPlan`). Not NULL means a paid plan: no capture limit, usage goes to Stripe |
 | `plan_ends_at` | TEXT | nullable | ISO 8601. The end of a cancelled plan, from `customer.subscription.updated` (migration 0047, phase 0364) |
+| `monthly_limit_cents` | INTEGER | nullable, CHECK `>= 0` | The most the account wants to pay a month, in euro cents (migration 0047, phase 0365). NULL: no limit. Does nothing without `payment_method_added_at` |
 | `eidas_qualified` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Per-tenant opt-in for eIDAS qualified timestamps. The default for captures without a choice of their own, of their schedule or of their site |
 | `stripe_invoice_amount_cents` | INTEGER | nullable | Cached Stripe upcoming invoice `amount_due` in cents. Updated hourly by meter reporter |
 | `stripe_invoice_currency` | TEXT | nullable | Cached Stripe invoice currency (e.g. `eur`). Updated with `stripe_invoice_amount_cents` |
@@ -128,7 +129,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `artifacts` | TEXT | nullable | JSON: `{ screenshot, screenshotBefore?, html, headers? }` — R2 key paths |
 | `wacz` | TEXT | nullable | JSON: `{ key, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus }`. Null without `SIGNING_KEY`, and on partial captures made before phase 0138 |
 | `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`, since 0329 `screenshotBlank`, since 0330 `moreScreenshots`, since 0331 `popup`, since 0375 `screenshotScale`) |
-| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser', browserVersion?, pageLoad?: { steps, server?, protocol?, tls? } }`. `pageLoad` (since phase 0343, `src/page-load.js`) is which server answered the browser. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
+| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser', browserVersion?, pageLoad?: { steps: [{ url, status }] } }`. `pageLoad` (since phase 0343, `src/page-load.js`) has the addresses the browser went through; `status` is null when the browser went to https by itself. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
 | `schedule_id` | TEXT | nullable, FK → `schedules(id)` | Added in 0007. NULL for on-demand captures |
 | `crawl_id` | TEXT | nullable, FK → `crawls(id)` | Added in 0031. The run that made the capture. NULL for on-demand captures, and 30 days after a run of a schedule ended |
 | `quarantined` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Artifact access gate; `1` blocks artifact retrieval |
@@ -375,11 +376,12 @@ What an account set for the changes of a schedule, a site or a page (added in 00
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | |
 | `scope`, `target` | TEXT | NOT NULL, UNIQUE with `tenant_id`, `scope` IN `('schedule','site','page')` | `target` is the schedule ID, the host as in `captures.host`, or the URL. No foreign key: `deleteSchedule` deletes the row |
 | `email` | TEXT | NOT NULL, default `'off'`, CHECK IN `('off','daily','immediate')` | |
+| `weekly` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Added in 0046. `1` with `email = 'daily'` is the choice `weekly` of the API. The Worker from before 0046 then sends a daily email |
 | `min_words` | INTEGER | NOT NULL, default `1`, 1 to 10000 | |
 | `ignore_numbers`, `muted` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | `muted` only for a page |
 | `ignore_selectors` | TEXT | nullable | JSON array of CSS selectors, checked with `HTMLRewriter` when saved |
 | `last_change_at` | TEXT | nullable | ISO 8601, the newest row in `change_events` |
-| `last_email_at` | TEXT | nullable | ISO 8601. When the last email of `email = 'immediate'` went out; the next one waits an hour |
+| `last_email_at` | TEXT | nullable | ISO 8601. When the last email of `email = 'immediate'` went out; the next one waits an hour. With `weekly = 1` the end of the last week that was reported, at first the time of the choice |
 | `created_at`, `updated_at` | TEXT | NOT NULL | ISO 8601. The first comparison uses the last capture from before `created_at` |
 
 #### `change_events`
@@ -450,7 +452,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 |---|---|---|---|
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)`, PK part | |
 | `period` | TEXT | NOT NULL, PK part, GLOB `'[0-9]{4}-[0-9]{2}'`, length 7 | Format: `YYYY-MM` |
-| `event_type` | TEXT | NOT NULL, PK part | The notification type, e.g. `'approaching_limit'`, `'limit_reached'`, or the `dedupKey` of an email that has its own monthly limit: `'approaching_storage_limit'` (phase 0200), `'batch_refused'` (phase 0200) |
+| `event_type` | TEXT | NOT NULL, PK part | The notification type, e.g. `'approaching_limit'`, `'limit_reached'`, or the `dedupKey` of an email that has its own monthly limit: `'approaching_storage_limit'` (phase 0200), `'batch_refused'` (phase 0200), `'approaching_monthly_limit:EUR 20.00'` and `'monthly_limit_reached:EUR 20.00'` (phase 0365, with the amount, so another limit gets its own emails) |
 | `sent_at` | TEXT | NOT NULL, default now | ISO 8601. Dedup: at most one send per (tenant, period, event_type) |
 
 ### Threat Intelligence Tables
@@ -711,7 +713,7 @@ Starting a run (`startRun`):
 
 1. `claimDueSchedule` moves `next_run_at` to the next match, only if it still has the value that was read. So one tick wins, and an error after this can't start the run every minute.
 2. `skipStartIfWaiting`: if pages of the run before are still `queued`, this start is skipped and counted in `skipped_starts`. Pages in progress don't block a list. A crawl blocks until it has ended, because its last page can still have links.
-3. If `quotaRoom` has no room, the schedule gets `last_capture_status = 'skipped'` and the `limit_reached` email goes out, once a month.
+3. If `quotaRoom` has no room, the schedule gets `last_capture_status = 'skipped'` and `sendLimitEmail` sends the `limit_reached` email, once a month.
 4. `createCrawl` writes the run and its pages in one transaction.
 
 One tick of `advanceCrawls`:
@@ -766,6 +768,9 @@ Only `compareRuns` writes `crawls.compared` and `crawl_pages.change`. The API, t
 
 - `email = 'immediate'`: one email per watch, a minute after the run that found the changes has ended, or 10 minutes after the first change of captures without a run. `last_email_at` allows at most one an hour.
 - `email = 'daily'`: one email per account at 07:00 UTC with the changes of all its watches.
+- `email = 'daily'` and `weekly = 1`: the same on Mondays, also without changes. `takeWeek` moves `last_email_at` to that Monday, so two ticks can't send the week twice, and `dueWeeklyAccounts` finds the accounts by it.
+
+`checkedPages` in `src/checked-pages.js` says for both summaries which pages could not be compared and why, and for the week how many were checked. It reads the captures of the account that ended in the time once and gives each the watch that covers it, as `findWatch` does.
 
 The rows are marked in one `UPDATE ... RETURNING` before the email is made, so overlapping ticks can't send a change twice. An error after that loses the email; the changes stay visible in the dashboard. Without a verified address, or with `notify_page_changes = 0`, the rows are marked and nothing goes out. A tick sends up to 20 emails of each kind, an email lists up to 20 pages.
 

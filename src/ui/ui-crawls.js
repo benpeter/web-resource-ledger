@@ -106,11 +106,13 @@ function crawls_statusText(crawl, now, account) {
     var month = new Date(now);
     var reset = Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1);
     var paying = Boolean(account && account.hasPaymentMethod);
+    var monthly = paying && account.billing ? account.billing.monthlyLimit : null;
     var goesOn = [];
     if (!paying) goesOn.push('when you add a payment method');
+    if (monthly) goesOn.push('when you raise the limit');
     if (reset < Date.parse(crawl.waitingUntil)) goesOn.push('when a new month starts on ' + crawls_date(new Date(reset).toISOString(), 'day'));
     var ends = crawls_date(crawl.waitingUntil, 'day');
-    return 'Waiting. ' + (paying ? 'The captures of this account for this month are used up. ' : 'The free captures of this month are used up. ') +
+    return 'Waiting. ' + (monthly ? 'The monthly limit of ' + schedules_eur(monthly.amount) + ' is reached. ' : paying ? 'The captures of this account for this month are used up. ' : 'The free captures of this month are used up. ') +
       captured + ', at least ' + schedules_number(more) + crawls_is(more) + ' left. ' +
       (goesOn.length === 0 ? 'The crawl ends on ' + ends + '.'
         : 'The crawl goes on ' + goesOn.join(' or ') + (reset < Date.parse(crawl.waitingUntil) ? '.' : ', or ends on ' + ends + '.'));
@@ -196,8 +198,8 @@ function crawls_pageText(page) {
 }
 
 function crawls_csv(pages) {
-  var rows = [['url', 'state', 'reason', 'depth', 'found_on', 'capture_id', 'captured_at', 'http_status', 'bundle_hash', 'verify_url']].concat(pages.map(function(p) {
-    return [p.url, p.state, p.reason, p.depth, p.foundOn, p.captureId, p.capturedAt, p.httpStatus, p.bundleHash, p.verifyUrl];
+  var rows = [['url', 'state', 'reason', 'depth', 'found_on', 'capture_id', 'captured_at', 'http_status', 'bundle_hash', 'verify_url', 'title']].concat(pages.map(function(p) {
+    return [p.url, p.state, p.reason, p.depth, p.foundOn, p.captureId, p.capturedAt, p.httpStatus, p.bundleHash, p.verifyUrl, sites_inert(p.title)];
   }));
   return rows.map(function(row) {
     return row.map(function(value) {

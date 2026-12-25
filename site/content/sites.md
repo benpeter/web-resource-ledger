@@ -34,13 +34,21 @@ WRL takes the rendered HTML from the capture, then:
 4. collapses every run of whitespace into one space and trims both ends,
 5. hashes the result as UTF-8 with SHA-256.
 
-The text changed when the two hashes differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
+When the two hashes are the same, the text is the same. When they differ, WRL compares the two texts again without the [notices of consent tools](#cookie-and-privacy-notices), and the text changed if they still differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
 
 The text itself is at `/v1/captures/{id}/artifacts/text`, and its SHA-256 is the hash.
 
 This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. To see what differs between two captures, compare them: [Page history](#page-history) shows how, and the [API reference](/api-reference/#diffCaptures) has every option.
 
 The comparison works on text only. When a price is part of an image, a new price changes the screenshot but doesn't start a new version.
+
+Text that the page hides counts too, such as the answers of an FAQ, the yearly prices behind a switch or a second menu for phones. One click shows it, and on many pages most of the words are hidden that way. If a hidden part changes on every load, [ignore it](/change-notifications/#ignore-small-changes) in your change notifications.
+
+### Cookie and privacy notices
+
+Which notice a page shows, and with which words, can depend on the city WRL opens it from and on whether WRL could decline it. So a change in the box of a well-known consent tool is no change of the page: it starts no new version and sends no notification. WRL knows the boxes of OneTrust, Cookiebot, Usercentrics, Didomi, Sourcepoint, TrustArc, Osano, Quantcast, consentmanager, CookieYes, Complianz, Klaro, Termly, tarteaucitron, HubSpot, Borlabs, Axeptio, CookieScript, iubenda, Cookie Notice, Moove, CookieFirst, CookieHub, Cookie Information, Ketch, Transcend, Shopify and Google, by the id or class of their container. The [list](https://github.com/benpeter/web-resource-ledger/blob/main/src/consent-boxes.js) is in the source code.
+
+The capture keeps the notice: it is in the HTML, in the text and in its hash, and the comparison of two captures shows it. Captures of one version can therefore have different hashes. A notice that a site made itself is compared like the rest of the page.
 
 ### Recompute a hash
 
@@ -136,7 +144,7 @@ A site's page starts with its totals: pages, captures, how many pages need atten
 
 A page that failed, answered with an HTTP error or rendered only in part has **Capture again** and a **Why?** link to the reasons; a page in the sitemap without a capture has **Capture now**. Both start one capture of that page, which counts like any other capture. The page history has **Capture again**, which does the same.
 
-**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status and verification link. Pages a check left out are in it with empty capture fields.
+**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status, verification link and page title. Pages a check left out are in it with empty capture fields.
 
 **Add all captures to a case** puts every capture of the site into a [case](/cases/), or only those since a day.
 
@@ -215,6 +223,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
       "lastChangeAt": "2026-11-27T15:02:10.000Z",
       "last": {
         "id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+        "title": "Pricing",
         "status": "complete",
         "httpStatus": 200,
         "renderQuality": "full",
@@ -241,7 +250,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. The versions of captures in another window than 1,280 by 720 name it, as in "Version 1 · window 390 x 844", and are counted from 1. Captures on which the site refused WRL or showed only a login form are listed apart under "Captures without the page" (`withoutPage`), and so are captures that did not complete. Both belong to no version. First and last seen are the times WRL made the captures: it knows nothing about the page between two captures. Each capture has two times. `completedAt` is when WRL made it, the time that the dashboard, the CSV file, the verification page and the certificate give. `createdAt` is when it was requested.
 
-In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it in a window of the same size, and whether both show the same text. When a capture recorded an error answer of the site (for example a 404 page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality`, `verify_url` and `window`. `version` is empty for a capture without the page. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it in a window of the same size, and whether both show the same text. When a capture recorded an error answer of the site (for example a 404 page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality`, `verify_url`, `window` and `title`, the page's title at the time. `version` is empty for a capture without the page. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
@@ -262,7 +271,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "title": "Pricing", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "textHash": "sha256:9f2c...", "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],
