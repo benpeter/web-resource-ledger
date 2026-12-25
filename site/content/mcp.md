@@ -1046,7 +1046,7 @@ Register a recurring capture schedule for a URL, for a watch list of up to 10,00
 | `crawl` | object | no | [Crawl a website](/schedules/#crawl-a-website) on each run, starting at `url` or at up to 100 `urls`. Fields, all optional: `scope` (`host` or `subdomains`), `path_prefix`, `max_depth`, `max_pages` (default 100) and `sitemap`, as in `start_crawl`. `{}` takes the defaults |
 | `case_id` | string or null | no | Put captures of this schedule into this case: the first one of each page, and then those whose text has changed. See [Collect the changes in a case](/schedules/#collect-the-changes-in-a-case) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
-| `change_emails` | string | no | Emails when a page of the schedule changed: `daily` (one a day), `immediate` (one per run, at most one an hour) or `off`. Off if left out. See [Change Notifications](/change-notifications/) |
+| `change_emails` | string | no | Emails when a page of the schedule changed: `weekly` (every Monday, also when nothing changed), `daily` (one a day), `immediate` (one per run, at most one an hour) or `off`. Off if left out. See [Change Notifications](/change-notifications/) |
 | `max_cost_eur` | number | only if the schedule costs something | The highest cost in euros a month that the user has agreed to. It is checked in this call and is not a spending limit |
 
 **Example output:**
@@ -1092,7 +1092,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, let i
 | `case_id` | string or null | no | The case that gets the changed pages, as in `create_schedule`. `null`: no case |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
 | `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
-| `change_emails` | string | no | Emails when a page of the schedule changed: `daily`, `immediate` or `off` |
+| `change_emails` | string | no | Emails when a page of the schedule changed: `weekly`, `daily`, `immediate` or `off` |
 | `max_cost_eur` | number | only if the change costs more | The highest cost in euros a month that the user has agreed to, as in `create_schedule` |
 
 **Example output:**
@@ -1140,7 +1140,7 @@ Turn emails about page changes on or off for a schedule, a site or one page, and
 |-----------|------|----------|-------------|
 | `scope` | string | yes | `schedule`, `site` or `page` |
 | `target` | string | yes | The schedule ID, the host (`example.com`), or the address of the page exactly as it is captured |
-| `email` | string | no | `daily` for one email a day at 07:00 UTC, `immediate` for an email when a run is finished, at most one an hour, `off` for none. A new setting starts with `off` |
+| `email` | string | no | `weekly` for one email every Monday at 07:00 UTC, also when nothing changed, `daily` for one email a day at 07:00 UTC, `immediate` for an email when a run is finished, at most one an hour, `off` for none. A new setting starts with `off` |
 | `min_words` | number | no | Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1 |
 | `ignore_numbers` | boolean | no | `true` leaves numbers out, for counters, clocks and dates. Price changes are then ignored too |
 | `ignore_selectors` | string[] | no | Up to 10 CSS selectors of parts of the page to leave out. Replaces the list there is |

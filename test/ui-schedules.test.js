@@ -205,7 +205,7 @@ describe('schedule nudge -- a link that opens the schedule form with the URL fil
   const URL_WITH_QUERY = 'https://example.com/a?b=1&c=2';
 
   it('links to the schedules view with the URL encoded', () => {
-    expect(scheduleNudgeHref(URL_WITH_QUERY)).toBe('#/schedules?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&notify=daily');
+    expect(scheduleNudgeHref(URL_WITH_QUERY)).toBe('#/schedules?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3D1%26c%3D2&cron=0%200%20*%20*%201&notify=weekly');
   });
 
   it('gives no link for a URL that is not http or https', () => {
@@ -231,24 +231,40 @@ describe('schedule nudge -- a link that opens the schedule form with the URL fil
   });
 });
 
-describe('the link of the nudge turns on the daily email about changes (phase 0311)', () => {
-  const schedulePrefillEmail = evalFromSource(SCHEDULES_JS, 'schedulePrefillEmail');
+describe('the link of the nudge fills in the form (phases 0311 and 0362)', () => {
+  // eslint-disable-next-line no-new-func
+  const ui = new Function(`${SCHEDULES_JS}\nreturn { scheduleNudgeHref, schedulePrefillEmail, schedulePrefillCron, SCHEDULE_NUDGE_COST };`)();
+  const { schedulePrefillEmail, schedulePrefillCron } = ui;
 
-  it('selects Once a day', () => {
+  it('selects Weekly on Monday and the weekly email', () => {
+    const query = ui.scheduleNudgeHref('https://example.com/').slice('#/schedules'.length);
+    expect(schedulePrefillEmail(query)).toBe('weekly');
+    expect(schedulePrefillCron(query)).toBe('0 0 * * 1');
+  });
+
+  it('knows the other choices of emails', () => {
     expect(schedulePrefillEmail('?url=https%3A%2F%2Fexample.com%2F&notify=daily')).toBe('daily');
     expect(schedulePrefillEmail('?notify=immediate')).toBe('immediate');
   });
 
-  it('leaves it off without a choice or with another one', () => {
+  it('leaves the emails off without a choice or with another one', () => {
     expect(schedulePrefillEmail('')).toBe('off');
     expect(schedulePrefillEmail('?url=https%3A%2F%2Fexample.com%2F%3Fnotify%3Ddaily')).toBe('off');
     expect(schedulePrefillEmail('?notify=hourly')).toBe('off');
   });
 
-  it('says what the link does, on the capture page and in the captures list', () => {
-    expect(DETAIL_VIEW_JS).toContain("'To hear about it when this page changes, '");
-    expect(SUBMIT_VIEW_JS).toContain("'To hear about it when ' + truncate(capture.url, 60) + ' changes, '");
-    for (const source of [DETAIL_VIEW_JS, SUBMIT_VIEW_JS]) expect(source).toContain("'watch this page'");
+  it('takes a time from the list, else Daily at midnight', () => {
+    expect(schedulePrefillCron('')).toBe('0 0 * * *');
+    expect(schedulePrefillCron('?cron=1%201%20*%20*%20*')).toBe('0 0 * * *');
+    expect(schedulePrefillCron('?cron=0%20*%20*%20*%20*')).toBe('0 * * * *');
+    expect(schedulePrefillCron('?cron=%E0%A4%A')).toBe('0 0 * * *');
+  });
+
+  it('says what the link does and what it costs, on the capture page and in the captures list', () => {
+    expect(ui.SCHEDULE_NUDGE_COST).toBe('4 or 5 captures a month. 200 a month are free.');
+    expect(DETAIL_VIEW_JS).toContain("'Capture this page every Monday and email me what changed'");
+    expect(SUBMIT_VIEW_JS).toContain("'Capture ' + truncate(capture.url, 60) + ' every Monday and email me what changed'");
+    for (const source of [DETAIL_VIEW_JS, SUBMIT_VIEW_JS]) expect(source).toContain('SCHEDULE_NUDGE_COST');
   });
 });
 

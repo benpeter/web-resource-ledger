@@ -18,7 +18,9 @@ In the [dashboard](https://api.webresourceledger.com/ui?from=docs), look for **E
 - For a site, on the site's page or in its settings. It covers all pages of the host, however they are captured.
 - For one page, in the page's history. Open the site and choose the page.
 
-Choose **Once a day** or **As it happens**. The **Notifications** page lists everything you turned on.
+Choose **Once a week**, **Once a day** or **As it happens**. [How often the emails come](#how-often-the-emails-come) says what each one does. The **Notifications** page lists everything you turned on.
+
+To watch a page you just captured, click **Capture this page every Monday and email me what changed**. It opens the form for a new schedule with everything filled in. A page a week is 4 or 5 captures a month, and 200 a month are free, so 40 pages a week cost nothing.
 
 The same with the API, for a schedule:
 
@@ -101,9 +103,28 @@ These settings don't touch the captures. A capture always records the HTML of th
 
 When a page changed in each of its last five captures, the email says so and links to the page's history, where you can change these settings for the page. To find the part that keeps changing, compare two captures and look up its CSS selector in your browser's developer tools.
 
-## Once a day or as it happens
+## How often the emails come
 
-**Once a day** sends one email at 07:00 UTC with the changes of all schedules, sites and pages you set to it. On a day without changes there is no email.
+| Choice | API | When it comes | On a quiet day or week |
+|---|---|---|---|
+| **Once a week** | `weekly` | Mondays at 07:00 UTC, one email for everything set to it | It comes and says that nothing changed |
+| **Once a day** | `daily` | 07:00 UTC, one email for everything set to it | No email |
+| **As it happens** | `immediate` | When a run is finished, at most once an hour for each schedule, site or page | No email |
+
+**Once a week** also says what WRL looked at: "15 pages checked, nothing changed". So you can tell a quiet week from a schedule that stopped. The email names each schedule, site or page without a single capture in the week. Your first one comes on the Monday after you choose it. For one email about Monday's prices, capture the pages before 07:00 UTC. **Weekly on Monday** in the form starts at midnight.
+
+The weekly and the daily email also list the pages that could not be compared, with the reason:
+
+```
+Not compared:
+  https://example.com/careers: larger than 50 MB
+  https://example.com/login: it shows only a login form
+  https://example.org/pricing: the site refused WRL (HTTP 403)
+```
+
+A page is in this list when none of its captures in the week, or in the day, could be compared. A day with such pages and no changes has no email, so choose **Once a week** if you want to hear about them in any case.
+
+The [weekly digest](/notifications/#the-emails) is another email. It counts your captures and comes on Mondays at 09:00 UTC.
 
 **As it happens** sends an email when the run that found the changes is finished. WRL captures about 10 pages a minute, so with a schedule of 1,000 pages the email comes about 100 minutes after the start. For a capture outside a run, such as a publish hook call, WRL waits 10 minutes, so that the pages of one release come in one email. You get at most one email an hour for each schedule, site or page. Changes in between wait and come together in the next one.
 
@@ -125,7 +146,7 @@ The event [`capture.changed`](/webhooks/#capture-changed) tells your own code ab
 
 To stop all of them, open the unsubscribe link in any of these emails, use the unsubscribe button of your mail program, or turn off **Page changes** on the **Notifications** page. Your settings stay, and webhook events go on.
 
-To stop them for one schedule, site or page, choose **Off** where you turned it on. **Change or stop them** in the email leads there. The daily email leads to the **Notifications** page, which links to each setting. With the API, send `{"email": "off"}`.
+To stop them for one schedule, site or page, choose **Off** where you turned it on. **Change or stop them** in the email leads there. The weekly and the daily email lead to the **Notifications** page, which links to each setting. With the API, send `{"email": "off"}`.
 
 Changes that were waiting for an email are dropped. They are not sent when you turn the emails on again.
 

@@ -543,12 +543,11 @@ function submit_maybeShowScheduleNudge(captureId) {
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
     nudge.setAttribute('role', 'status');
-    nudge.appendChild(document.createTextNode('To hear about it when ' + truncate(capture.url, 60) + ' changes, '));
     var link = document.createElement('a');
     link.href = href;
-    link.textContent = 'watch this page';
+    link.textContent = 'Capture ' + truncate(capture.url, 60) + ' every Monday and email me what changed';
     nudge.appendChild(link);
-    nudge.appendChild(document.createTextNode('. '));
+    nudge.appendChild(document.createTextNode('. ' + SCHEDULE_NUDGE_COST + ' '));
     var dismiss = document.createElement('button');
     dismiss.type = 'button';
     dismiss.className = 'btn btn--ghost btn--sm schedule-nudge-dismiss';

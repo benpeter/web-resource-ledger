@@ -77,6 +77,7 @@ describe('which setting covers a page', () => {
     expect(sentence(null, bySchedule)).toBe('Changes on this page are sent once a day, by the schedule Competitor pricing.');
     expect(sentence(null, bySite)).toBe('Changes on this page are sent as they happen, by the site example.com.');
     expect(sentence(watch({ email: 'daily' }), bySite)).toBe('Changes on this page are sent once a day.');
+    expect(sentence(watch({ email: 'weekly' }), bySite)).toBe('Changes on this page are sent once a week.');
     expect(sentence(watch(), bySite)).toBe('WRL sends no emails about this page.');
     expect(sentence(watch(), null)).toBe('');
     expect(sentence(watch({ email: 'daily', muted: true }), bySite)).toBe('This page is muted. WRL sends no emails and no webhook events about it.');
@@ -91,7 +92,11 @@ describe('which setting covers a page', () => {
 
 describe('texts', () => {
   it('names how often', () => {
-    expect(['off', 'daily', 'immediate'].map(ui.changes_howOften)).toEqual(['off', 'once a day', 'as it happens']);
+    expect(['off', 'weekly', 'daily', 'immediate'].map(ui.changes_howOften)).toEqual(['off', 'once a week', 'once a day', 'as it happens']);
+  });
+
+  it('says when the weekly email comes, and that it comes on a quiet week too (phase 0362)', () => {
+    expect(CHANGES_JS).toContain("label: 'Once a week, on Monday, also when nothing changed'");
   });
 
   it('says what keeps the emails away', () => {

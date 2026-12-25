@@ -225,7 +225,7 @@ Reports have a limit of their own, so they never use up your captures. The eleve
 | What | Limit |
 |---|---|
 | Schedules, sites and pages with [change notifications](/change-notifications/) per account | 5,000 |
-| Emails about changes | One a day for everything set to "once a day". One an hour for each schedule, site or page set to "as it happens". |
+| Emails about changes | One a week for everything set to "once a week", one a day for everything set to "once a day". One an hour for each schedule, site or page set to "as it happens". |
 | Pages listed in one email | 20, with a link to the rest |
 | CSS selectors in one setting | 10, each up to 200 characters |
 | Text of a page that is compared word by word | 500 KB. A longer page is reported without the words. |

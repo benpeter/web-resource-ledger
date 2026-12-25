@@ -442,12 +442,11 @@ function buildCompareSection(currentId, data) {
   if (nudgeHref) {
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
-    nudge.appendChild(document.createTextNode('To hear about it when this page changes, '));
     var nudgeLink = document.createElement('a');
     nudgeLink.href = nudgeHref;
-    nudgeLink.textContent = 'watch this page';
+    nudgeLink.textContent = 'Capture this page every Monday and email me what changed';
     nudge.appendChild(nudgeLink);
-    nudge.appendChild(document.createTextNode('.'));
+    nudge.appendChild(document.createTextNode('. ' + SCHEDULE_NUDGE_COST));
     section.appendChild(nudge);
   }
 

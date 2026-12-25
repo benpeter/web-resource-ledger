@@ -3886,10 +3886,13 @@ components:
 
     ChangeEmails:
       type: string
-      enum: ['off', daily, immediate]
+      enum: ['off', weekly, daily, immediate]
       description: >
-        Emails about the changes. daily is one email a day at 07:00 UTC with the
-        changes of everything set to daily. immediate is one email when the run
+        Emails about the changes. weekly is one email every Monday at 07:00 UTC with
+        the changes of everything set to weekly. It also comes when nothing changed
+        and says how many pages were checked. daily is one email a day at 07:00 UTC
+        with the changes of everything set to daily, on days with changes. Both list
+        the pages that could not be compared, with the reason. immediate is one email when the run
         that found the changes is finished, or 10 minutes after the change for a
         capture outside a run, and at most one email an hour per setting. off
         sends none and also drops changes still waiting for an email. The emails go
@@ -5791,7 +5794,7 @@ components:
               description: Tells you when a crawl you started is done or stopped, if it took longer than 5 minutes or ended early, and once when it has to wait for new captures.
             page_changes:
               type: boolean
-              description: Emails when a page changed. They are sent only for the schedules, sites and pages whose change notifications have email set to daily or immediate. false stops all of them and keeps the settings.
+              description: Emails when a page changed. They are sent only for the schedules, sites and pages whose change notifications have email set to weekly, daily or immediate. false stops all of them and keeps the settings.
         updatedAt:
           type: ["string", "null"]
           format: date-time
@@ -15148,6 +15151,10 @@ paths:
             schema:
               $ref: '#/components/schemas/ChangeNotificationInput'
             examples:
+              weekly:
+                summary: One email every Monday, also when nothing changed
+                value:
+                  email: weekly
               daily:
                 summary: One email a day about the changes
                 value:

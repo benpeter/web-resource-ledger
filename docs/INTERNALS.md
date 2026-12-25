@@ -376,11 +376,12 @@ What an account set for the changes of a schedule, a site or a page (added in 00
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | |
 | `scope`, `target` | TEXT | NOT NULL, UNIQUE with `tenant_id`, `scope` IN `('schedule','site','page')` | `target` is the schedule ID, the host as in `captures.host`, or the URL. No foreign key: `deleteSchedule` deletes the row |
 | `email` | TEXT | NOT NULL, default `'off'`, CHECK IN `('off','daily','immediate')` | |
+| `weekly` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Added in 0046. `1` with `email = 'daily'` is the choice `weekly` of the API. The Worker from before 0046 then sends a daily email |
 | `min_words` | INTEGER | NOT NULL, default `1`, 1 to 10000 | |
 | `ignore_numbers`, `muted` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | `muted` only for a page |
 | `ignore_selectors` | TEXT | nullable | JSON array of CSS selectors, checked with `HTMLRewriter` when saved |
 | `last_change_at` | TEXT | nullable | ISO 8601, the newest row in `change_events` |
-| `last_email_at` | TEXT | nullable | ISO 8601. When the last email of `email = 'immediate'` went out; the next one waits an hour |
+| `last_email_at` | TEXT | nullable | ISO 8601. When the last email of `email = 'immediate'` went out; the next one waits an hour. With `weekly = 1` the end of the last week that was reported, at first the time of the choice |
 | `created_at`, `updated_at` | TEXT | NOT NULL | ISO 8601. The first comparison uses the last capture from before `created_at` |
 
 #### `change_events`
@@ -767,6 +768,9 @@ Only `compareRuns` writes `crawls.compared` and `crawl_pages.change`. The API, t
 
 - `email = 'immediate'`: one email per watch, a minute after the run that found the changes has ended, or 10 minutes after the first change of captures without a run. `last_email_at` allows at most one an hour.
 - `email = 'daily'`: one email per account at 07:00 UTC with the changes of all its watches.
+- `email = 'daily'` and `weekly = 1`: the same on Mondays, also without changes. `takeWeek` moves `last_email_at` to that Monday, so two ticks can't send the week twice, and `dueWeeklyAccounts` finds the accounts by it.
+
+`checkedPages` in `src/checked-pages.js` says for both summaries which pages could not be compared and why, and for the week how many were checked. It reads the captures of the account that ended in the time once and gives each the watch that covers it, as `findWatch` does.
 
 The rows are marked in one `UPDATE ... RETURNING` before the email is made, so overlapping ticks can't send a change twice. An error after that loses the email; the changes stay visible in the dashboard. Without a verified address, or with `notify_page_changes = 0`, the rows are marked and nothing goes out. A tick sends up to 20 emails of each kind, an email lists up to 20 pages.
 

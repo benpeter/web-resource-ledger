@@ -45,7 +45,7 @@ import { prepareCrawl, startCrawl, stopCrawl, listCrawls, readBefore } from './c
 import { describeCrawls, getCrawlRow, listCrawlPages, PAGE_CHANGES, PAGE_STATES } from './crawl-store.js';
 import { parseScheduleCrawl, DEFAULT_CRAWL_PAGES, MAX_CRAWL_PAGES } from './crawl-settings.js';
 import { PAGE_REASON_TEXT } from './crawl-reasons.js';
-import { emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
+import { EMAIL_CHOICES, emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
 import { estimateSchedule, durationText, monthlyLimitRefusal } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
@@ -285,9 +285,8 @@ function scheduleCostText({ cost, captures, atMost, hasPaymentMethod, allSchedul
   return `free, but ${needs} ${count(allSchedules.captures)} captures a month and only ${count(free.perMonth)} are free. Without a payment method it captures nothing more once they are used.`;
 }
 
-const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
-const EMAIL_TEXTS = { off: 'off', daily: 'once a day', immediate: 'as it happens, at most one email an hour' };
-const changeEmailsParam = z.enum(EMAIL_CHOICES).optional().describe('Emails when a page of the schedule changed: "daily" is one email a day with all changes, "immediate" one email per run and at most one an hour, "off" none. Off by default. They go to the verified address of the account only. For a smallest change or parts to ignore use set_change_notifications.');
+const EMAIL_TEXTS = { off: 'off', weekly: 'once a week, on Monday, also when nothing changed', daily: 'once a day', immediate: 'as it happens, at most one email an hour' };
+const changeEmailsParam = z.enum(EMAIL_CHOICES).optional().describe('Emails when a page of the schedule changed: "weekly" is one email every Monday with all changes, also when there are none, "daily" one email a day with all changes, "immediate" one email per run and at most one an hour, "off" none. Off by default. They go to the verified address of the account only. For a smallest change or parts to ignore use set_change_notifications.');
 
 const changeEmailsText = (watch) => EMAIL_TEXTS[watch?.email ?? 'off'];
 
@@ -2485,7 +2484,7 @@ function createMcpServer(env, ctx, auth, origin) {
       inputSchema: z.strictObject({
         scope: z.enum(['schedule', 'site', 'page']).describe('What the setting is for: the captures of a schedule, all pages of a site, or one page.'),
         target: z.string().describe('The schedule ID (sch_ followed by 32 hex characters), the host (example.com), or the address of the page exactly as it is captured.'),
-        email: z.enum(EMAIL_CHOICES).optional().describe('"daily": one email a day at 07:00 UTC with all changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
+        email: z.enum(EMAIL_CHOICES).optional().describe('"weekly": one email every Monday at 07:00 UTC with all changes, also when nothing changed. "daily": one email a day at 07:00 UTC with all changes, on days with changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
         min_words: z.number().int().min(1).max(10_000).optional().describe('Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1.'),
         ignore_numbers: z.boolean().optional().describe('true: numbers do not count, for counters, clocks and dates. Price changes are then ignored too.'),
         ignore_selectors: z.array(z.string()).optional().describe('Up to 10 CSS selectors of parts of the page to leave out, such as ".cookie-banner". Replaces the list there is.'),

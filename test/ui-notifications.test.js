@@ -58,7 +58,7 @@ describe('notificationLabel -- human-readable labels', () => {
 describe('page changes (phase 0311)', () => {
   it('is a switch among the alerts and says that it needs a setting', () => {
     expect(notificationLabel('page_changes')).toBe('Page changes');
-    expect(notificationDescription('page_changes')).toBe('When a page you watch changed. Only for the schedules, sites and pages where you turned it on.');
+    expect(notificationDescription('page_changes')).toBe('What changed on the pages you watch: once a week, once a day or as it happens. Only for the schedules, sites and pages where you turned it on.');
     expect(defaultPreferences().page_changes).toBe(true);
     expect(NOTIFICATIONS_JS).toMatch(/buildToggleSection\('Alerts', \[[^\]]*'page_changes'/);
   });
@@ -85,8 +85,8 @@ describe('notificationDescription -- description text', () => {
     expect(result.toLowerCase()).toMatch(/weekly|summary/);
   });
 
-  it('B3b: weekly_digest description covers all captures, not only scheduled ones', () => {
-    expect(notificationDescription('weekly_digest')).toBe('Weekly summary of your captures, in weeks with captures');
+  it('B3b: weekly_digest description covers all captures, and says which email has the changes (phase 0362)', () => {
+    expect(notificationDescription('weekly_digest')).toBe('Weekly summary of your captures, in weeks with captures. What changed on a page is in the emails about page changes.');
   });
 
   it('B4: approaching_limit description mentions limit', () => {
