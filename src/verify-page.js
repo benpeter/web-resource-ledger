@@ -844,7 +844,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           (hasFinalAddress ? '<div class="crypto-row"><div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div></div>' : '') +
           (locText ? '<div class="crypto-row"><div class="crypto-label">Captured from</div><div class="crypto-value">' + locText + '</div></div>' : '') +
           (vpText ? '<div class="crypto-row"><div class="crypto-label">Viewport</div><div class="crypto-value">' + vpText + '</div></div>' : '') +
-          // Which server answered (phase 0343); the texts are set below
+          // The redirects and the browser (phase 0343); the texts are set below
           pageLoadTexts.map(function (row, i) {
             return '<div class="crypto-row"><div class="crypto-label">' + row[0] + '</div><div class="crypto-value crypto-value--text" id="page-load-' + i + '"></div></div>';
           }).join('') +
