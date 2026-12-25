@@ -7,6 +7,7 @@
  */
 import { env, SELF } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { detectChange } from '../src/change-detection.js';
 import { completeCapture, createCapture } from '../src/db.js';
 import { diffHeaders } from '../src/diff.js';
 import { DIFF_VIEW_JS } from '../src/ui/ui-diff.js';
@@ -75,6 +76,15 @@ describe('two pages of 3 MB of HTML', () => {
     expect(text).toContain('  HTML:       not compared, because the HTML of one of the captures is larger than 2 MB. The two are not the same.');
     expect(text).toContain('  Screenshot: not compared, because one of the captures has no screenshot.');
     expect(text).toContain('  - 29');
+  });
+});
+
+describe('the change that is stored with a capture', () => {
+  it('says that the HTML was not compared', async () => {
+    await capture(1, { html: large('29 EUR'), text: 'Price 29 EUR' });
+    await capture(2, { html: large('39 EUR'), text: 'Price 39 EUR' });
+    await env.DB.prepare("UPDATE captures SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(id(1)).run();
+    expect(await detectChange(env, id(2))).toMatchObject({ changed: true, html: { changed: true, compared: false }, text: { changed: true } });
   });
 });
 

@@ -118,7 +118,7 @@ function buildHunks(diffs) {
  *
  * @param {string} baseHtml
  * @param {string} targetHtml
- * @returns {{ changed: boolean, truncated: boolean, stats: { additions: number, deletions: number }, hunks: Array }}
+ * @returns {{ changed: boolean, compared?: false, truncated: boolean, stats: { additions: number, deletions: number }, hunks: Array }}
  */
 export function diffHtml(baseHtml, targetHtml) {
   if (baseHtml === targetHtml) {
@@ -128,6 +128,7 @@ export function diffHtml(baseHtml, targetHtml) {
   if (baseHtml.length > SIZE_LIMIT || targetHtml.length > SIZE_LIMIT) {
     return {
       changed: true,
+      compared: false,
       truncated: true,
       stats: { additions: 0, deletions: 0 },
       hunks: [],
@@ -158,7 +159,7 @@ export function diffHtml(baseHtml, targetHtml) {
  * Diff two header snapshots. Headers of the browser's page load (source:
  * 'browser') are not compared with those of a request apart from it, which
  * captures before phase 0342 have: a site answers the two differently without
- * having changed.
+ * having changed. Nor are headers compared that one of the captures lacks.
  *
  * @param {{ source?: string, status?: number, statusText?: string, headers?: Record<string, string> }} baseHeaders
  * @param {{ source?: string, status?: number, statusText?: string, headers?: Record<string, string> }} targetHeaders
@@ -171,7 +172,7 @@ export function diffHeaders(baseHeaders, targetHeaders) {
     !baseHeaders || typeof baseHeaders !== 'object' || !baseHeaders.headers ||
     !targetHeaders || typeof targetHeaders !== 'object' || !targetHeaders.headers
   ) {
-    return empty;
+    return { ...empty, compared: false };
   }
 
   if (baseHeaders.source !== targetHeaders.source) return { ...empty, compared: false };
@@ -253,9 +254,11 @@ export function computeChangeSummary(htmlDiff, headerDiff, screenshotDiff) {
       changed: htmlChanged,
       additions: htmlDiff?.stats?.additions ?? 0,
       deletions: htmlDiff?.stats?.deletions ?? 0,
+      ...(htmlDiff?.compared === false ? { compared: false } : {}),
     },
     screenshot: {
       changed: screenshotChanged,
+      ...(screenshotDiff?.compared === false ? { compared: false } : {}),
     },
     headers: {
       changed: headerChanged,
