@@ -8,7 +8,7 @@ import {
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
-import { detectChange, pageText, backfillTextHashes } from './change-detection.js';
+import { detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
 import { reportChange } from './change-notifications.js';
 import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
@@ -119,7 +119,7 @@ const routes = [
   ['GET',    /^\/v1\/captures$/, handleListCaptures],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/status$/, handleCaptureStatus],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleGetCapture],
-  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource)$/, handleGetCaptureArtifact],
+  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
@@ -258,7 +258,7 @@ const HEAD_PATHS = [
   /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
   /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
   /^\/v1\/shared-cases\/[^/]+$/,
-  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource))?$/,
+  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
 ];
@@ -678,7 +678,7 @@ export default {
         /^\/\.well-known\/security\.txt$/,
         /^\/health$/,
         /^\/favicon\.ico$/,
-        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource)$/,
+        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/,
       ];
       const allowed = VERIFY_ALLOWLIST.some(p => p.test(pathname));
       if (!allowed) {
@@ -2093,7 +2093,7 @@ async function handleGetCapture(request, env, ctx, match) {
   // A fetch capture (backlog #58) has the fetched file and no screenshot or HTML
   const artifacts = record.artifacts?.resource
     ? { resource: `${artifactBase}/resource` }
-    : { screenshot: `${artifactBase}/screenshot`, html: `${artifactBase}/html` };
+    : { screenshot: `${artifactBase}/screenshot`, html: `${artifactBase}/html`, text: `${artifactBase}/text` };
   if (record.artifacts?.headers) {
     artifacts.headers = `${artifactBase}/headers`;
   }
@@ -2169,6 +2169,7 @@ function buildArtifactFilename(record, artifactName, contentType) {
     'screenshot-before': 'png',
     screenshot: 'png',
     html:       'html',
+    text:       'txt',
     headers:    'json',
     wacz:       'wacz',
     resource:   RESOURCE_EXTENSIONS[String(contentType ?? '').split(';')[0].trim().toLowerCase()] ?? 'bin',
@@ -2193,6 +2194,7 @@ function buildArtifactFilename(record, artifactName, contentType) {
       'screenshot-before': 'screenshot-before.png',
       screenshot: 'screenshot.png',
       html:       'rendered.html',
+      text:       'text.txt',
       headers:    'headers.json',
       wacz:       'bundle.wacz',
     };
@@ -2250,6 +2252,26 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
   // SECURITY ADVISORY: check status === 'complete' same as metadata endpoint
   if (record.status !== 'complete') {
     return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+  }
+
+  // The text of a capture from before phase 0335 is worked out from its HTML
+  if (artifactName === 'text') {
+    if (record.artifacts?.resource) {
+      return problemResponse(404, `This capture is a file, so it has no page text. The file is at /v1/captures/${captureId}/artifacts/resource.`, { 'Cache-Control': 'no-store' });
+    }
+    const text = await storedText(env, record.artifacts);
+    if (text === null) return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+    const bytes = new TextEncoder().encode(text);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${buildArtifactFilename(record, artifactName)}"`,
+        'Content-Length': String(bytes.byteLength),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
   }
 
   // Map kebab artifact names to camelCase KV keys

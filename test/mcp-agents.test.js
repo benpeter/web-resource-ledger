@@ -61,7 +61,7 @@ describe('tools/list', () => {
     const tools = await listTools();
     const names = (test) => tools.filter(test).map((tool) => tool.name).sort();
     expect(names((tool) => tool.annotations.readOnlyHint)).toEqual([
-      'diff_captures', 'get_capture', 'get_case', 'get_certificate', 'get_crawl', 'get_file_record', 'get_page_history', 'get_usage',
+      'diff_captures', 'get_capture', 'get_capture_text', 'get_case', 'get_certificate', 'get_crawl', 'get_file_record', 'get_page_history', 'get_usage',
       'list_captures', 'list_cases', 'list_crawls', 'list_schedules', 'list_site_changes', 'list_site_pages', 'list_sites', 'read_sitemap', 'verify_capture',
     ]);
     expect(names((tool) => tool.annotations.destructiveHint)).toEqual(['add_to_case', 'cancel_crawl', 'delete_schedule', 'set_change_notifications', 'update_schedule']);
@@ -71,7 +71,7 @@ describe('tools/list', () => {
   it('describes the structured answers of the capture tools', async () => {
     const tools = await listTools();
     expect(tools.filter((tool) => tool.outputSchema).map((tool) => tool.name).sort())
-      .toEqual(['batch_capture', 'capture_url', 'get_capture', 'list_captures', 'verify_capture']);
+      .toEqual(['batch_capture', 'capture_url', 'get_capture', 'get_capture_text', 'list_captures', 'verify_capture']);
   });
 
   it('takes no unknown arguments, and has no minimum below 0', async () => {
@@ -108,7 +108,7 @@ describe('structured answers', () => {
     expect(data).toEqual({
       id: id(1), url: 'https://example.com/', status: 'complete', createdAt: expect.any(String), completedAt: expect.any(String),
       finalUrl: 'https://example.com/en', httpStatus: 200, renderQuality: 'full', statusUrl: `${base}/status`,
-      artifacts: { screenshot: `${base}/artifacts/screenshot`, html: `${base}/artifacts/html`, headers: `${base}/artifacts/headers`, wacz: `${base}/artifacts/wacz` },
+      artifacts: { screenshot: `${base}/artifacts/screenshot`, html: `${base}/artifacts/html`, text: `${base}/artifacts/text`, headers: `${base}/artifacts/headers`, wacz: `${base}/artifacts/wacz` },
       verifyUrl: `https://api.test/v1/verify/${id(1)}`,
     });
   });

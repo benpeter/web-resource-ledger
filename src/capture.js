@@ -82,6 +82,7 @@
 
 import { completeCapture, failCapture, recordAttemptError, archiveSigningKey } from './db.js';
 import { buildWacz } from './wacz.js';
+import { pageText } from './change-detection.js';
 import { byteLength } from './stored-zip.js';
 import { log } from './log.js';
 import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_VERSION } from './consent.js';
@@ -306,6 +307,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
 
     // Store artifacts in R2
     const prefix = `captures/${captureId}`;
+    const text = pageText(html);
     await Promise.all([
       env.BUCKET.put(`${prefix}/screenshot.png`, screenshot),
       screenshotBefore ? env.BUCKET.put(`${prefix}/screenshot-before.png`, screenshotBefore) : Promise.resolve(),
@@ -315,6 +317,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
           contentDisposition: 'attachment; filename="rendered.html"',
         },
       }),
+      env.BUCKET.put(`${prefix}/text.txt`, text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } }),
       headers ? env.BUCKET.put(`${prefix}/headers.json`, JSON.stringify(headers)) : Promise.resolve(),
     ]);
 
@@ -322,6 +325,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       screenshot: `${prefix}/screenshot.png`,
       ...(screenshotBefore ? { screenshotBefore: `${prefix}/screenshot-before.png` } : {}),
       html: `${prefix}/rendered.html`,
+      text: `${prefix}/text.txt`,
       ...(headers ? { headers: `${prefix}/headers.json` } : {}),
     };
 
@@ -374,6 +378,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       screenshotBefore: screenshotBefore || screenshot,
       screenshotAfter: screenshotBefore ? screenshot : null,
       html,
+      text,
       headers, // may be null if header fetch failed
       captureSettings,
       captureQuality,
@@ -427,6 +432,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
     const storedBytes = screenshot.byteLength
       + (screenshotBefore ? screenshotBefore.byteLength : 0)
       + new TextEncoder().encode(html).byteLength
+      + new TextEncoder().encode(text).byteLength
       + (headers ? new TextEncoder().encode(JSON.stringify(headers)).byteLength : 0)
       + (waczInfo?.size ?? 0);
     return { ok: true, storedBytes, qualifiedTimestampStatus: waczInfo?.qualifiedTimestampStatus ?? 'skipped' };

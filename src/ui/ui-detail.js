@@ -589,6 +589,7 @@ function renderDetailComplete(view, id, data) {
   } else {
     addArtifactLink('Screenshot', '/v1/captures/' + id + '/artifacts/screenshot');
     addArtifactLink('HTML snapshot', '/v1/captures/' + id + '/artifacts/html');
+    addArtifactLink('Page text', '/v1/captures/' + id + '/artifacts/text');
   }
   addArtifactLink('HTTP headers', '/v1/captures/' + id + '/artifacts/headers');
   if (data.wacz) {

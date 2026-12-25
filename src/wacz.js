@@ -34,7 +34,7 @@ const enc = new TextEncoder();
  *
  * @param {string} url Captured URL
  * @param {string} captureDate ISO 8601 capture timestamp
- * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null }} artifacts
+ * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, text?: string, headers: object|null, captureSettings: object|null }} artifacts
  * @param {{ SIGNING_KEY?: string, TSA_URL?: string, QUALIFIED_TSA_URL?: string, QUALIFIED_TSA_AUTH?: string }} env
  * @param {{ qualifiedTimestamps?: boolean }} [options]
  * @returns {Promise<{ waczParts: Uint8Array[], waczHash: string, bundleHash: string,
@@ -50,10 +50,11 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
   const cdxjString = buildCdxj(recordMeta, 'data.warc');
   const cdxjBytes = enc.encode(cdxjString);
 
-  // Step 3: Build pages.jsonl
+  // Step 3: Build pages.jsonl. With hasText, ReplayWeb.page searches the text (phase 0335)
+  const { text } = artifacts;
   const pagesJsonl = [
-    JSON.stringify({ format: 'json-pages-1.0', id: 'pages', title: 'All Pages' }),
-    JSON.stringify({ url, ts: captureDate, title: 'WRL capture' }),
+    JSON.stringify({ format: 'json-pages-1.0', id: 'pages', title: 'All Pages', ...(text ? { hasText: true } : {}) }),
+    JSON.stringify({ url, ts: captureDate, title: 'WRL capture', ...(text ? { text } : {}) }),
   ].join('\n') + '\n';
   const pagesBytes = enc.encode(pagesJsonl);
 
