@@ -106,8 +106,8 @@ export async function computeKeyId(publicKeyBytes) {
  * is where it ends.
  *
  * @param {Array<{ keyId: string, archivedAt: string }>} archived  Oldest first
- * @param {string|undefined} currentKeyId  The key in use. After going back to an
- *   older key that is not the last one
+ * @param {string|undefined} currentKeyId  The key in use. It is not the last one
+ *   when WRL went back to an older key
  * @param {string|undefined} compromised  COMPROMISED_KEYS: JSON of key IDs with the
  *   time from which others may have had the key
  * @returns {object[]}
