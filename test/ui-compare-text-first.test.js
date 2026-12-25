@@ -29,7 +29,7 @@ describe('Compare with headers that WRL does not compare', () => {
     expect(normalised.headersCompared).toBe(false);
     expect(summaryParts({ ...normalised, htmlLoaded: false }, null)).toEqual(['Screenshot identical', 'Headers not compared']);
     expect(normalise({ headers: { changed: false, added: [], removed: [], modified: [], unchanged: 2 } }).headersCompared).toBe(true);
-    expect(DIFF_VIEW_JS).toContain('WRL recorded the headers of these two captures in different ways');
+    expect(DIFF_VIEW_JS).toContain('Not compared, because one of the captures has no headers or WRL recorded them in different ways.');
   });
 });
 

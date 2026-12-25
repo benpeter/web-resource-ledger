@@ -1277,7 +1277,8 @@ describe('tool: diff_captures -- happy path', () => {
     const text = body.result.content[0].text;
     expect(text).toContain(DIFF_BASE_ID);
     expect(text).toContain(DIFF_TARGET_ID);
-    expect(text).toContain('Page text: unchanged');
+    // Neither has a stored page here
+    expect(text).toContain('Page text: not compared, because one of the captures has no text.');
   });
 });
 
