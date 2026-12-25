@@ -65,6 +65,9 @@ function rowToCapture(row) {
     ip: row.ip,
     tenantId: row.tenant_id,
     scheduleId: row.schedule_id ?? null,
+    crawlId: row.crawl_id ?? null,
+    // 'publish' or 'check' for captures a site started (phase 0224)
+    source: row.source ?? null,
     createdAt: row.created_at,
     completedAt: row.completed_at ?? null,
     artifacts: row.artifacts ? JSON.parse(row.artifacts) : null,
@@ -3207,13 +3210,17 @@ export async function deleteFileRecord(db, id, tenantId) {
  * Per-URL rows of one host: complete captures, versions (1 + text changes among
  * complete captures), first and last complete capture, the latest text change,
  * and the latest capture of any status with the page state derived from it.
+ * The oldest complete capture starts version 1 as in buildPageHistory, also when
+ * it is marked as changed because the one before it was deleted (phase 0318).
  * Used by listSitePages and getSiteSummary.
  */
 const SITE_PAGES_CTE = `
   WITH c AS (
-    SELECT url, id, status, created_at, quarantined, render_quality, text_changed,
+    SELECT url, id, status, COALESCE(completed_at, created_at) AS captured_at, quarantined, render_quality, text_changed,
            CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
-           ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn
+           ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn,
+           COALESCE(SUM(status = 'complete') OVER (PARTITION BY url ORDER BY created_at DESC, id DESC
+             ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING), 0) AS older
     FROM captures
     WHERE tenant_id = ? AND host = ?
   ),
@@ -3234,11 +3241,11 @@ const SITE_PAGES_CTE = `
       SELECT url,
              SUM(status = 'complete') AS captures,
              CASE WHEN SUM(status = 'complete') = 0 THEN 0
-                  ELSE 1 + SUM(status = 'complete' AND text_changed IS 1) END AS versions,
-             SUM(status = 'complete' AND text_changed IS 1) AS changes,
-             MIN(CASE WHEN status = 'complete' THEN created_at END) AS first_capture_at,
-             MAX(CASE WHEN status = 'complete' THEN created_at END) AS last_capture_at,
-             MAX(CASE WHEN status = 'complete' AND text_changed IS 1 THEN created_at END) AS last_change_at
+                  ELSE 1 + SUM(status = 'complete' AND text_changed IS 1 AND older > 0) END AS versions,
+             SUM(status = 'complete' AND text_changed IS 1 AND older > 0) AS changes,
+             MIN(CASE WHEN status = 'complete' THEN captured_at END) AS first_capture_at,
+             MAX(CASE WHEN status = 'complete' THEN captured_at END) AS last_capture_at,
+             MAX(CASE WHEN status = 'complete' AND text_changed IS 1 AND older > 0 THEN captured_at END) AS last_change_at
       FROM c GROUP BY url
     ) agg
     JOIN c l ON l.url = agg.url AND l.rn = 1
@@ -3271,7 +3278,7 @@ export async function listSites(db, tenantId) {
     db.prepare(
       `SELECT host, COUNT(DISTINCT url) AS pages, SUM(status = 'complete') AS captures,
               COUNT(DISTINCT CASE WHEN status = 'complete' THEN url END) AS captured_pages,
-              MAX(CASE WHEN status = 'complete' THEN created_at END) AS last_capture_at
+              MAX(CASE WHEN status = 'complete' THEN COALESCE(completed_at, created_at) END) AS last_capture_at
        FROM captures WHERE tenant_id = ? AND host IS NOT NULL
        GROUP BY host ORDER BY pages DESC, host ASC LIMIT 1000`,
     ).bind(tenantId),
@@ -3608,12 +3615,14 @@ export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIs
  * Text changes across a site (sites PR 18): complete captures whose text
  * differs from the complete capture of the same page before them, newest
  * first. version counts as in the page history: the first complete capture
- * is version 1 and each change after it adds one.
+ * is version 1 and each change after it adds one. The captures of a page are
+ * compared in the order they were requested, so the versions follow that order;
+ * `at`, `since` and `before` are the time a capture was made (phase 0320).
  */
 export async function listSiteChanges(db, tenantId, host, { since = null, before = null, limit = 50 } = {}) {
   const { results } = await db.prepare(
     `WITH c AS (
-       SELECT id, url, created_at, text_changed,
+       SELECT id, url, created_at, COALESCE(completed_at, created_at) AS at, text_changed,
               CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
               ROW_NUMBER() OVER w AS rn,
               LAG(id) OVER w AS prev_id
@@ -3625,17 +3634,17 @@ export async function listSiteChanges(db, tenantId, host, { since = null, before
                  OVER (PARTITION BY url ORDER BY created_at, id ROWS UNBOUNDED PRECEDING) AS version
        FROM c
      )
-     SELECT id, url, created_at, prev_id, version, http_status FROM v
+     SELECT id, url, at, prev_id, version, http_status FROM v
      WHERE text_changed IS 1 AND rn > 1
-       AND (? IS NULL OR created_at >= ?) AND (? IS NULL OR created_at < ?)
-     ORDER BY created_at DESC, id DESC LIMIT ?`,
+       AND (? IS NULL OR at >= ?) AND (? IS NULL OR at < ?)
+     ORDER BY at DESC, id DESC LIMIT ?`,
   ).bind(tenantId, host, since, since, before, before, limit + 1).all();
   return results ?? [];
 }
 
 export async function listPageCaptures(db, tenantId, url, limit = 5000) {
   const { results } = await db.prepare(
-    `SELECT id, created_at, status, error, source, schedule_id, render_quality, quarantined,
+    `SELECT id, created_at, COALESCE(completed_at, created_at) AS captured_at, status, error, source, schedule_id, render_quality, quarantined,
             text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
             json_extract(wacz, '$.bundleHash') AS bundle_hash
      FROM captures WHERE tenant_id = ? AND url = ?

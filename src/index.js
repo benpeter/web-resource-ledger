@@ -1,5 +1,5 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
-import { verifyApiKey, verifyAdminKey } from './auth.js';
+import { verifyApiKey, verifyAdminKey, hashApiKey } from './auth.js';
 import { validateUrl, UNRESOLVED_HOST } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
@@ -15,6 +15,7 @@ import { createCapture, getCapture, failCapture, failCaptureAfterRetries, record
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
+import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
@@ -66,10 +67,10 @@ import { handleGetUnsubscribe, handlePostUnsubscribe } from './unsubscribe.js';
 import { handleGetVerifyEmail, handlePostVerifyEmail } from './email-verify.js';
 import { handleBillingCheckout, handleBillingPortal, handleStripeWebhook } from './billing.js';
 import { handleResendWebhook } from './resend-webhook.js';
-import { verifySession } from './session.js';
+import { verifySession, readSignedSessionId } from './session.js';
 import { handleScheduledTick } from './scheduler.js';
 import { reportPendingMeterEvents } from './meter-reporter.js';
-import { generateCertificate } from './certificate.js';
+import { CERTIFICATE_FORMS, generateCertificate } from './certificate.js';
 import { trackCaptureEvent } from './analytics.js';
 import { MINUTE_CRON, WEEKLY_CRON } from './crons.js';
 import { sendOperatorReport } from './operator-report.js';
@@ -94,6 +95,7 @@ async function verifyAuth(request, env, options) {
         keyHashPrefix: null,
       };
     }
+    if (session.response.status >= 500) return session;
   }
   // Fall back to API key
   return verifyApiKey(request, env, options);
@@ -290,6 +292,31 @@ function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/notifications/unsubscribe')) return 'auth';
   if (pathname.startsWith('/v1/notifications/verify-email')) return 'auth';
   return null;
+}
+
+/**
+ * The rate limit of the sign-in, account, billing and emailed-link routes.
+ *
+ * AUTH_RATE_LIMITER is for sign-in attempts, mail and changes: 10 a minute per
+ * IP address, so an office shares them. A signed-in browser reads its own
+ * session and account with every page of the dashboard. These requests, and
+ * signing out, are counted per session instead (phase 0319). Only a cookie with
+ * WRL's signature counts as one: it can't be made up, and a new one needs a
+ * sign-in, which AUTH_RATE_LIMITER limits.
+ *
+ * @returns {Promise<{ allowed: boolean, group: 'auth'|'session' }>}
+ */
+async function checkAuthRateLimit(request, env, pathname) {
+  const isOwnSession = !request.headers.has('Authorization') && (request.method === 'GET'
+    ? pathname === '/auth/session' || pathname.startsWith('/v1/account/')
+    : request.method === 'POST' && pathname === '/auth/logout');
+  const signed = isOwnSession ? await readSignedSessionId(request, env) : { ok: false };
+  const group = signed.ok ? 'session' : 'auth';
+  const limiter = signed.ok ? env.VERIFY_RATE_LIMITER : env.AUTH_RATE_LIMITER;
+  if (!limiter) return { allowed: true, group };
+  const key = signed.ok ? `session:${await hashApiKey(signed.sessionId)}` : request.headers.get('CF-Connecting-IP') || 'unknown';
+  const { success } = await limiter.limit({ key });
+  return { allowed: success, group };
 }
 
 // ---------------------------------------------------------------------------
@@ -665,6 +692,7 @@ export default {
     if (isHead) request = new Request(request, { method: 'GET' });
 
     let response;
+    let rateLimitGroup = getRateLimitGroup(request.method, pathname);
 
     // Host-based route restriction for verify subdomains.
     // verify.webresourceledger.com and verify-staging.webresourceledger.com only
@@ -748,30 +776,21 @@ export default {
         }
       }
 
-      // Auth rate limit for /auth/* routes, /v1/notifications/unsubscribe, and /v1/notifications/verify-email
+      // Auth rate limit for /auth/*, /v1/account/*, /v1/billing/*, /v1/notifications/unsubscribe and /v1/notifications/verify-email
       const isAuthRoute = pathname.startsWith('/auth/');
       const isUnsubscribeRoute = pathname.startsWith('/v1/notifications/unsubscribe');
       const isVerifyEmailRoute = pathname.startsWith('/v1/notifications/verify-email');
-      if (!response && (isAuthRoute || isUnsubscribeRoute || isVerifyEmailRoute) && env.AUTH_RATE_LIMITER) {
-        const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-        const { success } = await env.AUTH_RATE_LIMITER.limit({ key: clientIp });
-        if (!success) {
+      const isAccountRoute = pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/');
+      if (!response && (isAuthRoute || isUnsubscribeRoute || isVerifyEmailRoute || isAccountRoute)) {
+        const { allowed, group } = await checkAuthRateLimit(request, env, pathname);
+        rateLimitGroup = group;
+        if (!allowed) {
           response = problemResponse(429, 'Rate limit exceeded. Try again later.', { 'Retry-After': '60' });
         }
       }
 
       // Session auth gate for /v1/account/* and /v1/billing/* routes
-      const isAccountRoute = pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/');
       if (!response && isAccountRoute) {
-        // Rate limit: per-IP using AUTH_RATE_LIMITER
-        if (env.AUTH_RATE_LIMITER) {
-          const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-          const { success } = await env.AUTH_RATE_LIMITER.limit({ key: clientIp });
-          if (!success) {
-            response = problemResponse(429, 'Rate limit exceeded. Try again later.', { 'Retry-After': '60' });
-          }
-        }
-
         // GET /v1/account/usage also takes an API key with the read scope, like MCP get_usage
         const isUsageKeyRequest = request.method === 'GET'
           && pathname === '/v1/account/usage'
@@ -902,7 +921,6 @@ export default {
 
     // X-RateLimit headers: authenticated handlers set their own (Limit/Remaining/Reset);
     // fall back to static Limit for unauthenticated endpoints (verify, admin)
-    const rateLimitGroup = getRateLimitGroup(request.method, pathname);
     const rateLimitConfig = RATE_LIMITS[rateLimitGroup];
     if (rateLimitConfig && response.status !== 503 && !response.headers.has('X-RateLimit-Limit')) {
       response.headers.set('X-RateLimit-Limit', String(rateLimitConfig.limit));
@@ -1708,6 +1726,8 @@ async function handleBatchCapture(request, env, ctx) {
         source: authMethod === 'session' ? 'dashboard' : 'api',
         ua: request.headers.get('User-Agent')?.slice(0, 256) || undefined,
       },
+      // Above the account's captures of this minute (phase 0337)
+      delaySeconds: rl.delays?.[queueMessages.length] ?? 0,
     });
 
     const statusUrl = new URL(`/v1/captures/${captureId}/status`, request.url).href;
@@ -2140,6 +2160,7 @@ async function handleGetCapture(request, env, ctx, match) {
       url: `${artifactBase}/wacz`,
       size: record.wacz.size,
       bundleHash: record.wacz.bundleHash,
+      ...(waczFileHash(record.wacz) ? { sha256: waczFileHash(record.wacz) } : {}),
     };
     body.verifyUrl = `${base}/v1/verify/${captureId}`;
     body.certificateUrl = `${base}/v1/captures/${captureId}/certificate`;
@@ -2310,9 +2331,25 @@ async function handleSharedCase(request, env, ctx, match) {
   return await limitPublicCaptureRequest(request, env, ctx, null, 'shared_case') ?? sharedCaseResponse(request, env, match[1]);
 }
 
+// The times and authorities of a capture's timestamps are only in its bundle. A
+// form without them says where they are, so a bundle that can't be read stops nothing.
+async function bundleTimestamps(env, ctx, captureId) {
+  let problem;
+  try {
+    const check = await performVerification({ DB: env.DB, BUCKET: env.BUCKET, SIGNING_KEY: env.SIGNING_KEY }, captureId);
+    if (check.ok && check.result.verified) return check.result.capture;
+    problem = check.ok ? 'not_verified' : check.reason;
+  } catch (err) {
+    problem = String(err?.message ?? '').slice(0, 128);
+  }
+  ctx.waitUntil(log(env, 4, 'verify', { event: 'certificate.no_timestamps', captureId, problem }) ?? Promise.resolve());
+  return {};
+}
+
 // Public endpoint -- no authentication required (#169).
 // Rate-limited per IP using the verify limiter (same as artifact endpoint).
-// Returns a deterministic, signed PDF certificate for FRE 902(13) use.
+// Returns a deterministic, signed PDF for a certification under FRE 902(13), in
+// the form `form` names (phase 0326).
 async function handleGetCertificate(request, env, ctx, match) {
   const captureId  = match[1];
   const captureAuth = env._captureAuth;
@@ -2320,6 +2357,11 @@ async function handleGetCertificate(request, env, ctx, match) {
   // Rate-limit unauthenticated requests per IP.
   const limited = await limitPublicCaptureRequest(request, env, ctx, captureAuth, 'certificate_public');
   if (limited) return limited;
+
+  const form = new URL(request.url).searchParams.get('form') ?? 'requester';
+  if (!CERTIFICATE_FORMS.includes(form)) {
+    return problemResponse(400, "Query parameter 'form' must be 'requester' or 'qualified-person'.", { 'Cache-Control': 'no-store' });
+  }
 
   const record = await getCapture(env.DB, captureId);
 
@@ -2358,15 +2400,17 @@ async function handleGetCertificate(request, env, ctx, match) {
   }
 
   const origin = new URL(request.url).origin;
-  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin);
+  const timestamps = await bundleTimestamps(env, ctx, captureId);
+  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin, { form, timestamps });
 
   return new Response(pdfBytes, {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="certificate-${captureId}.pdf"`,
+      'Content-Disposition': `attachment; filename="certificate-${captureId}${form === 'requester' ? '' : `-${form}`}.pdf"`,
       'Content-Length': String(pdfBytes.length),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      // Same bytes for the same capture and version of WRL; the text can change with a release
+      'Cache-Control': 'public, max-age=3600',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Expose-Headers': 'X-Signature-Ed25519, X-Signature-Key-Id',
       'X-Signature-Ed25519': signature,
@@ -2584,11 +2628,13 @@ async function handleDiffCaptures(request, env, ctx, match) {
       id: base.captureId,
       url: base.url,
       createdAt: base.createdAt,
+      completedAt: base.completedAt,
     },
     target: {
       id: target.captureId,
       url: target.url,
       createdAt: target.createdAt,
+      completedAt: target.completedAt,
     },
     summary: {
       changed: changeSummary.changed,
