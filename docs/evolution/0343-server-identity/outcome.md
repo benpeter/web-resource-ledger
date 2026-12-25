@@ -1,44 +1,40 @@
 # Outcome
 
-A capture says which server sent the page: IP address, certificate, protocol, the redirects and
-the version of the browser. All of it is from the browser's page load and is signed.
+A capture has the addresses WRL's browser went through, with the status of each answer, and the
+version of the browser. Both are signed. It does not say which server answered.
 
-- `src/page-load.js` (new): `watchPageLoad` collects the facts, `certificateFacts` reads the
-  certificate, `pageLoadRows` writes the sentences.
+- `src/page-load.js` (new): `watchPageLoad` collects the steps, `pageLoadRows` writes the sentences.
 - `src/answer-within.js` (new): the time limit for a call to the browser, moved out of
-  `src/capture.js`.
+  `src/capture.js`. `src/page-response.js` uses it too.
 - `captureSettings.pageLoad` and `captureSettings.browserVersion`, for pages and for files the
-  browser received.
-- The verification page, the dashboard and MCP `get_capture` and `verify_capture` show the
-  sentences. `openapi.yaml` and the docs describe the fields.
+  browser received. The verification page, the dashboard and MCP `get_capture` and `verify_capture`
+  show them.
+- "What a record can't show" and the SWGDE table say that the server isn't recorded.
 
-No migration. The redirect chain also brings back the 301 that phase 0342 took out of the headers
-file.
+No migration. The steps also bring back the 301 that phase 0342 took out of the headers file.
+
+## What went wrong on the way
+
+The first version was built and checked with a local Chromium, which hands out the IP address and the
+certificate. Its outcome named two questions for staging. The answers took out more than half of
+the code. Asking staging before building would have been cheaper.
 
 ## How it was checked
 
-- Seven sites with a local Chromium (bundesgerichtshof.de, bundesverfassungsgericht.de, github.com
-  over http, wikipedia.org, example.com, webresourceledger.com, sparkasse.de): each gave the
-  steps, IP address, protocol and the whole certificate with its fingerprint.
-- Time added per page there: 0 to 4 ms to start watching and 1 to 4 ms to read the record.
-- Integration tests with Chrome 126 from a Worker: a redirect, a page that goes on by itself, and an
-  https server with a certificate made for the run, whose fingerprint has to match.
-- Screenshots of the verification page and the dashboard at 390 and 1280 px.
+- Unit tests for the steps, the sentences and the signed record.
+- With Chrome 126 from a Worker: a redirect, a page that goes on by itself, and an http address in
+  `.dev`, which Chromium takes to https by itself.
+- The staging records of eight addresses showed what the browser gives there: steps and version are
+  right in all of them, except for the 307 of github.com.
 
-## Not checked here
+The full unit suite and the rest of the capture tests run in CI.
 
-The full unit suite and the rest of the capture tests with a real browser. CI runs them on the pull
-request.
+## To look at on staging
 
-What Cloudflare's own browser reports. Two questions for a staging capture of
-`https://www.bundesgerichtshof.de/`:
-
-1. Does `captureSettings.pageLoad.tls` have `names` and `fingerprint`? Without them the DevTools
-   command doesn't work there, and the capture has the shorter data.
-2. Is `pageLoad.server.ip` one of the addresses DNS gives for the host? If Cloudflare sends its browsers
-   through a proxy, this is the proxy's address, and then the field has to go.
+`http://github.com/` must have `{"url": "http://github.com/", "status": null}` as its first step, and the
+verification page must say "The browser itself went from http://github.com/ to https".
 
 ## Backlog changes
 
 None here. The coordinator keeps the backlog in `benpeter/wrl-backlog`. Two items for it: these
-sentences in the certification PDF, and in the report of `@w-r-l/verify`.
+sentences in the certification form, and in the report of `@w-r-l/verify`.
