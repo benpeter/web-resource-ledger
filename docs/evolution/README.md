@@ -354,6 +354,7 @@ software development.
 | [0346-header-and-focus](0346-header-and-focus/) | The dashboard's header fits on a phone with a long email address, the focus is never behind it, long IDs wrap, and borders and small texts have enough contrast |
 | [0347-said-once](0347-said-once/) | The dashboard says each piece of news once, keeps the keyboard focus after an action, names captures, buttons and email sections, and a wrong verification link opens a page |
 | [0348-read-the-page](0348-read-the-page/) | The capture page and the verification page have the title and the text of the captured page, for everybody who can't make out the screenshot |
+| [0349-accessibility-page](0349-accessibility-page/) | A docs page says what works without a mouse or without seeing the screen, what doesn't yet, and how it was tested |
 | [0350-same-window](0350-same-window/) | A capture is compared with the last one in a window of the same size, versions are counted per size, and a refusal or a login form is no version |
 | [0351-publish-hook-paths](0351-publish-hook-paths/) | A line the publish hook can't read is listed under `rejected` and the other pages are captured; 202 only when something was started |
 | [0352-crawl-pace](0352-crawl-pace/) | Free slots go to the account and the crawl with the fewest captures in progress, then to the one that has waited longest; the time left comes from the pace so far |
