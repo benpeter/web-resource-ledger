@@ -191,6 +191,12 @@ For captures and file records it is `"case_captures"`, and nothing in the call i
 
 `POST /v1/captures`, `POST /v1/captures/batch` and `POST /v1/records` with a `caseId` check this before they capture or sign anything, and the MCP tools return the same text as a tool error.
 
+`POST /v1/crawls` with a `caseId` answers `409` too when the case has less room than the crawl can have pages:
+
+- "A case can hold 500 captures. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100."
+
+A schedule can't be saved with a full case. When its case fills up later, the schedule goes on and the case gets no more.
+
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
 ---
@@ -294,7 +300,11 @@ Pages render in a window 1,280 by 720 CSS pixels, and screenshots cover the top 
 
 The capture record says when that happened: `render.screenshotClipped` is `true`, `render.pageHeight` is the page's height and `render.screenshotHeight` how much of it the screenshot shows. The same three fields are signed into the WACZ bundle's `captureQuality`, the verification page notes it under the screenshot, and MCP `get_capture` mentions it.
 
-Before it takes the screenshot, WRL makes the window as high as the page, up to those 8,000 pixels. Many pages draw a section only while it is in the window, and in a window of 720 pixels the rest of the screenshot was blank. The first two steps, scrolling and answering the cookie banner, happen in the window the page was loaded in. Two kinds of pages keep that window for the screenshot too: those that grow by more than 5% of the screenshot when the window gets higher, such as a page whose first section is always as high as the window, and those where a popup or a cookie wall lies over half of the window or more. On these a section further down can still be blank. `render.windowHeight` says how high the window was. Captures made before 25 December 2026 don't have it; their window was never made higher.
+Before it takes the screenshot, WRL makes the window as high as the page, up to those 8,000 pixels. Many pages draw a section only while it is in the window, and in a window of 720 pixels the rest of the screenshot was blank. The first two steps, scrolling and answering the cookie banner, happen in the window the page was loaded in. Pages that grow by more than 5% of the screenshot when the window gets higher keep that window for the screenshot too, such as a page whose first section is always as high as the window. `render.windowHeight` says how high the window was. Captures made before 25 December 2026 don't have it; their window was never made higher.
+
+When a popup or a cookie wall covers half of the window or more, WRL holds it at the place and size it has for a visitor while the window is higher. The screenshot shows it over the first screen and the page below it. Some popups also cut the page off at the height of the window, so that nobody can scroll; for the screenshot such a page gets its whole height. WRL closes nothing, and the signed HTML has none of these changes. If the popup doesn't stay in place, the window keeps its usual height. Before 26 December 2026 such pages always kept it, and the screenshot could be blank below the popup.
+
+After the last screenshot WRL looks for a stretch of 300 pixels or more in one colour where the page has text. Then the capture is [partial](/verification/#partial-captures), and `render.screenshotBlank` says from where to where the screenshot is blank. The HTML has the text.
 
 When the browser can't take a screenshot of the whole page, WRL takes one of the part in the window. When the page stops answering after the cookie banner was answered, WRL keeps the screenshot and the HTML from before that. Both are [partial captures](/verification/#partial-captures), and `render.screenshotFallback` says which of the two it was. Before 25 December 2026 such captures failed.
 
@@ -310,7 +320,7 @@ The page's HTML has its own limit, because WRL holds it in memory to sign it and
 
 ## Files: PDF, JSON, images
 
-A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is fetched, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot, no rendered HTML and no `text`. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. WRL doesn't follow redirects when it fetches a file. A URL that redirects, or a site whose bot protection turns WRL's fetch away, is opened in the browser; when the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
+A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is recorded as a file, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot, no rendered HTML and no `text`. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. When the address ends like a file, for example in `.pdf` or `.json`, WRL fetches it directly and doesn't follow redirects. Any other address is opened in the browser, and so is one that redirects or whose site turns WRL's fetch away. When the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
 
 ## Why Captures Fail
 

@@ -60,13 +60,15 @@ import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText }
 import { pageText, storedText } from './change-detection.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote, quoteUrl } from './quote.js';
 import { MAX_SEARCH, searchCase, snippets } from './search.js';
+import { MAX_REUSE_SECONDS, reuseCapture } from './reuse.js';
 import { validateCron, nextRun } from './cron.js';
 import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
-import { viewportText, screenshotFallbackText } from './viewport.js';
+import { pageLoadRows } from './page-load.js';
+import { viewportText, screenshotFallbackText, screenshotBlankText } from './viewport.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
@@ -334,7 +336,9 @@ const scheduleCrawlParam = (what) => z.strictObject({
   ...crawlFields,
 }).nullable().optional().describe(`${what} Each run captures all pages it finds, and WRL compares it with the run before: new, changed and gone pages.`);
 
-const API_NAMES = { path_prefix: 'pathPrefix', max_depth: 'maxDepth', max_pages: 'maxPages' };
+const scheduleCaseParam = z.string().nullable().optional().describe(`Put captures of this schedule into a case (create_case, list_cases): the first one of each page, and then those whose text has changed. A case holds ${MAX_CASE_CAPTURES} captures, and a full one gets no more. null: no case.`);
+
+const API_NAMES = { path_prefix: 'pathPrefix', max_depth: 'maxDepth', max_pages: 'maxPages', case_id: 'caseId' };
 
 /** The settings of a crawl as the API takes them, without the fields that were not given. */
 const toApiCrawl = (crawl) => crawl && Object.fromEntries(Object.entries(crawl).filter(([, value]) => value !== undefined).map(([name, value]) => [API_NAMES[name] ?? name, value]));
@@ -399,6 +403,7 @@ function crawlText(crawl) {
     `Started: ${crawl.createdAt}`,
     ...(crawl.finishedAt ? [`Ended: ${crawl.finishedAt}`] : []),
     ...(crawl.scheduleId ? [`Schedule: ${crawl.scheduleId}`] : []),
+    ...(crawl.caseId ? [`Case: ${crawl.caseId}`] : []),
     ...(crawl.compared ? [`Compared with ${crawl.compared.previousCrawlId} of ${crawl.compared.previousStartedAt}: ${comparedText(crawl.compared)}`] : []),
     ...(crawl.verifyUrl ? [`Signed list: ${crawl.verifyUrl}`] : []),
     `Dashboard: ${crawl.dashboardUrl}`,
@@ -577,6 +582,7 @@ function captureText(record, origin) {
     ...(viewportText(record.captureSettings?.viewport)
       ? [`Viewport: ${viewportText(record.captureSettings.viewport)}`]
       : []),
+    ...pageLoadRows(record.captureSettings).map(([label, text]) => `${label}: ${text}`),
     ...(record.render?.httpStatus !== undefined ? [`HTTP status: ${record.render.httpStatus}`] : []),
     ...(record.render?.httpStatus >= 400
       ? ['The site answered with an error status; the capture shows that answer, which can be an error page or a block page.']
@@ -606,6 +612,7 @@ function captureText(record, origin) {
       ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
       : []),
     ...(screenshotFallbackText(record.render) ? [screenshotFallbackText(record.render)] : []),
+    ...(screenshotBlankText(record.render) ? [screenshotBlankText(record.render)] : []),
     ...(record.render?.screenshotClipped
       ? [`Screenshot covers the top ${record.render.screenshotHeight} px of ${record.render.pageHeight ? `a ${record.render.pageHeight} px page` : 'the page'}; the HTML has the whole page.`]
       : []),
@@ -673,10 +680,11 @@ function createMcpServer(env, ctx, auth, origin) {
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         case_id: caseIdParam('the capture'),
         wait_seconds: waitParam('the capture'),
+        reuse_within: z.number().int().min(1).max(MAX_REUSE_SECONDS).optional().describe('Return your capture of this address if it was made within this many seconds, 1 to 3600, instead of making a new one. Use 3600 to cite a page and when you repeat a call. Leave it out to get a new capture.'),
       }),
-      outputSchema: captureDetailOutput,
+      outputSchema: { ...captureDetailOutput, reused: z.boolean().optional().describe('true when reuse_within returned a capture made before. Absent for a new one.') },
     },
-    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId, wait_seconds: waitSeconds = 0 }) => {
+    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId, wait_seconds: waitSeconds = 0, reuse_within: reuseWithin }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -696,6 +704,26 @@ function createMcpServer(env, ctx, auth, origin) {
       // Monthly quota and account state
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
+      const recent = await reuseCapture(env, auth.tenantId, url, { seconds: reuseWithin, qualified: qualifiedTimestamp, caseId });
+      if (recent) {
+        const record = recent.status === 'pending' ? await waitForCapture(env.DB, recent.captureId, waitSeconds) : recent;
+        if (!record) return toolError(`Capture not found: ${recent.captureId}`); // deleted while the call waited
+        const minutes = Math.floor((Date.now() - Date.parse(record.createdAt)) / 60_000);
+        ctx.waitUntil(log(env, 3, 'capture', { event: 'capture.reused', captureId: record.captureId, tenantId: auth.tenantId, keyName: auth.keyName, keyHashPrefix: auth.keyHashPrefix, authMethod: auth.authMethod, responseStatus: 200, via: 'mcp' }) ?? Promise.resolve());
+        return {
+          content: [{
+            type: 'text',
+            text: [
+              `No new capture: this page was captured ${minutes === 0 ? 'less than a minute' : `${minutes} minute${minutes === 1 ? '' : 's'}`} ago.`,
+              `Capture ID: ${record.captureId}`,
+              ...(caseId ? [`Case: ${caseId}`] : []),
+              '',
+              captureText(record, origin),
+            ].join('\n'),
+          }],
+          structuredContent: { ...captureDetailFacts(record, origin), reused: true },
+        };
+      }
       if (env.GLOBAL_CAPTURE_LIMITER) {
         const { success } = await env.GLOBAL_CAPTURE_LIMITER.limit({ key: 'global' });
         if (!success) {
@@ -1201,6 +1229,7 @@ function createMcpServer(env, ctx, auth, origin) {
         ...(viewportText(record.captureSettings?.viewport)
           ? [`Viewport: ${viewportText(record.captureSettings.viewport)}`]
           : []),
+        ...pageLoadRows(record.captureSettings).map(([label, text]) => `${label}: ${text}`),
         ...(record.render?.httpStatus !== undefined ? [`HTTP status: ${record.render.httpStatus}`] : []),
         ...(record.render?.httpStatus >= 400
           ? ['The site answered with an error status; the capture shows that answer, which can be an error page or a block page.']
@@ -1222,6 +1251,10 @@ function createMcpServer(env, ctx, auth, origin) {
         if (result.capture.timestamp) {
           lines.push(`  Timestamp: ${result.capture.timestamp.genTime}`);
           lines.push(`  TSA: ${result.capture.timestamp.tsa}`);
+        }
+        if (result.capture.qualifiedTimestamp) {
+          lines.push(`  Qualified timestamp: ${result.capture.qualifiedTimestamp.genTime}`);
+          lines.push(`  Qualified TSA: ${result.capture.qualifiedTimestamp.tsa}`);
         }
       }
 
@@ -1566,7 +1599,7 @@ function createMcpServer(env, ctx, auth, origin) {
         'Summary:',
         `  HTML:       ${summary.html.changed ? `changed (+${summary.html.additions} -${summary.html.deletions}${htmlTruncated ? ', truncated -- files too large' : ''})` : 'unchanged'}`,
         `  Screenshot: ${summary.screenshot.changed ? 'changed' : 'unchanged'}`,
-        `  Headers:    ${summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
+        `  Headers:    ${headersDiff.compared === false ? 'not compared, WRL recorded them in different ways (the older capture in a separate request)' : summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
       ];
       if (textDiff) {
         lines.push(`  Text:       ${textResult}`);
@@ -2057,6 +2090,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  Change emails: ${changeEmailsText(watches.get(r.id))}`);
         lines.push(`  Created:  ${r.createdAt}`);
         lines.push(`  eIDAS qualified ts: ${qualifiedChoiceText(r.qualifiedTimestamp)}`);
+        if (r.caseId) lines.push(`  Case: ${r.caseId}`);
       }
 
       return {
@@ -2081,12 +2115,13 @@ function createMcpServer(env, ctx, auth, origin) {
         name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
         cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
         crawl: scheduleCrawlParam('Capture a website by following its links, starting at url (or at up to 100 urls). {} takes the defaults.'),
+        case_id: scheduleCaseParam,
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         change_emails: changeEmailsParam,
         max_cost_eur: maxCostParam,
       }),
     },
-    async ({ url, urls, name, cron, crawl: crawlInput, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
+    async ({ url, urls, name, cron, crawl: crawlInput, case_id: caseId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
       // Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -2132,6 +2167,8 @@ function createMcpServer(env, ctx, auth, origin) {
       const crawl = crawlCheck.value ?? null;
       const startCheck = await checkScheduleCrawl(env.DB, auth.tenantId, crawl, urlCheck.urls);
       if (!startCheck.ok) return toolError(startCheck.detail);
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
+      if (caseRefusal) return caseRefusal;
 
       // Validate cron expression
       const cronCheck = validateCron(cron);
@@ -2172,7 +2209,7 @@ function createMcpServer(env, ctx, auth, origin) {
           watch = await saveWatch(env.DB, auth.tenantId, 'schedule', id, { email: changeEmails });
           if (!watch) return { isError: true, content: [{ type: 'text', text: WATCHES_FULL }] };
         }
-        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null, crawl);
+        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null, crawl, caseId ?? null);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'schedule', {
           event: 'schedule.create_fail',
@@ -2222,6 +2259,7 @@ function createMcpServer(env, ctx, auth, origin) {
             `Cost:     ${scheduleCostText(estimate)}`,
             ...estimate.notes,
             `eIDAS qualified ts: ${qualifiedChoiceText(record.qualifiedTimestamp)}`,
+            ...(record.caseId ? [`Case: ${record.caseId}`] : []),
             `Change emails: ${changeEmailsText(watch)}`,
             ...noEmailLines(watch, watch && await emailBlocked(env.DB, auth.tenantId), origin),
             '',
@@ -2332,13 +2370,14 @@ function createMcpServer(env, ctx, auth, origin) {
         urls: z.array(z.string()).optional().describe('New watch list: 1 to 10,000 URLs, replacing the current URL or list. Give url or urls, not both. For lists over 256 KB use the REST API.'),
         cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
         crawl: scheduleCrawlParam('Capture a website by following its links. Replaces all crawl settings there are. null: capture only the URL or the list again.'),
+        case_id: scheduleCaseParam,
         paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
         qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
         change_emails: changeEmailsParam,
         max_cost_eur: maxCostParam,
       }),
     },
-    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, crawl, ...rest }) => {
+    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, crawl, case_id: caseId, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: 'Your API key does not have the capture scope required to change schedules.' }] };
       }
@@ -2352,13 +2391,15 @@ function createMcpServer(env, ctx, auth, origin) {
       }
 
       const changeNotifications = changeEmails && { email: changeEmails };
-      const body = Object.fromEntries(Object.entries({ ...rest, crawl: toApiCrawl(crawl), qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
+      const body = Object.fromEntries(Object.entries({ ...rest, crawl: toApiCrawl(crawl), caseId, qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
       const checked = await validateScheduleUpdate(body, env);
       if (!checked.ok) {
         return { isError: true, content: [{ type: 'text', text: toolDetail(checked.detail) }] };
       }
       const crawlCheck = await checkCrawlUpdate(env.DB, auth.tenantId, existing, checked.fields);
       if (!crawlCheck.ok) return toolError(crawlCheck.detail);
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
+      if (caseRefusal) return caseRefusal;
 
       // Only a change that makes it cost more needs the user's agreement: renaming or
       // pausing a schedule doesn't
@@ -2391,6 +2432,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Next run: ${updated.paused ? '(paused)' : updated.nextRunAt}`,
         ...(updated.paused ? [] : [`Cost: ${scheduleCostText(estimate)}`, ...estimate.notes]),
         `eIDAS qualified ts: ${qualifiedChoiceText(updated.qualifiedTimestamp)}`,
+        ...(updated.caseId ? [`Case: ${updated.caseId}`] : []),
         `Change emails: ${changeEmailsText(change.watch)}`,
         ...noEmailLines(change.watch, change.watch && await emailBlocked(env.DB, auth.tenantId), origin),
       ];
@@ -2743,6 +2785,7 @@ function createMcpServer(env, ctx, auth, origin) {
         urls: z.array(z.string()).optional().describe('Up to 100 pages to start at, or with scope list the pages to capture, up to 10,000. A call can have 256 KB, about 2,500 addresses.'),
         scope: z.enum(['host', 'subdomains', 'list']).optional().describe('host (default): the pages of the same host. subdomains: also those of its subdomains. list: only the given urls, without following links.'),
         ...crawlFields,
+        case_id: z.string().optional().describe(`Put every capture of the crawl into this case (create_case, list_cases). A case holds ${MAX_CASE_CAPTURES} captures, and max_pages has to fit.`),
         name: z.string().optional().describe('A name for your own list: 1-128 characters, letters, digits, spaces and _ . : -'),
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         max_cost_eur: z.number().optional().describe('The highest cost in euros that the user has agreed to. Needed only when the account has a payment method and the crawl can cost something.'),
@@ -2768,6 +2811,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Scope:   ${crawlScopeText(settings)}`,
         `Time:    about ${durationText(estimate.minutes)}${estimate.atMost ? ' at most' : ''}`,
         `Cost:    ${crawlCostText(estimate)}`,
+        ...(crawl.caseId ? [`Case:    ${crawl.caseId}`] : []),
         '',
         'Use get_crawl to see the progress, or cancel_crawl to stop it.',
       ];

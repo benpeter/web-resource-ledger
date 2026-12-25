@@ -324,7 +324,7 @@ export async function buildTestWaczV2(privateKey, publicKeyBytes, options = {}) 
  * @param {Uint8Array} publicKeyBytes
  * @param {{
  *   files?: Array<{ content: Uint8Array, extension?: string }>,  (default: one 18-byte .zip)
- *   token?: (bundleHash: string) => string,  makes the rfc3161 token (default: buildValidToken; null = none)
+ *   token?: (bundleHash: string) => string,  makes the rfc3161 token (default: a second after created; null = none)
  *   qualifiedToken?: (bundleHash: string) => string,  makes the rfc3161_qualified token (default: none)
  *   omit?: string[],        paths left out of the ZIP, e.g. ['original/file-1.zip']
  *   extra?: Record<string, Uint8Array>,  entries the record does not list
@@ -335,7 +335,7 @@ export async function buildTestWaczV2(privateKey, publicKeyBytes, options = {}) 
 export async function buildTestRecord(privateKey, publicKeyBytes, options = {}) {
   const {
     files = [{ content: enc.encode('chat export, bytes'), extension: 'zip' }],
-    token = buildValidToken,
+    token = (hash) => buildValidToken(hash, '20261224135155Z'),
     qualifiedToken = null,
     omit = [],
     extra = {},

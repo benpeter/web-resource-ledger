@@ -6,7 +6,7 @@
  *   POST   /v1/schedules/estimate               -- captures and cost of a schedule, before saving it
  *   GET    /v1/schedules                        -- list schedules for tenant
  *   GET    /v1/schedules/:scheduleId            -- get a single schedule
- *   PATCH  /v1/schedules/:scheduleId            -- edit name/url/urls/cron/qualifiedTimestamp/crawl, pause or resume
+ *   PATCH  /v1/schedules/:scheduleId            -- edit name/url/urls/cron/qualifiedTimestamp/crawl/caseId, pause or resume
  *   DELETE /v1/schedules/:scheduleId            -- delete a schedule
  *
  * Auth: all routes support dual auth (session cookie or API key with 'capture' scope;
@@ -29,6 +29,7 @@ import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { estimateSchedule } from './estimate.js';
 import { parseScheduleCrawl, MAX_START_URLS } from './crawl-settings.js';
 import { unverifiedHost } from './crawl-store.js';
+import { checkCaptureCase, caseRefusalResponse } from './cases.js';
 import { rateLimitCounter } from './kv.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { readBodyCapped } from './sites.js';
@@ -49,9 +50,9 @@ import { trackServerEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
 
 export const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
-const ALLOWED_CREATE_FIELDS = ['url', 'urls', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'changeNotifications'];
-const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp', 'crawl', 'changeNotifications'];
-const ALLOWED_ESTIMATE_FIELDS = ['url', 'urls', 'urlCount', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'changeNotifications', 'scheduleId'];
+const ALLOWED_CREATE_FIELDS = ['url', 'urls', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications'];
+const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications'];
+const ALLOWED_ESTIMATE_FIELDS = ['url', 'urls', 'urlCount', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications', 'scheduleId'];
 
 /** Most URLs one schedule (a watch list) captures per run. */
 export const MAX_SCHEDULE_URLS = 10_000;
@@ -283,6 +284,9 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   const startCheck = await checkScheduleCrawl(env.DB, auth.tenantId, crawl, urlCheck.urls);
   if (!startCheck.ok) return problemResponse(startCheck.status, startCheck.detail);
 
+  const caseCheck = await checkCaptureCase(env, auth.tenantId, body.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+
   // Only when the operator has set a limit for this account
   const scheduleLimit = getEffectiveScheduleLimit(await getTenantConfig(env.DB, auth.tenantId));
   if (scheduleLimit !== null && await countSchedules(env.DB, auth.tenantId) >= scheduleLimit) {
@@ -302,7 +306,7 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   const watch = changeCheck.value ? await saveWatch(env.DB, auth.tenantId, 'schedule', id, changeCheck.value) : null;
   if (changeCheck.value && !watch) return problemResponse(409, WATCHES_FULL);
 
-  const record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, body.name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedCheck.value, crawl);
+  const record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, body.name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedCheck.value, crawl, caseCheck.caseId);
 
   ctx.waitUntil(log(env, 3, 'schedule', {
     event: 'schedule.created',
@@ -476,7 +480,7 @@ export async function handleGetSchedule(request, env, ctx, match) {
  *
  * @param {unknown} body
  * @param {object} env
- * @returns {Promise<{ ok: true, fields: { name?: string, url?: string, urls?: string[], cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, crawl?: object|null, changeNotifications?: object|null } } | { ok: false, status: number, detail: string }>}
+ * @returns {Promise<{ ok: true, fields: { name?: string, url?: string, urls?: string[], cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, crawl?: object|null, caseId?: unknown, changeNotifications?: object|null } } | { ok: false, status: number, detail: string }>}
  */
 export async function validateScheduleUpdate(body, env) {
   const fail = (status, detail) => ({ ok: false, status, detail });
@@ -538,6 +542,9 @@ async function validateScheduleFields(body, env, { lookup = true } = {}) {
   const changeCheck = parseChangeNotifications(body.changeNotifications);
   if (!changeCheck.ok) return changeCheck;
   if (changeCheck.value !== undefined) fields.changeNotifications = changeCheck.value;
+
+  // Its case is the caller's to check (checkCaptureCase), who knows the account
+  if (body.caseId !== undefined) fields.caseId = body.caseId;
 
   return { ok: true, fields };
 }
@@ -611,7 +618,7 @@ export function estimateUpdate(db, tenantId, existing, fields = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * Change any of name, url, urls, cron, paused, qualifiedTimestamp, crawl and changeNotifications. A new cron, or resuming a paused
+ * Change any of name, url, urls, cron, paused, qualifiedTimestamp, crawl, caseId and changeNotifications. A new cron, or resuming a paused
  * schedule, sets the next run to the next cron time from now, so resuming
  * never fires a backlog of missed runs at once. Pausing keeps next_run_at;
  * the scheduler skips paused schedules.
@@ -640,6 +647,8 @@ export async function handleUpdateSchedule(request, env, ctx, match) {
 
   const crawlCheck = await checkCrawlUpdate(env.DB, auth.tenantId, existing, fields);
   if (!crawlCheck.ok) return problemResponse(crawlCheck.status, crawlCheck.detail);
+  const caseCheck = await checkCaptureCase(env, auth.tenantId, fields.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
 
   const estimate = await estimateUpdate(env.DB, auth.tenantId, existing, fields);
   const change = await updateChangeNotifications(env.DB, auth.tenantId, scheduleId, fields.changeNotifications);
