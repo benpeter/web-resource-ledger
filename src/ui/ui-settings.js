@@ -666,6 +666,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   keysSection.appendChild(newKeyDisplay);
 
   view.appendChild(keysSection);
+  leave_settings(view);
 
   // Wire the create form
   createForm._nameInput = nameInput;

@@ -3162,8 +3162,20 @@ export async function getOverviewStats(db, period) {
 // Account deletion (phase 0152)
 // ---------------------------------------------------------------------------
 
-/** Days between a deletion request and the earliest purge (data-retention page). */
+/** Days between a deletion request and the purge (data-retention page). */
 export const DELETION_GRACE_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When an account is deleted for which this was asked at `deletionRequestedAt`. */
+export function deletionDate(deletionRequestedAt) {
+  return new Date(Date.parse(deletionRequestedAt) + DELETION_GRACE_DAYS * DAY_MS).toISOString();
+}
+
+/** Requests from this time or earlier are due at `now`. */
+export function dueBefore(now) {
+  return new Date(now.getTime() - DELETION_GRACE_DAYS * DAY_MS).toISOString();
+}
 
 /**
  * Record a deletion request. A pending request keeps its first date.
@@ -3185,13 +3197,44 @@ export async function requestTenantDeletion(db, tenantId) {
  *
  * @param {D1Database} db
  * @param {string} tenantId
- * @returns {Promise<boolean>} false for an unknown tenant
+ * @param {string|null} [madeAfter]  Not one made at this time or before
+ * @returns {Promise<boolean>} false for an unknown tenant, and for a request made before
  */
-export async function cancelTenantDeletion(db, tenantId) {
+export async function cancelTenantDeletion(db, tenantId, madeAfter = null) {
   const row = await db.prepare(
-    'UPDATE tenants SET deletion_requested_at = NULL WHERE id = ? RETURNING id',
-  ).bind(tenantId).first();
+    `UPDATE tenants SET deletion_requested_at = NULL
+     WHERE id = ?1 AND (?2 IS NULL OR deletion_requested_at IS NULL OR deletion_requested_at > ?2) RETURNING id`,
+  ).bind(tenantId, madeAfter).first();
   return row !== null;
+}
+
+/**
+ * The accounts to delete, the oldest request first.
+ *
+ * @param {D1Database} db
+ * @param {string} before  From dueBefore()
+ * @returns {Promise<string[]>} Tenant ids
+ */
+export async function listDueDeletions(db, before) {
+  const { results } = await db.prepare(
+    'SELECT id FROM tenants WHERE deletion_requested_at <= ? ORDER BY deletion_requested_at',
+  ).bind(before).all();
+  return results.map((row) => row.id);
+}
+
+/**
+ * Where to write to the owner of an account: the address of the email sign-in,
+ * else the verified one for notifications.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<string|null>}
+ */
+export function ownerAddress(db, tenantId) {
+  return db.prepare(
+    `SELECT COALESCE((SELECT email FROM email_users WHERE tenant_id = ?1 LIMIT 1),
+                     (SELECT email FROM notification_preferences WHERE tenant_id = ?1 AND email_verified = 1)) AS email`,
+  ).bind(tenantId).first('email');
 }
 
 /**
@@ -3270,6 +3313,52 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM email_users WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM tenants WHERE id = ?').bind(tenantId),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Everything of an account, for its owner to download (phase 0356)
+// ---------------------------------------------------------------------------
+
+/**
+ * Captures of a tenant, oldest first, each with the tenant's cases it is in.
+ * Captures of the same millisecond are in id order.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ after?: object|null, from?: string, to?: string, limit: number }} range
+ *   after: go on after this capture, which may be gone by now. from, to: ids of the
+ *   first and the last one; no rows when the tenant doesn't have one of them
+ * @returns {Promise<object[]>}  As from getCapture, with `cases`
+ */
+export async function listCapturesForExport(db, tenantId, { after = null, from, to, limit }) {
+  const position = '(SELECT created_at, id FROM captures WHERE id = ? AND tenant_id = ?)';
+  const ends = [
+    ...(after ? [['> (?, ?)', after.createdAt, after.captureId]] : []),
+    ...(from ? [[`>= ${position}`, from, tenantId]] : []),
+    ...(to ? [[`<= ${position}`, to, tenantId]] : []),
+  ];
+  const { results } = await db.prepare(
+    `SELECT cap.id, cap.tenant_id, cap.url, cap.status, cap.created_at, cap.completed_at, cap.failed_at, cap.error, cap.retryable,
+            cap.render_quality, cap.render, cap.wacz, cap.artifacts, cap.capture_settings, cap.quarantined, cap.quarantined_at,
+            (SELECT json_group_array(json_object('id', c.id, 'name', c.name, 'itemNo', i.item_no, 'note', i.note))
+             FROM case_items i JOIN cases c ON c.id = i.case_id AND c.tenant_id = cap.tenant_id WHERE i.capture_id = cap.id) AS cases
+     FROM captures cap
+     WHERE cap.tenant_id = ? ${ends.map(([end]) => `AND (cap.created_at, cap.id) ${end}`).join(' ')}
+     ORDER BY cap.created_at, cap.id LIMIT ?`,
+  ).bind(tenantId, ...ends.flatMap(([, ...values]) => values), limit).all();
+  return results.map((row) => ({ ...rowToCapture(row), cases: JSON.parse(row.cases) }));
+}
+
+/**
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<{ id: string, name: string, description: string, createdAt: string, updatedAt: string }[]>}
+ */
+export async function listCasesForExport(db, tenantId) {
+  const { results } = await db.prepare(
+    'SELECT id, name, description, created_at AS createdAt, updated_at AS updatedAt FROM cases WHERE tenant_id = ? ORDER BY created_at, id',
+  ).bind(tenantId).all();
+  return results;
 }
 
 // ---------------------------------------------------------------------------

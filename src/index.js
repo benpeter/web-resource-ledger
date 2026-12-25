@@ -66,6 +66,8 @@ import { handleEmailMessage, handleEmailDlqMessage, dispatchNotification } from 
 import { handleAuthLogin, handleAuthCallback, handleAuthLogout, handleAuthSession, handleFirstKey, handleFirstKeyAck } from './oauth.js';
 import { handleEmailLoginRequest, handleEmailLoginPage, handleEmailLoginConfirm } from './email-login.js';
 import { handleAccountListKeys, handleAccountCreateKey, handleAccountRevokeKey, handleAccountAcceptTos, handleAccountGetUsage, handleGetSettings, handleUpdateSettings } from './account.js';
+import { handleExportPlan, handleExportList, handleExportBundles } from './account-export.js';
+import { handleRequestDeletion, handleKeepAccount, purgeDueAccounts } from './account-deletion.js';
 import { handleGetNotificationPreferences, handleUpdateNotificationPreferences, handleResendVerification, handleWeeklyDigest } from './notifications.js';
 import { handleGetUnsubscribe, handlePostUnsubscribe } from './unsubscribe.js';
 import { handleGetVerifyEmail, handlePostVerifyEmail } from './email-verify.js';
@@ -241,6 +243,12 @@ const routes = [
   ['GET',    /^\/v1\/account\/usage$/, handleAccountGetUsage],
   ['GET',    /^\/v1\/account\/settings$/, handleGetSettings],
   ['PATCH',  /^\/v1\/account\/settings$/, handleUpdateSettings],
+  // Leaving WRL (phase 0356)
+  ['GET',    /^\/v1\/account\/export$/, handleExportPlan],
+  ['GET',    /^\/v1\/account\/export\/list\.(csv|json)$/, handleExportList],
+  ['GET',    /^\/v1\/account\/export\/bundles$/, handleExportBundles],
+  ['POST',   /^\/v1\/account\/deletion$/, handleRequestDeletion],
+  ['DELETE', /^\/v1\/account\/deletion$/, handleKeepAccount],
   ['GET',    /^\/v1\/account\/notifications$/, handleGetNotificationPreferences],
   ['PUT',    /^\/v1\/account\/notifications$/, handleUpdateNotificationPreferences],
   ['POST',   /^\/v1\/account\/notifications\/resend-verification$/, handleResendVerification],
@@ -660,6 +668,11 @@ export default {
       ctx.waitUntil(failStaleCaptures(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredSignIns(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredCaptures(env, new Date(controller.scheduledTime)));
+      // Accounts whose owner asked for the deletion 30 days ago (phase 0356)
+      ctx.waitUntil(purgeDueAccounts(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'account', {
+        event: 'account.purge_job_fail',
+        errorMessage: String(err?.message ?? '').slice(0, 128),
+      })));
     }
   },
 

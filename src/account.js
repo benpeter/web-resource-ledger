@@ -36,7 +36,7 @@ const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const ALLOWED_SELF_SERVE_SCOPES = ['capture', 'read'];
 const MAX_KEYS_PER_TENANT = 5;
 
-const ACCOUNT_CACHE = { 'Cache-Control': 'private, no-store' };
+export const ACCOUNT_CACHE = { 'Cache-Control': 'private, no-store' };
 
 /**
  * Encode a Uint8Array to base64url without padding.
@@ -60,7 +60,7 @@ function toBase64url(bytes) {
  * @param {Request} request
  * @returns {Response|null}
  */
-function checkCsrf(request) {
+export function checkCsrf(request) {
   if (!request.headers.has('X-WRL-CSRF')) {
     return problemResponse(403, 'X-WRL-CSRF header is required', ACCOUNT_CACHE);
   }

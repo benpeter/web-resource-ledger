@@ -1260,7 +1260,7 @@ Google Web Risk lists the URL as malware, social engineering (phishing) or unwan
 
 ### "Account is blocked" or "This account is scheduled for deletion"
 
-The account can't capture: it is blocked for non-payment, or a deletion was requested. The read tools keep working. Contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com); a deletion can be cancelled during the 30 days before it is carried out.
+The account can't capture: it is blocked for non-payment, or a deletion was requested. The read tools keep working. To keep an account that is scheduled for deletion, sign in to the dashboard and choose **Keep account**. For a blocked account, contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com).
 
 ### "Payload Too Large" or "arguments contain more than the maximum of 5000 elements"
 

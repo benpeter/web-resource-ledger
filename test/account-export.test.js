@@ -70,7 +70,7 @@ describe('GET /v1/account/export', () => {
     expect(bytes).toBe(1_000_000_000);
     expect(parts.map((part) => part.captures)).toEqual([2, 2, 1]);
     expect(parts.map(({ firstAt, lastAt }) => [firstAt, lastAt])).toEqual([[minute(1), minute(2)], [minute(3), minute(4)], [minute(5), minute(5)]]);
-    expect(parts[1].url).toBe(`${ORIGIN}/v1/account/export/bundles?from=${cap(3)}&to=${cap(4)}&first=3`);
+    expect(parts[1].url).toBe(`/v1/account/export/bundles?from=${cap(3)}&to=${cap(4)}&first=3`);
     for (const part of parts) expect(part.bytes).toBeLessThanOrEqual(500_000_000);
   });
 
@@ -111,7 +111,7 @@ describe('GET /v1/account/export/list.csv and list.json', () => {
     expect(res.headers.get('Content-Disposition')).toMatch(/^attachment; filename="wrl-captures-\d{4}-\d\d-\d\d\.csv"$/);
     expect((await res.text()).split('\r\n')).toEqual([
       'item,capture_id,status,url,created_at,captured_at,failed_at,error,bundle_hash,wacz_sha256,wacz_bytes,title,final_url,http_status,warnings,captured_from,verify_url,wacz_url,cases',
-      `1,${cap(1)},complete,https://shop.example.com/1,${minute(1)},${minute(1)},,,${hash('b1')},${hash(1)},1001,"'=HYPERLINK(""https://bad.test"")",https://shop.example.com/1/,403,HTTP 403; Login asked for,"Dallas, United States",${ORIGIN}/v1/verify/${cap(1)},${ORIGIN}/v1/captures/${cap(1)}/artifacts/wacz,'=Northwind`,
+      `1,${cap(1)},complete,https://shop.example.com/1,${minute(1)},${minute(1)},,,${hash('b1')},${hash(1)},1001,"'=HYPERLINK(""https://bad.test"")",https://shop.example.com/1/,403,HTTP 403; Login asked for,"DFW, US (Cloudflare data center)",${ORIGIN}/v1/verify/${cap(1)},${ORIGIN}/v1/captures/${cap(1)}/artifacts/wacz,'=Northwind`,
       `2,${cap(2)},failed,"https://shop.test/a,b",${minute(2)},,${minute(3)},The site refused the connection.,,,,,,,,,,,`,
       '',
     ]);
@@ -187,7 +187,7 @@ describe('the own files of the account', () => {
     expect(fileRecords).toBe(2);
     expect(parts).toEqual([{
       from: 1, to: 3, captures: 1, fileRecords: 2, bytes: expect.any(Number), firstAt: minute(1), lastAt: minute(1),
-      url: `${ORIGIN}/v1/account/export/bundles?from=${cap(1)}&to=${cap(1)}&first=1&files=1`,
+      url: `/v1/account/export/bundles?from=${cap(1)}&to=${cap(1)}&first=1&files=1`,
     }]);
     const bytes = new Uint8Array(await (await get(parts[0].url)).arrayBuffer());
     expect(bytes.byteLength).toBe(parts[0].bytes);
@@ -198,7 +198,7 @@ describe('the own files of the account', () => {
   });
 
   it('has a part of its own without a capture, and answers 404 when there are none', async () => {
-    const url = `${ORIGIN}/v1/account/export/bundles?files=1`;
+    const url = '/v1/account/export/bundles?files=1';
     expect((await get(url)).status).toBe(404);
     await record(1);
     const { parts } = await plan();
