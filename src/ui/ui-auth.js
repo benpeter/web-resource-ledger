@@ -12,6 +12,7 @@ export const AUTH_JS = `
 // ---------------------------------------------------------------------------
 
 var AUTH_KEY = 'wrl_api_key';
+var AUTH_SCOPES = 'wrl_api_key_scopes';
 var FETCH_TIMEOUT_MS = 10000;
 
 // Auth state -- set during boot
@@ -23,6 +24,28 @@ var _wrlUser = null;    // { githubLogin | email, displayName, tenantId, tosAcce
 function focusBack(el) {
   var now = document.activeElement;
   if (!now || now === document.body) el.focus({ preventScroll: true });
+}
+
+// The scopes of the API key somebody signed in with; null: a session, or unknown
+var _authScopes = null;
+
+// What a key can't do is not offered (phase 0353). WRL checks it again.
+function auth_canCapture() {
+  return !_authScopes || _authScopes.indexOf('capture') !== -1;
+}
+
+// In the place of a form that captures
+function auth_lookOnly() {
+  var p = document.createElement('p');
+  p.className = 'sites-empty';
+  p.textContent = 'You can look at this account, but not capture. The API key you signed in with is for reading only.';
+  return p;
+}
+
+function auth_forgetKey() {
+  sessionStorage.removeItem(AUTH_KEY);
+  sessionStorage.removeItem(AUTH_SCOPES);
+  _authScopes = null;
 }
 
 // ---------------------------------------------------------------------------
@@ -68,7 +91,7 @@ function apiFetch(path, options) {
         renderLogin();
         mountLogin();
       } else {
-        sessionStorage.removeItem(AUTH_KEY);
+        auth_forgetKey();
         renderLogin();
         mountLogin();
       }
@@ -112,20 +135,26 @@ function handleAuthSubmit(input, btn, errorEl) {
   btn.disabled = true;
   btn.textContent = 'Connecting...';
 
-  var fetchPromise = fetch('/v1/captures?limit=1', {
-    headers: { 'Authorization': 'Bearer ' + key }
-  });
+  var withKey = { headers: { 'Authorization': 'Bearer ' + key } };
+  // Without the scopes the dashboard offers everything, as it did before
+  var scopesPromise = fetch('/v1/account/usage', withKey).then(function(res) {
+    return res.ok ? res.json() : {};
+  }).catch(function() { return {}; });
+  var fetchPromise = Promise.all([fetch('/v1/captures?limit=1', withKey), scopesPromise]);
   var timeoutPromise = new Promise(function(_, reject) {
     setTimeout(function() {
       reject(new TypeError('fetch_timeout'));
     }, FETCH_TIMEOUT_MS);
   });
 
-  Promise.race([fetchPromise, timeoutPromise]).then(function(res) {
+  Promise.race([fetchPromise, timeoutPromise]).then(function(answers) {
+    var res = answers[0];
     btn.disabled = false;
     btn.textContent = 'Connect';
     if (res.ok) {
       sessionStorage.setItem(AUTH_KEY, key);
+      _authScopes = answers[1].keyScopes || null;
+      if (_authScopes) sessionStorage.setItem(AUTH_SCOPES, _authScopes.join(','));
       _authMethod = 'apikey';
       renderAppShell();
     } else if (res.status === 401 || res.status === 403) {
@@ -262,7 +291,7 @@ function renderAppShell() {
     disconnectBtn.className = 'btn btn--ghost btn--sm';
     disconnectBtn.textContent = 'Sign out';
     disconnectBtn.addEventListener('click', function() {
-      sessionStorage.removeItem(AUTH_KEY);
+      auth_forgetKey();
       _authMethod = null;
       renderLogin();
       mountLogin();
@@ -527,6 +556,8 @@ function fallbackToApiKey(params) {
   var key = sessionStorage.getItem(AUTH_KEY);
   if (key) {
     _authMethod = 'apikey';
+    var scopes = sessionStorage.getItem(AUTH_SCOPES);
+    _authScopes = scopes ? scopes.split(',') : null;
     renderAppShell();
   } else {
     // Show login screen (with any OAuth error)

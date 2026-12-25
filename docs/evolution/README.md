@@ -356,6 +356,7 @@ software development.
 | [0350-same-window](0350-same-window/) | A capture is compared with the last one in a window of the same size, versions are counted per size, and a refusal or a login form is no version |
 | [0351-publish-hook-paths](0351-publish-hook-paths/) | A line the publish hook can't read is listed under `rejected` and the other pages are captured; 202 only when something was started |
 | [0352-crawl-pace](0352-crawl-pace/) | Free slots go to the account and the crawl with the fewest captures in progress, then to the one that has waited longest; the time left comes from the pace so far |
+| [0353-more-sites](0353-more-sites/) | 100 sites with a payment method, the home page and short addresses first, pages with one date in the sitemap once a month, any text as a name, no forms for a key that can only read |
 | [0355-delete-a-capture](0355-delete-a-capture/) | An owner deletes a single capture, with a question before it. The ID, the times and the hashes stay, and a link to it answers "deleted by its owner" with HTTP 410 |
 | [0356-leave-wrl](0356-leave-wrl/) | An owner deletes the account in Settings, can take it back for 30 days, and downloads everything: lists as CSV and JSON, and all signed files in ZIP files |
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |

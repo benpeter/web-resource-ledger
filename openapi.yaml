@@ -2536,8 +2536,11 @@ components:
             Result of the last check: at, sitemapUrl, pagesRead, otherHosts,
             sitemapTruncated (the sitemap lists more than the check read),
             withLastmod (pages with a lastmod), newPages, changedPages (lastmod
-            later than the latest capture), allStamped (more pages changed than
-            one check takes, and more than half of them), captured, leftOut
+            later than the latest capture), stampedPages (pages to which the
+            sitemap file gives one date, so that it doesn't say which of them
+            changed; not in changedPages, and captured in turn, a thirtieth of
+            them a day), stampedAt (when a check last started such captures),
+            allStamped (stampedPages are more than half of the pages), captured, leftOut
             (with reasons, up to 100), leftOutCount, rejected,
             notInSitemap (pages with captures of any status that the sitemap
             doesn't list, up to 100) and notInSitemapCount (both null when the sitemap was cut
@@ -3187,8 +3190,7 @@ components:
         name:
           type: string
           description: >
-            Human-readable label for the key. 1-128 characters using letters,
-            digits, spaces, and _ . : - characters.
+            Human-readable label for the key, 1 to 128 characters on one line.
           minLength: 1
           maxLength: 128
           examples:
@@ -3327,9 +3329,9 @@ components:
         name:
           type: string
           description: >
-            Human-readable label for this webhook. 1-128 characters using
-            letters, digits, spaces, and _ . : - characters.
-          pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
+            Human-readable label for this webhook, 1 to 128 characters on one line.
+          minLength: 1
+          maxLength: 128
           examples:
             - ci-notifier
             - slack-alerts
@@ -3448,7 +3450,9 @@ components:
             enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, crawl.complete, site.check_complete]
         name:
           type: string
-          pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
+          description: New label, 1 to 128 characters on one line.
+          minLength: 1
+          maxLength: 128
         active:
           type: boolean
           description: false pauses the webhook, true resumes it.
@@ -4032,12 +4036,19 @@ components:
         Current-period usage and quota summary for the authenticated tenant.
         Values reflect the tenant's effective quotas (tier defaults unless an
         admin override is in effect).
-      required: [tenantId, period, billingStatus, hasPaymentMethod, gracePeriodEnd, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
+      required: [tenantId, keyScopes, period, billingStatus, hasPaymentMethod, gracePeriodEnd, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
       properties:
         tenantId:
           type: string
           description: Tenant identifier.
           example: "gh-12345"
+        keyScopes:
+          type: ['array', 'null']
+          items:
+            type: string
+            enum: [capture, read, admin]
+          description: The scopes of the API key that asked. Null for a dashboard session.
+          example: [capture]
         period:
           type: string
           pattern: '^\d{4}-\d{2}$'
@@ -4592,7 +4603,7 @@ components:
         name:
           type: string
           maxLength: 128
-          description: Human-readable label for this schedule. Maximum 128 characters.
+          description: Human-readable label for this schedule, 1 to 128 characters on one line.
         cron:
           type: string
           maxLength: 128
@@ -5081,9 +5092,9 @@ components:
         name:
           type: ['string', 'null']
           maxLength: 128
-          pattern: '^[A-Za-z0-9 _.:\-]{1,128}$'
+          minLength: 1
           default: null
-          description: Your label for the crawl. Letters, digits, spaces, and `_`, `.`, `:` or `-`.
+          description: Your label for the crawl, 1 to 128 characters on one line.
 
     CrawlEstimate:
       type: object
@@ -11167,6 +11178,7 @@ paths:
                   summary: Tenant with active usage this period
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
@@ -11194,6 +11206,7 @@ paths:
                   summary: Tenant at capture quota limit
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
@@ -11221,6 +11234,7 @@ paths:
                   summary: Tenant with no usage this period
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
@@ -12893,7 +12907,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 128
-                  pattern: '^[A-Za-z0-9 _.:-]{1,128}$'
+                  description: New label, 1 to 128 characters on one line.
                 url:
                   type: string
                   format: uri
@@ -15109,13 +15123,21 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required: [data, used, limit]
                 properties:
                   data:
                     type: array
                     items:
                       $ref: '#/components/schemas/SiteListItem'
+                  used:
+                    type: integer
+                    description: How many sites are set up (those with `keptCurrent`).
+                  limit:
+                    type: integer
+                    description: How many sites the account can set up, 10 or with a payment method 100.
               example:
+                used: 1
+                limit: 10
                 data:
                   - host: example.com
                     pages: 298
@@ -15197,8 +15219,8 @@ paths:
       description: >
         Keeps a site current: where its sitemap is, whether WRL checks it once
         a day, and how many captures one check may start. Only the fields you
-        send change; a new site gets the defaults. Your account can have
-        settings for 10 sites. Turning `dailyCheck` on starts captures without
+        send change; a new site gets the defaults. Your account can set up 10
+        sites, or 100 with a payment method. Turning `dailyCheck` on starts captures without
         another call: the first check runs within a few minutes, unless the
         site was checked in the last 24 hours, and captures up to
         `maxCapturesPerCheck` pages. See [Capture on Publish](/capture-on-publish/).
@@ -15245,7 +15267,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:
@@ -15577,7 +15599,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:
@@ -15817,7 +15839,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:

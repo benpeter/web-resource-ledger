@@ -14,9 +14,9 @@
  * when the framework does not echo user-supplied content into its error
  * strings. Validated and re-serialized URLs (post-validateUrl) are acceptable
  * as they are scheme-restricted and constructor-normalized. Fields validated
- * at creation time against restrictive regexes (tenantId via TENANT_ID_RE,
- * keyName via NAME_RE) are acceptable as their character sets are bounded
- * and injection-safe. Callers are responsible for ensuring this contract.
+ * at creation time against restrictive regexes (tenantId via TENANT_ID_RE)
+ * are acceptable as their character sets are bounded and injection-safe.
+ * Names people type (keyName) go through nameForLog first. Callers are responsible for ensuring this contract.
  *
  * NEVER LOG: raw API keys (tokens), raw ADMIN_KEY, raw IP addresses
  * (use computeCip), Authorization header values, full keyHash (use

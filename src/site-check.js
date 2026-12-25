@@ -28,7 +28,7 @@ import { dispatchSiteCheckWebhooks } from './webhook-dispatch.js';
 import { dispatchNotification } from './email-dispatch.js';
 import {
   createCapture, getTenantConfig, recordSiteCheck, listSitesDueForCheck,
-  listLatestCaptureTimes, listSiteUrls, listRecentlyCapturedUrls, setSiteRunReport, listSiteRunReports, countCaptureStatuses } from './db.js';
+  listLatestCaptureTimes, listLastTries, listRecentlyCapturedUrls, setSiteRunReport, listSiteRunReports, countCaptureStatuses } from './db.js';
 import { quotaRoom } from './quotas.js';
 import { validateUrl } from './url-validation.js';
 import { checkUrl } from './threat-check.js';
@@ -37,7 +37,8 @@ import { getEffectiveLimit } from './rate-limits.js';
 import { hostOf } from './host.js';
 import { log } from './log.js';
 
-export const MAX_SITES_WITH_SETTINGS = 10;
+export const MAX_SITES = 10;
+export const MAX_SITES_WITH_PAYMENT_METHOD = 100;
 export const MAX_HOOK_URLS = 100;
 /** The most a single check may capture when a call sets maxCaptures, as for maxCapturesPerCheck. */
 export const MAX_CHECK_CAPTURES = 1000;
@@ -48,6 +49,14 @@ export const MAX_CHECK_CHILD_SITEMAPS = 50;
 const RECENT_MS = 2 * 60 * 1000;
 const MAX_QUEUE_DELAY_SECONDS = 12 * 60 * 60;
 const QUEUE_BATCH_SIZE = 100;
+
+// Pages with one date in the sitemap (phase 0353) get their turn once in 30 days
+const STAMPED_DAYS = 30;
+const MIN_STAMPED = 5;
+// Less than a day, so that a daily check that runs a little early still counts
+const STAMPED_PAUSE_MS = 20 * 60 * 60 * 1000;
+// Checks still to do after this long wait for the next tick, a minute later
+const TICK_MS = 30 * 1000;
 
 /** SHA-256 hex of a hook token: what the sites table stores. */
 export async function hashHookToken(token) {
@@ -302,9 +311,29 @@ export async function previewSiteSitemap(env, tenantId, host, sitemapUrl, deps =
 }
 
 /**
+ * The pages whose date says nothing, because most pages of a sitemap file have the
+ * same one: a site generator that stamps all pages with the build time, a shop that
+ * stamps its products, which are in a file of their own, with the current time. A
+ * commit that edits a dozen of 60 pages is not such a stamp. Left out are dates
+ * older than all captures of their pages, because none of these pages is due.
+ *
+ * @param {string[]} pages  Of one sitemap file
+ * @param {Record<string, string>} lastmod
+ * @param {Map<string, string>} latest  Latest capture by page
+ * @returns {string[]}
+ */
+function stampedPages(pages, lastmod, latest) {
+  const byDate = Map.groupBy(pages.filter((url) => lastmod[url]), (url) => lastmod[url]);
+  const [date, group] = [...byDate].find(([, urls]) => urls.length >= MIN_STAMPED && urls.length * 2 > pages.length) ?? [];
+  return group?.some((url) => date > latest.get(url)) ? group : [];
+}
+
+/**
  * Runs one check of a site: reads the sitemap, captures the pages of the site
  * without a capture yet and those changed since (by <lastmod>), up to the cap,
- * and stores the result on the site.
+ * and stores the result on the site. New pages go by the length of their address,
+ * so that a small cap takes the home page and the main pages, not the first posts
+ * in the sitemap.
  *
  * @param {object} env
  * @param {ExecutionContext} ctx
@@ -336,21 +365,35 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
   const onSite = read.urls.filter((u) => hostOf(u) === site.host);
   const lastmod = read.lastmod ?? {};
   const latest = await listLatestCaptureTimes(env.DB, site.tenantId, site.host);
-  const fresh = onSite.filter((u) => !latest.has(u));
+  const fresh = onSite.filter((u) => !latest.has(u)).sort((a, b) => a.length - b.length);
+  const stamped = read.files.flatMap((urls) => stampedPages(urls.filter((u) => hostOf(u) === site.host), lastmod, latest));
+  const isStamped = new Set(stamped);
+  const isDue = (u) => latest.has(u) && lastmod[u] > latest.get(u);
   // Changed: the sitemap's lastmod is later than the latest capture (sites PR 9).
   const changed = onSite
-    .filter((u) => latest.has(u) && lastmod[u] && lastmod[u] > latest.get(u))
+    .filter((u) => isDue(u) && !isStamped.has(u))
     .sort((a, b) => (lastmod[a] < lastmod[b] ? 1 : lastmod[a] > lastmod[b] ? -1 : 0));
-  const wanted = [...fresh, ...changed];
   // Pages on record the sitemap doesn't list (sites PR 36): removed, renamed
   // or captured by hand, also when their captures all failed (sites PR 37).
   // Unknown when the sitemap was cut off.
   const listed = new Set(onSite);
-  const notInSitemap = read.truncated
-    ? null
-    : (await listSiteUrls(env.DB, site.tenantId, site.host)).filter((u) => !listed.has(u)).sort();
+  const tried = await listLastTries(env.DB, site.tenantId, site.host);
+  const notInSitemap = read.truncated ? null : [...tried.keys()].filter((u) => !listed.has(u)).sort();
   // A cap set for this one check (sites PR 17) wins over the site's cap.
   const cap = site.checkRequestMax ?? site.maxCapturesPerCheck;
+
+  // Of the stamped pages a few a day, those last tried longest ago first. By the
+  // last try and not the last capture, or a page that keeps failing would take the
+  // turn of the others every day.
+  const wanted = [...fresh, ...changed];
+  let stampedAt = site.lastCheck?.stampedAt ?? null;
+  const pausedUntil = stampedAt ? Date.parse(stampedAt) + STAMPED_PAUSE_MS : 0;
+  if (stamped.length > 0 && wanted.length < cap && Date.parse(at) >= pausedUntil) {
+    const share = Math.min(Math.ceil(stamped.length / STAMPED_DAYS), cap - wanted.length);
+    const longestAgo = stamped.filter(isDue).sort((a, b) => (tried.get(a) < tried.get(b) ? -1 : tried.get(a) > tried.get(b) ? 1 : 0));
+    wanted.push(...longestAgo.slice(0, share));
+    stampedAt = at;
+  }
   const job = await capturePages(env, ctx, {
     tenantId: site.tenantId,
     host: site.host,
@@ -367,9 +410,9 @@ export async function runSiteCheck(env, ctx, site, deps = {}, at = new Date().to
     withLastmod: onSite.filter((u) => lastmod[u]).length,
     newPages: fresh.length,
     changedPages: changed.length,
-    // More than half the pages, and more than one check takes, changed at once:
-    // the sitemap likely stamps every page with the build time.
-    allStamped: changed.length > cap && changed.length * 2 > onSite.length,
+    stampedPages: stamped.length,
+    stampedAt,
+    allStamped: stamped.length * 2 > onSite.length,
     captured: job.accepted.length,
     leftOut: [
       ...job.leftOut,
@@ -449,13 +492,17 @@ function notifySiteCheckProblems(env, site, data) {
 /**
  * The minute cron's part: runs the checks that are due (requested and not
  * served, at most one per site per 5 minutes; daily checks after 24 hours).
+ * They run one after another, so that two sites of an account don't both count on
+ * the same last captures of its quota.
  *
  * @returns {Promise<string[]>} the hosts checked
  */
 export async function runDueSiteChecks(env, ctx, now = new Date(), deps = {}) {
   const due = await listSitesDueForCheck(env.DB, now);
   const ran = [];
+  const started = Date.now();
   for (const site of due) {
+    if (Date.now() - started > TICK_MS) break;
     try {
       // The 5-minute and 24-hour rules count from the cron tick.
       await runSiteCheck(env, ctx, site, deps, now.toISOString());

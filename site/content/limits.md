@@ -219,7 +219,7 @@ These apply to [sites](/sites/) that WRL keeps current through the [publish hook
 
 | What | Limit |
 |---|---|
-| Sites with settings per account | 10 |
+| Sites with settings per account | 10, or 100 with a payment method |
 | Pages named in one hook call or `POST /v1/sites/{host}/check` call | 100 |
 | Body of such a call | 256 KB |
 | Hook calls per site | 60 an hour, then `429` with `Retry-After` |

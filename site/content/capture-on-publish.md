@@ -44,7 +44,7 @@ curl -X PUT https://api.webresourceledger.com/v1/sites/example.com \
 | `hookDelaySeconds` | `60` | How long pages named in a hook call wait before WRL captures them, 0 to 600 |
 | `qualifiedTimestamp` | `null` | Whether the captures of checks and hook calls get a [qualified (eIDAS) timestamp](/legal-evidence/#turn-on-qualified-timestamps): `true` for always, `false` for never, `null` to follow your account setting |
 
-Send only the fields you want to change. `GET /v1/sites/example.com` shows the settings with the result of the last check; `DELETE /v1/sites/example.com` removes them and the hook, and keeps the captures. Your account can have settings for 10 sites.
+Send only the fields you want to change. `GET /v1/sites/example.com` shows the settings with the result of the last check; `DELETE /v1/sites/example.com` removes them and the hook, and keeps the captures. An account can set up 10 sites, or 100 with a payment method. The dashboard's Sites page and `GET /v1/sites` say how many are in use. A check itself is free, whatever the size of the sitemap. The captures it starts count like any other.
 
 To record all pages once at the start with the API, ask for a check with `POST /v1/sites/{host}/check` and the body `{"maxCaptures": 300}` (up to 1,000), or capture them with the [batch API](/batch/). `maxCaptures` applies to that one check; later checks go back to `maxCapturesPerCheck`. Add a site in the dashboard does the same. When its first run can't take every page (more than 1,000, or more than your free captures), it says so: the daily check it turns on captures the other pages, up to `maxCapturesPerCheck` each time. When the captures of such a first run are done, an email says how many pages were captured and how many failed (**First run of a site** on the [Notifications](/notifications/) page).
 
@@ -79,11 +79,19 @@ curl -X POST "$WRL_HOOK_URL"
 { "site": "example.com", "mode": "check", "status": "queued" }
 ```
 
-A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keeps the URLs on your host, and captures the pages your account has no capture of yet, then the pages whose `<lastmod>` is later than their latest capture, most recently changed first, up to `maxCapturesPerCheck`. A check starts within about a minute of the call. A site gets at most one check every 5 minutes, so a call that comes sooner after the last check waits until then: ten deploys in a row cost one or two checks, and the next check covers the calls in between.
+A check reads your sitemap (up to 5,000 URLs from up to 50 child sitemaps), keeps the URLs on your host, and captures the pages your account has no capture of yet, then the pages whose `<lastmod>` is later than their latest capture, most recently changed first, up to `maxCapturesPerCheck`. New pages go by the length of their address: the home page first, then `/about` and `/pricing`, long blog addresses last. With a small limit you get the main pages of the site. A check starts within about a minute of the call. A site gets at most one check every 5 minutes, so a call that comes sooner after the last check waits until then: ten deploys in a row cost one or two checks, and the next check covers the calls in between.
 
 A [webhook](/webhooks/#site-check-complete) for `site.check_complete` tells you the result of each check.
 
-A check finds an edited page only through its `<lastmod>`. A date without a time counts from the start of that day in UTC, so a check misses an edit made on a day when the page already has a capture, until `<lastmod>` moves to a later day. When your sitemap has no `<lastmod>`, or stamps every page with the time of the build, name the edited pages in the call instead. `GET /v1/sites/{host}` shows what the last check found under `settings.lastCheck`: `newPages`, `changedPages`, `withLastmod` (pages with a date) and `allStamped` (more pages changed at once than one check takes, and more than half of them).
+A check finds an edited page only through its `<lastmod>`. A date without a time counts from the start of that day in UTC, so a check misses an edit made on a day when the page already has a capture, until `<lastmod>` moves to a later day. When your sitemap has no `<lastmod>`, or gives all pages the same one, name the edited pages in the call instead. `GET /v1/sites/{host}` shows what the last check found under `settings.lastCheck`: `newPages`, `changedPages`, `withLastmod` (pages with a date), and `stampedPages` and `allStamped` for the sitemaps described next.
+
+### When many pages have the same date
+
+Some sitemaps give most of their pages one `<lastmod>`: the time of the last build, or in a Shopify shop the current time for each product. Such a date doesn't say which page changed. WRL captures these pages in turn, a thirtieth of them a day, the ones captured longest ago first. So each of them is captured about once a month. New pages and pages with a date of their own are captured with the next check, as always.
+
+For 300 such pages that is 10 captures a day, about 300 a month, or €5.00 after the 200 free ones. Capturing all of them every day would be 9,000 captures.
+
+WRL treats a date as such a stamp when more than half of the pages in one sitemap file have it, and at least 5 pages. After a real change to that many pages at once, name them in a hook call, or [capture them in a batch](/batch/). To have all pages more often than once a month, use a [schedule](/schedules/).
 
 ## Call it with URLs
 

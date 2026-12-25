@@ -179,8 +179,8 @@ describe('PATCH /v1/schedules/:id -- input checks', () => {
     expect(res.status).toBe(400);
   });
 
-  it('rejects a name with characters outside the allowed set', async () => {
-    const res = await patch(TEST_SCHEDULE_ID, { name: '<script>' });
+  it('rejects a name with a line break', async () => {
+    const res = await patch(TEST_SCHEDULE_ID, { name: 'two\nlines' });
     expect(res.status).toBe(400);
   });
 
