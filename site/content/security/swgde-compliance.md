@@ -224,7 +224,7 @@ SWGDE 21-F-001 Section 8.1 names three methods "in order of most inclusive": uti
 
 **8.1.2 Web browser: addressed differently.** WRL opens the page in a Chromium browser and keeps the HTML as the browser held it, with the response headers. The document describes saving a page from the examiner's browser; WRL's browser runs on a server, starts clean for each capture, and signs the result. The document's caution applies to WRL too: "Dynamic content captured via this method may be limited to the current user's view at that time". What WRL sees is the view of a visitor who isn't signed in, from a data center.
 
-**8.1.3 Screenshots: partly addressed.** Each capture of a page has a screenshot from its top down to a height limit, 8,000 CSS pixels in a window up to 1,280 pixels wide. The document calls screenshots "the least forensically sound manner" that "should always be used in conjunction with the methods above". In a WRL capture the screenshot comes with the HTML of the same visit, and both are covered by the same signature.
+**8.1.3 Screenshots: partly addressed.** Each capture of a page has a screenshot of its top 8,000 CSS pixels in a window up to 1,280 pixels wide, and up to four further ones of what is below. The document calls screenshots "the least forensically sound manner" that "should always be used in conjunction with the methods above". In a WRL capture the screenshot comes with the HTML of the same visit, and both are covered by the same signature.
 
 Until December 2026 this page said that WRL fulfills section 8.1.1 because it has an API. That was wrong.
 

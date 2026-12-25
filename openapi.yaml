@@ -796,8 +796,8 @@ components:
           format: uri
           description: >
             PNG screenshot from the top of the page down to a height limit (8,000
-            CSS pixels in a window up to 1,280 wide); `render.screenshotClipped`
-            says whether the page was taller. When consent was dismissed, this is
+            CSS pixels in a window up to 1,280 wide); a longer page goes on in
+            `moreScreenshots`. When consent was dismissed, this is
             the post-dismissal screenshot. Served via the API Worker with
             Content-Type: image/png and Content-Disposition: attachment.
           examples:
