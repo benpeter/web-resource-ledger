@@ -328,3 +328,4 @@ software development.
 | [0336-quote-check](0336-quote-check/) | A verification link with `?quote=` says whether the words are in the captured page and shows them, for people, programs and agents, and the docs have a page on citing web pages |
 | [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |
 | [0338-search-text](0338-search-text/) | Captures are found by the words on their page, in the API, MCP, the dashboard and inside a case, with an FTS5 index in D1 that holds no copy of the text |
+| [0339-reuse-capture](0339-reuse-capture/) | A capture call can return the capture of the last hour, so a retry or a second citation of a page doesn't make a new one |

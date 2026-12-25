@@ -181,6 +181,7 @@ Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendere
 | `wait_seconds` | integer | no | Wait up to this many seconds for the capture to finish, 0 to 50 (default 0). The answer comes as soon as it has, and then includes what `get_capture` shows. A capture that takes longer goes on, and the answer says it is pending |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 | `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `create_case` |
+| `reuse_within` | integer | no | Return your capture of this address if it was made within this many seconds, 1 to 3600, instead of making a new one. Also while it still runs, so a repeated call doesn't make a second capture. Leave it out to get a new one |
 
 **Example output:**
 
