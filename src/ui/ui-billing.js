@@ -37,6 +37,11 @@ function tierDescription(tier) {
   return ' \u2014 EUR ' + tier.unitPrice.toFixed(3).replace(/0+$/, '').replace(/\\.$/, '') + ' per capture';
 }
 
+// A day such as "January 1, 2027", in the reader's language and time zone.
+function billing_day(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
 function shouldShowCheckout(hasPaymentMethod, billingStatus) {
   return !hasPaymentMethod && (billingStatus === 'free' || !billingStatus);
 }
@@ -220,24 +225,14 @@ function billing_buildStatusBanner(usageData) {
     banner.setAttribute('role', 'status');
     banner.classList.add('alert--warning');
 
-    var graceDateStr = '';
-    if (usageData.gracePeriodEnd) {
-      try {
-        graceDateStr = new Date(usageData.gracePeriodEnd).toLocaleDateString(undefined, {
-          year: 'numeric', month: 'long', day: 'numeric'
-        });
-      } catch (e) {
-        graceDateStr = usageData.gracePeriodEnd;
-      }
-    }
-
-    msg.textContent = 'Payment issue detected. Please update your payment method' +
-      (graceDateStr ? ' by ' + graceDateStr : '') + '.';
+    var graceDateStr = usageData.gracePeriodEnd ? billing_day(usageData.gracePeriodEnd) : '';
+    msg.textContent = 'A payment failed. Pay the bill or update your payment method' +
+      (graceDateStr ? ' by ' + graceDateStr : '') + ', or captures stop.';
 
   } else if (status === 'blocked') {
     banner.setAttribute('role', 'alert');
     banner.classList.add('alert--error');
-    msg.textContent = 'Captures paused due to payment failure. Update your payment method to resume.';
+    msg.textContent = "Captures are paused because a bill isn't paid. Pay it, and they work again.";
   }
 
   banner.appendChild(msg);
@@ -246,7 +241,7 @@ function billing_buildStatusBanner(usageData) {
   updateBtn.type = 'button';
   updateBtn.className = 'btn btn--primary btn--sm';
   updateBtn.style.marginTop = 'var(--space-2)';
-  updateBtn.textContent = 'Update payment method';
+  updateBtn.textContent = status === 'blocked' ? 'Pay the bill' : 'Update payment method';
   updateBtn.addEventListener('click', function() {
     handlePortalRedirect(updateBtn);
   });
@@ -662,6 +657,16 @@ function buildPaymentSection(usageData) {
     section.appendChild(setupBtn);
 
   } else if (status === 'active' && hasPaymentMethod) {
+    if (usageData.planEndsAt) {
+      var endNote = document.createElement('div');
+      endNote.className = 'alert alert--info';
+      endNote.setAttribute('role', 'status');
+      endNote.style.marginBottom = 'var(--space-4)';
+      endNote.textContent = 'The paid plan ends on ' + billing_day(usageData.planEndsAt) +
+        '. After that you have 200 free captures a month.';
+      section.appendChild(endNote);
+    }
+
     var activeRow = document.createElement('div');
     activeRow.style.display = 'flex';
     activeRow.style.alignItems = 'center';
@@ -706,13 +711,13 @@ function buildPaymentSection(usageData) {
     var blockedNote = document.createElement('p');
     blockedNote.style.fontSize = 'var(--text-sm)';
     blockedNote.style.marginBottom = 'var(--space-3)';
-    blockedNote.textContent = 'Captures are paused. Update your payment method to resume.';
+    blockedNote.textContent = "Captures are paused. Stripe's billing page has the open bill.";
     section.appendChild(blockedNote);
 
     var blockedBtn = document.createElement('button');
     blockedBtn.type = 'button';
     blockedBtn.className = 'btn btn--primary';
-    blockedBtn.textContent = 'Update payment method';
+    blockedBtn.textContent = 'Pay the bill';
     blockedBtn.setAttribute('aria-describedby', 'billing-portal-desc');
     blockedBtn.addEventListener('click', function() {
       handlePortalRedirect(blockedBtn);

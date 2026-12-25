@@ -52,7 +52,7 @@ import { siteNote } from './site-note.js';
 import { captureWarnings } from './capture-warnings.js';
 import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
-import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
+import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, billingEmailLinks, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
 import { computeCip } from './ip-hash.js';
 import { handleAdminCreateKey, handleAdminListKeys, handleAdminRevokeKey, handleAdminGetUsage, handleAdminCachePurge, handleAdminRequestDeletion, handleAdminCancelDeletion, handleAdminPurgeTenant, handleAdminPurgeTenantCaptures, handleAdminReleaseQuarantine, purgeDeletedCapture } from './admin.js';
 import { handleAdminListTenants, handleAdminGetTenant, handleAdminGetOverview } from './admin-dashboard.js';
@@ -527,14 +527,10 @@ async function handleCaptureMessage(msg, env, ctx) {
             if (alreadySent) {
               await log(env, 1, 'email', { event: 'email.dispatch_skipped', tenantId, notificationType: 'approaching_limit', suppressionReason: 'callsite_dedup', period });
             } else {
-              const baseUrl = env.VERIFICATION_BASE_URL
-                ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
-                : 'https://api.webresourceledger.com';
               await dispatchNotification(env, tenantId, 'approaching_limit', {
                 used: newCount,
                 limit: FREE_CAPTURE_LIMIT,
-                period: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-                addPaymentUrl: `${baseUrl}/v1/billing/checkout`,
+                ...billingEmailLinks(env),
               }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId }));
             }
           }

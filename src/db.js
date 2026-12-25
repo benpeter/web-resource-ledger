@@ -1861,7 +1861,7 @@ export async function setBillingStatus(db, tenantId, status, gracePeriodEnd = nu
 
 /**
  * Record that a tenant has added a payment method. Idempotent -- the WHERE
- * clause ensures payment_method_added_at is set only once, never overwritten.
+ * clause ensures payment_method_added_at is never overwritten. endPaidPlan() clears it.
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -1874,6 +1874,43 @@ export async function setPaymentMethodAdded(db, tenantId) {
      SET payment_method_added_at = ?, updated_at = ?
      WHERE id = ? AND payment_method_added_at IS NULL`,
   ).bind(now, now, tenantId).run();
+}
+
+/**
+ * Save when the paid plan ends, or that it goes on. A free account has no end date:
+ * Stripe can deliver this event after the one that ended the plan.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string|null} planEndsAt  ISO 8601
+ * @returns {Promise<void>}
+ */
+export async function setPlanEndsAt(db, tenantId, planEndsAt) {
+  await db.prepare(
+    `UPDATE tenants SET plan_ends_at = ?, updated_at = ?
+     WHERE id = ? AND payment_method_added_at IS NOT NULL`,
+  ).bind(planEndsAt, new Date().toISOString(), tenantId).run();
+}
+
+/**
+ * The subscription is over: the account is on the free plan and can subscribe again.
+ * An unpaid bill blocks it until that is paid. In a grace period it keeps the rest of
+ * it to pay.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ unpaid: boolean }} options  unpaid: the subscription ended for non-payment
+ * @returns {Promise<void>}
+ */
+export async function endPaidPlan(db, tenantId, { unpaid }) {
+  await db.prepare(
+    `UPDATE tenants
+     SET payment_method_added_at = NULL, plan_ends_at = NULL,
+         billing_status = CASE WHEN ? THEN 'blocked' ELSE billing_status END,
+         stripe_invoice_amount_cents = NULL, stripe_invoice_currency = NULL,
+         stripe_invoice_cached_at = NULL, updated_at = ?
+     WHERE id = ?`,
+  ).bind(unpaid ? 1 : 0, new Date().toISOString(), tenantId).run();
 }
 
 /**
@@ -1923,7 +1960,7 @@ export async function cacheStripeInvoice(db, tenantId, amountCents, currency) {
 
 /**
  * Clear the cached Stripe invoice data for a tenant.
- * Used when a subscription is deleted or Stripe returns 404 (no subscription).
+ * Used when Stripe returns 404 (no subscription).
  *
  * @param {D1Database} db
  * @param {string} tenantId

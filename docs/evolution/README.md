@@ -364,4 +364,5 @@ software development.
 | [0356-leave-wrl](0356-leave-wrl/) | An owner deletes the account in Settings, can take it back for 30 days, and downloads everything: lists as CSV and JSON, and all signed files in ZIP files |
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |
 | [0360-every-difference](0360-every-difference/) | A change report shows up to three places that differ, those with a price first, and says how many more there are; the word comparison has a limit that works on Workers |
+| [0364-cancelled-plan](0364-cancelled-plan/) | Cancelling the paid plan leads back to the free one and a new checkout works; only an unpaid bill blocks, until it is paid. The Billing page and the API say when the plan ends |
 | [0374-how-it-fits](0374-how-it-fits/) | Page history after a deletion, change reports for a screenshot with a blank part, the verifier's note, the certificate without headers and a watched case follow the same rules as the rest of the queue |

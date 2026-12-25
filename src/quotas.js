@@ -70,7 +70,7 @@ export async function checkQuota(db, tenantId, count = 1) {
 
   const [tenantResult, usageResult, pendingResult] = await db.batch([
     db.prepare(
-      'SELECT tier, config, payment_method_added_at, billing_status, grace_period_end, eidas_qualified, deletion_requested_at FROM tenants WHERE id = ?',
+      'SELECT tier, config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, deletion_requested_at FROM tenants WHERE id = ?',
     ).bind(tenantId),
     db.prepare(
       'SELECT capture_count, storage_bytes, eidas_capture_count FROM usage_counters WHERE tenant_id = ? AND period = ?',
@@ -99,26 +99,10 @@ export async function checkQuota(db, tenantId, count = 1) {
   }
 
   // Grace period check: evaluate expiry in JS, not SQL, for fake timer support.
-  if (billingStatus === 'grace_period') {
-    if (gracePeriodEnd && new Date(gracePeriodEnd) < new Date()) {
-      // Grace period expired -- lazily transition to blocked.
-      await setBillingStatus(db, tenantId, 'blocked');
-      return { allowed: false, reason: 'billing_blocked' };
-    }
-    // Still within grace period -- allow unlimited captures (no cap).
-    const usage        = usageResult.results?.[0];
-    const captureCount = usage?.capture_count ?? 0;
-    const storageBytes = usage?.storage_bytes ?? 0;
-    return {
-      allowed:         true,
-      billingStatus,
-      hasPaymentMethod,
-      eidasQualified,
-      captureCount,
-      storageBytes,
-      eidasCaptureCount: usage?.eidas_capture_count ?? 0,
-      period,
-    };
+  if (billingStatus === 'grace_period' && gracePeriodEnd && new Date(gracePeriodEnd) < new Date()) {
+    // Grace period expired -- lazily transition to blocked.
+    await setBillingStatus(db, tenantId, 'blocked');
+    return { allowed: false, reason: 'billing_blocked' };
   }
 
   const quota        = getEffectiveQuota(hasPaymentMethod, config);
@@ -162,7 +146,9 @@ export async function checkQuota(db, tenantId, count = 1) {
     storageBytes,
     eidasCaptureCount: usage?.eidas_capture_count ?? 0,
     billingStatus,
+    gracePeriodEnd,
     hasPaymentMethod,
+    planEndsAt:      tenant.plan_ends_at ?? null,
     eidasQualified,
     period,
   };
@@ -182,8 +168,8 @@ export async function checkQuota(db, tenantId, count = 1) {
 export async function quotaRoom(db, tenantId) {
   const quota = await checkQuota(db, tenantId);
   if (!quota.allowed) return { room: 0, quota };
-  const limit = quota.quota?.capturesPerMonth ?? Infinity; // the grace period has no quota
-  const used  = quota.captureCount + (quota.pendingCount ?? 0);
+  const limit = quota.quota.capturesPerMonth;
+  const used  = quota.captureCount + quota.pendingCount;
   if (used < limit) return { room: limit - used, quota };
   return {
     room: 0,
@@ -211,7 +197,7 @@ export async function quotaRoom(db, tenantId) {
 export async function readTenantUsage(db, tenantId, period = computePeriod()) {
   const [tenantRow, usageRow, pendingRow] = await db.batch([
     db.prepare(
-      `SELECT config, payment_method_added_at, billing_status, grace_period_end, eidas_qualified,
+      `SELECT config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified,
               stripe_invoice_amount_cents, stripe_invoice_currency
        FROM tenants WHERE id = ?`,
     ).bind(tenantId),
@@ -229,6 +215,7 @@ export async function readTenantUsage(db, tenantId, period = computePeriod()) {
     hasPaymentMethod,
     billingStatus:        tenant.billing_status ?? 'active',
     gracePeriodEnd:       tenant.grace_period_end ?? null,
+    planEndsAt:           tenant.plan_ends_at ?? null,
     invoiceCacheCents:    tenant.stripe_invoice_amount_cents ?? null,
     invoiceCacheCurrency: tenant.stripe_invoice_currency ?? null,
     config,
@@ -259,7 +246,7 @@ export function accountRefusalDetail(quotaCheck) {
     return `This account is scheduled for deletion on ${deletionDate(quotaCheck.deletionRequestedAt).slice(0, 10)} and can't capture. To keep the account, sign in to the dashboard before that day.`;
   }
   if (quotaCheck.reason === 'billing_blocked') {
-    return 'Account is blocked. Contact support to restore access.';
+    return "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard.";
   }
   return null;
 }
@@ -363,13 +350,13 @@ export function approachingStorageEmailData(env, quotaCheck) {
   };
 }
 
-// The billing period and the add-a-payment-method link the limit emails show.
-function billingEmailLinks(env) {
+// The billing period and the link to the Billing page the limit emails show.
+export function billingEmailLinks(env) {
   const baseUrl = env.VERIFICATION_BASE_URL
     ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
     : 'https://api.webresourceledger.com';
   return {
     period: new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }),
-    addPaymentUrl: `${baseUrl}/v1/billing/checkout`,
+    addPaymentUrl: `${baseUrl}/ui#/billing`,
   };
 }

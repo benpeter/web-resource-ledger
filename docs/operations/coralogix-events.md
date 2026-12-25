@@ -197,10 +197,11 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `billing.checkout_completed` | Stripe checkout completed, subscription active |
 | 3 | `billing.portal_created` | Stripe customer portal session created |
 | 3 | `billing.invoice_finalized` | Stripe invoice finalized |
-| 3 | `billing.reactivated` | Subscription reactivated after cancellation |
+| 3 | `billing.reactivated` | A bill was paid and the account may capture again. `previousStatus` is `grace_period` or `blocked` |
+| 3 | `billing.subscription_updated` | Stripe reported a change of the subscription. `planEndsAt` is the end of a cancelled plan, or null |
 | 3 | `billing.webhook_unhandled` | Stripe webhook event type not handled (ignored) |
-| 4 | `billing.grace_period_started` | Subscription entering grace period before deactivation |
-| 4 | `billing.subscription_deleted` | Subscription cancelled/deleted |
+| 4 | `billing.grace_period_started` | A payment failed. Captures go on until `gracePeriodEnd`, then the account is blocked |
+| 4 | `billing.subscription_deleted` | A subscription ended. `reason` is Stripe's: after `cancellation_requested` the account is on the free plan, after `payment_failed` and `payment_disputed` it is blocked until the bill is paid |
 | 4 | `billing.webhook_signature_failed` | Stripe webhook signature verification failed |
 | 4 | `billing.webhook_tenant_not_found` | Stripe webhook for unknown tenant (no matching customer) |
 | 5 | `billing.checkout_error` | Checkout session creation failed |

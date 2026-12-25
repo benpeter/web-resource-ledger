@@ -10,6 +10,7 @@ import { describe, it, expect } from 'vitest';
 import { BILLING_JS } from '../src/ui/ui-billing.js';
 import { UI_CSS } from '../src/ui/ui-css.js';
 import { SETTINGS_JS } from '../src/ui/ui-settings.js';
+import { miniDocument } from './mini-dom.js';
 
 // ---------------------------------------------------------------------------
 // evalFromSource -- extract and return a named function from a JS source string
@@ -99,6 +100,40 @@ describe('BILLING_JS -- eIDAS section visibility', () => {
     expect(texts).toContain('80 (50 free)');
     expect(texts.some((t) => t.includes('3.00'))).toBe(true);
     expect(texts).toContain('First 50 a month free, then EUR 0.10 each. Counts every capture that got one, whether the account setting, a schedule, a site or the capture asked for it.');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The paid plan ends, and unpaid bills (phase 0364)
+// ---------------------------------------------------------------------------
+
+describe('BILLING_JS -- the end of the paid plan', () => {
+  // eslint-disable-next-line no-new-func
+  const ui = new Function('document', BILLING_JS + '\nreturn { payment: buildPaymentSection, banner: billing_buildStatusBanner };')(miniDocument());
+  const day = (iso) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  const PLAN = { billingStatus: 'active', hasPaymentMethod: true, planEndsAt: null };
+
+  it('says when the plan ends and what comes then, and keeps the way to Stripe', () => {
+    const planEndsAt = '2027-01-01T13:05:00.000Z';
+    const section = ui.payment({ ...PLAN, planEndsAt });
+    expect(section.querySelector('.alert').textContent).toBe(`The paid plan ends on ${day(planEndsAt)}. After that you have 200 free captures a month.`);
+    expect(section.querySelector('button').textContent).toBe('Manage billing');
+  });
+
+  it('says nothing about an end when none is planned', () => {
+    expect(ui.payment(PLAN).textContent).not.toContain('ends on');
+  });
+
+  it('asks to pay the bill when the account is blocked', () => {
+    const banner = ui.banner({ billingStatus: 'blocked', hasPaymentMethod: false });
+    expect(banner.textContent).toBe("Captures are paused because a bill isn't paid. Pay it, and they work again.Pay the bill");
+    expect(ui.payment({ billingStatus: 'blocked', hasPaymentMethod: false }).querySelector('button').textContent).toBe('Pay the bill');
+  });
+
+  it('names the day until which a failed payment can be made up for', () => {
+    const gracePeriodEnd = '2027-01-08T10:00:00.000Z';
+    expect(ui.banner({ billingStatus: 'grace_period', hasPaymentMethod: true, gracePeriodEnd }).querySelector('p').textContent)
+      .toBe(`A payment failed. Pay the bill or update your payment method by ${day(gracePeriodEnd)}, or captures stop.`);
   });
 });
 

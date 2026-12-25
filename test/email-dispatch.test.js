@@ -91,7 +91,7 @@ const APPROACHING_LIMIT_DATA = {
   used: 180,
   limit: 200,
   period: 'March 2026',
-  addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+  addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
 };
 
 beforeEach(async () => {

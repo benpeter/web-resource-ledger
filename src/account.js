@@ -476,7 +476,7 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     return jsonResponse({ error: 'tenant_not_found' }, 404, ACCOUNT_CACHE);
   }
 
-  let hasPaymentMethod, billingStatus, gracePeriodEnd, quota, captureCount, storageBytes, eidasCaptureCount, period;
+  let hasPaymentMethod, billingStatus, gracePeriodEnd, planEndsAt, quota, captureCount, storageBytes, eidasCaptureCount, period;
   let invoiceCacheCents = null;
   let invoiceCacheCurrency = null;
 
@@ -484,7 +484,8 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     // Common case: under both limits, checkQuota returns full data.
     hasPaymentMethod = result.hasPaymentMethod;
     billingStatus    = result.billingStatus;
-    gracePeriodEnd   = null; // populated below for grace_period status
+    gracePeriodEnd   = result.gracePeriodEnd;
+    planEndsAt       = result.planEndsAt;
     quota            = result.quota;
     captureCount     = result.captureCount;
     storageBytes     = result.storageBytes;
@@ -504,7 +505,7 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     // Read the tenant + usage rows directly to build a complete response.
     const usage = await readTenantUsage(env.DB, tenantId, result.period);
     if (!usage) return jsonResponse({ error: 'tenant_not_found' }, 404, ACCOUNT_CACHE);
-    ({ hasPaymentMethod, billingStatus, gracePeriodEnd, invoiceCacheCents, invoiceCacheCurrency,
+    ({ hasPaymentMethod, billingStatus, gracePeriodEnd, planEndsAt, invoiceCacheCents, invoiceCacheCurrency,
       quota, captureCount, storageBytes, eidasCaptureCount, period } = usage);
   }
 
@@ -560,6 +561,7 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     billingStatus:    publicBillingStatus,
     hasPaymentMethod: Boolean(hasPaymentMethod),
     gracePeriodEnd:   billingStatus === 'grace_period' ? gracePeriodEnd : null,
+    planEndsAt,
     captures: {
       used:      captureCount,
       limit:     captureLimit,
