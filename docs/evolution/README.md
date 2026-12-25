@@ -327,3 +327,4 @@ software development.
 | [0319-session-rate-limit](0319-session-rate-limit/) | Reading your own session no longer uses up the sign-in limit of the IP address, and the dashboard shows the sign-in form only when nobody is signed in |
 | [0320-one-capture-time](0320-one-capture-time/) | A capture has one time in the dashboard, the CSV files, the emails and the API: when WRL made it, as on the verification page and the certificate |
 | [0321-say-what-happens](0321-say-what-happens/) | The dashboard says what the daily check captures and misses, what the storage number counts, and shows a rewritten page in whole passages |
+| [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |

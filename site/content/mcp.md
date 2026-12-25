@@ -157,19 +157,26 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `get_case` | Read a case with its captures and notes | `read` |
 | `add_to_case` | Add captures to a case, or set a note | `capture` |
 
+Each tool has a title and hints that say whether it only reads, whether it replaces or ends something, and whether it opens web pages. Clients use them to decide when to ask you.
+
+`capture_url`, `batch_capture`, `get_capture`, `list_captures` and `verify_capture` also answer with `structuredContent`, so your code doesn't have to read the text. The fields have the names of the [REST API](/api-reference/), and `tools/list` describes them in `outputSchema`.
+
+A tool refuses arguments it doesn't know, for example `Unrecognized key: "format"`, and does nothing.
+
 ---
 
 ### Capture tools
 
 #### `capture_url`
 
-Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendered HTML and HTTP headers, and creates a cryptographically signed WACZ bundle. Returns a capture ID; use `get_capture` to check progress.
+Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendered HTML and HTTP headers, and creates a cryptographically signed WACZ bundle. Returns a capture ID. Pass `wait_seconds` to get the result in the same answer, or use `get_capture` to check progress.
 
 **Requires:** `capture` scope
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `url` | string | yes | The URL to capture (`http://` or `https://`) |
+| `wait_seconds` | integer | no | Wait up to this many seconds for the capture to finish, 0 to 50 (default 0). The answer comes as soon as it has, and then includes what `get_capture` shows. A capture that takes longer goes on, and the answer says it is pending |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 | `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `create_case` |
 
@@ -189,7 +196,7 @@ For a site WRL knows will refuse or show something else, the answer has a `Note:
 
 #### `batch_capture`
 
-Submit up to 20 URLs for capture in a single call. Returns a per-item status report showing accepted captures and any rejected URLs with reasons. Rate limiting charges one slot per URL, not one slot for the batch, so with the default limit of 10 captures a minute a call with more than 10 URLs is refused. The monthly quota is checked for the whole batch too: a batch that would go past it is refused as a whole. Use `get_capture` with each returned ID to track progress.
+Submit up to 20 URLs for capture in a single call. Returns a per-item status report showing accepted captures and any rejected URLs with reasons. Each URL counts against the limit of 10 captures a minute, unless your account has another one. WRL accepts the whole batch and starts the URLs above the limit in the next minutes; the answer says how many and when. When nothing is left of the minute, the call is refused and names the seconds to wait. The monthly quota is checked for the whole batch: a batch that would go past it is refused as a whole. For more than 20 pages use `start_crawl` with the scope `list`. Use `get_capture` with each returned ID to track progress.
 
 **Requires:** `capture` scope
 
@@ -215,7 +222,7 @@ Use get_capture with each capture ID to check progress.
 
 #### `read_sitemap`
 
-Read a sitemap, or a sitemap index and up to 10 of its child sitemaps, and return up to 200 page URLs without duplicates. Nothing is captured. Pass the URLs to `batch_capture` in groups no larger than your per-minute rate limit. Private addresses, compressed (`.xml.gz`) sitemaps and sitemaps larger than 5 MB are refused. 10 reads per minute.
+Read a sitemap, or a sitemap index and up to 10 of its child sitemaps, and return up to 200 page URLs without duplicates. Nothing is captured. Pass up to 20 of the URLs to `batch_capture`, or all of them to `start_crawl` with the scope `list`. Private addresses, compressed (`.xml.gz`) sitemaps and sitemaps larger than 5 MB are refused. 10 reads per minute.
 
 **Requires:** `capture` scope
 
@@ -245,6 +252,7 @@ Get the status and details of a capture by ID. Returns `pending`, `complete`, or
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `capture_id` | string | yes | The capture ID (`cap_` followed by 32 hex characters) |
+| `wait_seconds` | integer | no | For a pending capture: wait up to this many seconds for it to finish, 0 to 50 (default 0). The answer comes as soon as it has |
 
 **Example output (complete):**
 
@@ -265,6 +273,28 @@ Artifacts:
 
 Verify integrity: https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
   Or use the verify_capture tool with this capture ID.
+```
+
+**The same as `structuredContent`:**
+
+```json
+{
+  "id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+  "url": "https://example.com",
+  "status": "complete",
+  "createdAt": "2026-03-22T10:30:00.000Z",
+  "completedAt": "2026-03-22T10:30:12.481Z",
+  "httpStatus": 200,
+  "renderQuality": "full",
+  "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+  "statusUrl": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/status",
+  "artifacts": {
+    "screenshot": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot",
+    "html": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html",
+    "headers": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers",
+    "wacz": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/wacz"
+  }
+}
 ```
 
 ---
@@ -615,7 +645,7 @@ Signing metadata:
 
 #### `diff_captures`
 
-Compare two complete captures owned by this account and return a structured diff of HTML, page text (word by word, without markup), screenshot, and HTTP headers. Both captures must be in `complete` status. Use the summary to quickly see whether the page changed, then inspect the HTML or headers sections for details.
+Compare two complete captures owned by this account. The first line says whether the text of the page changed. Then come the differences in the HTML, the page text (word by word, without markup), the screenshot and the HTTP headers. Headers such as `date` differ in nearly every capture, also when nothing on the page changed. Both captures must be in `complete` status.
 
 **Requires:** `read` scope
 
@@ -627,10 +657,10 @@ Compare two complete captures owned by this account and return a structured diff
 **Example output:**
 
 ```
+Page text: changed (+1 word(s) -1 word(s))
 Diff: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 → cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
 Base URL:   https://example.com
 Target URL: https://example.com
-Overall changed: YES
 
 Summary:
   HTML:       changed (+1 -1)
@@ -657,6 +687,8 @@ HTML hunks (1):
   - From 19 EUR a month
   + From 24 EUR a month
 ```
+
+The first line reads `Page text: unchanged` when only something else differs. It reads `Page text: not compared` with the reason when a capture has no HTML, such as a captured PDF, or when the HTML is larger than 2 MB.
 
 The text section compares what a reader sees: markup, scripts and styles are left out, so a changed price shows as one removed and one added word, and a new tracking script doesn't show at all. It lists up to 40 pieces of text; long unchanged stretches appear as a count of characters. The HTML section shows up to 10 changed places, each with at most 5 lines; `+` marks a line added in the target, `-` a line removed from the base.
 
@@ -1079,14 +1111,14 @@ Note the capture ID. You will need it for the next steps.
 
 ### Step 2: Wait for completion
 
-Wait a few seconds, then call `get_capture`.
+Call `get_capture` and let it wait.
 
 ```
 Tool: get_capture
-Input: { "capture_id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6" }
+Input: { "capture_id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "wait_seconds": 50 }
 ```
 
-If still processing, you will see `is pending`; call `get_capture` again in a few seconds. When the capture completes, the response includes all artifact URLs and a verification link.
+The answer comes as soon as the capture has finished. If it says `is pending`, call it again. `capture_url` takes `wait_seconds` too, so for one page you can leave out this step. When the capture completes, the response includes all artifact URLs and a verification link.
 
 WRL retries failed attempts, so a capture can stay pending for a few minutes. Once it fails, `get_capture` shows the reason; resubmit with a new `capture_url` call if the error is retryable.
 
@@ -1135,7 +1167,7 @@ Your client sends no API key. Listing the tools works without one; calling them 
 
 ### "Rate limit exceeded. Try again in 60 seconds."
 
-WRL enforces per-tenant rate limits. Wait 60 seconds and retry. If you need higher throughput, contact your WRL operator.
+Your account has used its captures of this minute. Wait the seconds the message names and send the call again. For many pages use `start_crawl` with the scope `list`, which takes them at the pace of your account. If you need a higher limit, contact your WRL operator.
 
 ### "Service is at capacity. Retry in 10 seconds."
 
@@ -1153,19 +1185,23 @@ Google Web Risk lists the URL as malware, social engineering (phishing) or unwan
 
 The account can't capture: it is blocked for non-payment, or a deletion was requested. The read tools keep working. Contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com); a deletion can be cancelled during the 30 days before it is carried out.
 
-### "Payload Too Large" or "arguments contain more than the maximum of 1000 elements"
+### "Payload Too Large" or "arguments contain more than the maximum of 5000 elements"
 
-The MCP endpoint accepts request bodies up to 256 KiB and tool arguments with up to 1,000 array elements and object keys in total. The largest tool input, `batch_capture` with 20 URLs, stays far below both. Send larger URL lists as several `batch_capture` calls.
+The MCP endpoint accepts request bodies up to 256 KiB and tool arguments with up to 5,000 array elements and object keys in total. That is about 2,500 URLs for `start_crawl` or `create_schedule`. For longer lists use the REST API.
+
+### "Unrecognized key"
+
+The tool doesn't have the argument the message names, and it did nothing. The tables above and `tools/list` have the arguments of each tool.
 
 ### Capture stuck in pending
 
-Captures normally complete in 20-60 seconds. WRL makes up to four attempts, so a capture can stay pending for a few minutes before it completes or fails. Keep calling `get_capture` every few seconds until it does; submitting the URL again meanwhile creates a second capture.
+Captures normally complete in 20-60 seconds. WRL makes up to four attempts, so a capture can stay pending for a few minutes before it completes or fails. Keep calling `get_capture` with `wait_seconds` until it does; submitting the URL again meanwhile creates a second capture. The URLs of a batch above your limit a minute start later, so they are pending for longer.
 
 A capture still pending 24 hours after it was submitted is marked failed with "WRL lost track of this capture before it finished." (or the last attempt's reason followed by "WRL then lost track of the capture."). Submit it again with `capture_url`.
 
-### "Capture not found or not yet complete"
+### `verify_capture` says there is nothing to verify
 
-`verify_capture` only works on complete captures. If you call it while a capture is still pending, wait for completion and try again. If the ID does not exist, confirm you are using the correct capture ID. Complete captures without a WACZ bundle give the same message; that includes partial captures made before November 2026, which were not signed (see [Partial captures](/verification/#partial-captures)).
+It only works on complete captures. The message says which case it is: the capture is still running, it failed (with the reason), it has no signed bundle, or your account has no capture with this ID. Partial captures made before November 2026 have no signed bundle (see [Partial captures](/verification/#partial-captures)).
 
 ### "WACZ bundle exceeds maximum verifiable size (100 MB)"
 
