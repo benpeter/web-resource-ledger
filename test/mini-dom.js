@@ -2,6 +2,8 @@
 /**
  * Just enough of the DOM to run a dashboard view in a unit test: elements,
  * text, ids, classes, attributes, events and focus. innerHTML can only clear.
+ * As in Chrome, a focused element that is disabled, hidden or removed loses the
+ * focus, and it doesn't come back by itself.
  */
 
 const matches = (el, selector) => selector.split(',').some((part) => {
@@ -25,7 +27,7 @@ export function miniDocument() {
   }
   class Element {
     constructor(tag) {
-      Object.assign(this, { tagName: tag.toUpperCase(), childNodes: [], parentNode: null, attributes: {}, listeners: {}, style: {}, dataset: {}, id: '', className: '', hidden: false, disabled: false, checked: false });
+      Object.assign(this, { tagName: tag.toUpperCase(), childNodes: [], parentNode: null, attributes: {}, listeners: {}, style: {}, dataset: {}, id: '', className: '', hidden: false, checked: false });
     }
     get classList() {
       return {
@@ -35,7 +37,11 @@ export function miniDocument() {
     }
     get children() { return this.childNodes.filter((n) => n instanceof Element); }
     get firstChild() { return this.childNodes[0] ?? null; }
+    get lastChild() { return this.childNodes.at(-1) ?? null; }
     get nextSibling() { return this.parentNode?.childNodes[this.parentNode.childNodes.indexOf(this) + 1] ?? null; }
+    get disabled() { return this.off ?? false; }
+    set disabled(off) { this.off = Boolean(off); if (this.off && focused === this) focused = doc.body; }
+    get isVisible() { return !this.hidden && this.style.display !== 'none' && (this === doc.body || Boolean(this.parentNode?.isVisible)); }
     get isConnected() { return this === doc.body || Boolean(this.parentNode?.isConnected); }
     get textContent() { return this.childNodes.map((n) => n.textContent).join(''); }
     set textContent(text) { this.clear(); if (text !== '') this.appendChild(new Text(text)); }
@@ -45,6 +51,10 @@ export function miniDocument() {
     set value(value) { this.set = String(value); }
     appendChild(node) { return this.insertBefore(node, null); }
     insertBefore(node, before) {
+      if (node.tagName === 'FRAGMENT') {
+        for (const child of [...node.childNodes]) this.insertBefore(child, before);
+        return node;
+      }
       node.parentNode?.removeChild(node);
       node.parentNode = this;
       const at = before ? this.childNodes.indexOf(before) : this.childNodes.length;
@@ -66,7 +76,7 @@ export function miniDocument() {
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
     dispatch(type, event = {}) { for (const fn of this.listeners[type] ?? []) fn({ preventDefault() {}, stopPropagation() {}, target: this, ...event }); }
     click() { if (!this.disabled) this.dispatch('click'); }
-    focus() { doc.activeElement = this; }
+    focus() { if (!this.disabled) focused = this; }
     select() {}
     // Tables
     add(tag) { return this.appendChild(new Element(tag)); }
@@ -81,14 +91,19 @@ export function miniDocument() {
     querySelectorAll(selector) { return this.all().filter((el) => matches(el, selector)); }
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
   }
+  let focused = null;
   const doc = {
     title: '',
     visibilityState: 'visible',
-    activeElement: null,
+    get activeElement() {
+      if (!focused?.isVisible) focused = doc.body;
+      return focused;
+    },
     body: null,
     createElement: (tag) => new Element(tag),
     createElementNS: (_, tag) => new Element(tag),
     createTextNode: (text) => new Text(text),
+    createDocumentFragment: () => new Element('fragment'),
     getElementById: (id) => doc.body.all().find((el) => el.id === id) ?? null,
     querySelector: (selector) => doc.body.querySelector(selector),
     querySelectorAll: (selector) => doc.body.querySelectorAll(selector),

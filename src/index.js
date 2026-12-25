@@ -24,7 +24,7 @@ import {
   handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
-import { sharedCaseResponse } from './shared-case.js';
+import { noRecordResponse, sharedCaseResponse } from './shared-case.js';
 import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
 import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
@@ -67,6 +67,8 @@ import { handleEmailMessage, handleEmailDlqMessage, dispatchNotification } from 
 import { handleAuthLogin, handleAuthCallback, handleAuthLogout, handleAuthSession, handleFirstKey, handleFirstKeyAck } from './oauth.js';
 import { handleEmailLoginRequest, handleEmailLoginPage, handleEmailLoginConfirm } from './email-login.js';
 import { handleAccountListKeys, handleAccountCreateKey, handleAccountRevokeKey, handleAccountAcceptTos, handleAccountGetUsage, handleGetSettings, handleUpdateSettings } from './account.js';
+import { handleExportPlan, handleExportList, handleExportBundles } from './account-export.js';
+import { handleRequestDeletion, handleKeepAccount, purgeDueAccounts } from './account-deletion.js';
 import { handleGetNotificationPreferences, handleUpdateNotificationPreferences, handleResendVerification, handleWeeklyDigest } from './notifications.js';
 import { handleGetUnsubscribe, handlePostUnsubscribe } from './unsubscribe.js';
 import { handleGetVerifyEmail, handlePostVerifyEmail } from './email-verify.js';
@@ -133,6 +135,8 @@ const routes = [
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
   ['GET',    /^\/v1\/verify\/(crl_[a-f0-9]{32})$/, handleVerifyCrawl],
+  // Any other address under it, so a cut off link gets a page that says so
+  ['GET',    /^\/v1\/verify(\/|$)/, handleWrongVerifyLink],
   ['GET',    /^\/\.well-known\/signing-key$/, handleGetSigningKey],
   ['GET',    /^\/\.well-known\/signing-keys$/, handleGetSigningKeys],
   ['GET',    /^\/\.well-known\/security\.txt$/, handleSecurityTxt],
@@ -242,6 +246,12 @@ const routes = [
   ['GET',    /^\/v1\/account\/usage$/, handleAccountGetUsage],
   ['GET',    /^\/v1\/account\/settings$/, handleGetSettings],
   ['PATCH',  /^\/v1\/account\/settings$/, handleUpdateSettings],
+  // Leaving WRL (phase 0356)
+  ['GET',    /^\/v1\/account\/export$/, handleExportPlan],
+  ['GET',    /^\/v1\/account\/export\/list\.(csv|json)$/, handleExportList],
+  ['GET',    /^\/v1\/account\/export\/bundles$/, handleExportBundles],
+  ['POST',   /^\/v1\/account\/deletion$/, handleRequestDeletion],
+  ['DELETE', /^\/v1\/account\/deletion$/, handleKeepAccount],
   ['GET',    /^\/v1\/account\/notifications$/, handleGetNotificationPreferences],
   ['PUT',    /^\/v1\/account\/notifications$/, handleUpdateNotificationPreferences],
   ['POST',   /^\/v1\/account\/notifications\/resend-verification$/, handleResendVerification],
@@ -664,6 +674,11 @@ export default {
       ctx.waitUntil(failStaleCaptures(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredSignIns(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredCaptures(env, new Date(controller.scheduledTime)));
+      // Accounts whose owner asked for the deletion 30 days ago (phase 0356)
+      ctx.waitUntil(purgeDueAccounts(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'account', {
+        event: 'account.purge_job_fail',
+        errorMessage: String(err?.message ?? '').slice(0, 128),
+      })));
     }
   },
 
@@ -717,7 +732,7 @@ export default {
     // serve verification-related paths -- all other paths return 404.
     if (url.hostname.startsWith('verify')) {
       const VERIFY_ALLOWLIST = [
-        /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
+        /^\/v1\/verify(\/|$)/,
         /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
         /^\/v1\/shared-cases\/[^/]+$/,
         // The verification page loads the keyless capture record from its own origin.
@@ -818,7 +833,7 @@ export default {
           if (!auth.ok) {
             response = auth.response;
           } else {
-            env._session = { tenantId: auth.tenantId, authMethod: auth.authMethod };
+            env._session = { tenantId: auth.tenantId, authMethod: auth.authMethod, keyScopes: auth.scopes };
           }
         }
 
@@ -2777,6 +2792,10 @@ async function handleVerifyCrawl(request, env, ctx, match) {
   return await limitPublicCaptureRequest(request, env, ctx, null, 'verify_crawl') ?? crawlVerifyResponse(request, env, ctx, match[1]);
 }
 
+function handleWrongVerifyLink(request) {
+  return wantsHtml(request) ? noRecordResponse() : problemResponse(404, 'The requested resource does not exist.');
+}
+
 // Public endpoint -- no authentication. Rate-limited per IP.
 // Caches verified results publicly; non-verified results are not cached.
 async function handleVerifyCapture(request, env, ctx, match) {
@@ -2870,7 +2889,7 @@ async function handleVerifyCapture(request, env, ctx, match) {
     if (verification.reason === 'not_found') {
       const durationMs = Date.now() - start;
       ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 404, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
-      return withInstrumentHeaders(problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' }));
+      return withInstrumentHeaders(contentType === 'html' ? noRecordResponse() : problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' }));
     }
     if (verification.reason === 'key_unavailable') {
       ctx.waitUntil(log(env, 5, 'security', {

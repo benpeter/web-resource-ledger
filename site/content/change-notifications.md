@@ -6,7 +6,7 @@ description: Get an email or a webhook event when the text of a page you capture
 
 # Change Notifications
 
-WRL can email you when the text of a page you capture has changed. This is off until you turn it on for a schedule, a site or a single page. The email shows the words before and after and links to the comparison. An email about a single page also links to the proof of the new capture.
+WRL can email you when the text of a page you capture has changed. This is off until you turn it on for a schedule, a site or a single page. The email shows up to three places of the page that differ, before and after, and links to the comparison. An email about a single page also links to the proof of the new capture.
 
 WRL sees a page only when it captures it. To hear about a page, let a [schedule](/schedules/), a [site check](/capture-on-publish/) or a publish hook capture it again. The captures count against your monthly quota, the emails cost nothing.
 
@@ -66,9 +66,11 @@ You also hear about it when:
 - The page answers with an error. 404 and 410 are reported at once. Other errors, such as 403, 429 or 503, often pass, so they are reported when two captures in a row show one.
 - The page is back after an error.
 
-The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off. The next full one is. A capture that shows only a login form is not compared either, and a capture in a window of another size is compared with the last one of that size.
+The first capture of a page is never a change, and neither is a capture that failed. A [partial capture](/verification/#partial-captures) is not compared, because its text may be cut off. The next full one is. If the capture is partial only because its screenshot has a blank part, WRL has the whole text and compares it. A capture that shows only a login form is not compared either, and a capture in a window of another size is compared with the last one of that size.
 
 A capture is compared with the version WRL reported last, not with the capture before it. For a new setting that is the last capture from before you turned it on. So small changes add up: if a page changes by two words a day and you asked for changes of five words, you hear about it on the third day. A page that goes back to the reported version is not reported.
+
+The email, the webhook event and [Recent changes](/sites/#recent-changes) show up to three places of the page that differ, each with up to 160 characters before and after, and say how many more there are. Places with a price come first, meaning a currency sign or code next to a number. The others follow in the order of the page. So a new price is shown even when a countdown at the top of the page changed too.
 
 For a file, such as a PDF, WRL says only that it changed. The same goes for a page with more than 500 KB of text.
 
@@ -129,7 +131,7 @@ Changes that were waiting for an email are dropped. They are not sent when you t
 
 ## What WRL stores
 
-For each reported change WRL keeps the address, the time and up to 160 characters of the text before and after for 90 days. The newest change of each page stays, because the next capture is compared with it. Deleting the setting deletes them all. See [Data Retention](/security/data-retention/).
+For each reported change WRL keeps the address, the time and up to three places of the text that differ, each with up to 160 characters before and after, for 90 days. The newest change of each page stays, because the next capture is compared with it. Deleting the setting deletes them all. See [Data Retention](/security/data-retention/).
 
 Don't use this to monitor people. [The terms](https://webresourceledger.com/terms) don't allow it.
 

@@ -39,7 +39,7 @@ const EMAILS_PER_TICK = 20;
 
 const EVENTS = `UPDATE change_events SET emailed_at = ?1 WHERE emailed_at IS NULL`;
 const RETURNING = `RETURNING watch_id, capture_id, previous_capture_id, crawl_id, url, kind, added_words, removed_words,
-  before_text, after_text, http_status, previous_status, created_at`;
+  before_text, after_text, places, http_status, previous_status, created_at`;
 // Done, and if it crawls, compared: the new and gone pages belong into the same email
 const RUN_IS_DONE = `NOT EXISTS (SELECT 1 FROM crawls WHERE crawls.id = change_events.crawl_id
   AND (finished_at IS NULL OR finished_at > ?3 OR (compared IS NULL AND schedule_id IS NOT NULL AND scope <> 'list')))`;
@@ -288,10 +288,19 @@ function ofOneWindow(events, captures) {
   return usual.length > 0 ? usual : inWindow(window(events.at(-1)));
 }
 
+/** The places that differ. A change from before phase 0360 has the first one only. */
+function placesOf({ places, before_text: before, after_text: after }) {
+  if (places) {
+    const { count, shown } = JSON.parse(places);
+    return { places: shown, placeCount: count };
+  }
+  return { places: before === null || after === null ? [] : [{ before, after }], placeCount: null };
+}
+
 /** What happened to a page, from its first change to its last. */
 async function describePage(env, watch, events, captures) {
   const last = events.at(-1);
-  const change = { ...last, sameTextAs: null };
+  const change = { ...last, sameTextAs: null, ...placesOf(last) };
   if (events.length > 1 && last.kind !== 'error') {
     if (events.some((event) => event.kind === 'back')) change.kind = 'back';
     const base = events[0].previous_capture_id;
@@ -299,10 +308,10 @@ async function describePage(env, watch, events, captures) {
     if (difference) {
       Object.assign(change, {
         previous_capture_id: base, added_words: difference.addedWords, removed_words: difference.removedWords,
-        before_text: difference.before, after_text: difference.after,
+        places: difference.places, placeCount: difference.placeCount,
       });
     } else if (difference === null) {
-      Object.assign(change, { sameTextAs: captures.get(base)?.captured_at ?? null, added_words: 0, removed_words: 0, before_text: null, after_text: null });
+      Object.assign(change, { sameTextAs: captures.get(base)?.captured_at ?? null, added_words: 0, removed_words: 0, places: [], placeCount: 0 });
     }
   }
   const capture = captures.get(last.capture_id);
@@ -314,8 +323,8 @@ async function describePage(env, watch, events, captures) {
     previousStatus: last.previous_status,
     addedWords: change.added_words,
     removedWords: change.removed_words,
-    before: change.before_text,
-    after: change.after_text,
+    places: change.places,
+    placeCount: change.placeCount,
     isFile: Boolean(capture?.is_file),
     window: capture ? unusualWindow(windowSize(capture.window_size)) : '',
     sameTextAs: change.sameTextAs,

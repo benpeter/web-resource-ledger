@@ -2602,8 +2602,11 @@ components:
             Result of the last check: at, sitemapUrl, pagesRead, otherHosts,
             sitemapTruncated (the sitemap lists more than the check read),
             withLastmod (pages with a lastmod), newPages, changedPages (lastmod
-            later than the latest capture), allStamped (more pages changed than
-            one check takes, and more than half of them), captured, leftOut
+            later than the latest capture), stampedPages (pages to which the
+            sitemap file gives one date, so that it doesn't say which of them
+            changed; not in changedPages, and captured in turn, a thirtieth of
+            them a day), stampedAt (when a check last started such captures),
+            allStamped (stampedPages are more than half of the pages), captured, leftOut
             (with reasons, up to 100), leftOutCount, rejected,
             notInSitemap (pages with captures of any status that the sitemap
             doesn't list, up to 100) and notInSitemapCount (both null when the sitemap was cut
@@ -2730,7 +2733,7 @@ components:
           type: array
           items:
             type: object
-            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl, httpStatus, viewport]
+            required: [url, path, at, captureId, version, previousCaptureId, places, placeCount, diffUrl, verifyUrl, httpStatus, viewport]
             properties:
               url:
                 type: string
@@ -2749,6 +2752,10 @@ components:
                 description: The version this capture starts, as in the page history.
               previousCaptureId:
                 $ref: '#/components/schemas/CaptureId'
+              places:
+                $ref: '#/components/schemas/ChangedPlaces'
+              placeCount:
+                $ref: '#/components/schemas/ChangedPlaceCount'
               diffUrl:
                 type: string
                 format: uri
@@ -3253,8 +3260,7 @@ components:
         name:
           type: string
           description: >
-            Human-readable label for the key. 1-128 characters using letters,
-            digits, spaces, and _ . : - characters.
+            Human-readable label for the key, 1 to 128 characters on one line.
           minLength: 1
           maxLength: 128
           examples:
@@ -3393,9 +3399,9 @@ components:
         name:
           type: string
           description: >
-            Human-readable label for this webhook. 1-128 characters using
-            letters, digits, spaces, and _ . : - characters.
-          pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
+            Human-readable label for this webhook, 1 to 128 characters on one line.
+          minLength: 1
+          maxLength: 128
           examples:
             - ci-notifier
             - slack-alerts
@@ -3514,7 +3520,9 @@ components:
             enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, crawl.complete, site.check_complete]
         name:
           type: string
-          pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
+          description: New label, 1 to 128 characters on one line.
+          minLength: 1
+          maxLength: 128
         active:
           type: boolean
           description: false pauses the webhook, true resumes it.
@@ -3734,6 +3742,10 @@ components:
             removedWords: 1
             before: Team plan $49 per month, billed yearly
             after: Team plan $59 per month, billed yearly
+            places:
+              - before: Team plan $49 per month, billed yearly
+                after: Team plan $59 per month, billed yearly
+            placeCount: 1
             diffUrl: https://api.webresourceledger.com/v1/captures/cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3/diff/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
             verificationUrl: https://api.webresourceledger.com/v1/verify/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
             scheduleId: sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4
@@ -3767,13 +3779,42 @@ components:
             error: null
             siteUrl: https://api.webresourceledger.com/v1/sites/example.com
 
+    ChangedPlaces:
+      type: array
+      maxItems: 3
+      description: >
+        The places of the page that differ, up to three. Those with a price come
+        first (a currency sign or code next to a number), then the others in the
+        order of the page. Empty in the cases in which placeCount is null.
+      items:
+        type: object
+        required: [before, after]
+        properties:
+          before:
+            type: string
+            maxLength: 160
+            description: >
+              The place as it was, with a few words around it. Empty when there was
+              no text. Web addresses in it are replaced with [link].
+          after:
+            type: string
+            maxLength: 160
+            description: The same place as it is now. Empty when the text is gone.
+
+    ChangedPlaceCount:
+      type: ['integer', 'null']
+      description: >
+        How many places of the page differ, also those not in places. Null for an
+        error answer, for a file such as a PDF, when the text of the page is over
+        500 KB, and in lists for changes from before WRL kept the places.
+
     CaptureChangedData:
       type: object
       description: >
         The data of a capture.changed event. A capture is compared with the last
         full capture of the same URL in the account, or, if change notifications
         are set for the page, with the version that was reported last.
-      required: [url, kind, captureId, previousCaptureId, httpStatus, previousHttpStatus, addedWords, removedWords, before, after, diffUrl, verificationUrl, scheduleId, crawlId]
+      required: [url, kind, captureId, previousCaptureId, httpStatus, previousHttpStatus, addedWords, removedWords, before, after, places, placeCount, diffUrl, verificationUrl, scheduleId, crawlId]
       properties:
         url:
           type: string
@@ -3819,6 +3860,10 @@ components:
           type: ['string', 'null']
           maxLength: 160
           description: The same place as it is now.
+        places:
+          $ref: '#/components/schemas/ChangedPlaces'
+        placeCount:
+          $ref: '#/components/schemas/ChangedPlaceCount'
         diffUrl:
           type: string
           format: uri
@@ -4098,12 +4143,19 @@ components:
         Current-period usage and quota summary for the authenticated tenant.
         Values reflect the tenant's effective quotas (tier defaults unless an
         admin override is in effect).
-      required: [tenantId, period, billingStatus, hasPaymentMethod, gracePeriodEnd, planEndsAt, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
+      required: [tenantId, keyScopes, period, billingStatus, hasPaymentMethod, gracePeriodEnd, planEndsAt, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
       properties:
         tenantId:
           type: string
           description: Tenant identifier.
           example: "gh-12345"
+        keyScopes:
+          type: ['array', 'null']
+          items:
+            type: string
+            enum: [capture, read, admin]
+          description: The scopes of the API key that asked. Null for a dashboard session.
+          example: [capture]
         period:
           type: string
           pattern: '^\d{4}-\d{2}$'
@@ -4668,7 +4720,7 @@ components:
         name:
           type: string
           maxLength: 128
-          description: Human-readable label for this schedule. Maximum 128 characters.
+          description: Human-readable label for this schedule, 1 to 128 characters on one line.
         cron:
           type: string
           maxLength: 128
@@ -4684,11 +4736,12 @@ components:
             - type: 'null'
           description: >
             Put captures of this schedule into this case of your account: the first
-            finished one of each address, and then each one whose text differs from
-            the newest one of the address in the case. A case holds 500 captures
-            and file records. A full one gets no more, and the schedule goes on.
-            An unknown case answers 404, and one that is full already 409. Left
-            out or null, the captures go into no case.
+            one of each address that shows the page, and then each one whose text
+            differs from the newest one of the address in the case. A capture on
+            which the site refused WRL or showed only a login form is not added. A
+            case holds 500 captures and file records. A full one gets no more, and
+            the schedule goes on. An unknown case answers 404, and one that is full
+            already 409. Left out or null, the captures go into no case.
         changeNotifications:
           oneOf:
             - $ref: '#/components/schemas/ChangeRules'
@@ -5156,9 +5209,9 @@ components:
         name:
           type: ['string', 'null']
           maxLength: 128
-          pattern: '^[A-Za-z0-9 _.:\-]{1,128}$'
+          minLength: 1
           default: null
-          description: Your label for the crawl. Letters, digits, spaces, and `_`, `.`, `:` or `-`.
+          description: Your label for the crawl, 1 to 128 characters on one line.
 
     CrawlEstimate:
       type: object
@@ -7205,7 +7258,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 deletionPending:
                   summary: Account scheduled for deletion
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."}
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
@@ -7594,7 +7647,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 deletionPending:
                   summary: Account scheduled for deletion
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."}
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
@@ -8694,7 +8747,8 @@ paths:
         Facebook, WhatsApp, Discord, Telegram, Mastodon, Bluesky) receive the page
         too when they send `Accept: */*` or no Accept header, so a shared link
         shows a card; the page's Open Graph tags name the captured URL and the
-        capture time.
+        capture time. An address with no finished record answers 404, to a browser
+        with a page that says so.
 
         **A 200 status does NOT mean the capture is verified; check the `verified` field.**
         The endpoint returns 200 for all reachable captures, even when verification fails.
@@ -10590,9 +10644,10 @@ paths:
 
         Only allowed 30 days or more after a deletion request
         (`POST /v1/admin/tenants/{tenantId}/deletion`), and only when `confirm`
-        repeats the tenant id. Stripe is not touched: the response returns the
-        Stripe customer id so the operator can cancel it. Cached capture responses
-        stay at the edge until purged with `POST /v1/admin/cache/purge`.
+        repeats the tenant id. The hourly job does the same by itself, so this is for
+        an operator who can't wait for it. It also deletes the customer at Stripe,
+        purges the edge cache and sends the owner an email. A call deletes up to 1,000
+        captures: repeat it until `remaining` is 0, then the account is gone.
 
         ```bash
         curl -X DELETE "https://api.webresourceledger.com/v1/admin/tenants/gh-424242?confirm=gh-424242" \
@@ -10618,12 +10673,12 @@ paths:
             type: string
       responses:
         '200':
-          description: The tenant's data was removed.
+          description: The tenant's data was removed, all of it when `remaining` is 0.
           content:
             application/json:
               schema:
                 type: object
-                required: [tenantId, deleted, stripeCustomerId]
+                required: [tenantId, deleted, remaining, stripeCustomerId]
                 properties:
                   tenantId:
                     type: string
@@ -10634,9 +10689,12 @@ paths:
                         type: integer
                       r2Objects:
                         type: integer
+                  remaining:
+                    type: integer
+                    description: Captures that are left. The account goes with the last of them.
                   stripeCustomerId:
                     type: ['string', 'null']
-                    description: Stripe customer to cancel by hand, if any.
+                    description: The customer at Stripe, if there is one. It is deleted with the account.
         '400':
           description: confirm is missing or does not repeat the tenant id.
           content:
@@ -10888,7 +10946,8 @@ paths:
         Day 0 of an account deletion. From now on the tenant can't capture
         (captures answer 403) and its schedules are skipped; its captures stay
         readable so it can export them. Asking again keeps the first date.
-        30 days later `DELETE /v1/admin/tenants/{tenantId}` may remove the data.
+        30 days later the hourly job deletes the account. An owner does the same in
+        the settings of the dashboard, and can take it back there until then.
 
         ```bash
         curl -X POST https://api.webresourceledger.com/v1/admin/tenants/gh-424242/deletion \
@@ -10923,7 +10982,7 @@ paths:
                   purgeAfter:
                     type: string
                     format: date-time
-                    description: Earliest time the data may be purged, 30 days after the request.
+                    description: From when on the hourly job deletes the account, 30 days after the request.
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -10978,7 +11037,7 @@ paths:
                   purgeAfter:
                     type: string
                     format: date-time
-                    description: Earliest time the data may be purged, 30 days after the request.
+                    description: From when on the hourly job deletes the account, 30 days after the request.
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -11236,6 +11295,7 @@ paths:
                   summary: Tenant with active usage this period
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
@@ -11264,6 +11324,7 @@ paths:
                   summary: Tenant at capture quota limit
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
@@ -11292,6 +11353,7 @@ paths:
                   summary: Tenant with no usage this period
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
@@ -12310,10 +12372,10 @@ paths:
               schema:
                 type: string
             Cache-Control:
-              description: The list never changes.
+              description: Short, because the list is signed again when a capture of the crawl is deleted.
               schema:
                 type: string
-                enum: ['public, max-age=31536000, immutable']
+                enum: ['public, max-age=300']
             Access-Control-Allow-Origin:
               description: Allows cross-origin access to the list.
               schema:
@@ -12965,7 +13027,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 128
-                  pattern: '^[A-Za-z0-9 _.:-]{1,128}$'
+                  description: New label, 1 to 128 characters on one line.
                 url:
                   type: string
                   format: uri
@@ -15181,13 +15243,21 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required: [data, used, limit]
                 properties:
                   data:
                     type: array
                     items:
                       $ref: '#/components/schemas/SiteListItem'
+                  used:
+                    type: integer
+                    description: How many sites are set up (those with `keptCurrent`).
+                  limit:
+                    type: integer
+                    description: How many sites the account can set up, 10 or with a payment method 100.
               example:
+                used: 1
+                limit: 10
                 data:
                   - host: example.com
                     pages: 298
@@ -15269,8 +15339,8 @@ paths:
       description: >
         Keeps a site current: where its sitemap is, whether WRL checks it once
         a day, and how many captures one check may start. Only the fields you
-        send change; a new site gets the defaults. Your account can have
-        settings for 10 sites. Turning `dailyCheck` on starts captures without
+        send change; a new site gets the defaults. Your account can set up 10
+        sites, or 100 with a payment method. Turning `dailyCheck` on starts captures without
         another call: the first check runs within a few minutes, unless the
         site was checked in the last 24 hours, and captures up to
         `maxCapturesPerCheck` pages. See [Capture on Publish](/capture-on-publish/).
@@ -15317,7 +15387,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:
@@ -15649,7 +15719,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:
@@ -15889,7 +15959,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:

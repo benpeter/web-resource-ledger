@@ -109,6 +109,16 @@ describe('GET /v1/account/usage -- auth', () => {
     expect(res.status).toBe(401);
   });
 
+  it('names the scopes of the key, and none for a signed-in browser', async () => {
+    const rawKey = 'wrl_live_' + 'r'.repeat(43);
+    await seedApiKey(env.DB, rawKey, { tenantId: 'usage-key-tenant', scopes: ['read'] });
+    const byKey = await SELF.fetch(USAGE_URL, { headers: { Authorization: `Bearer ${rawKey}`, 'CF-Connecting-IP': ip } });
+    expect((await byKey.json()).keyScopes).toEqual(['read']);
+    const { cookie } = await createTosSession();
+    const bySession = await SELF.fetch(USAGE_URL, { headers: { Cookie: cookie, 'CF-Connecting-IP': ip } });
+    expect((await bySession.json()).keyScopes).toBeNull();
+  });
+
   it('still refuses API keys on the other account routes', async () => {
     const rawKey = 'wrl_live_' + 'x'.repeat(43);
     await seedApiKey(env.DB, rawKey, { tenantId: 'usage-key-tenant', scopes: ['capture', 'read'] });
@@ -153,7 +163,7 @@ describe('GET /v1/account/usage -- response shape', () => {
     });
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(
-      ['billing', 'billingStatus', 'captures', 'gracePeriodEnd', 'hasPaymentMethod', 'period', 'planEndsAt', 'qualifiedTimestamps', 'resetsAt', 'storageBytes', 'tenantId'].sort(),
+      ['billing', 'billingStatus', 'captures', 'gracePeriodEnd', 'hasPaymentMethod', 'keyScopes', 'period', 'planEndsAt', 'qualifiedTimestamps', 'resetsAt', 'storageBytes', 'tenantId'].sort(),
     );
   });
 
