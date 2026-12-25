@@ -346,6 +346,20 @@ describe('certificate generation -- final address (phase 0291)', () => {
   });
 });
 
+describe('certificate generation -- where the response headers come from (phase 0342)', () => {
+  const artifacts = { headers: 'captures/x/headers.json' };
+
+  it('says for an older capture that WRL fetched them in a separate request', async () => {
+    const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1 } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'separate request')).toBe(true);
+  });
+
+  it('says that the browser received them with the page', async () => {
+    const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1, headersSource: 'browser' } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'separate request')).toBe(false);
+  });
+});
+
 describe('certificate generation -- fetch capture (backlog #58)', () => {
   it('describes fetching the file instead of rendering it in a browser', async () => {
     const signingKeys = await getSigningKeys(env);

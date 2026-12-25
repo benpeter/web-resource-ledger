@@ -1204,6 +1204,29 @@ describe('tool: diff_captures -- text diff', () => {
   });
 });
 
+describe('tool: diff_captures -- headers from different sources (phase 0342)', () => {
+  const OLD_ID = 'cap_' + 'b'.repeat(31) + '1';
+  const NEW_ID = 'cap_' + 'b'.repeat(31) + '2';
+  afterEach(cleanupCaptures);
+
+  it('says that they are not compared', async () => {
+    await cleanupCaptures();
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    for (const [id, headers] of [
+      [OLD_ID, { status: 525, headers: { server: 'cloudflare' } }],
+      [NEW_ID, { source: 'browser', url: 'https://example.com/', status: 200, headers: { server: 'Apache' } }],
+    ]) {
+      await create(env.DB, id, 'https://example.com/', '1.2.3.4', 'default');
+      await env.BUCKET.put(`captures/${id}/headers.json`, JSON.stringify(headers));
+      await complete(env.DB, id, { headers: `captures/${id}/headers.json` }, null, 'full');
+    }
+    const text = (await (await mcpPost(toolCall('diff_captures', { base_id: OLD_ID, target_id: NEW_ID }))).json()).result.content[0].text;
+    expect(text).toContain('Overall changed: NO');
+    expect(text).toContain('Headers:    not compared');
+    expect(text).not.toContain('cloudflare');
+  });
+});
+
 describe('tool: diff_captures -- not found', () => {
   it('returns isError: true for non-existent base capture ID', async () => {
     const unknownId = 'cap_' + 'a'.repeat(32);

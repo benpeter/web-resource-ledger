@@ -39,6 +39,23 @@ export async function setup({ provide }) {
       return;
     }
 
+    // A page whose server answers only a browser; any other request gets what
+    // Cloudflare answers when it can't reach a site (phase 0342)
+    if (url.pathname === '/court.html') {
+      hits.push('court.html');
+      if (!/Mozilla/.test(req.headers['user-agent'] ?? '')) {
+        res.writeHead(525, { Server: 'cloudflare' });
+        res.end('error code: 525');
+        return;
+      }
+      res.writeHead(404, [
+        'Server', 'Apache', 'Content-Type', 'text/html; charset=utf-8',
+        'Set-Cookie', 'id=secret1; Path=/', 'Set-Cookie', 'b=secret2; HttpOnly', 'X-Part', 'one', 'X-Part', 'two',
+      ]);
+      res.end('<!DOCTYPE html><html><head><title>Court</title></head><body><h1>This page does not exist</h1><script>document.title = "Court, script ran"</script></body></html>');
+      return;
+    }
+
     // A file that only a browser gets, as on a site with a bot check (phase 0309)
     if (url.pathname === '/browser-only-file') {
       if (!/Mozilla/.test(req.headers['user-agent'] ?? '')) {
@@ -230,6 +247,7 @@ export async function setup({ provide }) {
     // another host name of this server, and to a file
     const redirects = {
       '/moved': '/fast.html?from=moved',
+      '/moved-to-court': '/court.html',
       '/moved-to-other-host': `http://localhost:${req.socket.localPort}/fast.html`,
       '/moved-to-file': '/ping',
       '/site/old': '/site/new/',

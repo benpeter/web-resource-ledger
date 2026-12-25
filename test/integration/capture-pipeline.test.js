@@ -1255,6 +1255,47 @@ describe('integration: page whose HTML is too large', () => {
 });
 
 // ---------------------------------------------------------------------------
+// The response headers are the ones of the page load (phase 0342)
+// ---------------------------------------------------------------------------
+
+describe('integration: response headers', () => {
+  const captureId = 'cap_0000000000000000000000000000e5d1';
+  const origin = `http://127.0.0.1:${inject('testServerPort')}`;
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function headersOf(path) {
+    await createCapture(env.DB, captureId, origin + path, '127.0.0.1', 'default');
+    await performCapture(env, origin + path, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    return { record, headers: await (await env.BUCKET.get(record.artifacts.headers)).json() };
+  }
+  const courtHits = async () => (await (await fetch(`${origin}/hits`)).json()).filter((hit) => hit === 'court.html').length;
+
+  it('are what the browser got, from one request to the site', async () => {
+    const before = await courtHits();
+    const { record, headers } = await headersOf('/court.html');
+    expect(await courtHits()).toBe(before + 1);
+    expect(record.render.httpStatus).toBe(404);
+    expect(headers).toMatchObject({
+      source: 'browser', url: `${origin}/court.html`, status: 404, statusText: 'Not Found',
+      headers: { server: 'Apache', 'content-type': 'text/html; charset=utf-8', 'set-cookie': '[redacted]', 'x-part': 'one, two' },
+    });
+    expect(JSON.stringify(headers)).not.toContain('secret');
+  });
+
+  it('are those of the page a redirect ended at', async () => {
+    const { headers } = await headersOf('/moved-to-court');
+    expect(headers).toMatchObject({ url: `${origin}/court.html`, status: 404 });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Where the page ended up (phase 0291)
 // ---------------------------------------------------------------------------
 
