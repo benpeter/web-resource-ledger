@@ -27,6 +27,7 @@
 
 import { hostOf } from './host.js';
 import { addressParts, searchCondition } from './search.js';
+import { windowSql, showsPageSql } from './page-version.js';
 /** Regex for valid tenant IDs -- single source of truth, also exported from kv.js */
 export const TENANT_ID_RE = /^[a-z0-9_-]{1,64}$/;
 
@@ -3437,22 +3438,28 @@ export async function deleteFileRecord(db, id, tenantId) {
 // ---------------------------------------------------------------------------
 
 /**
- * Per-URL rows of one host: complete captures, versions (1 + text changes among
- * complete captures), first and last complete capture, the latest text change,
- * and the latest capture of any status with the page state derived from it.
- * The oldest complete capture starts version 1 as in buildPageHistory, also when
- * it is marked as changed because the one before it was deleted (phase 0318).
+ * Per-URL rows of one host: complete captures, versions, first and last complete
+ * capture, the latest text change, and the latest capture of any status with the
+ * page state derived from it. Versions are counted per window size, from the
+ * captures that show the page (src/page-version.js), and the highest number
+ * counts: a page seen at two sizes has not changed because of that. The oldest
+ * such capture starts version 1 as in buildPageHistory, also when it is marked as
+ * changed because the one before it was deleted (phase 0318).
  * Used by listSitePages and getSiteSummary.
  */
 const SITE_PAGES_CTE = `
   WITH c AS (
     SELECT url, id, status, COALESCE(completed_at, created_at) AS captured_at, quarantined, render_quality, text_changed,
            CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
-           ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn,
-           COALESCE(SUM(status = 'complete') OVER (PARTITION BY url ORDER BY created_at DESC, id DESC
-             ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING), 0) AS older
+           ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
+           ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn
     FROM captures
     WHERE tenant_id = ? AND host = ?
+  ),
+  marked AS (
+    SELECT *, shows_page = 1 AND text_changed IS 1 AND COALESCE(SUM(shows_page) OVER (
+             PARTITION BY url, window_size ORDER BY rn DESC ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) > 0 AS is_change
+    FROM c
   ),
   pages AS (
     SELECT agg.url, agg.captures, agg.versions, agg.first_capture_at, agg.last_capture_at,
@@ -3468,15 +3475,18 @@ const SITE_PAGES_CTE = `
              ELSE 'on_record'
            END AS state
     FROM (
-      SELECT url,
-             SUM(status = 'complete') AS captures,
-             CASE WHEN SUM(status = 'complete') = 0 THEN 0
-                  ELSE 1 + SUM(status = 'complete' AND text_changed IS 1 AND older > 0) END AS versions,
-             SUM(status = 'complete' AND text_changed IS 1 AND older > 0) AS changes,
-             MIN(CASE WHEN status = 'complete' THEN captured_at END) AS first_capture_at,
-             MAX(CASE WHEN status = 'complete' THEN captured_at END) AS last_capture_at,
-             MAX(CASE WHEN status = 'complete' AND text_changed IS 1 AND older > 0 THEN captured_at END) AS last_change_at
-      FROM c GROUP BY url
+      SELECT url, SUM(captures) AS captures, MAX(versions) AS versions, SUM(changes) AS changes,
+             MIN(first_capture_at) AS first_capture_at, MAX(last_capture_at) AS last_capture_at, MAX(last_change_at) AS last_change_at
+      FROM (
+        SELECT url,
+               SUM(status = 'complete') AS captures,
+               IIF(SUM(shows_page) > 0, 1 + SUM(is_change), 0) AS versions,
+               SUM(is_change) AS changes,
+               MIN(CASE WHEN status = 'complete' THEN captured_at END) AS first_capture_at,
+               MAX(CASE WHEN status = 'complete' THEN captured_at END) AS last_capture_at,
+               MAX(CASE WHEN is_change THEN captured_at END) AS last_change_at
+        FROM marked GROUP BY url, window_size
+      ) GROUP BY url
     ) agg
     JOIN c l ON l.url = agg.url AND l.rn = 1
   )`;
@@ -3843,9 +3853,10 @@ export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIs
  */
 /**
  * Text changes across a site (sites PR 18): complete captures whose text
- * differs from the complete capture of the same page before them, newest
- * first. version counts as in the page history: the first complete capture
- * is version 1 and each change after it adds one. The captures of a page are
+ * differs from the capture of the same page before them, newest first. Only
+ * captures in a window of the same size that show the page are compared
+ * (src/page-version.js). version counts as in the page history: the first such
+ * capture is version 1 and each change after it adds one. The captures of a page are
  * compared in the order they were requested, so the versions follow that order;
  * `at`, `since` and `before` are the time a capture was made (phase 0320).
  */
@@ -3853,18 +3864,18 @@ export async function listSiteChanges(db, tenantId, host, { since = null, before
   const { results } = await db.prepare(
     `WITH c AS (
        SELECT id, url, created_at, COALESCE(completed_at, created_at) AS at, text_changed,
-              CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
-              ROW_NUMBER() OVER w AS rn,
-              LAG(id) OVER w AS prev_id
+              CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status, ${windowSql()} AS window_size
        FROM captures
-       WHERE tenant_id = ? AND host = ? AND status = 'complete'
-       WINDOW w AS (PARTITION BY url ORDER BY created_at, id)
+       WHERE tenant_id = ? AND host = ? AND ${showsPageSql()}
+     ), n AS (
+       SELECT *, ROW_NUMBER() OVER w AS rn, LAG(id) OVER w AS prev_id
+       FROM c WINDOW w AS (PARTITION BY url, window_size ORDER BY created_at, id)
      ), v AS (
        SELECT *, 1 + SUM(CASE WHEN text_changed IS 1 AND rn > 1 THEN 1 ELSE 0 END)
-                 OVER (PARTITION BY url ORDER BY created_at, id ROWS UNBOUNDED PRECEDING) AS version
-       FROM c
+                 OVER (PARTITION BY url, window_size ORDER BY created_at, id ROWS UNBOUNDED PRECEDING) AS version
+       FROM n
      )
-     SELECT id, url, at, prev_id, version, http_status FROM v
+     SELECT id, url, at, prev_id, version, http_status, window_size FROM v
      WHERE text_changed IS 1 AND rn > 1
        AND (? IS NULL OR at >= ?) AND (? IS NULL OR at < ?)
      ORDER BY at DESC, id DESC LIMIT ?`,
@@ -3876,6 +3887,7 @@ export async function listPageCaptures(db, tenantId, url, limit = 5000) {
   const { results } = await db.prepare(
     `SELECT id, created_at, COALESCE(completed_at, created_at) AS captured_at, status, error, source, schedule_id, render_quality, quarantined,
             text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
+            json_extract(render, '$.loginWall') AS login_wall, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
             json_extract(wacz, '$.bundleHash') AS bundle_hash
      FROM captures WHERE tenant_id = ? AND url = ?
      ORDER BY created_at DESC, id DESC LIMIT ?`,

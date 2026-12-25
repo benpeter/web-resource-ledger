@@ -15,14 +15,18 @@ The site view groups those captures by page (one URL) and answers three question
 For each page WRL counts:
 
 - **Captures**: the complete captures of the URL.
-- **Versions**: how many different texts those captures show in a row. A page captured five times whose text changed once has two versions. If the text goes back to an earlier wording, that counts as a new version too. The oldest capture you have starts version 1.
+- **Versions**: how many different texts those captures show in a row. A page captured five times whose text changed once has two versions. If the text goes back to an earlier wording, that counts as a new version too. The oldest capture you have starts version 1. Each window size has its own versions, and the list shows the highest number.
 - **Last change**: when the current version was first seen. For a page whose text never changed, that is its first capture.
 
 Captures made before WRL compared texts for every capture (November 2026) get their text hash in the background from their stored HTML, a few each minute, oldest first. Until then they count as part of the version before them.
 
 ### How WRL decides the text changed
 
-Each capture is compared with the previous complete capture of the same URL in your account. WRL takes the rendered HTML from the capture, then:
+Each capture is compared with the one before it of the same URL in your account, made in a window of the same size. A page can have other words on a phone, so a capture with [`viewport`](/limits/#screenshot-size) set to 390 by 844 is compared with the last one of that size, not with one at the usual 1,280 by 720.
+
+Captures on which the site refused WRL (HTTP 401, 403, 429 or 503) or showed only a login form don't show the page. They are no version of it, and no capture is compared with them. A page that answers 404 or 500 does start a new version.
+
+WRL takes the rendered HTML from the capture, then:
 
 1. removes comments and the `script`, `style`, `noscript` and `template` elements with their content,
 2. replaces every remaining tag with a space,
@@ -233,9 +237,9 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 ## Page history
 
-The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are the times WRL made the captures: it knows nothing about the page between two captures. Each capture has two times. `completedAt` is when WRL made it, the time that the dashboard, the CSV file, the verification page and the certificate give. `createdAt` is when it was requested.
+The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. The versions of captures in another window than 1,280 by 720 name it, as in "Version 1 · window 390 x 844", and are counted from 1. Captures on which the site refused WRL or showed only a login form are listed apart under "Captures without the page" (`withoutPage`), and so are captures that did not complete. Both belong to no version. First and last seen are the times WRL made the captures: it knows nothing about the page between two captures. Each capture has two times. `completedAt` is when WRL made it, the time that the dashboard, the CSV file, the verification page and the certificate give. `createdAt` is when it was requested.
 
-In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it, and whether both show the same text. When a capture recorded an error answer of the site (HTTP 400 or above, for example a 429 "Too Many Requests" page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality` and `verify_url`. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it in a window of the same size, and whether both show the same text. When a capture recorded an error answer of the site (for example a 404 page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality`, `verify_url` and `window`. `version` is empty for a capture without the page. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
@@ -250,6 +254,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
   "versions": [
     {
       "number": 4,
+      "viewport": { "width": 1280, "height": 720 },
       "textHash": "sha256:9f2c...",
       "firstSeenAt": "2026-11-27T15:02:10.000Z",
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
@@ -259,12 +264,13 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       ]
     }
   ],
+  "withoutPage": [],
   "attempts": [],
   "truncated": false,
   "at": {
     "requested": "2026-10-05T23:59:59.999Z",
-    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "completedAt": "2026-10-01T06:00:55.000Z", "version": 3, "httpStatus": 200 },
-    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "completedAt": "2026-10-08T06:01:02.000Z", "version": 3, "httpStatus": 200 },
+    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "completedAt": "2026-10-01T06:00:55.000Z", "version": 3, "httpStatus": 200, "viewport": { "width": 1280, "height": 720 } },
+    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "completedAt": "2026-10-08T06:01:02.000Z", "version": 3, "httpStatus": 200, "viewport": { "width": 1280, "height": 720 } },
     "sameText": true
   }
 }
@@ -278,7 +284,7 @@ For two captures whose HTML is over 200 KB together, WRL compares the HTML line 
 
 ## Recent changes
 
-`GET /v1/sites/{host}/changes` answers "what changed on my site lately" for all pages at once: the captures whose text differs from the complete capture of the same page before, newest first.
+`GET /v1/sites/{host}/changes` answers "what changed on my site lately" for all pages at once: the captures whose text differs from the capture of the same page before, newest first. The [same captures are compared](#how-wrl-decides-the-text-changed) as in the page history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-11-01" \
@@ -298,7 +304,8 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
       "previousCaptureId": "cap_...",
       "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...",
       "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_...",
-      "httpStatus": 200
+      "httpStatus": 200,
+      "viewport": { "width": 1280, "height": 720 }
     }
   ],
   "nextBefore": null

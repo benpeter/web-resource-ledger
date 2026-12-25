@@ -163,7 +163,7 @@ describe('the time of a capture in the dashboard', () => {
 
   it('the list to compare a capture with shows it and orders by it', () => {
     const quick = { id: id(3), createdAt: '2026-12-25T14:19:00.000Z', completedAt: '2026-12-25T14:20:30.000Z' };
-    const { detail_compareItem: compareItem } = ui(DETAIL_VIEW_JS, ['detail_compareItem'], { document: miniDocument() });
+    const { detail_compareItem: compareItem } = ui(DETAIL_VIEW_JS, ['detail_compareItem'], { document: miniDocument(), sites_window: () => '' });
     const item = compareItem(quick, capture.id, capture.completedAt);
     expect(item.textContent).toContain('14:20');
     expect(item.querySelector('.compare-picker-item').href).toBe(`#/diff/${quick.id}/${capture.id}`);

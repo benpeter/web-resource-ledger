@@ -12,8 +12,8 @@
  *             schedule and site
  *     run     { startedAt, captured } when all changes are from one run, else null
  *     pages   [{ url, times, kind, httpStatus, previousStatus, addedWords, removedWords, before,
- *                after, isFile, sameTextAs, changesEachTime, capturedAt, comparedAt, compareUrl,
- *                verifyUrl, settingsUrl }]
+ *                after, isFile, window, sameTextAs, changesEachTime, capturedAt, comparedAt,
+ *                compareUrl, verifyUrl, settingsUrl }]. window: '390 x 844', '' for the usual one
  *     added, gone   New and gone pages of a crawl: { total, pages: [{ url, httpStatus }] }, or null.
  *             httpStatus of a gone page: null when no link leads to it any more
  *     runUrl  The crawl with these pages
@@ -79,6 +79,7 @@ function singlePage({ settingsUrl, sections: [{ scope, name, pages: [page] }] })
         lines: [
           `Page: ${address(page)}`,
           `New capture: ${dateTime(page.capturedAt)}`,
+          ...(page.window ? [`Window: ${page.window}`] : []),
           ...(page.comparedAt ? [`Compared with: the capture of ${dateTime(page.comparedAt)}`] : []),
           ...statements(page),
           ...(words ? [`Difference: ${words}`] : []),
@@ -99,7 +100,7 @@ const pageBlock = (page) => {
   const words = difference(page);
   return {
     head: address(page),
-    lines: [...statements(page), ...(words ? [words] : []), ...excerpts(page)],
+    lines: [...(page.window ? [`Window: ${page.window}`] : []), ...statements(page), ...(words ? [words] : []), ...excerpts(page)],
     links: [...ignoreLink(page), { text: 'Compare', url: page.compareUrl }],
   };
 };

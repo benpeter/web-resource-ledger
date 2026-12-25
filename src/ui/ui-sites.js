@@ -439,7 +439,7 @@ function sites_changeItem(c, host) {
   return {
     at: c.at,
     path: c.path || '/',
-    version: 'version ' + c.version,
+    version: 'version ' + c.version + (sites_window(c.viewport) ? ' (window ' + sites_window(c.viewport) + ')' : ''),
     compareLabel: 'Compare with version ' + (c.version - 1),
     compareHash: '#/diff/' + c.previousCaptureId + '/' + c.captureId,
     historyHash: sites_historyHash(host, c.url),
@@ -448,14 +448,37 @@ function sites_changeItem(c, host) {
   };
 }
 
-// A version whose captures are all error answers (HTTP 400 or above).
+// The window of a capture, such as "390 x 844"; empty for the usual 1280 x 720.
+function sites_window(viewport) {
+  if (!viewport || (viewport.width === 1280 && viewport.height === 720)) return '';
+  return viewport.width + ' x ' + viewport.height;
+}
+
+// ["2 versions", "1 version in a window of 390 x 844"]: each size has its own.
+function sites_versionCounts(h) {
+  var sizes = {};
+  h.versions.forEach(function(v) {
+    var size = sites_window(v.viewport);
+    sizes[size] = (sizes[size] || 0) + 1;
+  });
+  var others = Object.keys(sizes).filter(function(size) { return size; });
+  return (sizes[''] || !others.length ? [sites_plural(sizes[''] || 0, 'version')] : [])
+    .concat(others.map(function(size) { return sites_plural(sizes[size], 'version') + ' in a window of ' + size; }));
+}
+
+function sites_historyCounts(h) {
+  return [sites_plural(h.captures, 'capture')].concat(sites_versionCounts(h)).join(' \\u00b7 ');
+}
+
+// The heading of a version. All its captures can be error answers (HTTP 400 or above).
 function sites_versionLabel(v) {
+  var name = 'Version ' + v.number + (sites_window(v.viewport) ? ' \\u00b7 window ' + sites_window(v.viewport) : '');
   var caps = v.captures || [];
   var errors = caps.filter(function(c) { return c.httpStatus >= 400; });
   if (caps.length && errors.length === caps.length) {
-    return 'Version ' + v.number + ' \\u00b7 error answer (HTTP ' + errors[0].httpStatus + ')';
+    return name + ' \\u00b7 error answer (HTTP ' + errors[0].httpStatus + ')';
   }
-  return 'Version ' + v.number;
+  return name;
 }
 
 function sites_captureStatus(h, id) {
@@ -524,15 +547,17 @@ function sites_loadChanges(host, list, more, before) {
 // One row per capture, oldest first: the list an auditor or lawyer asks for.
 function sites_historyCsv(h) {
   var rows = [];
+  var add = function(c, number, textHash, viewport) {
+    rows.push([c.completedAt, c.id, h.url || '', number, c.source, textHash || '', c.bundleHash || '',
+      c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl, sites_window(viewport) || '1280 x 720']);
+  };
   (h.versions || []).forEach(function(v) {
-    (v.captures || []).forEach(function(c) {
-      rows.push([c.completedAt, c.id, h.url || '', v.number, c.source, v.textHash || '', c.bundleHash || '',
-        c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl]);
-    });
+    (v.captures || []).forEach(function(c) { add(c, v.number, v.textHash, v.viewport); });
   });
+  (h.withoutPage || []).forEach(function(c) { add(c, '', '', c.viewport); });
   rows.sort(function(a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
+  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
 // One row per page of the site, in URL order: the list for an audit of the
@@ -1090,7 +1115,8 @@ function sites_attemptText(x) {
 }
 
 function sites_historyAnnouncement(h) {
-  if (h.versions.length) return sites_plural(h.versions.length, 'version') + '.';
+  if (h.versions.length) return sites_versionCounts(h).join(', ') + '.';
+  if (h.captures) return 'No capture shows the page.';
   if (!h.attempts.length) return 'No capture yet.';
   return 'No capture yet. ' + sites_plural(h.attempts.length, 'attempt') + ' did not complete.';
 }
@@ -2514,6 +2540,7 @@ function sites_captureRow(c) {
   meta.textContent = (SITES_SOURCE_LABEL[c.source] || c.source) +
     (c.renderQuality ? ' \\u00b7 ' + sites_renderWord(c.renderQuality) : '') +
     (c.httpStatus ? ' \\u00b7 HTTP ' + c.httpStatus : '') +
+    ((c.warnings || []).some(function(w) { return w.code === 'login'; }) ? ' \\u00b7 login asked for' : '') +
     (c.quarantined ? ' \\u00b7 quarantined' : '') + ' \\u00b7 ';
   li.appendChild(meta);
   var v = document.createElement('a');
@@ -2540,7 +2567,7 @@ function sites_buildHistory(host, url, h, body) {
   var summary = document.createElement('p');
   summary.className = 'sites-summary';
   var first = h.versions.length ? h.versions[h.versions.length - 1].firstSeenAt : null;
-  summary.textContent = sites_plural(h.captures, 'capture') + ' \\u00b7 ' + sites_plural(h.versions.length, 'version');
+  summary.textContent = sites_historyCounts(h);
   if (first) {
     summary.appendChild(document.createTextNode(' \\u00b7 since '));
     summary.appendChild(sites_timeEl(first));
@@ -2556,7 +2583,7 @@ function sites_buildHistory(host, url, h, body) {
   csv.addEventListener('click', function() {
     sites_saveCsv('wrl-history-' + url.replace(/^https?:\\/\\//, ''), sites_historyCsv(h));
   });
-  if (h.versions.length) actions.appendChild(csv);
+  if (h.captures) actions.appendChild(csv);
   var historyStatus = document.createElement('span');
   historyStatus.className = 'sites-hint sites-row-status';
   actions.appendChild(sites_captureButton(url, sites_historyButtonLabel(h), historyStatus));
@@ -2662,6 +2689,23 @@ function sites_buildHistory(host, url, h, body) {
     body.appendChild(section);
   });
 
+  if (h.withoutPage && h.withoutPage.length) {
+    var without = document.createElement('section');
+    without.className = 'sites-version';
+    var wh = document.createElement('h2');
+    wh.textContent = 'Captures without the page';
+    without.appendChild(wh);
+    var wp = document.createElement('p');
+    wp.className = 'sites-meta';
+    wp.textContent = 'The site refused WRL or showed only a login form, so these are no version of the page.';
+    without.appendChild(wp);
+    var wul = document.createElement('ul');
+    wul.className = 'sites-rows';
+    h.withoutPage.slice(0, 50).forEach(function(c) { wul.appendChild(sites_captureRow(c)); });
+    without.appendChild(wul);
+    body.appendChild(without);
+  }
+
   if (h.attempts.length) {
     var att = document.createElement('section');
     att.className = 'sites-version';
@@ -2707,7 +2751,11 @@ function sites_renderAt(el, at, day, time, h) {
   }
   el.appendChild(document.createTextNode('The last capture by ' + when.by + ' is from '));
   el.appendChild(sites_timeEl(b.completedAt, true));
-  el.appendChild(document.createTextNode(', version ' + b.version + '. '));
+  el.appendChild(document.createTextNode(', version ' + b.version + (sites_window(b.viewport) ? ', in a window of ' + sites_window(b.viewport) : '') + '. '));
+  // With captures in several sizes, the next one is the next of the same size.
+  var sizes = {};
+  ((h && h.versions) || []).forEach(function(v) { sizes[sites_window(v.viewport)] = true; });
+  var next = Object.keys(sizes).length > 1 ? ' in a window of the same size' : '';
   var bStatus = h ? sites_captureStatus(h, b.id) : null;
   if (bStatus >= 400) {
     el.appendChild(document.createTextNode('It shows an error answer of the site (HTTP ' + bStatus + '), not the page. '));
@@ -2731,11 +2779,11 @@ function sites_renderAt(el, at, day, time, h) {
     el.appendChild(cmpUnknown);
     el.appendChild(document.createTextNode(' '));
   } else if (at.sameText) {
-    el.appendChild(document.createTextNode('The next one, from '));
+    el.appendChild(document.createTextNode('The next one' + next + ', from '));
     el.appendChild(sites_timeEl(a.completedAt, true));
     el.appendChild(document.createTextNode(', shows the same text. '));
   } else {
-    el.appendChild(document.createTextNode('The page changed before the next capture, from '));
+    el.appendChild(document.createTextNode('The page changed before the next capture' + next + ', from '));
     el.appendChild(sites_timeEl(a.completedAt, true));
     el.appendChild(document.createTextNode('. '));
     var cmp = document.createElement('a');
