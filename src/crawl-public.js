@@ -49,7 +49,7 @@ export async function crawlListResponse(env, id) {
       'Content-Type': 'application/zip',
       'Content-Disposition': list.httpMetadata.contentDisposition,
       'Content-Length': String(list.size),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': CACHE_CONTROL,
       'Access-Control-Allow-Origin': '*',
     },
   });

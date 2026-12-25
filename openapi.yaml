@@ -12257,10 +12257,10 @@ paths:
               schema:
                 type: string
             Cache-Control:
-              description: The list never changes.
+              description: Short, because the list is signed again when a capture of the crawl is deleted.
               schema:
                 type: string
-                enum: ['public, max-age=31536000, immutable']
+                enum: ['public, max-age=300']
             Access-Control-Allow-Origin:
               description: Allows cross-origin access to the list.
               schema:
