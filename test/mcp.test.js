@@ -1400,7 +1400,14 @@ describe("tool: get_usage -- accounts that can't capture", () => {
     const text = await usageText();
     expect(text).toMatch(/Captures used: +150 \/ 200/);
     expect(text).toContain('Billing status: blocked');
-    expect(text).toContain('Account is blocked');
+    expect(text).toContain("This account can't capture because a bill isn't paid.");
+  });
+
+  it('says when the paid plan ends (phase 0364)', async () => {
+    await env.DB.prepare("UPDATE tenants SET payment_method_added_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(USAGE_TENANT).run();
+    expect(await usageText()).not.toContain('Paid plan ends');
+    await env.DB.prepare("UPDATE tenants SET plan_ends_at = '2027-01-01T13:05:00.000Z' WHERE id = ?").bind(USAGE_TENANT).run();
+    expect(await usageText()).toContain('Payment method on file: yes\nPaid plan ends: 2027-01-01T13:05:00.000Z\n');
   });
 
   it('shows the numbers and the deletion date while a deletion is pending', async () => {

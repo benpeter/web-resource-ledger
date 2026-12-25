@@ -4,8 +4,9 @@
 import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { cleanDb, createTestSession, seedGithubUser } from './fixtures.js';
-import { setStripeCustomerId, setPaymentMethodAdded, setBillingStatus, cacheStripeInvoice, clearStripeInvoiceCache } from '../src/db.js';
+import { computePeriod, setStripeCustomerId, setPaymentMethodAdded, setBillingStatus, cacheStripeInvoice, clearStripeInvoiceCache } from '../src/db.js';
 import { handleBillingCheckout } from '../src/billing.js';
+import { checkQuota } from '../src/quotas.js';
 
 beforeEach(async () => {
   await cleanDb(env.DB);
@@ -408,32 +409,6 @@ describe('POST /v1/stripe/webhook', () => {
     expect(row.grace_period_end).toBeNull();
   });
 
-  it('handles customer.subscription.deleted and blocks tenant', async () => {
-    const session = await setupSessionAndTenant(env.DB, env);
-    await setStripeCustomerId(env.DB, session.tenantId, 'cus_del');
-    await setPaymentMethodAdded(env.DB, session.tenantId);
-
-    const event = {
-      id: 'evt_del_1',
-      type: 'customer.subscription.deleted',
-      data: { object: { customer: 'cus_del', id: 'sub_del' } },
-    };
-    const rawBody = JSON.stringify(event);
-    const { header } = await computeStripeSignature(rawBody, webhookSecret);
-
-    const res = await SELF.fetch('https://wrl.test/v1/stripe/webhook', {
-      method: 'POST',
-      headers: { 'Stripe-Signature': header },
-      body: rawBody,
-    });
-    expect(res.status).toBe(200);
-
-    const row = await env.DB.prepare(
-      'SELECT billing_status FROM tenants WHERE id = ?',
-    ).bind(session.tenantId).first();
-    expect(row.billing_status).toBe('blocked');
-  });
-
   it('handles invoice.created and disables auto_advance on draft invoices', async () => {
     const session = await setupSessionAndTenant(env.DB, env);
     await setStripeCustomerId(env.DB, session.tenantId, 'cus_inv_created');
@@ -541,6 +516,184 @@ describe('POST /v1/stripe/webhook', () => {
     expect(after.stripe_invoice_amount_cents).toBeNull();
     expect(after.stripe_invoice_currency).toBeNull();
     expect(after.stripe_invoice_cached_at).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The paid plan ends (phase 0364)
+// ---------------------------------------------------------------------------
+
+describe('the paid plan ends', () => {
+  const CUSTOMER = 'cus_plan_ends';
+  // The rate limit for account and billing requests counts per IP address
+  let ip = 0;
+  beforeEach(() => { ip += 1; });
+
+  async function payingAccount() {
+    const session = await setupSessionAndTenant(env.DB, env);
+    await setStripeCustomerId(env.DB, session.tenantId, CUSTOMER);
+    await setPaymentMethodAdded(env.DB, session.tenantId);
+    return session;
+  }
+
+  async function stripeSends(type, object) {
+    const rawBody = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, type, data: { object: { customer: CUSTOMER, ...object } } });
+    const { header } = await computeStripeSignature(rawBody, env.STRIPE_WEBHOOK_SECRET);
+    const res = await SELF.fetch('https://wrl.test/v1/stripe/webhook', { method: 'POST', headers: { 'Stripe-Signature': header }, body: rawBody });
+    expect(res.status).toBe(200);
+  }
+
+  const subscriptionEnds = (reason) => stripeSends('customer.subscription.deleted', { id: 'sub_1', status: 'canceled', cancellation_details: { reason } });
+
+  async function usage(session) {
+    const res = await SELF.fetch('https://wrl.test/v1/account/usage', { headers: { Cookie: session.cookie, 'CF-Connecting-IP': `10.98.0.${ip}` } });
+    expect(res.status).toBe(200);
+    return res.json();
+  }
+
+  async function checkout(session) {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url) => {
+      if (!String(url).includes('api.stripe.com/v1/checkout/sessions')) throw new Error(`Unexpected fetch: ${url}`);
+      return Response.json({ id: 'cs_test_again', url: 'https://checkout.stripe.com/session/cs_test_again' });
+    }));
+    return SELF.fetch('https://wrl.test/v1/billing/checkout', {
+      method: 'POST',
+      headers: { Cookie: session.cookie, 'X-WRL-CSRF': '1', 'CF-Connecting-IP': `10.98.0.${ip}` },
+    });
+  }
+
+  it.each(['cancellation_requested', null])('cancelled (reason %s): the free plan, and the captures of this month count', async (reason) => {
+    const session = await payingAccount();
+    await env.DB.prepare('INSERT INTO usage_counters (tenant_id, period, capture_count) VALUES (?, ?, 120)').bind(session.tenantId, computePeriod()).run();
+
+    await subscriptionEnds(reason);
+
+    expect(await usage(session)).toMatchObject({
+      billingStatus: 'free',
+      hasPaymentMethod: false,
+      captures: { used: 120, limit: 200, remaining: 80 },
+    });
+  });
+
+  it('an event without cancellation_details is a cancellation too', async () => {
+    const session = await payingAccount();
+    await stripeSends('customer.subscription.deleted', { id: 'sub_1' });
+    expect((await usage(session)).billingStatus).toBe('free');
+  });
+
+  it('cancelled after more than 200 captures: none left this month', async () => {
+    const session = await payingAccount();
+    await env.DB.prepare('INSERT INTO usage_counters (tenant_id, period, capture_count) VALUES (?, ?, 900)').bind(session.tenantId, computePeriod()).run();
+
+    await subscriptionEnds('cancellation_requested');
+
+    expect(await checkQuota(env.DB, session.tenantId)).toMatchObject({ allowed: false, reason: 'payment_required', used: 900, limit: 200 });
+    expect((await usage(session)).captures).toEqual({ used: 900, limit: 200, remaining: 0 });
+  });
+
+  it('cancelled: a new checkout works, with the same Stripe customer', async () => {
+    const session = await payingAccount();
+    await subscriptionEnds('cancellation_requested');
+
+    const res = await checkout(session);
+    expect(res.status).toBe(200);
+    expect(fetch.mock.calls).toHaveLength(1);
+    expect(fetch.mock.calls[0][1].body).toContain(`customer=${CUSTOMER}`);
+
+    await stripeSends('checkout.session.completed', { mode: 'subscription' });
+    expect(await usage(session)).toMatchObject({ billingStatus: 'active', hasPaymentMethod: true });
+  });
+
+  it.each(['payment_failed', 'payment_disputed'])('ended by %s: blocked, and the way back is to pay', async (reason) => {
+    const session = await payingAccount();
+    await subscriptionEnds(reason);
+
+    expect(await usage(session)).toMatchObject({ billingStatus: 'blocked', hasPaymentMethod: false });
+    expect(await checkQuota(env.DB, session.tenantId)).toMatchObject({ allowed: false, reason: 'billing_blocked' });
+    const refused = await checkout(session);
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).detail).toBe("A bill isn't paid. Open the billing portal and pay it first.");
+    expect(fetch).not.toHaveBeenCalled();
+
+    // Paid, but there is no subscription any more: the free plan, not free of any limit
+    await stripeSends('invoice.paid', {});
+    expect(await usage(session)).toMatchObject({ billingStatus: 'free', hasPaymentMethod: false, captures: { limit: 200 } });
+    expect((await checkout(session)).status).toBe(200);
+  });
+
+  it('cancelled with an unpaid bill: the free captures until the grace period ends, then blocked', async () => {
+    const session = await payingAccount();
+    await env.DB.prepare('INSERT INTO usage_counters (tenant_id, period, capture_count) VALUES (?, ?, 199)').bind(session.tenantId, computePeriod()).run();
+    await stripeSends('invoice.payment_failed', {});
+    await subscriptionEnds('cancellation_requested');
+
+    const during = await usage(session);
+    expect(during).toMatchObject({ billingStatus: 'grace_period', hasPaymentMethod: false, captures: { used: 199, limit: 200, remaining: 1 } });
+    expect(Date.parse(during.gracePeriodEnd)).toBeGreaterThan(Date.now() + 6 * 24 * 3600 * 1000);
+    expect((await checkQuota(env.DB, session.tenantId, 1)).allowed).toBe(true);
+    expect(await checkQuota(env.DB, session.tenantId, 2)).toMatchObject({ allowed: false, reason: 'payment_required' });
+    expect((await checkout(session)).status).toBe(409);
+
+    await env.DB.prepare('UPDATE tenants SET grace_period_end = ? WHERE id = ?').bind(new Date(Date.now() - 1000).toISOString(), session.tenantId).run();
+    expect((await checkQuota(env.DB, session.tenantId)).reason).toBe('billing_blocked');
+  });
+
+  const END = Date.UTC(2027, 0, 1, 13, 5, 0) / 1000;
+  it.each([
+    ['cancel_at_period_end', { cancel_at_period_end: true, cancel_at: END }],
+    ['cancel_at_period_end without cancel_at', { cancel_at_period_end: true, cancel_at: null, items: { data: [{ current_period_end: END }] } }],
+    ['cancel_at alone', { cancel_at_period_end: false, cancel_at: END }],
+  ])('says when the paid plan ends: %s', async (_name, subscription) => {
+    const session = await payingAccount();
+    expect((await usage(session)).planEndsAt).toBe(null);
+
+    await stripeSends('customer.subscription.updated', { id: 'sub_1', status: 'active', ...subscription });
+    expect(await usage(session)).toMatchObject({ billingStatus: 'active', hasPaymentMethod: true, planEndsAt: '2027-01-01T13:05:00.000Z', captures: { limit: null } });
+
+    // The customer changed his mind
+    await stripeSends('customer.subscription.updated', { id: 'sub_1', status: 'active', cancel_at_period_end: false, cancel_at: null });
+    expect((await usage(session)).planEndsAt).toBe(null);
+  });
+
+  it('has no end date after the end, also when an older event arrives late', async () => {
+    const session = await payingAccount();
+    const planned = { id: 'sub_1', status: 'active', cancel_at_period_end: true, cancel_at: END };
+    await stripeSends('customer.subscription.updated', planned);
+    await subscriptionEnds('cancellation_requested');
+    expect((await usage(session)).planEndsAt).toBe(null);
+
+    await stripeSends('customer.subscription.updated', planned);
+    await stripeSends('checkout.session.completed', { mode: 'subscription' });
+    expect(await usage(session)).toMatchObject({ billingStatus: 'active', planEndsAt: null });
+  });
+
+  it("changes no other account's plan", async () => {
+    await payingAccount();
+    const other = await setupSessionAndTenant(env.DB, env);
+    await setStripeCustomerId(env.DB, other.tenantId, 'cus_other');
+    await setPaymentMethodAdded(env.DB, other.tenantId);
+
+    await stripeSends('customer.subscription.updated', { id: 'sub_1', status: 'active', cancel_at_period_end: true, cancel_at: END });
+    await subscriptionEnds('cancellation_requested');
+    expect(await usage(other)).toMatchObject({ billingStatus: 'active', hasPaymentMethod: true, planEndsAt: null });
+  });
+});
+
+describe('the grace period after a failed payment', () => {
+  it('leaves captures without a limit, and says when it ends', async () => {
+    const session = await setupSessionAndTenant(env.DB, env);
+    await setPaymentMethodAdded(env.DB, session.tenantId);
+    const end = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
+    await setBillingStatus(env.DB, session.tenantId, 'grace_period', end);
+    await env.DB.prepare('INSERT INTO usage_counters (tenant_id, period, capture_count) VALUES (?, ?, 900)').bind(session.tenantId, computePeriod()).run();
+
+    expect(await checkQuota(env.DB, session.tenantId)).toMatchObject({ allowed: true, billingStatus: 'grace_period', quota: { capturesPerMonth: Infinity } });
+    const res = await SELF.fetch('https://wrl.test/v1/account/usage', { headers: { Cookie: session.cookie, 'CF-Connecting-IP': '10.97.0.1' } });
+    expect(await res.json()).toMatchObject({
+      billingStatus: 'grace_period', gracePeriodEnd: end,
+      captures: { used: 900, limit: null, remaining: null },
+      storageBytes: { limit: null, remaining: null },
+    });
   });
 });
 
