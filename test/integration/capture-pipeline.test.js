@@ -1347,7 +1347,7 @@ describe('integration: which server answered', () => {
 
   // The renderer has no way to accept the certificate of a test server, so this
   // opens the page itself, in the same browser
-  it('reads the certificate from the browser, also after the page went on', async () => {
+  it('reads the certificate from the browser, for the same address also after a reload', async () => {
     const session = await acquire(env.BROWSER);
     const browser = await connect(env.BROWSER, session.sessionId);
     try {
@@ -1355,14 +1355,17 @@ describe('integration: which server answered', () => {
       const page = await context.newPage();
       const lines = [];
       const load = await watchPageLoad(context, page, (severity, data) => lines.push(data));
-      for (const host of ['127.0.0.1', 'localhost']) {
-        const response = await page.goto(`https://${host}:${inject('testTlsPort')}/`);
-        const { tls } = await load.record(response);
-        expect(tls).toMatchObject({
-          issuerOrganization: 'WRL Test, Inc.', subject: 'wrl-test.example', names: ['127.0.0.1', 'localhost'], fingerprint: inject('testTlsFingerprint'),
-        });
-        expect(tls.version).toMatch(/^TLS/);
-      }
+      const certificateAt = async (host) => (await load.record(await page.goto(`https://${host}:${inject('testTlsPort')}/`))).tls;
+      const full = {
+        issuerOrganization: 'WRL Test, Inc.', subject: 'wrl-test.example', names: ['127.0.0.1', 'localhost'], fingerprint: inject('testTlsFingerprint'),
+      };
+      const certificate = await certificateAt('127.0.0.1');
+      expect(certificate).toMatchObject(full);
+      expect(certificate.version).toMatch(/^TLS/);
+      expect(await certificateAt('127.0.0.1')).toMatchObject(full);
+      // Another host after that: only what the browser says without listening
+      const { validFrom, validTo, version } = certificate;
+      expect(await certificateAt('localhost')).toEqual({ version, subject: 'wrl-test.example', issuer: 'wrl-test.example', validFrom, validTo });
       expect(lines).toEqual([]);
     } finally {
       await browser.close();

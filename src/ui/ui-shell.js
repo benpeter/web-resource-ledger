@@ -1,5 +1,6 @@
 // tva
 import { DESIGN_SYSTEM_CSS } from '../design-system.js';
+import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
 import { UI_CSS } from './ui-css.js';
 import { AUTH_JS } from './ui-auth.js';
 import { LOGIN_JS } from './ui-login.js';
@@ -95,6 +96,7 @@ ${POLL_JS}
 ${SUBMIT_VIEW_JS}
 
 // === VIEW: DETAIL ===
+${PAGE_LOAD_ROWS_JS}
 ${DETAIL_VIEW_JS}
 
 // === VIEW: DIFF ===

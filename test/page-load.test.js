@@ -49,7 +49,7 @@ function fakeBrowser({ certificate = DER, attach = async () => {} } = {}) {
     const request = { isNavigationRequest: () => true, frame: () => over.frame ?? mainFrame };
     const response = {
       url: () => url, status: () => status, request: () => request, frame: request.frame,
-      serverAddr: async () => ({ ipAddress: '198.51.100.7', port: 443 }),
+      serverAddr: async () => ({ ipAddress: '93.184.216.34', port: 443 }),
       securityDetails: async () => ({ protocol: 'TLS 1.3', subjectName: HOST, issuer: 'Example Root 1', validFrom: 1798206334, validTo: 1829742334 }),
       httpVersion: async () => 'HTTP/2.0',
       ...over,
@@ -69,7 +69,7 @@ describe('watchPageLoad', () => {
     const last = browser.answer(`https://${HOST}/`, 200);
     expect(await load.record(last)).toEqual({
       steps: [{ url: 'http://court.example/', status: 301 }, { url: `https://${HOST}/`, status: 200 }],
-      server: { ip: '198.51.100.7', port: 443 },
+      server: { ip: '93.184.216.34', port: 443 },
       protocol: 'HTTP/2.0',
       tls: { version: 'TLS 1.3', ...certificateFacts(DER, HOST) },
     });
@@ -99,6 +99,18 @@ describe('watchPageLoad', () => {
     const load = await watchPageLoad(browser.context, browser.page);
     const record = await load.record(browser.answer(`https://${HOST}/`, 200));
     expect(record.tls).toEqual({ version: 'TLS 1.3', subject: HOST, issuer: 'Example Root 1', validFrom: '2026-12-25T13:45:34.000Z', validTo: '2027-12-25T13:45:34.000Z' });
+  });
+
+  it('uses the certificate of the first answer for a reload, unless the dates say it is another one', async () => {
+    const browser = fakeBrowser();
+    const load = await watchPageLoad(browser.context, browser.page);
+    browser.answer(`https://${HOST}/`, 200);
+    const { tls } = await load.record(browser.answer(`https://${HOST}/again`, 200));
+    expect(tls.fingerprint).toBe(FINGERPRINT);
+    const renewed = { protocol: 'TLS 1.3', subjectName: HOST, issuer: 'Example Root 1', validFrom: 1798206334, validTo: 1861278334 };
+    const other = await load.record(browser.answer(`https://${HOST}/again`, 200, { securityDetails: async () => renewed }));
+    expect(other.tls).toMatchObject({ subject: HOST, validTo: '2028-12-24T13:45:34.000Z' });
+    expect(other.tls).not.toHaveProperty('fingerprint');
   });
 
   it('has no certificate for http, and no address when it is not a public one', async () => {
@@ -150,7 +162,7 @@ describe('watchPageLoad', () => {
 
 const PAGE_LOAD = {
   steps: [{ url: 'http://court.example/', status: 301 }, { url: `https://${HOST}/`, status: 200 }],
-  server: { ip: '198.51.100.7', port: 443 },
+  server: { ip: '93.184.216.34', port: 443 },
   protocol: 'HTTP/2.0',
   tls: { version: 'TLS 1.3', ...certificateFactsOrNull() },
 };
@@ -203,21 +215,21 @@ describe('pageLoadRows', () => {
 
   it('says in plain words who answered, by which way and in which browser', () => {
     expect(both({ pageLoad: PAGE_LOAD, browserVersion: '159.0.8154.112' })).toEqual({
-      Server: 'The server identified itself as www.court.example with a certificate from Example Trust, Inc., issued to Court "A". Its IP address was 198.51.100.7. A service that delivers websites, such as a CDN, can answer in place of the site\'s own server.',
-      Certificate: `Valid from 2026-12-25 to 2027-12-25 for www.court.example, court.example, 192.0.2.7. ${FINGERPRINT}`,
+      Server: 'The server identified itself as www.court.example with a certificate from Example Trust, Inc., issued to Court "A". Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site\'s own server.',
+      Certificate: `Valid from 2026-12-25 to 2027-12-25 for www.court.example, court.example, 192.0.2.7. Fingerprint ${FINGERPRINT}`,
       Redirects: 'HTTP 301 from http://court.example/, then HTTP 200 from https://www.court.example/',
       Browser: 'Chromium 159.0.8154.112',
     });
   });
 
   it('says that a server without https proved nothing', () => {
-    const rows = both({ pageLoad: { steps: [{ url: 'http://court.example/', status: 200 }], server: { ip: '198.51.100.7', port: 80 } } });
-    expect(rows).toEqual({ Server: 'The connection to court.example was not encrypted (http), so the server did not prove who it is. Its IP address was 198.51.100.7.' });
+    const rows = both({ pageLoad: { steps: [{ url: 'http://court.example/', status: 200 }], server: { ip: '93.184.216.34', port: 80 } } });
+    expect(rows).toEqual({ Server: 'The connection to court.example was not encrypted (http), so the server did not prove who it is. Its IP address was 93.184.216.34.' });
   });
 
   it('counts the names it does not list', () => {
     const names = Array.from({ length: 5 }, (_, i) => `a${i}.example`);
-    expect(both({ pageLoad: { ...PAGE_LOAD, tls: { ...PAGE_LOAD.tls, names, namesTotal: 120 } } }).Certificate).toContain('for a0.example, a1.example, a2.example and 117 more names.');
+    expect(both({ pageLoad: { ...PAGE_LOAD, tls: { ...PAGE_LOAD.tls, names, namesTotal: 120 } } }).Certificate).toContain('for a0.example, a1.example, a2.example and 117 more.');
   });
 
   it('leaves out what is missing', () => {
