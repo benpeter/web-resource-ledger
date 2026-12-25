@@ -3215,8 +3215,8 @@ const SITE_PAGES_CTE = `
     SELECT url, id, status, created_at, quarantined, render_quality, text_changed,
            CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
            ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn,
-           SUM(status = 'complete') OVER (PARTITION BY url ORDER BY created_at DESC, id DESC
-             ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING) AS older
+           COALESCE(SUM(status = 'complete') OVER (PARTITION BY url ORDER BY created_at DESC, id DESC
+             ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING), 0) AS older
     FROM captures
     WHERE tenant_id = ? AND host = ?
   ),
