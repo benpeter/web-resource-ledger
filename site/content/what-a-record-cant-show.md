@@ -18,6 +18,7 @@ You do have to believe that WRL's browser recorded what it received. The site do
 
 - **Whether the page is true.** A record of a false claim is a true record of a false claim.
 - **Who runs the site.** The record has the address and what the page said, not who is behind it.
+- **Which server answered.** The record doesn't have the server's IP address or its certificate, because Cloudflare's browser, which WRL uses, doesn't report them.
 - **How long the page was like that.** It shows one moment. Before and after, the page can have been different.
 
 ## How a record can mislead
