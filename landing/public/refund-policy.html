@@ -51,12 +51,12 @@
     <div class="container">
       <article class="article">
         <h1>Refund &amp; Dispute Policy</h1>
-        <p class="article__meta">Effective: 2026-10-23</p>
+        <p class="article__meta">Effective: 2026-12-25</p>
 
         <h2>How WRL Billing Works</h2>
-        <p>Web Resource Ledger is a <strong>usage-based API service</strong>. You pay per capture. There are no subscriptions, recurring charges, or long-term commitments.</p>
+        <p>Web Resource Ledger is a <strong>usage-based API service</strong>. You pay per capture. When you add a payment method, you start a monthly subscription at Stripe. It has no basic fee: you pay for the captures and qualified timestamps of a month that go over the free ones. You can cancel it for the end of any month.</p>
         <ul>
-          <li><strong>Free tier</strong>: A limited number of captures per month at no cost. If you are on the free tier, there is nothing to refund.</li>
+          <li><strong>Free tier</strong>: 200 captures per month at no cost. If you are on the free tier, there is nothing to refund.</li>
           <li><strong>Paid usage</strong>: When you exceed the free tier, you pay only for the captures you use. Each capture consumes compute resources (headless browser rendering, cryptographic signing, storage) immediately and irreversibly.</li>
         </ul>
         <p>Payment is processed by <strong>Stripe</strong>. WRL does not store your credit card number or payment details &mdash; Stripe handles all payment data.</p>
@@ -85,8 +85,8 @@
         <p>If we cannot reach a satisfactory resolution, or if you prefer, you may open a dispute through Stripe&rsquo;s standard process. Note that payment provider disputes may take longer to resolve.</p>
 
         <h2>Cancellation</h2>
-        <p>There is nothing to cancel. WRL has no subscriptions or recurring charges. To stop using the service, simply stop making API requests. You will not be charged for anything you do not use.</p>
-        <p>If you want to close your account entirely, you may request account deletion by emailing <a href="mailto:hello@webresourceledger.com">hello@webresourceledger.com</a>. See our <a href="/privacy">Privacy Policy</a> for details on what data is removed.</p>
+        <p>To cancel the subscription, open <a href="https://api.webresourceledger.com/ui#/billing">Billing</a> in the dashboard, click <strong>Manage billing</strong>, and then <strong>Cancel plan</strong> on Stripe&rsquo;s page. It ends at the end of the month, and you pay for the captures you make until then. After that you have 200 free captures a month again, and everything you captured stays in your account. <a href="https://docs.webresourceledger.com/billing/">How billing works</a> says when the bill comes and what happens when a payment fails.</p>
+        <p>If you want to close your account entirely, delete it in the dashboard under Settings, or write to <a href="mailto:hello@webresourceledger.com">hello@webresourceledger.com</a>. See our <a href="/privacy">Privacy Policy</a> for details on what data is removed.</p>
 
         <h2>Contact</h2>
         <p>For any billing questions or disputes:</p>
@@ -121,6 +121,7 @@
             <a href="https://docs.webresourceledger.com/api-reference/">API Reference</a>
             <a href="https://github.com/benpeter/web-resource-ledger">GitHub</a>
             <a href="https://docs.webresourceledger.com/support/">Support</a>
+            <a href="https://docs.webresourceledger.com/accessibility/">Accessibility</a>
           </nav>
           <nav aria-label="Legal">
             <h2 class="site-footer__heading">Legal</h2>

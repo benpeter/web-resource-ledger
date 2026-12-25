@@ -15,6 +15,7 @@
  * Tests: test/change-detection.test.js
  */
 
+import { textChange } from './changed-places.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
 import { decodeEntities } from './html-entities.js';
 import { indexText } from './search-index.js';
@@ -124,6 +125,15 @@ async function storedScreenshotDiff(env, base, target) {
   return diffScreenshot(a?.etag, b?.etag);
 }
 
+/** What a change report shows (phase 0360), as JSON for changed_places; null without texts to compare. */
+async function comparisonOf(env, previous, previousArtifacts, text) {
+  const previousText = text === null ? null : await storedText(env, previousArtifacts);
+  const change = previousText === null ? null : textChange(previousText, text);
+  return change && JSON.stringify({ previousCaptureId: previous.id, ...change });
+}
+
+const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status";
+
 const parse = (json) => {
   try { return json ? JSON.parse(json) : null; } catch { return null; }
 };
@@ -132,7 +142,8 @@ const parse = (json) => {
  * Records the text hash of a completed capture and, when the account has an
  * earlier capture of the same URL that can be compared, its change summary against
  * that capture: `{ changed, html, screenshot, headers, text: { changed },
- * previousCaptureId }`. A previous capture without a text hash gets one.
+ * previousCaptureId }`. A previous capture without a text hash gets one. How the texts of
+ * two pages differ is stored too, unless one of them is an error answer.
  *
  * @param {object} env  Worker env with DB and BUCKET
  * @param {string} captureId
@@ -140,7 +151,7 @@ const parse = (json) => {
  */
 export async function detectChange(env, captureId) {
   const current = await env.DB.prepare(
-    `SELECT id, tenant_id, url, host, created_at, artifacts, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
+    `SELECT id, tenant_id, url, host, created_at, artifacts, ${STATUS}, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
      FROM captures WHERE id = ? AND status = 'complete'`,
   ).bind(captureId).first();
   if (!current) return null;
@@ -152,7 +163,7 @@ export async function detectChange(env, captureId) {
   }
 
   const previous = current.shows_page && await env.DB.prepare(
-    `SELECT id, artifacts, text_hash FROM captures
+    `SELECT id, artifacts, text_hash, ${STATUS} FROM captures
      WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at < ? AND id != ?
        AND ${windowSql()} = ? AND ${showsPageSql()}
      ORDER BY created_at DESC LIMIT 1`,
@@ -181,28 +192,33 @@ export async function detectChange(env, captureId) {
   const textChanged = hash && previousHash ? hash !== previousHash : null;
   if (textChanged !== null) summary.text = { changed: textChanged };
   summary.previousCaptureId = previous.id;
+  const pages = !(current.http_status >= 400 || previous.http_status >= 400);
+  const places = textChanged && pages ? await comparisonOf(env, previous, previousArtifacts, text) : null;
 
   await env.DB.prepare(
-    'UPDATE captures SET text_hash = ?, text_changed = ?, change_summary = ? WHERE id = ?',
-  ).bind(hash, textChanged === null ? null : textChanged ? 1 : 0, JSON.stringify(summary), captureId).run();
+    'UPDATE captures SET text_hash = ?, text_changed = ?, change_summary = ?, changed_places = ? WHERE id = ?',
+  ).bind(hash, textChanged === null ? null : textChanged ? 1 : 0, JSON.stringify(summary), places, captureId).run();
   return summary;
 }
 
 /**
- * After a capture was deleted (phase 0355): the next one of the page was compared
- * with it, so it is compared again, with the one before it, if there is any.
+ * After a capture was deleted (phase 0355): the next one that shows the page in a
+ * window of the same size was compared with it. It is compared again, with the one
+ * before it, if there is any. Nothing was compared with a capture without the page.
  *
  * @param {object} env
- * @param {{ tenant_id: string, host: string|null, url: string, created_at: string }} deleted
+ * @param {{ tenant_id: string, host: string|null, url: string, created_at: string, window_size: string, shows_page: number }} deleted
  */
 export async function compareNext(env, deleted) {
+  if (!deleted.shows_page) return;
   const next = await env.DB.prepare(
     `UPDATE captures SET text_changed = NULL, change_summary = NULL WHERE id = (
        SELECT id FROM captures
        WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at > ?
+         AND ${windowSql()} = ? AND ${showsPageSql()}
        ORDER BY created_at LIMIT 1
      ) RETURNING id`,
-  ).bind(deleted.tenant_id, deleted.host, deleted.url, deleted.created_at).first();
+  ).bind(deleted.tenant_id, deleted.host, deleted.url, deleted.created_at, deleted.window_size).first();
   if (next) await detectChange(env, next.id);
 }
 

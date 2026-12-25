@@ -130,9 +130,9 @@ With the API, `GET /v1/captures` takes `q` for the search, and `url_contains`, `
 
 ## In the dashboard
 
-**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists all websites you captured, each with the date of its last capture. With more than ten there is a box to find one. A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: whether the sitemap is checked once a day and a publish hook is set up, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
+**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists all websites you captured, each with the date of its last capture. With more than ten there is a box to find one. Above the list it says how many sites are set up, such as "7 of 10 sites are set up". A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: whether the sitemap is checked once a day and a publish hook is set up, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
 
-A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Once a check has read the sitemap, the totals start with the pages in the sitemap, how many pages have a complete capture and how many pages with captures the sitemap doesn't list. When the server kept only the first 100 pages a check left out, the filter says **Not captured (100+)**. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A folder with only one page under it is shown as that page, and numbers in paths sort by value, so `/page2` comes before `/page10`. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
+A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Once a check has read the sitemap, the totals start with the pages in the sitemap, how many pages have a complete capture, how many have none ("34 not captured") and how many pages with captures the sitemap doesn't list. When the server kept only the first 100 pages a check left out, the filter says **Not captured (100+)**. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A folder with only one page under it is shown as that page, and numbers in paths sort by value, so `/page2` comes before `/page10`. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
 
 A page that failed, answered with an HTTP error or rendered only in part has **Capture again** and a **Why?** link to the reasons; a page in the sitemap without a capture has **Capture now**. Both start one capture of that page, which counts like any other capture. The page history has **Capture again**, which does the same.
 
@@ -144,7 +144,7 @@ The buttons **All pages**, **Needs attention** (with the number of such pages) a
 
 **Add a site** on the list of sites and a site's **Settings** page keep a site current from the dashboard. [Capture on Publish](/capture-on-publish/#set-up-a-site) describes both. A site with settings says above its tree what starts captures of it (the daily check, the publish hook and when it was last called), shows the result of the last check (or that a check is queued, and updates by itself until the check has run and its captures have completed) and has a **Check the sitemap now** button with its cap. A site without settings says that its record is not kept current and has **Set up this site** in place of that button, which opens Add a site with the address filled in. The page of a host your account has no captures of and no settings for offers only **Set up this site**. **Not captured** lists the pages the last check left for later, up to 100 of them. `settings.lastCheck.leftOutCount` in `GET /v1/sites/{host}` has the full number. **Not in the sitemap** lists the pages with captures (failed ones too) that the last check's sitemap didn't list: removed or renamed pages, or pages captured by hand under another address. Their rows say "not in the sitemap", and their captures stay on record. `settings.lastCheck.notInSitemap` has up to 100 of them and `notInSitemapCount` the full number; both are null when the sitemap was longer than a check reads.
 
-Above the filter buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version and a link to the comparison. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
+Above the filter buttons, **Recent changes** lists the last ten captures whose text differs from the capture of the same page before, newest first, each with the page, its version, a link to the comparison and up to three places of the page that differ. **Show older changes** loads the next ten. The list is hidden while the site has no changes.
 
 A page's history lists its versions with their captures, answers "What did this page say on" a day and downloads as CSV; see [Page history](#page-history). The capture page links to it under **Compare Captures**. **Compare with another capture** there lists the captures of the page, newest first and up to 5,000, and opens the comparison with the one you choose.
 
@@ -170,11 +170,13 @@ curl https://api.webresourceledger.com/v1/sites \
       "lastCaptureAt": "2026-11-20T09:12:05.000Z",
       "keptCurrent": null, "attention": null, "ownership": null
     }
-  ]
+  ],
+  "used": 1,
+  "limit": 10
 }
 ```
 
-`pages` counts every URL with a capture, failed ones too, and `capturedPages` those with a complete capture. `sitemapPages` is the number of pages on the host that the last site check read in the sitemap, or `null` when there was no check or it could not read the sitemap. `keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages.
+`pages` counts every URL with a capture, failed ones too, and `capturedPages` those with a complete capture. `sitemapPages` is the number of pages on the host that the last site check read in the sitemap, or `null` when there was no check or it could not read the sitemap. `keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages. `used` is the number of sites with settings and `limit` how many your account can have: 10, or 100 with a payment method.
 
 `GET /v1/sites/{host}` gives the same `pages` and `capturedPages` for one site.
 
@@ -303,6 +305,10 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
       "captureId": "cap_...",
       "version": 4,
       "previousCaptureId": "cap_...",
+      "places": [
+        { "before": "Team plan $49 per month, billed yearly", "after": "Team plan $59 per month, billed yearly" }
+      ],
+      "placeCount": 1,
       "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...",
       "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_...",
       "httpStatus": 200,
@@ -313,7 +319,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
 }
 ```
 
-`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. A page holds more than `limit` changes when several share the time of its last one, so the next page misses none of them. `version` is the same number as in the page history. A page's first capture is never a change. `httpStatus` is the status the site answered the capture with; a change to an error answer (400 or above) is the site failing, not an edit, and the dashboard shows the status next to it. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
+`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. A page holds more than `limit` changes when several share the time of its last one, so the next page misses none of them. `version` is the same number as in the page history. A page's first capture is never a change. `places` shows up to three places of the page that differ, each with up to 160 characters before and after, those with a price first, and `placeCount` says how many there are in all. The list is empty, and the number `null`, for an error answer and the first capture after it, for a file or a page with more than 500 KB of text, and for changes from before WRL kept them. `httpStatus` is the status the site answered the capture with; a change to an error answer (400 or above) is the site failing, not an edit, and the dashboard shows the status next to it. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
 
 ## Keep a site current
 

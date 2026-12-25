@@ -24,7 +24,7 @@ const formatDatetime = evalFromSource(DETAIL_VIEW_JS, 'formatDatetime');
 describe('header counts: captured pages', () => {
   it('counts pages with a complete capture and names pages outside the sitemap', () => {
     const site = { pages: 8, captures: 7, attention: 1 };
-    expect(summaryCounts(site, { pagesRead: 7, notInSitemapCount: 1 }, 7))
+    expect(summaryCounts(site, { pagesRead: 7, notInSitemapCount: 1 }, 7, 0))
       .toBe('7 pages in the sitemap \u00b7 7 captured \u00b7 1 not in the sitemap \u00b7 1 needs attention');
   });
 

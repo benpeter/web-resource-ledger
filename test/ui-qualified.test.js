@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { BILLING_JS } from '../src/ui/ui-billing.js';
 import { QUALIFIED_JS } from '../src/ui/ui-qualified.js';
 import { SETTINGS_JS } from '../src/ui/ui-settings.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
@@ -54,6 +55,40 @@ describe('the price', () => {
     // qualified_row adds it
     expect(SUBMIT_VIEW_JS.match(/qualified_row\(/g)).toHaveLength(2);
     expect(SETTINGS_JS).not.toContain('then EUR 0.10/capture');
+  });
+});
+
+describe('the question before they are on for the whole account', () => {
+  const question = (usageData, now) => evalFromSource(BILLING_JS + QUALIFIED_JS, 'qualified_question')(usageData, now);
+  const PRICE = 'Turn on qualified timestamps for every capture? 50 a month are free, then they cost EUR 0.10 each.';
+  const usage = (used, hasPaymentMethod = true) => ({ hasPaymentMethod, captures: { used } });
+  // Ten of the 31 days of December are over
+  const now = new Date('2026-12-11T00:00:00.000Z');
+
+  it('names the price and what it comes to at the pace of this month', () => {
+    expect(question(usage(2000), now)).toBe(`${PRICE} At this month's pace, about 6,200 captures, that is about EUR 615.00 a month.`);
+  });
+
+  it('says when they stay free', () => {
+    expect(question(usage(10), now)).toBe(`${PRICE} At this month's pace, about 31 captures, they stay free.`);
+  });
+
+  it('counts the first day of a month as a whole one', () => {
+    expect(question(usage(10), new Date('2026-12-01T00:20:00.000Z'))).toContain('about 310 captures, that is about EUR 26.00 a month.');
+  });
+
+  it('has only the price before the first capture of a month, and when the usage is not known', () => {
+    expect(question(usage(0), now)).toBe(PRICE);
+    expect(question(null, now)).toBe(PRICE);
+  });
+
+  it('says that an account without a payment method pays nothing', () => {
+    expect(question(usage(120, false), now)).toBe(`${PRICE} Without a payment method you are charged nothing.`);
+  });
+
+  it('is what the settings ask', () => {
+    expect(SETTINGS_JS.match(/qualified_question\(usageData/g)).toHaveLength(1);
+    expect(SETTINGS_JS).not.toContain('First 50/month are free');
   });
 });
 

@@ -219,7 +219,7 @@ A page that hit the request cap records `"subresourceLimitReached": true`; when 
 
 `screenshotFallback` says that another screenshot stands in for the last one of the whole page: `window` when it shows only the part in the window, `earlier` when the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed. With `earlier`, `captureSettings.consent` still says what WRL did with the banner, but the screenshot shows the page before that. The verification page, the dashboard, the certification form and MCP `get_capture` say so. Both captures are partial. Captures made before 25 December 2026 don't have the field; such pages failed then.
 
-`screenshotBlank` lists the stretches of the screenshot that show nothing though the page has text there, for example `[{"from": 752, "to": 6361}]`, in CSS pixels from the top. WRL looks for 300 pixels or more in one colour and counts the text the page has in them; empty space without text is not listed. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so, and the capture is partial. The HTML has the whole text. The field is there only when WRL found such a stretch, and captures made before 26 December 2026 were not checked.
+`screenshotBlank` lists the stretches of the screenshot that show nothing though the page has text there, for example `[{"from": 752, "to": 6361}]`, in CSS pixels from the top. WRL looks for 300 pixels or more in one colour and counts the text the page has in them; empty space without text is not listed. The verification page, the dashboard, the certification PDF, MCP `get_capture` and `@w-r-l/verify` 0.10.0 and later say so, and the capture is partial. The HTML has the whole text. The field is there only when WRL found such a stretch, and captures made before 26 December 2026 were not checked.
 
 `windowHeight` is how high the window was for the screenshot, in CSS pixels. WRL makes it as high as the page where the page allows it (see [Screenshot Size](/limits/#screenshot-size)).
 
@@ -316,22 +316,13 @@ Until late December 2026 WRL fetched the headers of a page in a separate request
 
 You can tell the two apart. When the headers came with the page, the file has `"source": "browser"` and `captureSettings.headersSource` is `browser`. For older captures the verification page says under "Capture details" that the headers are from a separate request, and so does the certification form. When you compare an older capture with a newer one, WRL leaves the headers out of the comparison (`"compared": false`), because the difference would come from WRL and not from the site.
 
-### Which server answered
+### Redirects and the browser version
 
-`captureSettings.pageLoad` says which server sent the page to WRL's browser:
+`captureSettings.pageLoad.steps` lists the addresses WRL's browser went through, in order, each with the HTTP status of its answer. A redirect is a step with a status such as `301`. The last step is the page the capture shows, also when the page's own script went there. A step whose `status` is `null` had no answer from a server: Chromium knows some hosts that want `https` only, and goes there from `http` by itself.
 
-- `steps`: the addresses the browser went through, in order, each with the HTTP status of its answer. A redirect is a step with a status such as `301`. The last step is the page the capture shows, also when the page's own script went there.
-- `server`: the IP address and port the browser was connected to for the last step.
-- `protocol`: for example `HTTP/2.0`.
-- `tls`: the TLS version and the server's certificate, with its subject, issuer, dates, names and SHA-256 fingerprint. At most 20 names are listed, and `namesTotal` has the number when there are more.
+`captureSettings.browserVersion` is the version of Chromium. Both are signed into the WACZ bundle. The verification page, the dashboard and MCP `get_capture` and `verify_capture` show the version, and the steps when there is more than one, for example "HTTP 301 from http://example.com/, then HTTP 200 from https://www.example.com/".
 
-`captureSettings.browserVersion` is the version of Chromium. All of this comes from the page load itself, so the site gets no extra request, and it is signed into the WACZ bundle. The verification page shows it in sentences under "Capture details", for example: "The server identified itself as www.example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34." The dashboard and MCP `get_capture` and `verify_capture` have the same sentences.
-
-A certificate shows that the server was allowed to answer for that name. Chromium opens a page over `https` only when the certificate is valid for the host, and a capture fails otherwise. It does not show whose computer it was. Many sites use a CDN, a service that delivers the site from its own servers, and then the IP address belongs to the CDN. Over `http` there is no certificate, so nothing shows who answered, and the page says that.
-
-You can look up a fingerprint in the public logs of certificates, for example at [crt.sh](https://crt.sh/), and see when the certificate was issued and for which names.
-
-Some parts can be missing. When the page went on to another host by itself, the certificate has no list of names and no fingerprint, because Chromium gives those only for the first page. A file WRL fetched without its browser has no `pageLoad` and no `browserVersion`. WRL does not record the DNS answers. Captures made before late December 2026 have none of this.
+A record doesn't show [which server answered](/what-a-record-cant-show/#what-the-record-leaves-open). A file WRL fetched without its browser has neither field, and neither do captures made before late December 2026.
 
 ### Ed25519 signatures
 
@@ -352,6 +343,10 @@ What this timestamp proves: DigiCert observed this exact bundle hash at this spe
 Why this matters: a capture signed only by the operator could theoretically be backdated, because the operator controls the clock. An RFC 3161 timestamp from an independent TSA removes that possibility. A third party (DigiCert) independently confirms when the bundle hash existed.
 
 The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI checks the TSA's signature and its certificates up to a DigiCert root that comes with it, so a changed time is found. Use version 0.10.0 or later: earlier versions did not notice a time that was changed inside a timestamp.
+
+### The words of the page
+
+**Text of this page** on the verification page has the title and the words of the captured page, for everybody who can't make out the screenshot. A long text is cut after 2,000 characters, and a button shows the rest. The words come from the captured HTML, so words in pictures are missing. The text can also have words that the screenshot doesn't show, for example from a closed menu.
 
 ### Is a quote in the capture?
 

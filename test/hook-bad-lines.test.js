@@ -40,6 +40,13 @@ describe('parseHookBody', () => {
     });
   });
 
+  it('does not take an empty entry for the home page', () => {
+    expect(parseHookBody('{"urls":["","  ","/a"]}', HOST)).toEqual({
+      urls: ['https://example.com/a'],
+      rejected: [{ url: '', reason: 'empty' }, { url: '  ', reason: 'empty' }],
+    });
+  });
+
   it('says what is wrong with url, and with urls that is no list', () => {
     expect(parseHookBody('{"url":"https://example.com/a"}', HOST).error).toMatch(/'url'.*\{"urls": \["https:\/\/example\.com\/pricing"\]\}/);
     expect(parseHookBody('{"url":"/a","qualifiedTimestamp":true}', HOST).error).toMatch(/'urls'/);

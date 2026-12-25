@@ -26,7 +26,7 @@ import { verifySession } from './session.js';
 import { checkUrlForm, checkHost } from './url-validation.js';
 import { validateCron, nextRun } from './cron.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
-import { estimateSchedule } from './estimate.js';
+import { estimateSchedule, monthlyLimitRefusal } from './estimate.js';
 import { parseScheduleCrawl, MAX_START_URLS } from './crawl-settings.js';
 import { unverifiedHost } from './crawl-store.js';
 import { checkCaptureCase, caseRefusalResponse } from './cases.js';
@@ -46,10 +46,10 @@ import {
   getEffectiveScheduleLimit,
 } from './db.js';
 import { log } from './log.js';
+import { isName, NAME_ERROR } from './names.js';
 import { trackServerEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
 
-export const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const ALLOWED_CREATE_FIELDS = ['url', 'urls', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications'];
 const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications'];
 const ALLOWED_ESTIMATE_FIELDS = ['url', 'urls', 'urlCount', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications', 'scheduleId'];
@@ -238,11 +238,8 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   if (!has(body, 'name')) {
     return problemResponse(400, "Field 'name' is required");
   }
-  if (typeof body.name !== 'string') {
-    return problemResponse(400, "Field 'name' must be a string");
-  }
-  if (!NAME_RE.test(body.name)) {
-    return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+  if (!isName(body.name)) {
+    return problemResponse(400, NAME_ERROR);
   }
 
   // Validate url, or urls for a watch list
@@ -297,6 +294,8 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   const estimate = await estimateSchedule(env.DB, auth.tenantId, {
     cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedCheck.value, crawl,
   });
+  const tooDear = monthlyLimitRefusal(estimate);
+  if (tooDear) return problemResponse(409, tooDear, {}, { limitType: 'monthly_limit', estimate });
 
   // Generate ID and compute first run time
   const id = 'sch_' + crypto.randomUUID().replace(/-/g, '');
@@ -498,8 +497,8 @@ async function validateScheduleFields(body, env, { lookup = true } = {}) {
   const fields = {};
 
   if (has(body, 'name')) {
-    if (typeof body.name !== 'string' || !NAME_RE.test(body.name)) {
-      return fail(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+    if (!isName(body.name)) {
+      return fail(400, NAME_ERROR);
     }
     fields.name = body.name;
   }
@@ -651,6 +650,10 @@ export async function handleUpdateSchedule(request, env, ctx, match) {
   if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
 
   const estimate = await estimateUpdate(env.DB, auth.tenantId, existing, fields);
+  // Without a limit there is nothing to compare with
+  const before = estimate.monthlyLimit === null ? null : await estimateUpdate(env.DB, auth.tenantId, existing);
+  const tooDear = monthlyLimitRefusal(estimate, before);
+  if (tooDear) return problemResponse(409, tooDear, {}, { limitType: 'monthly_limit', estimate });
   const change = await updateChangeNotifications(env.DB, auth.tenantId, scheduleId, fields.changeNotifications);
   if (!change.ok) return problemResponse(change.status, change.detail);
   const record = await updateSchedule(env.DB, scheduleId, auth.tenantId, withNextRun(fields, existing));

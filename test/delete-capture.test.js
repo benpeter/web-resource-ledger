@@ -9,6 +9,7 @@ import { completeCapture, computePeriod, createCapture } from '../src/db.js';
 import { detectChange } from '../src/change-detection.js';
 import { reportChange } from '../src/change-notifications.js';
 import { saveWatch } from '../src/change-watches.js';
+import { purgeExpiredCaptures } from '../src/retention.js';
 import { TEST_TENANT_KEY, TEST_TENANT_KEY_B, cleanDb, createTestSession, seedApiKey, seedCapture, seedUsageCounter } from './fixtures.js';
 import { fetchMock } from './fetch-mock.js';
 
@@ -41,7 +42,7 @@ const count = async (sql, ...args) => (await env.DB.prepare(`SELECT COUNT(*) AS 
 const stored = async (n) => (await env.BUCKET.list({ prefix: `captures/${cap(n)}/` })).objects.length + ((await env.BUCKET.head(waczKey(n))) ? 1 : 0);
 
 /** A capture of a page with its files, compared with the one before it, as the queue leaves it. */
-async function capture(n, words, { url = PAGE, tenantId = TENANT } = {}) {
+async function capture(n, words, { url = PAGE, tenantId = TENANT, render = { httpStatus: 200 }, viewport } = {}) {
   const id = cap(n);
   await createCapture(env.DB, id, url, '1.2.3.4', tenantId);
   const artifacts = { screenshot: `captures/${id}/screenshot.png`, html: `captures/${id}/rendered.html`, text: `captures/${id}/text.txt`, headers: `captures/${id}/headers.json` };
@@ -50,7 +51,7 @@ async function capture(n, words, { url = PAGE, tenantId = TENANT } = {}) {
   await env.BUCKET.put(artifacts.text, words);
   await env.BUCKET.put(artifacts.headers, '{}');
   await env.BUCKET.put(waczKey(n), 'wacz');
-  await completeCapture(env.DB, id, artifacts, { key: waczKey(n), bundleHash: hash(n), size: 4, timestampStatus: 'present' }, 'full', { httpStatus: 200 });
+  await completeCapture(env.DB, id, artifacts, { key: waczKey(n), bundleHash: hash(n), size: 4, timestampStatus: 'present' }, 'full', render, viewport ? { viewport } : null);
   await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ? WHERE id = ?').bind(at(n), at(n), id).run();
   await detectChange(env, id);
   return id;
@@ -256,6 +257,32 @@ describe('the history of the page', () => {
     expect(await summary(2)).toEqual([null, null]);
   });
 
+  it.each([
+    ['a block page', { render: { httpStatus: 403 } }],
+    ['a login form', { render: { httpStatus: 200, loginWall: 'form' } }],
+    ['a window of another size', { viewport: { width: 390, height: 844 } }],
+  ])('passes over a capture of %s to the one that was compared with the deleted one', async (_, other) => {
+    await capture(1, 'Price 49');
+    await capture(2, 'Price 59');
+    await capture(3, 'Something else', other);
+    await capture(4, 'Price 59');
+    expect(await summary(4)).toEqual([0, cap(2)]);
+    await remove(2);
+    expect(await summary(4)).toEqual([1, cap(1)]);
+    expect(await summary(3)).toEqual([null, null]);
+  });
+
+  it('stays as it is when a capture without the page is deleted', async () => {
+    await capture(1, 'Price 49');
+    await capture(2, 'Access denied', { render: { httpStatus: 403 } });
+    await capture(3, 'Price 59');
+    // Without its files a second comparison would come to another result
+    await env.BUCKET.delete(`captures/${cap(3)}/text.txt`);
+    await env.BUCKET.delete(`captures/${cap(3)}/rendered.html`);
+    await remove(2);
+    expect(await summary(3)).toEqual([1, cap(1)]);
+  });
+
   it('forgets the words of the deleted capture in the changes that were reported', async () => {
     await capture(1, 'The team is Peter');
     await saveWatch(env.DB, TENANT, 'page', PAGE, { email: 'daily' }, new Date(at(1)));
@@ -263,11 +290,35 @@ describe('the history of the page', () => {
     await reportChange(env, cap(2));
     await capture(3, 'The team is Meier');
     await reportChange(env, cap(3));
-    const events = async () => (await env.DB.prepare('SELECT capture_id, before_text, after_text FROM change_events ORDER BY created_at, rowid').all()).results;
-    expect(JSON.stringify(await events()).match(/Schmidt/g)).toHaveLength(2);
+    const events = async () => (await env.DB.prepare('SELECT capture_id, before_text, after_text, places FROM change_events ORDER BY created_at, rowid').all()).results;
+    expect(JSON.stringify(await events()).match(/Schmidt/g)).toHaveLength(4);
 
     await remove(2);
-    expect(await events()).toEqual([{ capture_id: cap(3), before_text: null, after_text: expect.stringContaining('Meier') }]);
+    expect(await events()).toEqual([{ capture_id: cap(3), before_text: null, after_text: expect.stringContaining('Meier'), places: null }]);
+  });
+});
+
+describe('the words of the deleted capture in the comparison of a later one (phase 0360)', () => {
+  const words = async (n) => (await env.DB.prepare('SELECT changed_places FROM captures WHERE id = ?').bind(cap(n)).first()).changed_places;
+  const viewport = (n, width) => env.DB.prepare('UPDATE captures SET capture_settings = ? WHERE id = ?').bind(JSON.stringify({ viewport: { width, height: 844 } }), cap(n)).run();
+
+  it('go with it, also when a capture in another window is in between', async () => {
+    await capture(1, 'The team is Schmidt');
+    await capture(2, 'The team is Schmidt');
+    await viewport(2, 390);
+    await capture(3, 'The team is Meier');
+    expect(await words(3)).toContain('Schmidt');
+    await remove(1);
+    expect(await words(3)).toBeNull();
+  });
+
+  it('go with it when WRL deletes it after its time', async () => {
+    await capture(1, 'The team is Schmidt');
+    await capture(2, 'The team is Meier');
+    expect(await words(2)).toContain('Schmidt');
+    await purgeExpiredCaptures({ ...env, CAPTURE_RETENTION_DAYS: '30' }, new Date(Date.parse(at(1)) + 30 * 24 * 60 * 60 * 1000 + 1));
+    expect(await count('captures WHERE id = ?', cap(1))).toBe(0);
+    expect(await words(2)).toBeNull();
   });
 });
 

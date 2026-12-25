@@ -401,6 +401,14 @@ describe('schedules_costLines -- what a schedule costs, in words', () => {
     });
   });
 
+  it('says when all schedules together cost more than the monthly limit', () => {
+    const lines = (monthlyLimit, all = { captures: 3000, amount: 140 }) =>
+      costLines(estimateOf({ ...HUNDRED_DAILY, with: { capturesPerRun: 100, hasPaymentMethod: true, allSchedules: all, monthlyLimit } }), '0 0 * * *');
+    expect(lines(20).at(-1)).toBe('That is more than your monthly limit of \u20ac20.00. Raise the limit on the Billing page, or capture less.');
+    expect(lines(140)).toHaveLength(1);
+    expect(lines(null)).toHaveLength(1);
+  });
+
   it('says the number of runs for a cron expression that is not in the list', () => {
     expect(costLines(estimateOf({ captures: 22, with: { runs: 22 } }), '0 8 * * 1-5')[0]).toContain('(1 page, 22 runs)');
   });
