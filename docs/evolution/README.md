@@ -323,3 +323,4 @@ software development.
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
 | [0316-email-sign-in-origin](0316-email-sign-in-origin/) | The button of an emailed sign-in link works: the page no longer hides its origin from the server that asks for it |
 | [0317-find-captures](0317-find-captures/) | The Captures page finds a capture by a part of its address, by state and by day, and Back brings the same rows and place |
+| [0340-verify-timestamps](0340-verify-timestamps/) | The verifier finds a changed or forged timestamp, calls one qualified only when the authority on the EU Trusted List signed it, and says when nobody but WRL confirms a date |

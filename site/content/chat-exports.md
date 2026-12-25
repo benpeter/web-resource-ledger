@@ -145,7 +145,7 @@ Verified  record.zip
   App       Telegram (stated by the account holder)
   File      original/file-1.zip (232 bytes)
   Signed    2026-12-24T14:48:26.423Z
-  TSA       http://timestamp.digicert.com at 2026-12-24T14:48:26.000Z
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 at 2026-12-24T14:48:26.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:2c1d9f87932f0001...
 
