@@ -942,7 +942,8 @@ describe('integration: a popup over the page', () => {
     expect(await screenshotColors(record.artifacts.screenshotUncovered, [300, 7900])).toEqual([GREEN, GREEN]);
     expect(await screenshotColors(record.artifacts.screenshot2, [500])).toEqual([GREEN]);
     // The HTML is from before
-    expect(await (await env.BUCKET.get(record.artifacts.html)).text()).toContain('<div id="popup">');
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    expect(html).toContain('<div id="popup">');
     const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
     expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality.popup).toEqual(record.render.popup);
     expect(new TextDecoder().decode(files['indexes/index.cdxj'])).toContain('urn:wrl:screenshot:uncovered:');

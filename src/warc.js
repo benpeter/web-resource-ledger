@@ -32,7 +32,7 @@ const enc = new TextEncoder();
  *
  * @param {string} url Captured URL
  * @param {Date|string} captureDate ISO 8601 date string or Date object
- * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null, moreScreenshots?: Array<import('./stored-zip.js').Part & { digest: string }> }} artifacts
+ * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null, moreScreenshots?: Array<import('./stored-zip.js').Part & { name: string, digest: string }> }} artifacts
  * @returns {Promise<{ warcParts: import('./stored-zip.js').Part[], recordMeta: Array }>}
  */
 export async function buildWarc(url, captureDate, artifacts) {
@@ -176,9 +176,10 @@ export async function buildWarc(url, captureDate, artifacts) {
     });
   }
 
-  // 6. resource records: the further screenshots, from the second on
-  for (const [i, screenshot] of moreScreenshots.entries()) {
-    const uri = `urn:wrl:screenshot:${i + 2}:${url}`;
+  // 6. resource records: the further screenshots, from the second on, and the one
+  // without a popup
+  for (const screenshot of moreScreenshots) {
+    const uri = `urn:wrl:screenshot:${screenshot.name}:${url}`;
     const record = buildRecord({
       type: 'resource',
       recordId: `<urn:uuid:${crypto.randomUUID()}>`,

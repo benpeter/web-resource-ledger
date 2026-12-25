@@ -34,7 +34,8 @@ export function captureWarnings({ renderQuality, render }) {
   // The same limit as on the verification page. A login dialog has its warning already.
   if (render?.overlayCoverage >= 0.3 && render.loginWall !== 'dialog') {
     warn('covered', render.overlayCoverage >= 0.9 ? 'Page covered' : 'Page partly covered',
-      `A popup or another fixed element covered ${Math.round(render.overlayCoverage * 100)}% of the window in the screenshot.`);
+      `A popup or another fixed element covered ${Math.round(render.overlayCoverage * 100)}% of the window in the screenshot.${
+        render.popup?.screenshotHeight ? ' WRL then pressed Escape, and another screenshot shows the page without it.' : ''}`);
   }
   const blank = screenshotBlankText(render);
   if (blank) warn('blank_part', 'Blank part', blank);

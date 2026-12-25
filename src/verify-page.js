@@ -574,11 +574,17 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       ? 'WRL held back ' + heldBack.toLocaleString('en-US') + (heldBack === 1 ? ' request' : ' requests') +
         ' the page started while the screenshot was taken, mostly ads. An ad slot that would only have filled then is empty here.'
       : null;
-    // Popups and other fixed elements over the page, noted not closed (backlog #51)
+    // Popups and other fixed elements over the page (backlog #51), and what WRL
+    // pressed (phase 0331, popupText in viewport.js)
+    var popup = render && render.popup;
+    var popupText = !popup ? 'WRL did not close them.'
+      : !popup.closed ? 'WRL then pressed Escape, which did not close them.'
+      : popup.screenshotHeight ? 'WRL then pressed Escape, and another screenshot shows the page without them.'
+      : 'WRL then pressed Escape, which closed them, but has no screenshot of that.';
     var overlayCoverage = render ? Number(render.overlayCoverage) : 0;
     var overlayNote = overlayCoverage >= 0.3
       ? 'Elements fixed to the window, such as a popup, covered ' + Math.round(overlayCoverage * 100) +
-        '% of it when the screenshot was taken. WRL did not close them.'
+        '% of it when the screenshot was taken. ' + popupText
       : null;
     var PAYWALL_SIGNAL_TEXT = {
       isAccessibleForFree: 'schema.org isAccessibleForFree false',
@@ -950,14 +956,15 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         if (paywallCaptionEl) paywallCaptionEl.textContent = 'What the site showed after cookies were declined';
       }
 
-      // A long page goes on in further screenshots (phase 0330)
+      // The page without its popup (phase 0331), and the rest of a long page (phase 0330)
       var moreWrap = document.getElementById('screenshot-more-wrap');
-      var moreShots = retrievalData && retrievalData.artifacts && retrievalData.artifacts.moreScreenshots;
-      if (moreWrap && Array.isArray(moreShots)) {
-        moreShots.forEach(function (shot) {
+      var shots = (retrievalData && retrievalData.artifacts) || {};
+      if (moreWrap) {
+        (shots.screenshotUncovered ? [{ url: shots.screenshotUncovered }] : []).concat(shots.moreScreenshots || []).forEach(function (shot) {
           var safeMoreSrc = safeUrl(shot.url);
           if (!safeMoreSrc) return;
-          var part = Number(shot.from).toLocaleString('en-US') + ' to ' + Number(shot.to).toLocaleString('en-US') + ' px';
+          var part = shot.to === undefined ? 'After WRL pressed Escape'
+            : Number(shot.from).toLocaleString('en-US') + ' to ' + Number(shot.to).toLocaleString('en-US') + ' px';
           var moreCaption = document.createElement('p');
           moreCaption.className = 'screenshot-caption';
           moreCaption.textContent = part;

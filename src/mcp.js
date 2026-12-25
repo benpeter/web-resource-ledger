@@ -66,7 +66,7 @@ import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
-import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText, popupText } from './viewport.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
@@ -504,6 +504,7 @@ const ARTIFACT_PATHS = {
   screenshot4: 'screenshot-4',
   screenshot5: 'screenshot-5',
   screenshotBefore: 'screenshot-before',
+  screenshotUncovered: 'screenshot-uncovered',
   html: 'html',
   headers: 'headers',
   resource: 'resource',
@@ -601,7 +602,7 @@ function captureText(record, origin) {
       ? [`WRL held back ${record.render.requestsHeldBack} ${record.render.requestsHeldBack === 1 ? 'request' : 'requests'} the page started during the screenshots, mostly ads; an ad slot that would only have filled then is empty in the screenshot.`]
       : []),
     ...(record.render?.overlayCoverage >= 0.3
-      ? [`Elements fixed to the window, such as a popup, covered ${Math.round(record.render.overlayCoverage * 100)}% of it in the screenshot; WRL did not close them.`]
+      ? [`Elements fixed to the window, such as a popup, covered ${Math.round(record.render.overlayCoverage * 100)}% of it in the screenshot. ${popupText(record.render)}`]
       : []),
     ...(record.render?.paywallSignals?.length > 0
       ? [`Paywall signs: ${record.render.paywallSignals.map(paywallSignalText).join(', ')}.`]
@@ -627,6 +628,7 @@ function captureText(record, origin) {
       ? [`  File (${record.render?.contentType ?? 'unknown type'}): ${artifactBase}/resource`]
       : [
         `  Screenshot: ${artifactBase}/screenshot`,
+        ...(record.artifacts?.screenshotUncovered ? [`  Screenshot (after Escape): ${artifactBase}/screenshot-uncovered`] : []),
         ...moreScreenshots(record).map(({ name, from, to }) => `  Screenshot (${from} to ${to} px): ${artifactBase}/${name}`),
         `  HTML: ${artifactBase}/html`,
         `  Text: ${artifactBase}/text`,
