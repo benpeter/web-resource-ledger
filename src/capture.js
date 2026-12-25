@@ -1148,7 +1148,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     });
 
     page = await context.newPage();
-    const pageLoad = await watchPageLoad(context, page, pageLogLine);
+    const pageLoad = watchPageLoad(page);
     const tContext = Date.now();
     logLine(3, { event: 'render.default.context_ready', url, captureId, contextSetupMs: tContext - tSession });
 
@@ -1256,7 +1256,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
             bytes,
             finalUrl: finalAddress(url, fileResponse.url()),
           },
-          pageLoad: await pageLoad.record(fileResponse),
+          pageLoad: pageLoad.record(fileResponse),
           browserVersion: browser.version(),
           browserLocation,
         };
@@ -1529,7 +1529,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
     }
-    const [headers, pageLoadRecord] = await Promise.all([responseRecord(result.response, pageLogLine), pageLoad.record(result.response)]);
+    const headers = await responseRecord(result.response, pageLogLine);
     const move = await mayMoveTo(pageUrl);
     if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
     logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength, windowHeight: shot.windowHeight, fallback: shot.fallback });
@@ -1542,7 +1542,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       screenshot,
       html,
       headers,
-      pageLoad: pageLoadRecord,
+      pageLoad: pageLoad.record(result.response),
       browserVersion: browser.version(),
       partial,
       render: {
