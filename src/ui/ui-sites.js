@@ -459,6 +459,25 @@ function sites_changeItem(c, host) {
   };
 }
 
+// The places of the page that differ, before and after; null when none are known (phase 0360).
+function sites_changePlaces(c) {
+  if (c.places.length === 0) return null;
+  var box = document.createElement('div');
+  box.className = 'sites-change__places';
+  function line(text) {
+    var p = document.createElement('p');
+    p.textContent = text;
+    box.appendChild(p);
+  }
+  c.places.forEach(function(place) {
+    line('Before: ' + (place.before || '(no text)'));
+    line('Now: ' + (place.after || '(no text)'));
+  });
+  var more = c.placeCount - c.places.length;
+  if (more > 0) line('And ' + more + ' more place' + (more === 1 ? '' : 's'));
+  return box;
+}
+
 // The window of a capture, such as "390 x 844"; empty for the usual 1280 x 720.
 function sites_window(viewport) {
   if (!viewport || (viewport.width === 1280 && viewport.height === 720)) return '';
@@ -541,6 +560,8 @@ function sites_loadChanges(host, list, more, before) {
       cmp.href = item.compareHash;
       cmp.textContent = item.compareLabel;
       li.appendChild(cmp);
+      var places = sites_changePlaces(c);
+      if (places) li.appendChild(places);
       list.appendChild(li);
     });
     more.hidden = !data.nextBefore;

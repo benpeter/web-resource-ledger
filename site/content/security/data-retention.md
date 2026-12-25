@@ -30,7 +30,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Capture schedules | D1 database | Until deleted by tenant or account deletion |
 | Runs of schedules (which page of the list was captured, failed or left out) | D1 database | 30 days after the run ended; the captures stay |
 | Change notification settings | D1 database | Until deleted by tenant or account deletion |
-| Page changes that were reported (address, status, up to 160 characters of the text before and after) | D1 database | 90 days; the newest one of each page stays until its setting is deleted, because the next capture is compared with it |
+| Page changes that were reported (address, status, up to three places of the text that differ, each with up to 160 characters before and after) | D1 database | 90 days; the newest one of each page stays until its setting is deleted, because the next capture is compared with it |
 | Webhooks | D1 database | Until deleted by tenant or account deletion |
 | Notification preferences and email address | D1 database | Until account deletion |
 | Quarantined captures | R2 + D1 database | 90 days from quarantine date, then purged automatically |

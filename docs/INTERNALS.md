@@ -138,6 +138,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `change_summary` | TEXT | nullable | JSON: change detection vs. the previous complete capture of the same URL in the account (any source since phase 0221; scheduled only before). NULL for a first capture. `text.changed` since 0221 |
 | `text_hash` | TEXT | nullable | Added in 0022 (phase 0221). `sha256:` + hex SHA-256 of the page text (`pageText` in `src/change-detection.js`) or of the file. Older captures get it when compared |
 | `text_changed` | INTEGER | nullable, 0/1 | Added in 0022. 1 when `text_hash` differs from the previous capture of the URL, NULL for a first capture |
+| `changed_places` | TEXT | nullable | Added in 0046. JSON: `{ previousCaptureId, addedWords, removedWords, before, after, places, placeCount }`, how the text differs from that capture. Written once by `detectChange`, read by the reports and the list of changes. Has words of another capture, so it is not in the public record, and it goes when that capture is deleted |
 | `host` | TEXT | nullable | Added in 0021 (phase 0220). The URL's host for sites: lower case, punycode, port only when not the default, no trailing dot (`hostOf` in `src/sites.js`). Index `(tenant_id, host, url, created_at)` |
 
 #### `api_keys`
@@ -395,6 +396,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 | `kind` | TEXT | NOT NULL, CHECK IN `('text','error','back')` | |
 | `added_words`, `removed_words` | INTEGER | nullable | NULL for an error, a file and a text over 500 KB |
 | `before_text`, `after_text` | TEXT | nullable, at most 200 characters | The first place that differs, without web addresses |
+| `places` | TEXT | nullable | Added in 0046. JSON: `{ count, shown: [{ before, after }] }`, up to three places that differ, those with a price first (`src/changed-places.js`). NULL for an error, a file, a text over 500 KB and older rows |
 | `http_status`, `previous_status` | INTEGER | nullable | |
 | `created_at` | TEXT | NOT NULL | ISO 8601 |
 | `emailed_at` | TEXT | nullable | NULL: waits for an email. `src/change-emails.js` sets it before it sends, so a change is never sent twice. For a watch with `email = 'off'` the time of the change |

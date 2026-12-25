@@ -266,6 +266,50 @@ describe('the excerpt', () => {
   });
 });
 
+describe('the places that differ (phase 0360)', () => {
+  const sale = (days, price) => `Sale ends in ${days} days ${words(20)} Team plan ${price} per month, billed yearly`;
+
+  it('are stored with the change, the one with a price first, and sent to webhooks', async () => {
+    await watchPage();
+    await hook();
+    await version(1, sale(8, '$49'));
+    await version(2, sale(6, '$59'));
+    const [event] = await events();
+    expect(JSON.parse(event.places)).toEqual({
+      count: 2,
+      shown: [
+        { before: expect.stringContaining('Team plan $49 per month'), after: expect.stringContaining('Team plan $59 per month') },
+        { before: expect.stringContaining('Sale ends in 8 days'), after: expect.stringContaining('Sale ends in 6 days') },
+      ],
+    });
+    expect(event.before_text).toContain('Sale ends in 8 days');
+    const [{ data }] = payloads();
+    expect(data.places).toEqual(JSON.parse(event.places).shown);
+    expect(data.placeCount).toBe(2);
+    expect(data.after).toBe(event.after_text);
+  });
+
+  it('come from the comparison made with the capture, unless the setting has rules', async () => {
+    await version(1, sale(8, '$49'));
+    await watchPage({}, 1.5);
+    const page = capId(2);
+    await version(2, sale(6, '$59'));
+    // A second setting asks about the same capture after its HTML is gone
+    await env.DB.prepare('DELETE FROM change_events').run();
+    await env.BUCKET.delete(`captures/${page}/rendered.html`);
+    expect(await reportChange(testEnv, page)).toMatchObject({ placeCount: 2, addedWords: 2, removedWords: 2 });
+  });
+
+  it('are none for an error and for a file', async () => {
+    await hook();
+    await version(1, 'Team plan $49');
+    await version(2, 'Not here', { status: 404 });
+    await version(3, '', { url: 'https://example.com/terms.pdf', file: '%PDF 1' });
+    await version(4, '', { url: 'https://example.com/terms.pdf', file: '%PDF 2' });
+    expect(payloads().map(({ data }) => [data.kind, data.places, data.placeCount])).toEqual([['error', [], null], ['text', [], null]]);
+  });
+});
+
 describe('errors', () => {
   const kinds = async () => (await events()).map((e) => [e.kind, e.capture_id, e.previous_capture_id, e.http_status, e.previous_status]);
 
@@ -403,6 +447,7 @@ describe('capture.changed', () => {
         url: PAGE, kind: 'text', captureId: capId(2), previousCaptureId: capId(1), httpStatus: 200, previousHttpStatus: 200,
         addedWords: 1, removedWords: 1,
         before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly',
+        places: [{ before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly' }], placeCount: 1,
         diffUrl: `https://api.webresourceledger.com/v1/captures/${capId(1)}/diff/${capId(2)}`,
         verificationUrl: `https://api.webresourceledger.com/v1/verify/${capId(2)}`,
         scheduleId: null, crawlId: null,

@@ -82,7 +82,7 @@ describe('a name with HTML in it', () => {
 
   it('is text in the email about page changes', () => {
     const page = (n) => ({
-      url: `https://example.com/${n}`, times: 1, kind: 'text', httpStatus: 200, previousStatus: 200, addedWords: 1, removedWords: 1, before: 'a', after: 'b', isFile: false, window: '',
+      url: `https://example.com/${n}`, times: 1, kind: 'text', httpStatus: 200, previousStatus: 200, addedWords: 1, removedWords: 1, places: [{ before: 'a', after: 'b' }], placeCount: 1, isFile: false, window: '',
       changesEachTime: false, capturedAt: '2026-12-25T10:00:00.000Z', comparedAt: '2026-12-24T10:00:00.000Z', compareUrl: 'https://x.test/d', verifyUrl: 'https://x.test/v', settingsUrl: 'https://x.test/s',
     });
     const { html } = pageChangesEmail({
