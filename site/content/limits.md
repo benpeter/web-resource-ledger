@@ -193,7 +193,7 @@ For captures and file records it is `"case_captures"`, and nothing in the call i
 
 `POST /v1/crawls` with a `caseId` answers `409` too when the case has less room than the crawl can have pages:
 
-- "A case can hold 500 captures. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100."
+- "A case can hold 500 captures and file records. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100."
 
 A schedule can't be saved with a full case. When its case fills up later, the schedule goes on and the case gets no more.
 

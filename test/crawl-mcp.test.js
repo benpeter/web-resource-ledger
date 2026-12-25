@@ -279,7 +279,7 @@ describe('a case for a crawl or a schedule', () => {
       expect(await tool(name, { url: `${SITE}/`, case_id: foreign, ...args })).toEqual({ error: true, text: 'Case not found' });
     }
     expect(await tool('start_crawl', { url: `${SITE}/`, max_pages: 501, case_id: await newCase() })).toEqual({
-      error: true, text: 'A case can hold 500 captures. This one has 0, so a crawl into it can have 500 pages at most. This crawl can have 501.',
+      error: true, text: 'A case can hold 500 captures and file records. This one has 0, so a crawl into it can have 500 pages at most. This crawl can have 501.',
     });
     expect(await crawls()).toEqual([]);
   });

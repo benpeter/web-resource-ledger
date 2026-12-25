@@ -337,7 +337,7 @@ const scheduleCrawlParam = (what) => z.strictObject({
   ...crawlFields,
 }).nullable().optional().describe(`${what} Each run captures all pages it finds, and WRL compares it with the run before: new, changed and gone pages.`);
 
-const scheduleCaseParam = z.string().nullable().optional().describe(`Put captures of this schedule into a case (create_case, list_cases): the first one of each page, and then those whose text has changed. A case holds ${MAX_CASE_CAPTURES} captures, and a full one gets no more. null: no case.`);
+const scheduleCaseParam = z.string().nullable().optional().describe(`Put captures of this schedule into a case (create_case, list_cases): the first one of each page, and then those whose text has changed. A case holds ${MAX_CASE_CAPTURES} captures and file records, and a full one gets no more. null: no case.`);
 
 const API_NAMES = { path_prefix: 'pathPrefix', max_depth: 'maxDepth', max_pages: 'maxPages', case_id: 'caseId' };
 
@@ -2791,7 +2791,7 @@ function createMcpServer(env, ctx, auth, origin) {
         urls: z.array(z.string()).optional().describe('Up to 100 pages to start at, or with scope list the pages to capture, up to 10,000. A call can have 256 KB, about 2,500 addresses.'),
         scope: z.enum(['host', 'subdomains', 'list']).optional().describe('host (default): the pages of the same host. subdomains: also those of its subdomains. list: only the given urls, without following links.'),
         ...crawlFields,
-        case_id: z.string().optional().describe(`Put every capture of the crawl into this case (create_case, list_cases). A case holds ${MAX_CASE_CAPTURES} captures, and max_pages has to fit.`),
+        case_id: z.string().optional().describe(`Put every capture of the crawl into this case (create_case, list_cases). A case holds ${MAX_CASE_CAPTURES} captures and file records, and max_pages has to fit.`),
         name: z.string().optional().describe('A name for your own list: 1-128 characters, letters, digits, spaces and _ . : -'),
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         max_cost_eur: z.number().optional().describe('The highest cost in euros that the user has agreed to. Needed only when the account has a payment method and the crawl can cost something.'),
