@@ -465,7 +465,7 @@ function sites_lastPageBefore(h, at) {
   var best = null;
   (h.versions || []).forEach(function(v) {
     (v.captures || []).forEach(function(c) {
-      if (c.createdAt < at && !(c.httpStatus >= 400) && (!best || c.createdAt > best.createdAt)) best = c;
+      if (c.completedAt < at && !(c.httpStatus >= 400) && (!best || c.completedAt > best.completedAt)) best = c;
     });
   });
   return best;
@@ -520,7 +520,7 @@ function sites_historyCsv(h) {
   var rows = [];
   (h.versions || []).forEach(function(v) {
     (v.captures || []).forEach(function(c) {
-      rows.push([c.createdAt, c.id, h.url || '', v.number, c.source, v.textHash || '', c.bundleHash || '',
+      rows.push([c.completedAt, c.id, h.url || '', v.number, c.source, v.textHash || '', c.bundleHash || '',
         c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl]);
     });
   });
@@ -2434,7 +2434,7 @@ function sites_captureRow(c) {
   var a = document.createElement('a');
   a.className = 'sites-page-link';
   a.href = '#/captures/' + encodeURIComponent(c.id);
-  a.appendChild(sites_timeEl(c.createdAt, true));
+  a.appendChild(sites_timeEl(c.completedAt, true));
   li.appendChild(a);
   var meta = document.createElement('span');
   meta.className = 'sites-meta';
@@ -2628,20 +2628,20 @@ function sites_renderAt(el, at, day, time, h) {
   if (!b && !a) { el.textContent = 'No capture.'; return; }
   if (!b) {
     el.appendChild(document.createTextNode('WRL has no capture of this page by ' + when.by + '. The first one is from '));
-    el.appendChild(sites_timeEl(a.createdAt, true));
+    el.appendChild(sites_timeEl(a.completedAt, true));
     el.appendChild(document.createTextNode('.'));
     return;
   }
   el.appendChild(document.createTextNode('The last capture by ' + when.by + ' is from '));
-  el.appendChild(sites_timeEl(b.createdAt, true));
+  el.appendChild(sites_timeEl(b.completedAt, true));
   el.appendChild(document.createTextNode(', version ' + b.version + '. '));
   var bStatus = h ? sites_captureStatus(h, b.id) : null;
   if (bStatus >= 400) {
     el.appendChild(document.createTextNode('It shows an error answer of the site (HTTP ' + bStatus + '), not the page. '));
-    var good = sites_lastPageBefore(h, b.createdAt);
+    var good = sites_lastPageBefore(h, b.completedAt);
     if (good) {
       el.appendChild(document.createTextNode('The last capture of the page before it is from '));
-      el.appendChild(sites_timeEl(good.createdAt, true));
+      el.appendChild(sites_timeEl(good.completedAt, true));
       el.appendChild(document.createTextNode('. '));
     }
   }
@@ -2650,7 +2650,7 @@ function sites_renderAt(el, at, day, time, h) {
   } else if (at.sameText === null) {
     // sites PR 22: one of the two has no text hash yet, so WRL can't say.
     el.appendChild(document.createTextNode('WRL has not compared the text of this capture and the next one, from '));
-    el.appendChild(sites_timeEl(a.createdAt, true));
+    el.appendChild(sites_timeEl(a.completedAt, true));
     el.appendChild(document.createTextNode('. '));
     var cmpUnknown = document.createElement('a');
     cmpUnknown.href = '#/diff/' + b.id + '/' + a.id;
@@ -2659,11 +2659,11 @@ function sites_renderAt(el, at, day, time, h) {
     el.appendChild(document.createTextNode(' '));
   } else if (at.sameText) {
     el.appendChild(document.createTextNode('The next one, from '));
-    el.appendChild(sites_timeEl(a.createdAt, true));
+    el.appendChild(sites_timeEl(a.completedAt, true));
     el.appendChild(document.createTextNode(', shows the same text. '));
   } else {
     el.appendChild(document.createTextNode('The page changed before the next capture, from '));
-    el.appendChild(sites_timeEl(a.createdAt, true));
+    el.appendChild(sites_timeEl(a.completedAt, true));
     el.appendChild(document.createTextNode('. '));
     var cmp = document.createElement('a');
     cmp.href = '#/diff/' + b.id + '/' + a.id;

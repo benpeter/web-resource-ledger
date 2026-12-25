@@ -76,8 +76,8 @@ describe('dashboard: error answers', () => {
   const h = {
     url: URL_,
     versions: [
-      { number: 2, captures: [{ id: 'cap_2', createdAt: '2026-11-27T17:21:00.000Z', httpStatus: 429 }] },
-      { number: 1, captures: [{ id: 'cap_1', createdAt: '2026-11-20T06:00:00.000Z', httpStatus: 200 }] },
+      { number: 2, captures: [{ id: 'cap_2', completedAt: '2026-11-27T17:21:00.000Z', httpStatus: 429 }] },
+      { number: 1, captures: [{ id: 'cap_1', completedAt: '2026-11-20T06:00:00.000Z', httpStatus: 200 }] },
     ],
   };
 
@@ -105,7 +105,7 @@ describe('dashboard: error answers', () => {
   it('adds http_status and render_quality to the history CSV', () => {
     const csv = evalFromSource(SITES_JS, 'sites_historyCsv')({
       url: URL_,
-      versions: [{ number: 1, textHash: 'sha256:t', captures: [{ id: 'cap_1', createdAt: 't', source: 'check', bundleHash: 'sha256:b', httpStatus: 429, renderQuality: 'full', verifyUrl: 'v' }] }],
+      versions: [{ number: 1, textHash: 'sha256:t', captures: [{ id: 'cap_1', completedAt: 't', source: 'check', bundleHash: 'sha256:b', httpStatus: 429, renderQuality: 'full', verifyUrl: 'v' }] }],
     });
     expect(csv.split('\n')).toEqual([
       'captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url',
