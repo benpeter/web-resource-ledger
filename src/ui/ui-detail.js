@@ -168,6 +168,10 @@ function buildMetadataSection(data) {
   var fallbackText = detail_screenshotFallbackText(data.render);
   if (fallbackText) addDataRow(grid, 'Screenshot', fallbackText);
 
+  // Where it shows nothing though the page has text (phase 0329)
+  var blankText = detail_screenshotBlankText(data.render);
+  if (blankText) addDataRow(grid, 'Screenshot', blankText);
+
   // Where the browser went out to the web (backlog #108)
   var loc = data.captureSettings && data.captureSettings.browserLocation;
   if (loc && /^[A-Z]{3}$/.test(loc.colo) && /^[A-Z]{2}$/.test(loc.country)) {
@@ -215,6 +219,14 @@ function detail_screenshotFallbackText(render) {
   if (render && render.screenshotFallback === 'window') return 'Only the part in the window. The browser could not take the whole page';
   if (render && render.screenshotFallback === 'earlier') return 'From before the cookie banner was answered or the page changed, as is the HTML. The page then stopped answering';
   return null;
+}
+
+// Which part of the screenshot is blank. null when none is.
+function detail_screenshotBlankText(render) {
+  if (!render || !Array.isArray(render.screenshotBlank) || render.screenshotBlank.length === 0) return null;
+  return 'Blank ' + render.screenshotBlank.map(function(b) {
+    return 'from ' + Number(b.from).toLocaleString('en-US') + ' to ' + Number(b.to).toLocaleString('en-US') + ' px';
+  }).join(' and ') + ', although the page has text there. The HTML has that text';
 }
 
 // The schedule nudge on a capture page: signed-in users (the schedules view

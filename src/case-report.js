@@ -238,7 +238,7 @@ function captureHtml(capture, note) {
     ['Bundle hash', capture.bundleHash ? code(capture.bundleHash) : 'None. WRL could not make a signed bundle of this capture.'],
     ['Capture ID', code(capture.captureId)],
     ...(capture.verifyUrl ? [['Check this capture', { html: `<a href="${escapeHtml(capture.verifyUrl)}">${escapeHtml(capture.verifyUrl)}</a>` }]] : []),
-  ])}${capture.renderQuality === 'full' ? '' : '<p>This capture is partial. Some parts of the page did not load.</p>'
+  ])}${capture.renderQuality === 'full' ? '' : '<p>This capture is partial. Some parts of the page did not load or are not in the screenshot.</p>'
   }${capture.httpStatus >= 400 ? '<p>The page answered with an error or a block page.</p>' : ''
   }${note ? ownerBox('note', note) : ''}</div>`;
 }

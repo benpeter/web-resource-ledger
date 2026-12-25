@@ -916,6 +916,7 @@ describe('integration: lazy-load triggering', () => {
 describe('integration: sections drawn only while they are in the window', () => {
   const captureId = 'cap_0000000000000000000000000000e5b8';
   const GREEN = [0, 128, 0];
+  const WHITE = [255, 255, 255];
 
   beforeEach(async () => {
     await ensureBrowserSession();
@@ -965,8 +966,10 @@ describe('integration: sections drawn only while they are in the window', () => 
   it('says so when the part below a popup stays blank', async () => {
     const record = await capture('?dialog', 'partial');
     expect(record.render.windowHeight).toBe(720);
-    expect(record.render.screenshotBlank).toEqual([{ from: 720, to: record.render.pageHeight }]);
-    expect(await screenshotColors(record.artifacts.screenshot, [5700])).toEqual([[255, 255, 255]]);
+    // The second section reaches into the window. The Chrome of these tests starts the
+    // picture again at 4096 px, Cloudflare's browser doesn't.
+    expect(record.render.screenshotBlank).toEqual([{ from: 1200, to: 4096 }]);
+    expect(await screenshotColors(record.artifacts.screenshot, [900, 1300, 4000])).toEqual([GREEN, WHITE, WHITE]);
   });
 
   it('shows what a growing list adds', async () => {

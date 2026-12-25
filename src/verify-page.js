@@ -504,6 +504,13 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         (render.pageHeight ? 'a ' + Number(render.pageHeight).toLocaleString('en-US') + ' px page' : 'the page') +
         '. The HTML in the bundle has the whole page.'
       : null;
+    // Where the screenshot shows nothing though the page has text (phase 0329), whole numbers only
+    var blankParts = (render && Array.isArray(render.screenshotBlank) ? render.screenshotBlank : [])
+      .filter(function(b) { return b && Number.isInteger(b.from) && Number.isInteger(b.to); })
+      .map(function(b) { return 'from ' + b.from.toLocaleString('en-US') + ' to ' + b.to.toLocaleString('en-US') + ' px'; });
+    var blankNote = blankParts.length > 0
+      ? 'The screenshot is blank ' + blankParts.join(' and ') + ', although the page has text there. The HTML has that text.'
+      : null;
     // WRL holds back new requests while it takes the screenshot (backlog #105)
     var heldBack = render ? Number(render.requestsHeldBack) : 0;
     var heldNote = heldBack > 0
@@ -582,6 +589,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         ? { name: 'renderQuality', status: 'skip', desc: (bannerAnswered ? 'The page stopped answering after the cookie banner was gone' : 'The page changed and then stopped answering') + ', so the screenshot and the HTML are from the moment before.' }
         : render && render.screenshotFallback === 'window'
         ? { name: 'renderQuality', status: 'skip', desc: 'The browser could not take a screenshot of the whole page, so this one shows only the part that was in the window.' }
+        : blankNote && !render.timedOut && !render.subresourceLimitReached && !render.sizeLimitReached
+        ? { name: 'renderQuality', status: 'skip', desc: 'Part of the screenshot is blank. The HTML has the whole page.' }
         : render && render.subresourceLimitReached && !render.timedOut
         ? { name: 'renderQuality', status: 'skip', desc: 'The page made more requests than WRL allows for one capture. WRL blocked the rest, so images or content that load later may be missing.' }
         : render && render.sizeLimitReached && !render.timedOut
@@ -650,6 +659,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<div id="screenshot-wrap"></div>' +
         '<p class="screenshot-caption" id="screenshot-caption"></p>' +
         (clipNote ? '<p class="screenshot-caption" id="screenshot-clip-note">' + clipNote + '</p>' : '') +
+        (blankNote ? '<p class="screenshot-caption" id="screenshot-blank-note">' + blankNote + '</p>' : '') +
         (heldNote ? '<p class="screenshot-caption" id="screenshot-held-note">' + heldNote + '</p>' : '') +
         (overlayNote ? '<p class="screenshot-caption" id="screenshot-overlay-note">' + overlayNote + '</p>' : '') +
         '<div id="screenshot-before-wrap"></div>' +

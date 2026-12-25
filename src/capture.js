@@ -85,8 +85,9 @@ import { buildWacz } from './wacz.js';
 import { byteLength } from './stored-zip.js';
 import { log } from './log.js';
 import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_VERSION } from './consent.js';
-import { dismissConsentWall, wallConsentSettings } from './consent-wall.js';
+import { dismissConsentWall, wallConsentSettings, waitForBannerToClose } from './consent-wall.js';
 import { inspectLoginWall } from './login-wall.js';
+import { findBlankStretches } from './blank-stretches.js';
 import { softwareId } from './build-info.js';
 import { DEFAULT_VIEWPORT } from './viewport.js';
 import { validateUrl } from './url-validation.js';
@@ -194,10 +195,13 @@ function answerWithin(call, maxMs, message) {
 // grows at once by more than MAX_WINDOW_GROWTH of the screenshot, because
 // its sections are sized to the window, or when something fixed to the window
 // covers MAX_TALL_COVER of it, which would lay the backdrop of a popup over the
-// whole page.
+// whole page. A popup that covers that much of the usual window is held at its place
+// and size first (phase 0329), and MIN_HELD of what a visitor sees there has to be
+// the same in the high window.
 const WINDOW_SETTLE_MAX_MS = 2000;
 const MAX_WINDOW_GROWTH = 0.05;
 const MAX_TALL_COVER = 0.5;
+const MIN_HELD = 0.9;
 // How long the screenshot of the visible window may take, once the one of the
 // whole page has failed.
 const WINDOW_SCREENSHOT_MAX_MS = 10000;
@@ -367,6 +371,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       } : {}),
       ...(render?.windowHeight !== undefined ? { windowHeight: render.windowHeight } : {}),
       ...(render?.screenshotFallback !== undefined ? { screenshotFallback: render.screenshotFallback } : {}),
+      ...(render?.screenshotBlank !== undefined ? { screenshotBlank: render.screenshotBlank } : {}),
     };
 
     // WACZ bundling (optional -- degrades gracefully if signing key is absent)
@@ -1465,7 +1470,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       try {
         const reloaded = await settleAfterConsent(page, () => pass > 1 || mainFrameNavigations > 0 || mainResponse !== documentInShot, openRequests);
         navigationsBefore = mainFrameNavigations;
-        logLine(3, { event: 'render.default.post_consent', url, captureId, postConsentMs: Date.now() - tPass, reloaded, pass });
+        const banner = consent.status === 'dismissed' ? await waitForBannerToClose(page) : null;
+        logLine(3, { event: 'render.default.post_consent', url, captureId, postConsentMs: Date.now() - tPass, reloaded, pass, ...(banner ? { bannerMs: banner.waitedMs, bannerClosed: banner.closed } : {}) });
       } catch (err) {
         // Not worth losing the capture over: the screenshot below still shows the page
         logLine(4, { event: 'render.default.post_consent_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
@@ -1511,7 +1517,16 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // phase 0307). Noted only, nothing is closed. An earlier screenshot shows
     // another moment, so there is nothing to note about it.
     let pageCover = null;
+    // Where the screenshot shows nothing though the page has text (phase 0329)
+    let screenshotBlank = [];
     if (!keptEarlier) {
+      const tBlank = Date.now();
+      try {
+        screenshotBlank = await answerWithin(findBlankStretches(page, screenshot), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot');
+        logLine(3, { event: 'render.default.blank_check', url, captureId, blankCheckMs: Date.now() - tBlank, blankPx: screenshotBlank.reduce((sum, { from, to }) => sum + to - from, 0) });
+      } catch (err) {
+        logLine(4, { event: 'render.default.blank_check_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+      }
       try {
         await resetWindow();
         const [cover, loginWall] = await answerWithin(Promise.all([inspectPageCover(page), inspectLoginWall(page)]), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot');
@@ -1528,7 +1543,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const tContent = Date.now();
     logLine(3, { event: 'render.default.content_extracted', url, captureId, contentMs, htmlLength: html.length });
 
-    const partial = timedOut || subresourceLimitReached || sizeLimitReached || shot.fallback !== null;
+    const partial = timedOut || subresourceLimitReached || sizeLimitReached || shot.fallback !== null || screenshotBlank.length > 0;
     logLine(3, { event: timedOut ? 'render.default.partial_complete' : 'render.default.complete', url, captureId, durationMs: tContent - renderStart, partial, httpStatus: result.httpStatus, subresourceCount, blockedRequests, requestsHeldBack, totalBytes });
     return {
       screenshot,
@@ -1544,6 +1559,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         ...(finalUrl !== null ? { finalUrl } : {}),
         durationMs: tContent - renderStart,
         ...screenshotCoverage(shot),
+        ...(screenshotBlank.length > 0 ? { screenshotBlank } : {}),
         settleMs: settle.settleMs,
         settleReason: settle.settleReason,
         lazyLoad: { imagesFilled, scrollCutShort },
@@ -1765,32 +1781,77 @@ function setWindowHeight(page, { width }, height) {
 }
 
 /**
- * The share of the window in which something fixed to it lies on top. Runs in
- * the page. Unlike overlayCoverage it counts everything fixed, also with a long
- * text or in a shadow root, as many cookie banners are.
+ * What is fixed to the window, and a way to hold it where it is while the window gets
+ * higher (phase 0329). Runs in the page; WRL keeps the handle.
+ *
+ * share() is the share of the window in which something fixed to it lies on top.
+ * Unlike overlayCoverage it counts everything fixed, also with a long text or in a
+ * shadow root, as many cookie banners are. A page that is fixed itself while its
+ * banner is open (theguardian.com) doesn't count.
+ *
+ * hold() gives everything fixed the place and the size in pixels that it has now, so
+ * that a popup and its backdrop stay in the first window and don't grow over the
+ * page. Some popups cut the page off at the height of the window as well
+ * (allbirds.com, brooklinen.com): a page that is cut off gets its whole height.
+ *
+ * shareInPlace() says how much of what lay on top before still does.
+ *
+ * release() takes back everything hold() did.
  *
  * @param {number} grid  points per row and column
- * @returns {number} 0 to 1
  */
-export function fixedShareOfWindow(grid) {
-  let fixed = 0;
-  for (let i = 0; i < grid * grid; i++) {
+export function watchFixedElements(grid) {
+  const layers = (height) => Array.from({ length: grid * grid }, (_, i) => {
     const x = (i % grid + 0.5) * innerWidth / grid;
-    const y = (Math.floor(i / grid) + 0.5) * innerHeight / grid;
+    const y = (Math.floor(i / grid) + 0.5) * height / grid;
     let el = document.elementFromPoint(x, y);
     while (el?.shadowRoot) {
       const inner = el.shadowRoot.elementFromPoint(x, y);
       if (!inner || inner === el) break;
       el = inner;
     }
-    for (; el; el = el.parentElement ?? el.getRootNode().host) {
-      if (getComputedStyle(el).position === 'fixed') {
-        fixed++;
-        break;
+    while (el && (el === document.body || getComputedStyle(el).position !== 'fixed')) el = el.parentElement ?? el.getRootNode().host;
+    return el ?? null;
+  });
+  const usualHeight = innerHeight;
+  const usualLayers = layers(usualHeight);
+  const held = [];
+  const setStyles = (el, styles) => {
+    held.push([el, el.getAttribute('style')]);
+    for (const [name, value] of Object.entries(styles)) el.style.setProperty(name, value, 'important');
+  };
+  const allFixed = (root) => [...root.querySelectorAll('*')].flatMap((el) => {
+    const inside = el.shadowRoot ? allFixed(el.shadowRoot) : [];
+    if (el === document.body || getComputedStyle(el).position !== 'fixed') return inside;
+    const { top, width, height } = el.getBoundingClientRect();
+    return width > 0 && height > 0 ? [{ el, top, height: el.offsetHeight }, ...inside] : inside;
+  });
+  return {
+    share: () => layers(innerHeight).filter(Boolean).length / (grid * grid),
+    shareInPlace: () => layers(usualHeight).filter((el, i) => el === usualLayers[i]).length / (grid * grid),
+    hold: () => {
+      for (const { el, top, height } of allFixed(document)) {
+        setStyles(el, {
+          transition: 'none', top: `${top}px`, bottom: 'auto', 'box-sizing': 'border-box', height: `${height}px`,
+          'min-height': '0', 'max-height': 'none', 'margin-top': '0', 'margin-bottom': '0',
+        });
+        // A transform can move it from there, e.g. up by half its height
+        el.style.setProperty('top', `${2 * top - el.getBoundingClientRect().top}px`, 'important');
       }
-    }
-  }
-  return fixed / (grid * grid);
+      // The overflow of the body cuts it off only when the html element has one too
+      const { body, documentElement } = document;
+      const cutsOff = [documentElement, body].every((el) => getComputedStyle(el).overflowY !== 'visible');
+      if (cutsOff && body.clientHeight < body.scrollHeight) {
+        setStyles(body, { bottom: 'auto', height: `${body.scrollHeight}px`, 'max-height': 'none' });
+      }
+    },
+    release: () => {
+      for (const [el, style] of held.splice(0)) {
+        if (style === null) el.removeAttribute('style');
+        else el.setAttribute('style', style);
+      }
+    },
+  };
 }
 
 /**
@@ -1807,14 +1868,21 @@ export function fixedShareOfWindow(grid) {
  * @param {import('@cloudflare/playwright').Page} page
  * @param {{ width: number, height: number }} usual  the window the page was loaded in
  * @param {number} pageHeight
+ * @param {import('@cloudflare/playwright').JSHandle} fixed  from watchFixedElements()
  */
-async function fitWindowToPage(page, usual, pageHeight) {
+async function fitWindowToPage(page, usual, pageHeight, fixed) {
   const height = Math.min(pageHeight, screenshotHeightCap(usual.width));
   if (height <= usual.height) return;
+  const ask = (question) => answerWithin(fixed.evaluate(question), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+  const covered = await ask((elements) => elements.share()) >= MAX_TALL_COVER;
+  if (covered) await ask((elements) => elements.hold());
   await setWindowHeight(page, usual, height);
   const growth = await readPageHeight(page) - pageHeight;
-  const cover = await answerWithin(page.evaluate(fixedShareOfWindow, COVER_GRID), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
-  if (growth > height * MAX_WINDOW_GROWTH || cover >= MAX_TALL_COVER) {
+  if (
+    growth > height * MAX_WINDOW_GROWTH ||
+    await ask((elements) => elements.share()) >= MAX_TALL_COVER ||
+    (covered && await ask((elements) => elements.shareInPlace()) < MIN_HELD)
+  ) {
     await setWindowHeight(page, usual, usual.height);
   }
   // For the images of the sections that are in the window now, and half a second
@@ -1839,9 +1907,11 @@ async function fitWindowToPage(page, usual, pageHeight) {
 export async function takePageScreenshot(page, { scale, ready = () => {}, logLine = () => {} } = {}) {
   const usual = page.viewportSize() ?? DEFAULT_VIEWPORT;
   let pageHeight = null;
+  let fixed = null;
   try {
     pageHeight = await readPageHeight(page);
-    await fitWindowToPage(page, usual, pageHeight);
+    fixed = await answerWithin(page.evaluateHandle(watchFixedElements, COVER_GRID), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+    await fitWindowToPage(page, usual, pageHeight, fixed);
     ready();
     const shot = await takeCappedScreenshot(page, undefined, logLine, scale);
     return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null };
@@ -1856,6 +1926,13 @@ export async function takePageScreenshot(page, { scale, ready = () => {}, logLin
     } catch (windowErr) {
       logLine(4, { event: 'render.default.window_screenshot_fail', errorMessage: String(windowErr?.message ?? '').slice(0, 256) });
       throw err;
+    }
+  } finally {
+    // The HTML is read next, and it is the page's own
+    if (fixed) {
+      await answerWithin(fixed.evaluate((elements) => elements.release()), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot').catch((err) => {
+        logLine(4, { event: 'render.default.release_fail', errorMessage: String(err?.message ?? '').slice(0, 256) });
+      });
     }
   }
 }
