@@ -66,6 +66,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- WRL sends a site one request for a page and no longer two. Only an address that ends like a file, for example in `.pdf`, is still asked first what it is. A file whose address doesn't show that comes from the browser, with `captureSettings.fetchedBy` set to `browser`.
+- A comparison of a capture made before this change with a newer one leaves out the response headers and says so (`compared: false`), because WRL recorded them in different ways.
 - `GET /v1/captures` has its own rate limit, 30 requests a minute per account. It counted against the 10 a minute for captures before.
 - Files such as PDFs can be up to 25 MB. The limit was 10 MB. WRL holds the file in memory once while it signs and packs it, and no longer several times over.
 - Landing page: crawls, schedules with change emails, the Chrome extension, cases and chat exports have their own feature row, and a new question covers chat exports. Two sentences said more than WRL does (a capture has no stylesheets and images, and the process is not "deterministic"). On a phone the header menu no longer runs into the page, and links in texts have the site's color.
@@ -82,6 +84,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The response headers of a capture are the ones WRL's browser received with the page. WRL used to fetch them in a separate request, and when Cloudflare couldn't reach the site with it, WRL signed Cloudflare's error answer (status 525) as the site's. The file also says which address the headers belong to (`url`), and `captureSettings.headersSource` is `browser`. The verification page and the certification PDF of older captures say that their headers are from a separate request.
+- A text file that WRL's browser received, for example JSON behind a redirect, keeps the bytes the server sent. Characters outside ASCII could be stored in another encoding.
 - Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
 - **Load more** on the Captures page stopped for good when a request failed, and the reason was at the top of the page. It now brings 100 rows at once, comes back after an error and says next to the button what went wrong. When there were too many requests in a minute, it waits and goes on by itself.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.

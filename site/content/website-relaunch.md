@@ -140,7 +140,7 @@ curl -s https://api.webresourceledger.com/v1/captures/cap_8b3d5f7a9c1e4b20a6d8f0
 {"url":"https://example.com/2025/03/descaling-guide/","status":200,"finalUrl":"https://example.com/blog/descaling-guide/"}
 ```
 
-The redirect itself, with its status `301` and `location`, is in the response headers (`/artifacts/headers`), which WRL fetches in a request of its own without following redirects.
+The response headers (`/artifacts/headers`) are those of the page at the new address.
 
 `gone-captures.json` has the IDs of the 84 captures. Run this call over them, at most 60 a minute, for a list of what each old address answered on the day of the switch.
 

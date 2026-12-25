@@ -161,7 +161,7 @@ WRL captures produce WACZ (Web Archive Collection Zipped) bundles. WACZ is an op
 - `datapackage.json` manifest with SHA-256 hashes for every artifact
 - `datapackage-digest.json` with the Ed25519 signature, RFC 3161 timestamp, and signing metadata
 
-Content is captured as the browser receives it from the server, in the native encoding, language, and format served. The rendered HTML is the page after its own scripts ran and after the steps described under [Section 3.4](#section-3-4-evidence-contamination); the bundle also holds the HTTP response headers, which WRL fetches in a request of its own.
+Content is captured as the browser receives it from the server, in the native encoding, language, and format served. The rendered HTML is the page after its own scripts ran and after the steps described under [Section 3.4](#section-3-4-evidence-contamination); the bundle also holds the HTTP response headers the browser received with the page. Until late December 2026 WRL fetched them in a separate request, see [The response headers](/verification/#the-response-headers).
 
 SWGDE Section 9 explicitly identifies zip and gzip as acceptable archive formats for preservation. WACZ is a ZIP-based format and satisfies this requirement directly.
 

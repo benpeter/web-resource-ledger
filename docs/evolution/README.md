@@ -323,3 +323,4 @@ software development.
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
 | [0316-email-sign-in-origin](0316-email-sign-in-origin/) | The button of an emailed sign-in link works: the page no longer hides its origin from the server that asks for it |
 | [0317-find-captures](0317-find-captures/) | The Captures page finds a capture by a part of its address, by state and by day, and Back brings the same rows and place |
+| [0342-headers-of-the-page](0342-headers-of-the-page/) | The response headers are the ones the browser got with the page, from one request instead of two, and older ones are not compared with them |

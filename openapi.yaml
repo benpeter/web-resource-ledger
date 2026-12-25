@@ -258,8 +258,17 @@ components:
           enum: [browser]
           description: >
             `browser` when the file of a fetch capture came from WRL's browser,
-            because the site turned WRL's own fetch away (bot protection) or
-            redirected. Absent when WRL fetched the file itself.
+            because the address does not end like a file, redirected, or the
+            site turned WRL's own fetch away (bot protection). Absent when WRL
+            fetched the file itself.
+        headersSource:
+          type: string
+          enum: [browser]
+          description: >
+            `browser` when the headers artifact has the headers WRL's browser
+            received with the page. Absent on file captures, and on captures
+            made before late December 2026, whose headers come from a separate
+            request.
         consent:
           $ref: '#/components/schemas/ConsentHandling'
           description: Consent handling metadata. Present when consent opt-out was attempted.
@@ -638,11 +647,17 @@ components:
           type: string
           format: uri
           description: >
-            JSON object of HTTP response headers captured at fetch time.
-            Set-Cookie values are redacted to [redacted]. Absent if the header
-            fetch failed or timed out. WRL fetches them in a request of its
-            own that does not follow redirects, so the status in this file can
-            differ from what the browser got (`render.httpStatus`).
+            JSON object with the `status`, `statusText` and `headers` the
+            server answered with, as WRL's browser received them with the page,
+            and in `url` the address they belong to (after redirects). Header
+            names are in lower case, a repeated header is one entry with the
+            values joined by commas, and Set-Cookie values are replaced with
+            [redacted]. `source` is `browser`. Without `source` WRL sent the
+            request itself, which it does for a file it fetches directly. Pages
+            captured before late December 2026 have no `source` either. Their
+            headers come from a separate request that did not follow redirects,
+            so the status can differ from `render.httpStatus`. Absent when the
+            browser reported no response.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
 
@@ -818,9 +833,8 @@ components:
             HTTP status of the page's own response as WRL's browser received
             it, after redirects. With a 4xx or 5xx status the capture shows
             what the site answered, which can be an error page or a block page
-            instead of the page itself. It can differ from the status in the
-            headers artifact, which comes from a separate request. Absent on
-            captures made before 15 November 2026.
+            instead of the page itself. Absent on captures made before
+            15 November 2026.
         finalUrl:
           type: string
           format: uri
@@ -2190,6 +2204,13 @@ components:
             changes:
               type: integer
               description: Response headers added, removed or changed, plus one if the HTTP status changed.
+            compared:
+              type: boolean
+              enum: [false]
+              description: >
+                Only there, and false, when the headers were not compared
+                because one capture has them from the page load and the older
+                one from a separate request.
 
     CaptureSummary:
       type: object
@@ -7263,6 +7284,10 @@ paths:
                                 type: integer
                               modified:
                                 type: integer
+                              compared:
+                                type: boolean
+                                enum: [false]
+                                description: As in `headers`.
                   html:
                     type: object
                     description: Present only when `html` is in the `include` parameter.
@@ -7391,6 +7416,13 @@ paths:
                         description: Count of headers present in both captures with identical values.
                       statusChanged:
                         type: boolean
+                      compared:
+                        type: boolean
+                        enum: [false]
+                        description: >
+                          Only there, and false, when the headers were not
+                          compared because one capture has them from the page
+                          load and the other from a separate request.
               examples:
                 changed:
                   summary: Captures with detected changes
