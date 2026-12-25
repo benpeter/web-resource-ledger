@@ -31,7 +31,7 @@ Made when you publish, a capture also dates the change. The capture after a pric
 The limits, before you rely on it:
 
 - WRL captures from now on. For what your page said last March it can't help, and the Wayback Machine is the place to look.
-- WRL's browsers have so far all been in the United States. If your prices or currencies differ by country, the capture shows what a visitor there gets.
+- WRL's browser is usually in the United States and sometimes in another country, and WRL doesn't choose the place. Each capture says where it ran. If your prices or currencies differ by country, the capture shows what a visitor there gets.
 - It records the public page. A price that only appears after sign-in or inside the checkout is out of reach.
 - A capture is a technical record. Whether a court or a regulator accepts it is up to them.
 

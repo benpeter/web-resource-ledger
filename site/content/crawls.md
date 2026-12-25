@@ -105,7 +105,7 @@ On hosts you have [verified as yours](/site-ownership/), WRL ignores `Crawl-dela
 
 ## While it runs
 
-You can close the page. When the crawl is done, WRL sends you an [email](/notifications/) if it took longer than 5 minutes. A [webhook](/webhooks/#crawl-complete) can tell your own system. At 10 pages a minute, 300 pages take half an hour and 10,000 pages take about 17 hours. Crawls and [schedules](/schedules/) of one account share that pace.
+You can close the page. When the crawl is done, WRL sends you an [email](/notifications/) if it took longer than 5 minutes. A [webhook](/webhooks/#crawl-complete) can tell your own system. At 10 pages a minute, the most WRL starts for an account, 300 pages take half an hour and 10,000 pages take about 17 hours. Crawls and [schedules](/schedules/) of one account share that pace.
 
 The page of the crawl in the dashboard shows the progress and lists the pages. Over the API:
 

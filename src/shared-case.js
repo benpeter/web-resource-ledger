@@ -202,7 +202,7 @@ ${STYLE}
 <main>
 ${main}
 </main>
-<footer>Web Resource Ledger · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md">Terms</a> · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md#abuse-reporting">Report Abuse</a></footer>
+<footer>Web Resource Ledger · <a href="https://webresourceledger.com/terms">Terms</a> · <a href="https://webresourceledger.com/content-policy#abuse-reporting">Report Abuse</a></footer>
 </div>
 </body>
 </html>`;

@@ -1,6 +1,6 @@
 # Content Moderation Policy
 
-**Effective: 2026-12-24**
+**Effective: 2026-12-25**
 
 ## What WRL Stores
 
@@ -45,7 +45,7 @@ The following captures may be removed at the operator's discretion:
 If you believe a capture or the page of a shared case violates this policy, or
 if you are the subject of a capture and want it removed, contact us:
 
-**Email:** bp@ben-peter.com
+**Email:** hello@webresourceledger.com
 
 **What to include in your report:**
 - The capture ID, the verification URL or the link of the shared case
