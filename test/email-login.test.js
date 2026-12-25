@@ -16,6 +16,7 @@ import {
   normalizeEmail,
   LOGIN_TOKEN_TTL_SECONDS,
 } from '../src/email-login.js';
+import worker from '../src/index.js';
 import { handleAuthSession } from '../src/oauth.js';
 import { verifySession } from '../src/session.js';
 import { cleanDb, createTestSession } from './fixtures.js';
@@ -71,10 +72,11 @@ function tokenFromLastEmail() {
   return m ? m[1] : null;
 }
 
-async function confirm(token, { origin = ORIGIN } = {}) {
+async function confirm(token, { origin = ORIGIN, fetchSite } = {}) {
   const ctx = createExecutionContext();
   const headers = { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': UA, 'CF-Connecting-IP': '198.51.100.10' };
   if (origin) headers.Origin = origin;
+  if (fetchSite) headers['Sec-Fetch-Site'] = fetchSite;
   const res = await handleEmailLoginConfirm(
     new Request(`${ORIGIN}/auth/email/verify`, {
       method: 'POST',
@@ -213,12 +215,19 @@ describe('GET /auth/email/verify', () => {
     const res = await handleEmailLoginPage(new Request(`${ORIGIN}/auth/email/verify?token=${token}`), env, createExecutionContext());
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toContain('no-store');
-    expect(res.headers.get('Referrer-Policy')).toBe('no-referrer');
     const html = await res.text();
     expect(html).toContain('method="post"');
     expect(html).toContain(`value="${token}"`);
     const row = await env.DB.prepare('SELECT used_at FROM login_tokens').first();
     expect(row.used_at).toBeNull();
+  });
+
+  it('lets the browser name our origin when the button is pressed, but not the token', async () => {
+    const ctx = createExecutionContext();
+    const res = await worker.fetch(new Request(`${ORIGIN}/auth/email/verify?token=${'a'.repeat(43)}`), env, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Referrer-Policy')).toBe('strict-origin');
   });
 
   it('explains a link without a token', async () => {
@@ -261,12 +270,36 @@ describe('POST /auth/email/verify', () => {
     expect(res.headers.get('Location')).toBe('/ui?error=login_link_invalid');
   });
 
+  it("signs in when the browser sends 'Origin: null' from our own page", async () => {
+    await requestLink('ann@example.org');
+    const res = await confirm(tokenFromLastEmail(), { origin: 'null', fetchSite: 'same-origin' });
+    expect(res.status).toBe(302);
+    expect(res.headers.get('Location')).toBe('/ui?flow=welcome');
+    expect(cookieFrom(res)).toMatch(/^__Host-wrl_session=/);
+  });
+
   it('refuses a POST from another site (login CSRF)', async () => {
     await requestLink('ann@example.org');
-    const res = await confirm(tokenFromLastEmail(), { origin: 'https://evil.example' });
-    expect(res.status).toBe(403);
+    for (const from of [
+      { origin: 'https://evil.example' },
+      { origin: 'https://evil.example', fetchSite: 'same-origin' },
+      { origin: 'null' },
+      { origin: 'null', fetchSite: 'cross-site' },
+      { origin: 'null', fetchSite: 'same-site' },
+      { origin: null },
+    ]) {
+      const res = await confirm(tokenFromLastEmail(), from);
+      expect(res.status, JSON.stringify(from)).toBe(403);
+    }
     const row = await env.DB.prepare('SELECT used_at FROM login_tokens').first();
     expect(row.used_at).toBeNull();
+  });
+
+  it('answers a refused POST with a page that says what to do', async () => {
+    await requestLink('ann@example.org');
+    const res = await confirm(tokenFromLastEmail(), { origin: 'null' });
+    expect(res.headers.get('Content-Type')).toContain('text/html');
+    expect(await res.text()).toContain('<a href="/ui">request a new one</a>');
   });
 
   it('signs a returning email user into the same account', async () => {
