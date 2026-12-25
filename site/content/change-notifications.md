@@ -59,7 +59,7 @@ The emails go to the address of your account, and only if it is verified. If som
 
 ## What counts as a change
 
-WRL compares the text a visitor can read. A new script, another response header or another picture is not a change. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule.
+WRL compares the text of the page, also the parts that show only after a click, such as the answers of an FAQ. A new script, another response header or another picture is not a change. Neither is a change in the [cookie or privacy notice](/sites/#cookie-and-privacy-notices) of a well-known consent tool. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule.
 
 You also hear about it when:
 

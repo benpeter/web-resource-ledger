@@ -2412,7 +2412,7 @@ components:
                 $ref: '#/components/schemas/Viewport'
               textHash:
                 type: ['string', 'null']
-                description: The text hash of the version. Null for captures made before November 2026 until WRL has computed their hash in the background.
+                description: The text hash of the version's first capture. Null for captures made before November 2026 until WRL has computed their hash in the background.
               firstSeenAt:
                 type: string
                 format: date-time
@@ -2521,7 +2521,7 @@ components:
           $ref: '#/components/schemas/Viewport'
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, textHash, bundleHash, verifyUrl]
       properties:
         id:
           type: string
@@ -2542,6 +2542,12 @@ components:
           type: ['string', 'null']
         httpStatus:
           type: ['integer', 'null']
+        textHash:
+          type: ['string', 'null']
+          description: >
+            The SHA-256 of the capture's whole text. The captures of a version can
+            have different ones, because a change in the notice of a consent tool
+            starts no version. Null until WRL has computed it.
         bundleHash:
           type: ['string', 'null']
           description: >

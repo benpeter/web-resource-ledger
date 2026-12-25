@@ -34,13 +34,21 @@ WRL takes the rendered HTML from the capture, then:
 4. collapses every run of whitespace into one space and trims both ends,
 5. hashes the result as UTF-8 with SHA-256.
 
-The text changed when the two hashes differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
+When the two hashes are the same, the text is the same. When they differ, WRL compares the two texts again without the [notices of consent tools](#cookie-and-privacy-notices), and the text changed if they still differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
 
 The text itself is at `/v1/captures/{id}/artifacts/text`, and its SHA-256 is the hash.
 
 This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. To see what differs between two captures, compare them: [Page history](#page-history) shows how, and the [API reference](/api-reference/#diffCaptures) has every option.
 
 The comparison works on text only. When a price is part of an image, a new price changes the screenshot but doesn't start a new version.
+
+Text that the page hides counts too, such as the answers of an FAQ, the yearly prices behind a switch or a second menu for phones. One click shows it, and on many pages most of the words are hidden that way. If a hidden part changes on every load, [ignore it](/change-notifications/#ignore-small-changes) in your change notifications.
+
+### Cookie and privacy notices
+
+Which notice a page shows, and with which words, can depend on the city WRL opens it from and on whether WRL could decline it. So a change in the box of a well-known consent tool is no change of the page: it starts no new version and sends no notification. WRL knows the boxes of OneTrust, Cookiebot, Usercentrics, Didomi, Sourcepoint, TrustArc, Osano, Quantcast, consentmanager, CookieYes, Complianz, Klaro, Termly, tarteaucitron, HubSpot, Borlabs, Axeptio, CookieScript, iubenda, Cookie Notice, Moove, CookieFirst, CookieHub, Cookie Information, Ketch, Transcend, Shopify and Google, by the id or class of their container. The [list](https://github.com/benpeter/web-resource-ledger/blob/main/src/consent-boxes.js) is in the source code.
+
+The capture keeps the notice: it is in the HTML, in the text and in its hash, and the comparison of two captures shows it. Captures of one version can therefore have different hashes. A notice that a site made itself is compared like the rest of the page.
 
 ### Recompute a hash
 
@@ -260,7 +268,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "textHash": "sha256:9f2c...", "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],

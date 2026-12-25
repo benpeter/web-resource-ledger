@@ -121,6 +121,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A change in the cookie or privacy notice of a well-known consent tool, such as OneTrust, Cookiebot or Usercentrics, no longer counts as a change of the page. These notices depend on the city WRL opens the page from, so pages were reported as changed that nobody had edited. They start no new version, send no email or webhook event, and don't put a capture into a case. The capture, its text and its text hash still have the notice. The page history now has a `textHash` for each capture. See [Cookie and privacy notices](https://docs.webresourceledger.com/sites/#cookie-and-privacy-notices).
 - A popup over a page no longer leaves the rest of the screenshot blank. On some shops everything below the first screen was missing, and the capture still said "full". The screenshot now shows the popup where a visitor sees it and the whole page below it.
 - A capture says when a part of its screenshot is blank although the page has text there: it is partial, and `render.screenshotBlank` has the stretches, signed into the bundle. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so.
 - The screenshot after a cookie banner was declined no longer shows a banner that stays open for some seconds to confirm the choice. WRL waits up to 4 seconds more until it is gone.

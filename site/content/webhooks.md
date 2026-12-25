@@ -165,7 +165,7 @@ Fired when a new capture shows that the page changed. You don't have to set anyt
 
 | `kind` | When |
 |---|---|
-| `text` | The text of the page differs. A new script, another response header or another picture is not a change. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule. |
+| `text` | The text of the page differs. A new script, another response header, another picture or the notice of a consent tool is not a change. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule. |
 | `error` | The page answered below 400 before and answers with an error now. 404 and 410 are reported at once. Other errors, such as 403, 429 or 503, often pass, so they are reported when two captures in a row show one. |
 | `back` | The page answers below 400 again after an error. |
 
