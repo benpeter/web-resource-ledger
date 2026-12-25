@@ -77,7 +77,7 @@ After the 30-day grace period ends:
 2. All capture metadata records and file records are removed from the database.
 3. All sessions and API keys are invalidated.
 4. Your tenant record, GitHub or email sign-in identity, usage counters, cases, schedules and their runs, change notifications, webhooks, and notification preferences are permanently removed.
-5. Your Stripe subscription is cancelled. Any unused prepaid captures are non-refundable after the grace period ends; see the [Refund Policy](https://webresourceledger.com/refund-policy).
+5. Your payment setup at Stripe is cancelled. WRL bills captures after they are made, so there is no balance to pay out; see the [Refund Policy](https://webresourceledger.com/refund-policy).
 6. Coralogix operational logs are deleted automatically after about two days, and never kept longer than 90 days. Because they are pseudonymized, they cannot be attributed to your account after deletion.
 
 **Deletion is irreversible once the grace period ends.** There is no recovery path after day 30.
@@ -98,21 +98,23 @@ You can cancel a deletion request at any time during the 30-day grace period by 
 
 ## Exporting your data before deletion
 
-During the grace period you retain full read access to your account. Use the API or the web UI to download capture artifacts before the deletion date.
+During the grace period you can still read everything in your account. Download what you want to keep before the deletion date.
 
-To export all captures programmatically:
+**In the dashboard**, put the captures into a [case](/cases/) and click **Download bundles**. You get the original signed files and `captures.csv`, a list with the address, time, hashes and verification link of each capture. A case holds up to 500 captures, so use several if you have more.
+
+**With the API**, read the list and fetch the signed file of each capture:
 
 ```bash
-# List all your captures
-curl https://api.webresourceledger.com/v1/captures \
+# List your captures, 100 at a time. Go on with offset=100, then offset=200.
+curl "https://api.webresourceledger.com/v1/captures?limit=100&offset=0" \
   -H "Authorization: Bearer YOUR_API_KEY"
 
-# Download a specific artifact (no auth required for public captures)
-curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/screenshot \
-  -o screenshot.png
+# Download the signed WACZ file of one capture. It needs no key.
+curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/wacz \
+  -o capture.wacz
 ```
 
-Capture records and artifact URLs are in the response from `GET /v1/captures`. See the [API Reference](https://docs.webresourceledger.com/api-reference/) for full details.
+The list has the ID, address, status and times of each capture. The address of a file is made from the ID, as in the second command. The WACZ file contains the screenshot, the HTML, the headers, the signature and the timestamps. To fetch one part alone, replace `wacz` with `screenshot`, `html`, `text` or `headers`. See the [API Reference](https://docs.webresourceledger.com/api-reference/#getCaptureArtifact) for all of them.
 
 ---
 
