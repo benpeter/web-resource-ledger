@@ -903,6 +903,7 @@ describe('POST /v1/crawls', () => {
   });
 
   it('counts as one request of the capture rate limit', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now()); // the limit counts by the minute of the clock
     const statuses = [];
     for (let i = 0; i < 11; i++) statuses.push((await post({ url: `https://${i}.example/`, maxPages: 1000 })).status);
     expect(statuses).toEqual([...Array(10).fill(202), 429]);
@@ -956,6 +957,7 @@ describe('POST /v1/crawls/estimate', () => {
   });
 
   it('works without captures left, and has its own rate limit', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now()); // the limit counts by the minute of the clock
     await useCaptures('default', 200);
     expect((await estimate({ url: `${HOST}/`, maxPages: 100 })).json).toMatchObject({ cost: { amount: 5 }, free: { leftThisMonth: 0 } });
     const statuses = [];
