@@ -321,3 +321,4 @@ software development.
 | [0312-crawl-schedules-mcp](0312-crawl-schedules-mcp/) | A schedule can crawl a website: each run is compared with the run before, new and gone pages are in the emails, and the MCP server has four crawl tools |
 | [0309-files-25-mb](0309-files-25-mb/) | Files up to 25 MB: the Worker holds a file once, a bundle is a list of parts streamed to R2, and the browser hands a file over in slices |
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
+| [0319-session-rate-limit](0319-session-rate-limit/) | Reading your own session no longer uses up the sign-in limit of the IP address, and the dashboard shows the sign-in form only when nobody is signed in |

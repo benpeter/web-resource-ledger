@@ -235,7 +235,11 @@ Unauthenticated or low-trust requests are subject to per-IP rate limiting. The l
 | What | Limit per IP address |
 |---|---|
 | Verification and signing keys (`/v1/verify/{id}`, `/.well-known/signing-key`, `/.well-known/signing-keys`), shared cases (`/v1/shared-cases/{token}`), capture records, status, artifact and certificate downloads without an API key (`/v1/captures/{id}`, `/status`, `/artifacts/...`, `/certificate`), and MCP tool listing without a key | 60 a minute, shared |
-| `GET /v1/account/usage`, sign-in and the dashboard's account routes | 10 a minute, shared |
+| `GET /v1/account/usage` with an API key, sign-in, and changes to the account in the dashboard | 10 a minute, shared |
+
+### Per-Session Limits
+
+A signed-in browser can read its own session, usage and settings 60 times a minute. This doesn't count toward the limits of the IP address, so several people in one office don't block each other.
 
 ### Per-Tenant Limits
 

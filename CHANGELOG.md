@@ -78,6 +78,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Opening several captures in a row no longer shows the sign-in form. The dashboard asks for your session on every page, and these requests used up the limit of 10 sign-in attempts a minute that everybody behind one IP address shares. They have a limit of their own now, 60 a minute for each signed-in browser.
+- The dashboard shows the sign-in form only when WRL says that nobody is signed in. If WRL is busy, has a problem or can't be reached, the page says so and tries again by itself. If signing out fails, it says that you are still signed in.
+- The welcome page has a **Try again** button when your first API key could not be loaded.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.
 - The HTML of a capture no longer has WRL's own `data-wrl-wall` attributes on buttons that stayed on screen after a cookie wall was answered.
