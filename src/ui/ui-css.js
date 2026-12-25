@@ -661,6 +661,15 @@ input, select, textarea {
   margin-bottom: var(--space-1);
 }
 
+.captures-since {
+  margin: 0 0 var(--space-4);
+}
+
+.captures-since a {
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
 /* The filters above the list (phase 0317); search and buttons use the Sites styles below */
 
 .captures-controls .sites-controls {
@@ -2034,6 +2043,13 @@ input, select, textarea {
 
 .detail-artifact-cert {
   margin-top: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.detail-artifact-cert p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .detail-artifact-cert .btn--ghost {
   font-size: var(--font-size-sm);

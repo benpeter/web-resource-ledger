@@ -1,9 +1,26 @@
 // tva
+/*
+ * certificate.js -- the certification PDF of a capture, in two forms:
+ *
+ *   requester         for the person who ordered the capture (the default)
+ *   qualified-person  for someone else who knows the process, such as an examiner
+ *
+ * Both have the same attachment: WRL's description of its process and of this
+ * capture, marked as written by WRL. The forms were written after reading FRE
+ * 901, 902(11) to (14) with their committee notes, and 28 U.S.C. 1746 (phase
+ * 0326). They are forms, not legal advice, and say so.
+ *
+ * Tests: test/certificate.test.js
+ */
 
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFString, StandardFonts, rgb } from 'pdf-lib';
 import { signBytes } from './signing.js';
 import { browserLocationText } from './browser-location.js';
-import { viewportText, screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { captureNotes } from './capture-notes.js';
+import { waczFileHash } from './wacz.js';
+import { viewportText } from './viewport.js';
+
+export const CERTIFICATE_FORMS = ['requester', 'qualified-person'];
 
 // ---------------------------------------------------------------------------
 // Layout constants
@@ -11,8 +28,10 @@ import { viewportText, screenshotFallbackText, screenshotBlankText } from './vie
 
 const PAGE_WIDTH  = 612;   // US Letter
 const PAGE_HEIGHT = 792;
-const MARGIN      = 72;    // 1 inch
+const MARGIN      = 72;    // 1 inch, so it also fits A4 when printed at its own size
 const CONTENT_W   = PAGE_WIDTH - MARGIN * 2;
+const GREY        = rgb(0.4, 0.4, 0.4);
+const LINK        = rgb(0.05, 0.25, 0.6);
 
 // ---------------------------------------------------------------------------
 // Default operator identity
@@ -22,101 +41,117 @@ const defaultOperator = {
   name: 'Gerhard Benjamin Peter',
   address: 'Weidenhaeuser Str. 73, 35037 Marburg, Germany',
   email: 'bp@ben-peter.com',
-  systemName: 'Web Resource Ledger',
   systemUrl: 'https://webresourceledger.com',
   sourceUrl: 'https://github.com/benpeter/web-resource-ledger',
 };
 
 // ---------------------------------------------------------------------------
-// Text-flow helper (~50 lines)
+// Text-flow helper
 // Tracks Y cursor, handles word-wrap and automatic page breaks.
 // ---------------------------------------------------------------------------
 
-function makeFlow(doc, fonts, pages) {
-  const state = { page: pages[0], y: PAGE_HEIGHT - MARGIN };
+function makeFlow(doc, fonts) {
+  const pages = [];
+  const state = { page: null, y: 0 };
 
-  /** Ensure at least `needed` pts remain below cursor; add page if not. */
+  function newPage() {
+    state.page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    pages.push(state.page);
+    state.y = PAGE_HEIGHT - MARGIN;
+  }
+
+  /** Start a new page if fewer than `needed` pts are left on this one. */
   function ensureSpace(needed) {
-    if (state.y - needed < MARGIN + 20) {
-      state.page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-      pages.push(state.page);
-      state.y = PAGE_HEIGHT - MARGIN;
-    }
+    if (state.y - needed < MARGIN) newPage();
   }
 
-  /** Draw word-wrapped text. Returns height consumed. */
-  function drawText(text, { font, size = 10, color, indent = 0, leading = 2 } = {}) {
-    const f      = font || fonts.body;
-    const col    = color || rgb(0, 0, 0);
-    const lineH  = size + leading;
-    const maxW   = CONTENT_W - indent;
-    const words  = String(text).split(' ');
-    const lines  = [];
-    let line     = '';
-
-    for (const word of words) {
-      const test = line ? `${line} ${word}` : word;
-      if (f.widthOfTextAtSize(test, size) > maxW && line) {
-        lines.push(line);
-        line = word;
-      } else {
-        line = test;
-      }
-    }
-    if (line) lines.push(line);
-
-    let consumed = 0;
-    for (const l of lines) {
-      ensureSpace(lineH);
-      state.page.drawText(l, { x: MARGIN + indent, y: state.y, font: f, size, color: col });
-      state.y  -= lineH;
-      consumed += lineH;
-    }
-    return consumed;
-  }
-
-  /** Advance cursor by `pts` without drawing. */
   function gap(pts) {
-    ensureSpace(pts);
     state.y -= pts;
   }
 
-  /** Draw a light horizontal rule. */
-  function rule() {
-    ensureSpace(12);
-    state.page.drawLine({
-      start: { x: MARGIN, y: state.y },
-      end:   { x: PAGE_WIDTH - MARGIN, y: state.y },
-      thickness: 0.5,
-      color: rgb(0.6, 0.6, 0.6),
-    });
-    state.y -= 10;
+  /** The lines of a text. A word that is wider than a line, such as an address, is cut. */
+  function wrap(text, font, size, maxW) {
+    const fits = (part) => font.widthOfTextAtSize(part, size) <= maxW;
+    const lines = [];
+    let line = '';
+    for (let word of text.split(' ')) {
+      if (fits(line ? `${line} ${word}` : word)) {
+        line = line ? `${line} ${word}` : word;
+        continue;
+      }
+      if (line) lines.push(line);
+      while (!fits(word)) {
+        let end = word.length - 1;
+        while (!fits(word.slice(0, end))) end -= 1;
+        lines.push(word.slice(0, end));
+        word = word.slice(end);
+      }
+      line = word;
+    }
+    return [...lines, line];
   }
 
   /**
-   * Draw a two-column key/value row on the same baseline.
-   * labelWidth: px width reserved for the label column.
+   * Word-wrapped text. With `url` each line is a link to it: only for addresses
+   * made here, because PDFString doesn't escape. With `lead` the first line
+   * starts with that text, to the left of the indent.
    */
-  function drawKV(label, value, { labelWidth = 130, valueFont, valueSize = 10, indent = 0 } = {}) {
-    const vf    = valueFont || fonts.body;
-    const lineH = valueSize + 4;
-    ensureSpace(lineH);
-    state.page.drawText(label, {
-      x: MARGIN + indent, y: state.y, font: fonts.bold, size: 10, color: rgb(0, 0, 0),
+  function drawText(text, { font = fonts.regular, size = 10, color = rgb(0, 0, 0), indent = 0, leading = 3, url, lead } = {}) {
+    // The standard fonts have Latin letters only
+    const lines = wrap(String(text).replace(/[^\x20-\x7E\xA0-\xFF]/g, '?'), font, size, CONTENT_W - indent);
+    ensureSpace(Math.min(lines.length, 2) * (size + leading));
+    lines.forEach((line, i) => {
+      ensureSpace(size + leading);
+      state.y -= size + leading;
+      const x = MARGIN + indent;
+      if (i === 0 && lead) {
+        state.page.drawText(lead.text, { x: MARGIN + lead.indent, y: state.y, font: lead.font ?? font, size: lead.size ?? size, color });
+      }
+      state.page.drawText(line, { x, y: state.y, font, size, color: url ? LINK : color });
+      if (url) {
+        state.page.node.addAnnot(doc.context.register(doc.context.obj({
+          Type: 'Annot', Subtype: 'Link', Border: [0, 0, 0],
+          Rect: [x, state.y - 2, x + font.widthOfTextAtSize(line, size), state.y + size],
+          A: { Type: 'Action', S: 'URI', URI: PDFString.of(url) },
+        })));
+      }
     });
-    // Truncate value if too wide to fit
-    const maxValW = CONTENT_W - labelWidth - indent - 4;
-    let val = String(value);
-    while (val.length > 4 && vf.widthOfTextAtSize(val, valueSize) > maxValW) {
-      val = val.slice(0, -4) + '...';
-    }
-    state.page.drawText(val, {
-      x: MARGIN + indent + labelWidth, y: state.y, font: vf, size: valueSize, color: rgb(0, 0, 0),
-    });
-    state.y -= lineH;
   }
 
-  return { drawText, gap, rule, drawKV, state, pages };
+  function heading(text, size = 12) {
+    ensureSpace(size + 40);
+    gap(10);
+    drawText(text, { font: fonts.bold, size });
+    gap(3);
+  }
+
+  function item(lead, text, options = {}) {
+    drawText(text, { indent: 18, lead: { text: lead, indent: 2 }, ...options });
+    gap(3);
+  }
+
+  /** A label with its value, which wraps: an address is shown in full. */
+  function drawKV(label, value, { mono = false, url } = {}) {
+    drawText(value, {
+      font: mono || url ? fonts.courier : fonts.regular, size: mono || url ? 9 : 10, indent: 118, url,
+      lead: { text: label, indent: 0, font: fonts.bold, size: 10 },
+    });
+    gap(2);
+  }
+
+  /** A line to write on, with its label in front and an optional hint after it. */
+  function blank(label, { indent = 0, width = CONTENT_W - indent, hint = '' } = {}) {
+    ensureSpace(24);
+    state.y -= 22;
+    const x = MARGIN + indent;
+    const start = x + (label ? fonts.regular.widthOfTextAtSize(label, 10) + 5 : 0);
+    const end = x + width - (hint ? fonts.regular.widthOfTextAtSize(hint, 10) + 5 : 0);
+    if (label) state.page.drawText(label, { x, y: state.y, font: fonts.regular, size: 10 });
+    state.page.drawLine({ start: { x: start, y: state.y - 2 }, end: { x: end, y: state.y - 2 }, thickness: 0.5 });
+    if (hint) state.page.drawText(hint, { x: end + 5, y: state.y, font: fonts.regular, size: 10 });
+  }
+
+  return { drawText, drawKV, heading, item, blank, gap, newPage, ensureSpace, pages };
 }
 
 // ---------------------------------------------------------------------------
@@ -128,6 +163,212 @@ function fmtUtc(isoString) {
   const pad = n => String(n).padStart(2, '0');
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
     `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())} UTC`;
+}
+
+// ---------------------------------------------------------------------------
+// The two forms
+// ---------------------------------------------------------------------------
+
+/** How the capture was ordered. Only what WRL has on record, because someone swears to it. */
+function orderedText(capture) {
+  const wrl = 'Web Resource Ledger (WRL), a web service that captures web pages';
+  const when = fmtUtc(capture.createdAt);
+  if (capture.scheduleId) return `I set up a schedule in ${wrl}. As part of it WRL started a capture of this address on ${when}:`;
+  if (capture.crawlId) return `I started a crawl of a website in ${wrl}. As part of it WRL started a capture of this address on ${when}:`;
+  if (capture.source) return `I set up Web Resource Ledger (WRL) to capture pages of a website by itself. WRL is a web service that captures web pages. It started a capture of this address on ${when}:`;
+  return `On ${when} I entered this address in ${wrl}, and ordered a capture of it:`;
+}
+
+function drawRequesterForm({ drawText, item, blank, gap, fonts }, capture) {
+  drawText('I state the following from my own knowledge:');
+  gap(2);
+  blank('My name:');
+  blank('My occupation and employer:');
+  gap(12);
+  item('1.', orderedText(capture));
+  drawText(capture.url, { font: fonts.courier, size: 9, indent: 18 });
+  gap(6);
+  item('2.', `WRL finished the capture on ${fmtUtc(capture.completedAt)}. WRL's server made it, not my own device.`);
+  item('3.', 'I opened the result of that capture and looked at it on this date:');
+  blank('Date:', { indent: 18, width: 220 });
+  gap(10);
+  item('4.', 'The copy attached to this declaration is a true copy of that result and fairly shows what I saw. It is marked as:');
+  blank('Exhibit', { indent: 18, width: 220 });
+  gap(10);
+  item('5.', 'I have read part 2 of Attachment A, where WRL says what this capture shows and what it does not show.');
+  item('6.', 'WRL describes its process in Attachment A. The description is by WRL, not by me.');
+}
+
+function drawQualifiedPersonForm({ drawText, item, blank, gap, fonts }, capture) {
+  drawText('This form is for someone who knows the process from training, experience or tests, such as a forensic examiner. It is not for the person who only ordered the capture.', { font: fonts.oblique });
+  gap(6);
+  drawText('I state the following:');
+  gap(2);
+  blank('My name:');
+  blank('My occupation and employer:');
+  gap(12);
+  item('1.', 'I am qualified to make this certification. I know the process described in Attachment A from:');
+  blank('', { indent: 18 });
+  gap(10);
+  item('2.', 'It is an electronic process that produces an accurate result. I base this on:');
+  blank('', { indent: 18 });
+  gap(10);
+  item('3.', `The signed file of the capture named above says that this process captured the address named above and finished on ${fmtUtc(capture.completedAt)}.`);
+  item('4.', `I checked that file. WRL's signature on it is valid, and ${waczFileHash(capture.wacz) ? 'its SHA-256 and its manifest hash are the ones' : 'its manifest hash is the one'} in part 4 of Attachment A. I checked it on this date and with this tool:`);
+  blank('Date:', { indent: 18, width: 180 });
+  blank('Tool:', { indent: 18 });
+  gap(10);
+  item('5.', 'The copy attached to this certification was made from that file and shows what is in it. It is marked as:');
+  blank('Exhibit', { indent: 18, width: 220 });
+  gap(10);
+  item('6.', 'I have read Attachment A. The description in it is by WRL, not by me.');
+}
+
+/** 28 U.S.C. 1746 has one wording for each side of the border. */
+function drawSignature({ drawText, heading, blank, gap, ensureSpace, fonts }, capture) {
+  // Together on one page (233 pt high). It names the capture, because a long form puts it on a page of its own
+  ensureSpace(234);
+  heading(`Signature for capture ${capture.captureId}`);
+  drawText('Sign in one of the two places and strike out the other. The wording is the one 28 U.S.C. 1746 gives for each.');
+  for (const [where, wording] of [
+    ['If you sign in the United States, its territories, possessions or commonwealths:',
+      'I declare under penalty of perjury that the foregoing is true and correct.'],
+    ['If you sign outside the United States:',
+      'I declare under penalty of perjury under the laws of the United States of America that the foregoing is true and correct.'],
+  ]) {
+    gap(10);
+    drawText(where, { font: fonts.bold });
+    gap(3);
+    drawText(wording);
+    blank('Executed on', { width: 260, hint: '(date)' });
+    blank('Signature:', { width: 360 });
+  }
+}
+
+const FORMS = {
+  requester: {
+    title: 'DECLARATION OF THE PERSON WHO ORDERED THE CAPTURE',
+    draw: drawRequesterForm,
+  },
+  'qualified-person': {
+    title: 'CERTIFICATION BY A QUALIFIED PERSON',
+    draw: drawQualifiedPersonForm,
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Attachment A: WRL's own words
+// ---------------------------------------------------------------------------
+
+function processSteps(capture) {
+  const settings = capture.captureSettings ?? {};
+  const loading = settings.method === 'fetch'
+    ? [
+      settings.fetchedBy === 'browser'
+        ? 'The address answered with a file, not a web page. The browser received the file, and WRL recorded it.'
+        : 'The address answered with a file, not a web page. WRL fetched the file without a browser and did not follow redirects.',
+      'WRL records the bytes of the file as they arrived, with their content type, and the HTTP response headers.',
+    ]
+    : [
+      `WRL opens the address in a Chromium browser on a server of Cloudflare, Inc., in a window of ${viewportText(settings.viewport) ?? '1280 x 720 CSS pixels'}. The browser follows redirects and runs the scripts of the page.`,
+      'WRL scrolls the page so that its images load. If the page shows a cookie banner, WRL declines it where the banner allows that, and accepts it only when there is no way to decline. WRL clicks nothing else on the page.',
+      'WRL takes a screenshot (PNG) from the top of the page down to a fixed limit, which is 8,000 CSS pixels in a window up to 1,280 pixels wide. If a banner was answered, there is a second screenshot from before that. WRL also records the HTML of the page as the browser had it. It fetches the HTTP response headers in a request of its own, which does not follow redirects.',
+    ];
+  return [
+    'The person who orders a capture chooses the address, the moment and, if they want, the size of the window. They have no part in the steps that follow.',
+    'WRL accepts public http and https addresses. It refuses private network addresses and checks the address against a list of dangerous sites.',
+    ...loading,
+    'WRL packs these records into one file in the open WACZ format (Web Archive Collection Zipped). The manifest in that file, datapackage.json, lists each part with its SHA-256 hash.',
+    'WRL computes the SHA-256 hash of the manifest and signs it with its Ed25519 key. It then sends the hash to an independent timestamp authority, which signs the hash with the time (RFC 3161).',
+    'WRL stores the file under its own SHA-256 hash and does not change it afterwards. Captures can be deleted, so keep a copy of the file.',
+  ];
+}
+
+function timestampTexts({ timestampStatus, qualifiedTimestampStatus }, { timestamp, qualifiedTimestamp }) {
+  const signed = (who, stamp) => (stamp
+    ? `${who} at ${stamp.tsa} signed the manifest hash on ${fmtUtc(stamp.genTime)}.`
+    : `${who.replace(/^the/, 'a')} signed the manifest hash with the time. Its time is in the WACZ file and on the verification page.`);
+  return [
+    timestampStatus === 'present'
+      ? `RFC 3161: ${signed('the timestamp authority', timestamp)} The authority is independent of WRL. The timestamp is in the WACZ file and shows that the manifest existed at that time.`
+      : timestampStatus === 'error'
+        ? 'RFC 3161: a timestamp was requested and could not be obtained.'
+        : 'No independent timestamp was requested for this capture.',
+    ...(qualifiedTimestampStatus === 'present'
+      ? [`eIDAS: ${signed('the qualified trust service provider', qualifiedTimestamp)} It is a qualified electronic timestamp. Under Article 41(2) of Regulation (EU) No 910/2014 it is presumed that its date and time are accurate and that the data they are bound to is intact.`]
+      : []),
+  ];
+}
+
+function drawAttachment(flow, capture, { op, origin, notes, timestamps }) {
+  const { drawText, drawKV, heading, item, gap, fonts } = flow;
+  const { wacz, captureSettings: settings, render } = capture;
+  const verifyUrl = `${origin}/v1/verify/${capture.captureId}`;
+  const keyUrl = `${origin}/.well-known/signing-key`;
+  const fileHash = waczFileHash(wacz);
+
+  drawText('ATTACHMENT A: DESCRIPTION BY WEB RESOURCE LEDGER', { font: fonts.bold, size: 14 });
+  gap(4);
+  drawText('WRL wrote this attachment. The person who signs did not.', { font: fonts.oblique });
+
+  heading('1. The capture');
+  drawKV('Address:', capture.url, { mono: true });
+  if (render?.finalUrl) drawKV('Final address:', render.finalUrl, { mono: true });
+  drawKV('Capture ID:', capture.captureId, { mono: true });
+  drawKV('Ordered:', fmtUtc(capture.createdAt));
+  drawKV('Finished:', fmtUtc(capture.completedAt));
+  if (render?.httpStatus) drawKV('Site answer:', `HTTP ${render.httpStatus}`);
+  if (settings?.method !== 'fetch') drawKV('Page load:', capture.renderQuality === 'partial' ? 'partial, see part 2' : 'full');
+  const location = browserLocationText(settings?.browserLocation);
+  if (location) drawKV('Captured from:', location);
+  const viewport = viewportText(settings?.viewport);
+  if (viewport) drawKV('Window:', viewport);
+
+  heading('2. What this capture shows and what it does not show');
+  for (const note of notes) item('-', note);
+
+  heading('3. How WRL makes a capture');
+  drawText('The steps run by themselves. Nobody at WRL takes part in them.');
+  gap(4);
+  processSteps(capture).forEach((step, i) => item(`${i + 1}.`, step));
+
+  heading('4. Hashes and signature');
+  if (fileHash) {
+    drawText('SHA-256 of the WACZ file:', { font: fonts.bold });
+    drawText(fileHash, { font: fonts.courier, size: 9 });
+    gap(2);
+    drawText(`This is the hash of the file as you download it (${Number(wacz.size).toLocaleString('en-US')} bytes). If the hash of your copy is the same, your copy is the file WRL made.`);
+    gap(6);
+  }
+  drawText('Manifest hash (SHA-256):', { font: fonts.bold });
+  drawText(wacz.bundleHash, { font: fonts.courier, size: 9 });
+  gap(2);
+  drawText('This is the hash of the manifest in the file, datapackage.json in its canonical JSON form. It is not the hash of the file. The manifest lists the hash of each part, so a changed part no longer matches. WRL signed this hash, and the timestamps are for it. The API and the @w-r-l/verify tool call it the bundle hash.');
+  gap(6);
+  drawKV('Signature:', 'Ed25519');
+  drawKV('Key ID:', wacz.keyId ?? 'not recorded', { mono: true });
+
+  heading('5. Timestamps');
+  for (const text of timestampTexts(wacz, timestamps)) item('-', text);
+
+  heading('6. Who runs WRL');
+  drawText(`${op.name}, ${op.address}, ${op.email}`);
+  drawText(op.systemUrl, { url: op.systemUrl });
+  gap(2);
+  drawText('The source code is public:');
+  drawText(op.sourceUrl, { url: op.sourceUrl });
+
+  heading('7. How to check this capture');
+  drawText('Verification page:', { font: fonts.bold });
+  drawText(verifyUrl, { font: fonts.courier, size: 9, url: verifyUrl });
+  gap(2);
+  drawText('The page checks the file in WRL\'s storage and says what it found. To check your own copy without WRL\'s storage, use the tool:');
+  drawText(`npx @w-r-l/verify FILE.wacz --origin ${origin}`, { font: fonts.courier, size: 9 });
+  gap(6);
+  drawText('WRL\'s public key:', { font: fonts.bold });
+  drawText(keyUrl, { font: fonts.courier, size: 9, url: keyUrl });
+  gap(6);
+  drawText('WRL\'s software made this document. WRL signed the PDF as it was downloaded, and the signature is in the X-Signature-Ed25519 header of the download. Whether a court accepts the document is for the court to decide.', { size: 9, color: GREY });
 }
 
 // ---------------------------------------------------------------------------
@@ -147,17 +388,19 @@ function fmtUtc(isoString) {
  * @param {Object} capture       Capture record from D1
  * @param {Object} signingKeys   { privateKey, publicKeyBytes, keyId }
  * @param {string} origin        Request origin for building URLs
- * @param {Object} [operatorInfo] Operator identity (defaults to defaultOperator)
+ * @param {{ form?: 'requester'|'qualified-person', operatorInfo?: object,
+ *           timestamps?: { timestamp?: { genTime: string, tsa: string }, qualifiedTimestamp?: { genTime: string, tsa: string } } }} [options]
+ *   timestamps: what verifyWacz read from the bundle
  * @returns {Promise<{ pdfBytes: Uint8Array, signature: string }>}
  */
-export async function generateCertificate(capture, signingKeys, origin, operatorInfo = {}) {
+export async function generateCertificate(capture, signingKeys, origin, { form = 'requester', operatorInfo = {}, timestamps = {} } = {}) {
   const op = { ...defaultOperator, ...operatorInfo };
+  const { title, draw } = FORMS[form];
+  const verifyUrl = `${origin}/v1/verify/${capture.captureId}`;
 
-  // ----------------------------------------------------------------
-  // Create document with deterministic metadata
-  // ----------------------------------------------------------------
   const doc = await PDFDocument.create({ updateMetadata: false });
-  doc.setTitle('FRE 902(13) Certificate of Record');
+  doc.setTitle(`${title[0]}${title.slice(1).toLowerCase()}: ${capture.captureId}`);
+  doc.setLanguage('en');
   doc.setProducer('Web Resource Ledger');
   doc.setCreator('Web Resource Ledger');
   doc.setCreationDate(new Date(capture.completedAt));
@@ -169,377 +412,36 @@ export async function generateCertificate(capture, signingKeys, origin, operator
     regular: await doc.embedFont(StandardFonts.Helvetica),
     courier: await doc.embedFont(StandardFonts.Courier),
   };
-  fonts.body = fonts.regular;
+  const flow = { ...makeFlow(doc, fonts), fonts };
+  const { drawText, drawKV, gap, newPage, pages } = flow;
 
-  const pages = [doc.addPage([PAGE_WIDTH, PAGE_HEIGHT])];
-  const { drawText, gap, rule, drawKV, state } = makeFlow(doc, fonts, pages);
-
-  const captureId = capture.captureId;
-  const verifyUrl = `${origin}/v1/verify/${captureId}`;
-  const pubKeyUrl = `${origin}/.well-known/signing-key`;
-  const certUrl   = `${origin}/v1/captures/${captureId}/certificate`;
-
-  // ----------------------------------------------------------------
-  // Title block
-  // ----------------------------------------------------------------
-  gap(4);
-  drawText(
-    'CERTIFICATION OF RECORD GENERATED BY ELECTRONIC PROCESS OR SYSTEM',
-    { font: fonts.bold, size: 16 },
-  );
-  gap(6);
-  drawText('Pursuant to Federal Rule of Evidence 902(13)', { font: fonts.oblique, size: 11 });
-  gap(10);
-  rule();
-
-  // ----------------------------------------------------------------
-  // Header block
-  // ----------------------------------------------------------------
-  gap(4);
-  drawKV('Capture ID:',        captureId,             { valueFont: fonts.courier, valueSize: 9 });
-  gap(2);
-  drawKV('Captured URL:',      capture.url,           { valueFont: fonts.courier, valueSize: 9 });
-  gap(2);
-  drawKV('Capture Date:',      fmtUtc(capture.completedAt));
-  gap(2);
-  drawKV('Verification URL:',  verifyUrl,             { valueFont: fonts.courier, valueSize: 9 });
+  newPage();
+  drawText(title, { font: fonts.bold, size: 15 });
+  gap(3);
+  drawText('Form for a certification under Federal Rule of Evidence 902(13)', { font: fonts.oblique });
   gap(8);
-  rule();
-
-  // ----------------------------------------------------------------
-  // Section I: Attestation Statement
-  // ----------------------------------------------------------------
-  gap(6);
-  drawText('I. ATTESTATION STATEMENT', { font: fonts.bold, size: 12 });
-  gap(6);
-  drawText(
-    'I, [NAME OF QUALIFIED PERSON], state the following based on my personal knowledge and ' +
-    'familiarity with the electronic process described below:',
-  );
-  gap(6);
-
-  const attestPoints = [
-    '1. I am the [TITLE/ROLE] of Web Resource Ledger ("WRL"), the electronic system described in this ' +
-      'certification, and am qualified to certify the accuracy of records generated by this system.',
-    '2. The record identified below was generated by an electronic process or system that produces an ' +
-      'accurate result.',
-    '3. The electronic process described in Section II of this document was applied to capture the web ' +
-      'page at the URL identified above on the date and time stated above.',
-    '4. The integrity evidence described in Section III of this document confirms that the captured ' +
-      'record has not been altered since the time of capture.',
-  ];
-  for (const pt of attestPoints) {
-    drawText(pt, { indent: 12 });
-    gap(4);
-  }
-
-  gap(4);
-  drawText(
-    'This certification is made pursuant to Federal Rule of Evidence 902(13) and complies with the ' +
-    'certification requirements of Rule 902(11).',
-  );
-  gap(10);
-  drawText(
-    'I declare under penalty of perjury that the foregoing is true and correct.',
-    { font: fonts.oblique },
-  );
-  gap(18);
-
-  for (const label of ['Name:', 'Title/Role:', 'Date:', 'Signature:']) {
-    drawText(`${label}  _________________________________`, { size: 10 });
-    gap(8);
-  }
-  drawText('[SIGNATURE REQUIRED]', { font: fonts.bold, size: 10, color: rgb(0.6, 0, 0) });
+  drawText('Have a lawyer read it before you sign. Strike out or change what is not true for you. WRL gives no legal advice.', { font: fonts.bold });
   gap(8);
-  rule();
-
-  // ----------------------------------------------------------------
-  // Section II: Description of the Electronic Process
-  // ----------------------------------------------------------------
+  if (form !== 'requester') drawKV('Address:', capture.url, { mono: true });
+  drawKV('Capture ID:', capture.captureId, { mono: true });
+  drawKV('Verification page:', verifyUrl, { url: verifyUrl });
   gap(6);
-  drawText('II. DESCRIPTION OF THE ELECTRONIC PROCESS', { font: fonts.bold, size: 12 });
-  gap(6);
+  draw(flow, capture);
+  drawSignature(flow, capture);
 
-  drawText('System Overview', { font: fonts.bold });
-  gap(4);
-  drawText(
-    `Web Resource Ledger (WRL) is an automated web archival system operated by ${op.name}. ` +
-    'The system captures web pages using a server-side headless browser, records the rendered content, ' +
-    'and seals the resulting archive with cryptographic integrity evidence. All processing occurs on ' +
-    'controlled server infrastructure without human intervention in the capture pipeline.',
-  );
-  gap(8);
+  const firstAttachmentPage = pages.length;
+  newPage();
+  drawAttachment(flow, capture, { op, origin, notes: captureNotes(capture), timestamps });
 
-  drawText('Capture Process', { font: fonts.bold });
-  gap(4);
+  pages.forEach((page, i) => {
+    const left = `Page ${i + 1} of ${pages.length}`;
+    const right = `${i < firstAttachmentPage ? '' : 'Attachment A, written by WRL. '}Capture ${capture.captureId}`;
+    const options = { y: MARGIN / 2, font: fonts.regular, size: 7, color: GREY };
+    page.drawText(left, { x: MARGIN, ...options });
+    page.drawText(right, { x: PAGE_WIDTH - MARGIN - fonts.regular.widthOfTextAtSize(right, 7), ...options });
+  });
 
-  const captureSteps = [
-    'URL Validation: The submitted URL is validated against a scheme allowlist (http/https) and checked ' +
-      'against a threat intelligence feed before capture begins.',
-    'Server-Side Browser Rendering: A headless browser (Chromium) is launched in an isolated server-side ' +
-      'environment. The browser navigates to the target URL, executes JavaScript, and waits for the page ' +
-      'to reach a stable rendered state.',
-    'Content Recording: The browser records the fully rendered HTML, a full-page screenshot (PNG), and ' +
-      'the HTTP response headers for the initial page request.',
-    'WACZ Assembly: The recorded content is assembled into a WACZ (Web Archive Collection Zipped) bundle ' +
-      'conforming to the WACZ 1.1 specification. WACZ is a standardized format for web archives.',
-    'Hash Computation: A SHA-256 hash of the complete WACZ bundle is computed and recorded. This hash ' +
-      'serves as the tamper-evident fingerprint of the capture.',
-    'Digital Signing: The bundle hash and capture metadata are signed with an Ed25519 private key held ' +
-      'exclusively by the WRL system. The corresponding public key is published at a known endpoint.',
-    'Independent Timestamping: An RFC 3161-compliant cryptographic timestamp is requested from a trusted ' +
-      'timestamp authority (TSA), binding the capture to a precise point in time as certified by the TSA.',
-  ];
-  // A fetch capture (backlog #58): no browser ran, the file itself was recorded
-  if (capture.captureSettings?.method === 'fetch') {
-    captureSteps.splice(1, 2,
-      capture.captureSettings.fetchedBy === 'browser'
-        ? 'File Retrieval: A headless browser (Chromium) opened the URL and received a file rather than a web ' +
-          'page (its content type is not HTML), so the system recorded the file instead of rendering it.'
-        : 'File Retrieval: The URL answered with a file rather than a web page (its content type is not HTML), ' +
-          'so the system fetched the file directly, without a browser, and did not follow redirects.',
-      'Content Recording: The system records the bytes of the file exactly as received, with their content type, ' +
-        'and the HTTP response headers.');
-  }
-  for (let i = 0; i < captureSteps.length; i++) {
-    drawText(`${i + 1}. ${captureSteps[i]}`, { indent: 12 });
-    gap(5);
-  }
-
-  gap(4);
-  drawText('Security Controls', { font: fonts.bold });
-  gap(4);
-  drawText(
-    'The capture pipeline operates without user-modifiable inputs after URL submission. ' +
-    'Private keys are stored in hardware-backed secrets and are never exposed in logs or API responses. ' +
-    'Bundle hashes and signing key identifiers are stored immutably after capture completion. ' +
-    'The public key endpoint allows independent verification of any signature produced by the system.',
-  );
-  gap(8);
-  rule();
-
-  // ----------------------------------------------------------------
-  // Section III: Integrity Evidence
-  // ----------------------------------------------------------------
-  gap(6);
-  drawText('III. INTEGRITY EVIDENCE', { font: fonts.bold, size: 12 });
-  gap(6);
-
-  // 3.1 Capture Identification
-  drawText('3.1 Capture Identification', { font: fonts.bold });
-  gap(4);
-  drawKV('Capture ID:',     captureId,                       { indent: 12, labelWidth: 120, valueFont: fonts.courier, valueSize: 9 });
-  gap(2);
-  drawKV('URL:',            capture.url,                     { indent: 12, labelWidth: 120, valueFont: fonts.courier, valueSize: 9 });
-  gap(2);
-  if (capture.render?.finalUrl) {
-    drawKV('Final Address:', capture.render.finalUrl,        { indent: 12, labelWidth: 120, valueFont: fonts.courier, valueSize: 9 });
-    gap(2);
-  }
-  drawKV('Initiated:',      fmtUtc(capture.createdAt),       { indent: 12, labelWidth: 120 });
-  gap(2);
-  drawKV('Completed:',      fmtUtc(capture.completedAt),     { indent: 12, labelWidth: 120 });
-  gap(2);
-  drawKV('Render Quality:', capture.renderQuality ?? 'full', { indent: 12, labelWidth: 120 });
-  const location = browserLocationText(capture.captureSettings?.browserLocation);
-  if (location) {
-    gap(2);
-    drawKV('Captured From:', location, { indent: 12, labelWidth: 120 });
-  }
-  const viewport = viewportText(capture.captureSettings?.viewport);
-  if (viewport) {
-    gap(2);
-    drawKV('Viewport:', viewport, { indent: 12, labelWidth: 120 });
-  }
-  for (const note of [screenshotFallbackText(capture.render), screenshotBlankText(capture.render)]) {
-    if (!note) continue;
-    gap(2);
-    drawText(`Screenshot: ${note}`, { indent: 12 });
-  }
-
-  // 3.2 Hash Integrity
-  gap(8);
-  drawText('3.2 Hash Integrity', { font: fonts.bold });
-  gap(4);
-  drawText(
-    'A SHA-256 hash (digital fingerprint) of the complete capture bundle was computed at the time of ' +
-    'capture. Any modification to the bundle after capture would produce a different hash, making ' +
-    'tampering detectable.',
-  );
-  gap(4);
-  drawText('Bundle Hash (SHA-256):', { font: fonts.bold, indent: 12 });
-  gap(2);
-  drawText(capture.wacz.bundleHash, { font: fonts.courier, size: 8, indent: 24 });
-
-  // 3.3 Digital Signature
-  gap(8);
-  drawText('3.3 Digital Signature', { font: fonts.bold });
-  gap(4);
-  drawText(
-    'The bundle hash was signed using Ed25519, an elliptic-curve digital signature algorithm providing ' +
-    '128-bit security. The signature was created at the time of capture using the private key identified below.',
-  );
-  gap(4);
-  drawKV('Algorithm:', 'Ed25519', { labelWidth: 120 });
-  gap(2);
-  drawText(`Key ID:  ${capture.wacz.keyId}`, { font: fonts.courier, size: 9, indent: 12 });
-  gap(2);
-  drawText(`Public Key Endpoint:  ${pubKeyUrl}`, { font: fonts.courier, size: 8, indent: 12 });
-
-  // 3.4 Independent Timestamp (RFC 3161)
-  gap(8);
-  drawText('3.4 Independent Timestamp (RFC 3161)', { font: fonts.bold });
-  gap(4);
-
-  const tsStatus = capture.wacz.timestampStatus;
-  if (tsStatus === 'present') {
-    drawText(
-      'An RFC 3161 cryptographic timestamp was obtained from a trusted timestamp authority (TSA) at the ' +
-      'time of capture. The timestamp binds the capture bundle to the stated capture time, as certified ' +
-      'by an independent third party. The timestamp token is embedded within the WACZ bundle.',
-    );
-  } else if (tsStatus === 'error') {
-    drawText(
-      'An independent timestamp was requested but could not be obtained due to a service interruption.',
-    );
-  } else {
-    drawText('No independent timestamp was requested for this capture.');
-  }
-
-  // 3.5 Qualified Timestamp (eIDAS) -- only when present
-  if (capture.wacz.qualifiedTimestampStatus === 'present') {
-    gap(8);
-    drawText('3.5 Qualified Timestamp (eIDAS)', { font: fonts.bold });
-    gap(4);
-    drawText(
-      'A qualified electronic timestamp was obtained from a qualified trust service provider (QTSP) in ' +
-      'accordance with the EU eIDAS Regulation 910/2014/EU. A qualified timestamp carries the presumption ' +
-      'of accuracy of the date and time it indicates under EU law and related national implementing ' +
-      'legislation. The qualified timestamp token is embedded within the WACZ bundle.',
-    );
-  }
-
-  gap(8);
-  rule();
-
-  // ----------------------------------------------------------------
-  // Section IV: Operator Identity
-  // ----------------------------------------------------------------
-  gap(6);
-  drawText('IV. OPERATOR IDENTITY', { font: fonts.bold, size: 12 });
-  gap(6);
-  drawKV('System Operator:', op.name);
-  gap(4);
-  drawKV('Address:',         op.address);
-  gap(4);
-  drawKV('Contact:',         op.email);
-  gap(4);
-  drawKV('System:',          `${op.systemName} (${op.systemUrl})`);
-  gap(4);
-  drawText(`Source Code:  ${op.sourceUrl}`, { font: fonts.courier, size: 9 });
-  gap(8);
-  rule();
-
-  // ----------------------------------------------------------------
-  // Section V: Verification
-  // ----------------------------------------------------------------
-  gap(6);
-  drawText('V. VERIFICATION', { font: fonts.bold, size: 12 });
-  gap(6);
-  drawText(
-    'The integrity of this capture can be independently verified using the following resources:',
-  );
-  gap(6);
-
-  drawText('1. Verification Page:', { font: fonts.bold, indent: 12 });
-  gap(2);
-  drawText(verifyUrl, { font: fonts.courier, size: 9, indent: 24 });
-  gap(2);
-  drawText(
-    'The verification page re-computes the SHA-256 hash of the WACZ bundle and verifies the Ed25519 signature.',
-    { indent: 24 },
-  );
-  gap(6);
-  drawText('2. Public Key Endpoint:', { font: fonts.bold, indent: 12 });
-  gap(2);
-  drawText(pubKeyUrl, { font: fonts.courier, size: 9, indent: 24 });
-  gap(2);
-  drawText(
-    'The current Ed25519 public key. The key ID in Section 3.3 identifies which key signed this capture.',
-    { indent: 24 },
-  );
-  gap(6);
-  drawText('3. Certificate URL:', { font: fonts.bold, indent: 12 });
-  gap(2);
-  drawText(certUrl, { font: fonts.courier, size: 9, indent: 24 });
-  gap(8);
-  rule();
-
-  // ----------------------------------------------------------------
-  // Section VI: Document Integrity and Disclaimer
-  // ----------------------------------------------------------------
-  gap(6);
-  drawText('VI. DOCUMENT INTEGRITY AND DISCLAIMER', { font: fonts.bold, size: 12 });
-  gap(6);
-  drawText(
-    'This PDF document is digitally signed with Ed25519 by the Web Resource Ledger system. ' +
-    'The signature is transmitted in the X-Signature-Ed25519 HTTP response header when this document ' +
-    'is retrieved via the Certificate URL above. The corresponding public key is available at the ' +
-    'public key endpoint listed in Section V.',
-  );
-  gap(8);
-  drawText('Disclaimer', { font: fonts.bold });
-  gap(4);
-  drawText(
-    'This document is generated by an automated system. It is not a legal opinion, attorney work product, ' +
-    'or notarized document. The applicability of Federal Rule of Evidence 902(13) depends on the ' +
-    'jurisdiction, the specific proceeding, and the rules of the tribunal. This document provides a ' +
-    'factual description of an electronic process and the integrity evidence for a specific capture. ' +
-    'Whether this document satisfies the self-authentication requirements of any rule of evidence is a ' +
-    'legal determination that must be made by counsel and the tribunal.',
-    { size: 8 },
-  );
-  gap(6);
-  drawText(
-    'This document does not substitute for legal advice. Consult an attorney for jurisdiction-specific ' +
-    'evidentiary requirements.',
-    { font: fonts.oblique, size: 8 },
-  );
-
-  // ----------------------------------------------------------------
-  // Page footers (after all pages are known)
-  // ----------------------------------------------------------------
-  const totalPages = pages.length;
-  for (let i = 0; i < totalPages; i++) {
-    const pg = pages[i];
-    const footerLeft  = `Page ${i + 1} of ${totalPages}`;
-    const footerRight = `Generated by Web Resource Ledger \u2014 ${op.systemUrl}`;
-    pg.drawText(footerLeft, {
-      x: MARGIN,
-      y: MARGIN / 2,
-      font: fonts.regular,
-      size: 7,
-      color: rgb(0.4, 0.4, 0.4),
-    });
-    const rightW = fonts.regular.widthOfTextAtSize(footerRight, 7);
-    pg.drawText(footerRight, {
-      x: PAGE_WIDTH - MARGIN - rightW,
-      y: MARGIN / 2,
-      font: fonts.regular,
-      size: 7,
-      color: rgb(0.4, 0.4, 0.4),
-    });
-  }
-
-  // ----------------------------------------------------------------
-  // Save without object stream compression (determinism requirement)
-  // ----------------------------------------------------------------
+  // Saved without object stream compression (determinism requirement)
   const pdfBytes = await doc.save({ useObjectStreams: false });
-
-  // ----------------------------------------------------------------
-  // Sign the PDF bytes with Ed25519
-  // ----------------------------------------------------------------
-  const signature = await signBytes(signingKeys.privateKey, pdfBytes);
-
-  return { pdfBytes, signature };
+  return { pdfBytes, signature: await signBytes(signingKeys.privateKey, pdfBytes) };
 }

@@ -24,7 +24,7 @@ A single API call produces:
 - **HTTP response headers**: the server's response at capture time
 - **Signed WACZ bundle**: all artifacts packaged, hashed, and signed with Ed25519
 - **Verification URL**: a shareable link anyone can use to confirm authenticity
-- **FRE 902(13) certification PDF**: `GET /v1/captures/{captureId}/certificate` returns a signed PDF describing the capture process and integrity evidence, designed to support a Rule 902(13) self-authentication foundation
+- **FRE 902(13) certification forms**: `GET /v1/captures/{captureId}/certificate` returns a PDF form to sign, for the person who ordered the capture or, with `?form=qualified-person`, for another qualified person. WRL's description of the process and of the capture is attached
 
 ## Content Security
 

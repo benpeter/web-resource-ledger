@@ -279,9 +279,9 @@ Content-Type: application/json
 ```
 
 - `limitType` is `'tenant'` for per-tenant limits, or absent for per-IP limits
-- `Retry-After` is an integer number of seconds until the window resets
+- `Retry-After` is the number of seconds until you can send again. That is the start of the next minute, or a later one when a batch has used the next minutes already
 
-When you receive a rate-limit `429`, wait the number of seconds in `Retry-After` before retrying. For batch requests, each URL counts against the rate limit; see [Batch Captures](/batch/) for details.
+When you receive a rate-limit `429`, wait the number of seconds in `Retry-After` before retrying. Each URL of a batch counts. A batch that is larger than what is left of the minute is accepted, and WRL starts its other URLs in the next minutes; see [Batch Captures](/batch/#rate-limits-and-quotas).
 
 ---
 
