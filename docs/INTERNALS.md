@@ -101,8 +101,9 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `tier` | TEXT | NOT NULL, default `'free'` | App-layer valid values: `VALID_TIERS = ['free', 'pro']` |
 | `stripe_customer_id` | TEXT | nullable | Stripe `cus_xxx`. NULL until billing initiated |
 | `billing_status` | TEXT | NOT NULL, default `'active'` | App-layer valid values: `VALID_BILLING_STATUSES = ['active', 'grace_period', 'blocked']` |
-| `grace_period_end` | TEXT | nullable | ISO 8601. Non-null only when `billing_status = 'grace_period'` |
-| `payment_method_added_at` | TEXT | nullable | ISO 8601. Set once when `checkout.session.completed` fires; never unset |
+| `grace_period_end` | TEXT | nullable | ISO 8601. Set with `billing_status = 'grace_period'`, kept when that turns into `blocked` |
+| `payment_method_added_at` | TEXT | nullable | ISO 8601. Set when `checkout.session.completed` fires, cleared when the subscription ends (`endPaidPlan`). Not NULL means a paid plan: no capture limit, usage goes to Stripe |
+| `plan_ends_at` | TEXT | nullable | ISO 8601. The end of a cancelled plan, from `customer.subscription.updated` (migration 0047, phase 0364) |
 | `eidas_qualified` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Per-tenant opt-in for eIDAS qualified timestamps. The default for captures without a choice of their own, of their schedule or of their site |
 | `stripe_invoice_amount_cents` | INTEGER | nullable | Cached Stripe upcoming invoice `amount_due` in cents. Updated hourly by meter reporter |
 | `stripe_invoice_currency` | TEXT | nullable | Cached Stripe invoice currency (e.g. `eur`). Updated with `stripe_invoice_amount_cents` |

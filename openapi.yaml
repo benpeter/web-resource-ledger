@@ -4098,7 +4098,7 @@ components:
         Current-period usage and quota summary for the authenticated tenant.
         Values reflect the tenant's effective quotas (tier defaults unless an
         admin override is in effect).
-      required: [tenantId, period, billingStatus, hasPaymentMethod, gracePeriodEnd, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
+      required: [tenantId, period, billingStatus, hasPaymentMethod, gracePeriodEnd, planEndsAt, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
       properties:
         tenantId:
           type: string
@@ -4113,8 +4113,10 @@ components:
           type: string
           enum: [free, active, grace_period, blocked]
           description: >
-            `free` is an active tenant without a payment method. `active` has a payment
-            method on file. `grace_period` and `blocked` follow a failed payment.
+            `free` is an active tenant without a payment method, also after a paid plan
+            was cancelled and has ended. `active` has a payment method on file.
+            `grace_period` and `blocked` follow a failed payment, and end when the
+            bill is paid.
         hasPaymentMethod:
           type: boolean
           description: Whether a payment method is on file. Paid tenants have no capture limit.
@@ -4122,6 +4124,14 @@ components:
           type: ['string', 'null']
           format: date-time
           description: End of the grace period when `billingStatus` is `grace_period`, otherwise null.
+        planEndsAt:
+          type: ['string', 'null']
+          format: date-time
+          description: >
+            When the paid plan ends, after somebody cancelled it on Stripe's billing
+            page. The account then has the free captures of each month again. Null
+            when no end is planned.
+          example: "2027-01-01T13:05:00.000Z"
         captures:
           $ref: '#/components/schemas/UsageMetric'
           description: Capture count usage and quota for the current period.
@@ -7198,7 +7208,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
                 blocked:
                   summary: Account blocked for non-payment
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
         '404':
           $ref: '#/components/responses/CaseNotFound'
         '409':
@@ -7587,7 +7597,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
                 blocked:
                   summary: Account blocked for non-payment
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
         '404':
           $ref: '#/components/responses/CaseNotFound'
         '409':
@@ -11230,6 +11240,7 @@ paths:
                     billingStatus: free
                     hasPaymentMethod: false
                     gracePeriodEnd: null
+                    planEndsAt: null
                     captures:
                       used: 42
                       limit: 200
@@ -11257,6 +11268,7 @@ paths:
                     billingStatus: free
                     hasPaymentMethod: false
                     gracePeriodEnd: null
+                    planEndsAt: null
                     captures:
                       used: 200
                       limit: 200
@@ -11284,6 +11296,7 @@ paths:
                     billingStatus: free
                     hasPaymentMethod: false
                     gracePeriodEnd: null
+                    planEndsAt: null
                     captures:
                       used: 0
                       limit: 200
@@ -14029,7 +14042,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 blocked:
                   summary: Account blocked for non-payment
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "Account is blocked. Contact support to restore access."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
         '404':
           $ref: '#/components/responses/CaseNotFound'
         '409':
