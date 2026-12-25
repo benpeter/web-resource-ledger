@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- `GET /.well-known/signing-keys` says for each key when it signed for the first time and when the next one took over: `validFrom` and `validUntil`. If others may have a key, it gets `compromisedSince`, and `npx @w-r-l/verify` 0.10.0 then accepts a file signed with it only with a timestamp from before. No key has it today.
 - The Captures page of the dashboard has a search box for a part of the address, the buttons **All**, **Captured**, **Failed** and **Changed**, and two dates. The choice is in the page's address, so Back, reload and a bookmark keep it. When you open a capture and go back, the list has the same rows and is where you left it.
 - `GET /v1/captures` takes `url_contains`, a part of the host or the path in any case. MCP `list_captures` has it too.
 - The Sites page has a box to find a website once there are more than ten, and says first that it lists every website you captured.
@@ -83,6 +84,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 ### Fixed
 
 - `npx @w-r-l/verify` 0.10.0 notices a time that somebody changed inside a timestamp, and calls a timestamp qualified only when the authority on the EU Trusted List signed it. Versions up to 0.9.0 passed both. WRL's own timestamps are genuine and no file has to be made again. Check important files again with 0.10.0. A file without a timestamp still passes, and the first line says that the date is stated by WRL only; `--require-timestamp` makes that an error.
+- The verification page of a capture with a qualified timestamp names both authorities, each with its time. Until now it named only DigiCert, which didn't make the qualified one. `verify_capture` in MCP names both too.
 - WRL stores a timestamp only when it has the number WRL sent with the request and was not changed since the authority signed it.
 - Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
 - **Load more** on the Captures page stopped for good when a request failed, and the reason was at the top of the page. It now brings 100 rows at once, comes back after an error and says next to the button what went wrong. When there were too many requests in a minute, it waits and goes on by itself.

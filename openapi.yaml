@@ -7802,6 +7802,10 @@ paths:
         including the current key. Third-party verifiers can use this to look up
         the correct key for a given WACZ bundle using the keyId field from
         signedData in the bundle's datapackage-digest.json.
+
+        A key with `compromisedSince` must not be trusted from that time on. A
+        verifier accepts a bundle signed with it only when a timestamp by an
+        independent authority, checked with its certificates, is from before.
       tags: [signing]
       security: []
       responses:
@@ -7846,7 +7850,7 @@ paths:
                     description: All historical signing keys, including the current one.
                     items:
                       type: object
-                      required: [keyId, algorithm, publicKey, archivedAt]
+                      required: [keyId, algorithm, publicKey, archivedAt, validFrom, validUntil]
                       additionalProperties: false
                       properties:
                         keyId:
@@ -7862,7 +7866,19 @@ paths:
                         archivedAt:
                           type: string
                           format: date-time
-                          description: ISO 8601 timestamp when the key was first archived.
+                          description: ISO 8601 timestamp when the key was first archived, right after it signed for the first time.
+                        validFrom:
+                          type: string
+                          format: date-time
+                          description: When the key signed for the first time. The same as `archivedAt`.
+                        validUntil:
+                          type: ['string', 'null']
+                          format: date-time
+                          description: When the next key took over. Null for the key in use.
+                        compromisedSince:
+                          type: string
+                          format: date-time
+                          description: From this time on others may have had the key. Only there for such a key.
         '429':
           $ref: '#/components/responses/Problem429'
         '503':

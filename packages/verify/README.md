@@ -50,6 +50,10 @@ Unchanged since it was signed, date stated by WRL only  capture.wacz
 
 WRL's signature does not record whether there was a timestamp, so a file from which somebody removed it looks the same. With `--require-timestamp` such a file fails and the exit code is `1`.
 
+### A key that others may have
+
+When WRL's list of keys says that a key must not be trusted from a certain time on (`compromisedSince`), the tool adds a check, Signing key. It passes only when a checked timestamp is from before that time. No key of WRL has this mark today. The tool sees it when it gets the key from the origin, and not with `--key` or `--key-file`.
+
 ## Usage
 
 ### Remote capture
@@ -206,7 +210,8 @@ Outputs a single JSON object to stdout. All human messages go to stderr in JSON 
     "keyId": "a1b2c3d4",
     "source": "origin",
     "origin": "https://api.webresourceledger.com",
-    "endpoint": "/.well-known/signing-keys"
+    "endpoint": "https://api.webresourceledger.com/.well-known/signing-keys",
+    "compromisedSince": null
   },
   "source": "capture.wacz",
   "verifiedAt": "2026-03-17T00:30:00.000Z"
@@ -248,7 +253,7 @@ import { loadTrustedRoots } from '@w-r-l/verify/lib/cms-verify.js';
 const result = await verifyWacz(bytes, publicKeyBytes, { trustedRoots: loadTrustedRoots(), requireTimestamp: true });
 ```
 
-The result has the fields of the JSON output. Without `trustedRoots` nobody checks who signed a timestamp: the chain checks are `skip`, `checked` and `timeConfirmed` are `false`.
+The option `compromisedSince` takes the value from the list of keys. The result has the fields of the JSON output. Without `trustedRoots` nobody checks who signed a timestamp: the chain checks are `skip`, `checked` and `timeConfirmed` are `false`.
 
 ## Options
 

@@ -136,14 +136,33 @@ Pasted into Slack, Teams, LinkedIn, X, WhatsApp, Discord, Telegram, Mastodon or 
 | **File integrity** (`artifactHashes`) | Every file in the WACZ archive matches its recorded SHA-256 hash. No individual artifact has been modified. From version 0.8.0 on, the CLI also fails when the archive has a file that WRL did not sign, and names it. |
 | **Bundle integrity** (`bundleHash`) | The archive manifest (`datapackage.json`) has not been altered. The hash covers the canonical form of the manifest. |
 | **Digital signature** (`signature`) | The bundle was signed by the operator's Ed25519 private key. The signature is over the bundle hash. |
-| **Time verification** (`timeVerification`) | An independent timestamp authority recorded the time of capture. Shows the strongest available tier: qualified electronic timestamp (eIDAS Art. 41) when present, otherwise standard RFC 3161 timestamp. |
-| **Timestamp chain** (`timestampChain`) | The timestamp was signed by a certificate authority in a trusted chain (CLI only). Confirms the TSA itself is legitimate. |
+| **Time verification** (`timeVerification`) | An independent timestamp authority recorded the time of capture. The verification page and the CLI name each authority with its time: the standard one (RFC 3161), and the qualified one (eIDAS Art. 41) when the capture has it. |
+| **Timestamp chain** (`timestampChain`) | A trusted authority signed the timestamp, and nobody changed it since (CLI only). |
+| **Qualified chain** (`qualifiedTimestampChain`) | The same for a qualified timestamp, when the capture has one (CLI only). |
 
 The browser page and the CLI's readable output show time verification as one row. In the JSON of `GET /v1/verify/{id}` and of the CLI's `--json` it is two checks: `timestamp` for the RFC 3161 timestamp, and `qualifiedTimestamp` for captures that also have an eIDAS-qualified one.
 
 When all checks pass, you know: every byte matches what was captured; the WACZ was assembled by the operator who holds the signing key; and an independent authority recorded the time at capture, so the capture cannot have been backdated. WRL's SHA-256 hashing and documentation practices align with SWGDE Best Practices for Acquiring Online Content sections 7.3 and 7.5; see [SWGDE Alignment](/security/swgde-compliance/) for the full mapping.
 
 For how these technical properties map to legal authentication standards (FRE 901/902, eIDAS), see [Legal Evidence](/legal-evidence/). To obtain a certification document designed to support a Rule 902(13) self-authentication foundation, use `GET /v1/captures/{captureId}/certificate` or the "Download Certificate" button in the web UI; see [Certified records](/legal-evidence/#rule-902-13-certified-records).
+
+### What the timestamp check covers
+
+A timestamp has the hash of the bundle and a time, signed by the authority. WRL's own servers only compare the hash. The CLI checks everything else too, on your machine. Use version 0.10.0 or later, because earlier versions passed a changed time and called any timestamp with that label qualified. A timestamp passes when
+
+- its hash is the bundle hash, and the authority's signature covers this content
+- the certificate that signed it is for timestamps, and each certificate above it signed the next one, up to one that comes with the CLI
+- all of them were valid at the time of the timestamp
+- its time is not before the time WRL signed
+
+| Timestamp | Certificate that comes with the CLI |
+|-----------|-------------------------------------|
+| Standard | DigiCert Trusted Root G4, and DigiCert's timestamp authority of 2025 below it |
+| Qualified | Sectigo Qualified Time Stamping CA R35, as the EU Trusted List of Spain named it on 22 December 2026 |
+
+The CLI doesn't ask whether a certificate was revoked. To trust the certificate of another authority, add `--trust-root` with a PEM file.
+
+A capture without a timestamp passes too, and the first line then says that only WRL states the date. With `--require-timestamp` it fails.
 
 ### Partial captures
 
@@ -293,6 +312,10 @@ The hash chain works bottom-up: each artifact file is hashed individually and re
 
 Old captures continue to verify after the operator rotates signing keys. Each capture records which key signed it. The key archive at `GET /.well-known/signing-keys` lists all historical public keys. During verification, the correct historical key is looked up automatically; you do not need to manage this yourself.
 
+The list says for each key from when to when it signed (`validFrom`, `validUntil`). `validUntil` is `null` for the key in use.
+
 Rotating the signing key does not break existing captures or existing verification links.
+
+If others may have a key, WRL adds `compromisedSince` to it in the list. The CLI, from version 0.10.0 on, then fails each file that was signed with this key, unless a timestamp shows that it is from before that time. No key has this mark today. The CLI sees it only when it gets the key from WRL: a key that you give it with `--key` or `--key-file` is not looked up.
 
 </details>
