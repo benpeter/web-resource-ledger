@@ -27,13 +27,13 @@ let captures;
 
 const tick = (time, overrides = {}) => sendChangeEmails({ ...testEnv, ...overrides }, new Date(time.includes('T') ? time : day(time)));
 
-async function capture(at, body, { url = PAGE, status = 200, tenantId = 'default', scheduleId = null, crawlId = null } = {}) {
+async function capture(at, body, { url = PAGE, status = 200, tenantId = 'default', scheduleId = null, crawlId = null, viewport = null } = {}) {
   const id = capId(++captures);
   await createCapture(env.DB, id, url, '1.2.3.4', tenantId, scheduleId);
   await env.DB.prepare('UPDATE captures SET created_at = ?, crawl_id = ? WHERE id = ?').bind(at, crawlId, id).run();
   const artifacts = { html: `captures/${id}/rendered.html`, headers: `captures/${id}/headers.json` };
   await env.BUCKET.put(artifacts.html, `<html><body>${body}</body></html>`);
-  await completeCapture(env.DB, id, artifacts, null, 'full', { httpStatus: status });
+  await completeCapture(env.DB, id, artifacts, null, 'full', { httpStatus: status }, viewport && { viewport });
   await env.DB.prepare('UPDATE captures SET completed_at = ? WHERE id = ?').bind(at, id).run();
   await detectChange(env, id);
   return id;
@@ -162,6 +162,26 @@ describe('one page, as it happens', () => {
     expect(sent).toHaveLength(2);
     await tick('11:30');
     expect(sent).toHaveLength(2);
+  });
+
+  it('compares captures of one window size when a page was captured in two (phase 0350)', async () => {
+    const PHONE = { width: 390, height: 844 };
+    const desktop = await capture(FIRST, 'price 10 of 2');
+    await capture('2026-12-25T10:01:00.000Z', 'price 10 of 4', { viewport: PHONE });
+    const desktopNew = await change(day('09:00'), 'price 20 of 2');
+    const phoneNew = await change(day('09:01'), 'price 20 of 4', { viewport: PHONE });
+    await tick('09:20');
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain(`${UI}/diff/${desktop}/${desktopNew}`);
+    expect(sent[0].text).toContain('Before: price 10 of 2');
+    expect(sent[0].text).toContain('Now:    price 20 of 2');
+    expect(sent[0].text).not.toContain(phoneNew);
+    expect(sent[0].text).not.toContain('Window:');
+
+    const phoneOnly = await change(day('11:00'), 'price 30 of 4', { viewport: PHONE });
+    await tick('11:10');
+    expect(sent[1].text).toContain('Window: 390 x 844');
+    expect(sent[1].text).toContain(`${UI}/diff/${phoneNew}/${phoneOnly}`);
   });
 
   it('shows a page that changed several times once, from the first to the last state', async () => {
