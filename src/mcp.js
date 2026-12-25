@@ -929,7 +929,7 @@ function createMcpServer(env, ctx, auth, origin) {
       if (error) return error;
       const place = findQuote(text, quote);
       const facts = { id: captureId, url: record.url, quote, found: place !== null };
-      const where = `${record.url}, captured ${record.createdAt}`;
+      const where = `${record.url}, captured ${record.completedAt}`;
       if (!place) {
         return {
           structuredContent: facts,

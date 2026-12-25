@@ -10,6 +10,7 @@ export default {
         { title: "Getting Started", url: "/" },
         { title: "Authentication", url: "/authentication/" },
         { title: "Verification", url: "/verification/" },
+        { title: "Cite a Web Page", url: "/cite-a-web-page/" },
         { title: "Legal Evidence", url: "/legal-evidence/" },
         { title: "Screenshots in Court", url: "/screenshots-in-court/" },
         { title: "Link Rot in Supreme Court Opinions", url: "/supreme-court-link-rot/" },

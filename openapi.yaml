@@ -1318,8 +1318,8 @@ components:
       description: >
         A capture in a case. The fields after `createdAt` depend on its status.
         A complete capture has `completedAt`, `renderQuality` and `httpStatus`,
-        and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps` and
-        `verifyUrl`. A failed one has `failedAt`, `error` and `retryable`, a
+        and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps`,
+        `verifyUrl` and, when the note has a quote, `quoteUrl`. A failed one has `failedAt`, `error` and `retryable`, a
         quarantined one `quarantinedAt`.
       required: [itemNo, note, addedAt, id, status, url, createdAt]
       properties:
@@ -1380,6 +1380,13 @@ components:
           type: string
           format: uri
           description: The public page that checks this capture.
+        quoteUrl:
+          type: string
+          format: uri
+          description: >
+            The same page with the first quote of the note. It says whether these words
+            are in the captured page. Only when the note has at least three words in
+            quotation marks and the capture is not a file.
         failedAt:
           type: string
           format: date-time
@@ -1519,11 +1526,15 @@ components:
               bundleHash:
                 type: string
                 pattern: '^sha256:[a-f0-9]{64}$'
-                description: The hash of the signed bundle. This and the next three fields are absent when the capture has no bundle.
+                description: The hash of the signed bundle. This and the next fields, except `note`, are absent when the capture has no bundle.
               verifyUrl:
                 type: string
                 format: uri
                 description: The public page that checks this capture.
+              quoteUrl:
+                type: string
+                format: uri
+                description: The same page with the first quote of the note. Only when the owner shows the notes and this one has at least three words in quotation marks.
               waczUrl:
                 type: string
                 format: uri
@@ -4722,6 +4733,26 @@ components:
           description: >
             Settings and metadata about how the capture was performed. Present when
             capture settings were recorded.
+        quote:
+          type: object
+          description: Whether the text of the `quote` parameter is in the captured page. Only when the request has one.
+          required: [text, found]
+          properties:
+            text:
+              type: string
+              description: The text that was looked for.
+            found:
+              type: ['boolean', 'null']
+              description: Null when the capture is a file, which has no page text.
+            before:
+              type: string
+              description: Up to 150 characters of the page before the quote. This and the next two fields are there only when it was found.
+            match:
+              type: string
+              description: The quote as the page has it.
+            after:
+              type: string
+              description: Up to 150 characters of the page after the quote.
 
     CrawlVerification:
       type: object
@@ -7490,6 +7521,9 @@ paths:
         compares the hash of each capture in it with the capture WRL has now. The JSON
         is a `CrawlVerification`, and the page needs no JavaScript. This check runs at
         most every 5 minutes, so a capture that WRL withholds can still count until then.
+
+        With `quote` it also says whether a text is in the captured page. The page says
+        it without JavaScript, the JSON has it as `quote`, and the answer isn't cached.
       tags: [verification]
       security: []
       parameters:
@@ -7501,7 +7535,20 @@ paths:
             pattern: '^(cap|crl)_[a-f0-9]{32}$'
           description: ID of the capture, or of the crawl whose signed list to verify.
           example: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        - name: quote
+          in: query
+          schema:
+            type: string
+            maxLength: 1000
+          description: >
+            A text to look for in the captured page. White space, line breaks, invisible
+            characters, quotation marks and apostrophes are ignored; everything else
+            counts, upper and lower case too. A quote starts and ends between words.
+            Ignored for a crawl.
+          example: Avoid use in operations
       responses:
+        '400':
+          $ref: '#/components/responses/Problem400'
         '200':
           description: >
             Verification result. Check the `verified` boolean field; a 200 status
@@ -7523,7 +7570,7 @@ paths:
               description: >
                 "public, max-age=86400, stale-while-revalidate=604800" for verified captures,
                 "public, max-age=300" for the verified list of a crawl, and "no-store" when
-                the check failed.
+                the check failed or the request has a `quote`.
               schema:
                 type: string
             Access-Control-Allow-Origin:

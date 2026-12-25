@@ -98,6 +98,10 @@ Verified  wrl-case-report.zip
 Verdict: This case report has not been modified since WRL signed it. All 2 bundles match the report.
 ```
 
+## Quotes in notes
+
+When a note has at least three words in quotation marks, WRL adds the link **Check the quote** under it. It opens the verification page of the capture, which says whether these words are in the captured page. In a shared case the link is there only if you show your notes.
+
 ## Share a case
 
 Click **Share**, then **Create link**. Anyone who has the link can open the page, without an account. It shows:
