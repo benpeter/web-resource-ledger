@@ -5,6 +5,7 @@
 // tva
 export const RATE_LIMITS = {
   capture: { limit: 10, period: 60 },   // per-tenant default (all authenticated endpoints)
+  list:    { limit: 30, period: 60 },   // per-tenant (GET /v1/captures); below CAPTURE_IP_GUARD, so captures still get through
   verify:  { limit: 60, period: 60 },    // per-IP (unauthenticated)
   admin:   { limit: 30, period: 60 },    // per-IP (admin)
   auth:    { limit: 10, period: 60 },    // per-IP (sign-in, account, billing, unsubscribe, verify-email)

@@ -96,9 +96,23 @@ The state comes from the latest capture of the page, of any status:
 
 `failed`, `error_status` and `partial` together are the pages that need attention.
 
+## Find a capture
+
+[Captures](https://api.webresourceledger.com/ui#/captures) in the dashboard lists all captures of your account, newest first. Above the list you choose what it shows:
+
+- **Find by address** takes any part of the host or the path, such as `example.com` or `/pricing`, or an address you paste. Upper and lower case are the same, and `http` and `https` too.
+- **Captured**, **Failed** and **Changed**. A failed capture has the reason in its row, and **Changed** are the captures whose text differs from the capture of the same page before.
+- **From** and **To** are days in UTC. Both days count.
+
+All of them work together. The choice is part of the page's address, so you can bookmark it: `https://api.webresourceledger.com/ui#/captures?show=failed&from=2026-11-01` lists what has failed since 1 November. When you open a capture and go back, the list has the same rows and is where you left it.
+
+If you know the website but not the page, start with **Sites**. It lists every website you captured, and a page's history has the answer to "What did this page say on" a day.
+
+With the API, `GET /v1/captures` takes `url_contains`, `status`, `changed`, `created_after` and `created_before`; the [API reference](/api-reference/) has them all.
+
 ## In the dashboard
 
-**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists your sites, each with the date of its last capture. A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: how it is kept current, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
+**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists all websites you captured, each with the date of its last capture. With more than ten there is a box to find one. A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: how it is kept current, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
 
 A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Once a check has read the sitemap, the totals start with the pages in the sitemap, how many pages have a complete capture and how many pages with captures the sitemap doesn't list. When the server kept only the first 100 pages a check left out, the filter says **Not captured (100+)**. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A folder with only one page under it is shown as that page, and numbers in paths sort by value, so `/page2` comes before `/page10`. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
 

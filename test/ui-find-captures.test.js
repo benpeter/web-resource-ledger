@@ -243,7 +243,7 @@ describe('Load more', () => {
   it('waits when the API asks for it, says so and goes on by itself', async () => {
     const page = await captures([account(250), () => [429, {}, { 'Retry-After': '3' }], account(250)]);
     await page.press('Load more');
-    expect(page.note()).toBe('That was a lot of requests in one minute. This goes on by itself in a moment.');
+    expect(page.note()).toBe('That was a lot of requests in one minute. This goes on by itself in less than a minute.');
     expect(page.button('Waiting 3 s...')).toBeDefined();
     expect(page.view.querySelector('#global-error')).toBeNull();
     await page.tick(1000);
@@ -345,7 +345,7 @@ describe('the Sites page', () => {
     const page = await openSites([site(1)]);
     const intro = page.view.querySelector('.sites-intro').textContent;
     expect(intro).toMatch(/^All websites you captured, page by page\./);
-    expect(page.byLabel('Find a website')).toBeUndefined();
+    expect(page.byLabel('Find a website')).toBeNull();
   });
 
   it('has a box to find a website once there are more than ten', async () => {
