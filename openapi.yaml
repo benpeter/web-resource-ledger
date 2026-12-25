@@ -897,8 +897,9 @@ components:
             cap of the screenshot, because many pages draw a section only while
             it is in the window. It is the height of
             `captureSettings.viewport` on a page that changes its layout in a
-            higher window, and on one where a popup covers half of the window or
-            more. Signed into the WACZ bundle's captureQuality. Absent on
+            higher window. A popup that covers half of the window or more is
+            held at its place and size meanwhile; before 26 December 2026 such a
+            page kept the usual window. Signed into the WACZ bundle's captureQuality. Absent on
             captures made before 25 December 2026 and on file captures.
           examples:
             - 8000
@@ -916,6 +917,31 @@ components:
             bundle's captureQuality. Absent when the screenshot is the last one
             of the whole page, and on captures made before 25 December 2026.
           examples: [earlier]
+        screenshotBlank:
+          type: array
+          description: >
+            Stretches of the screenshot that show nothing though the page has
+            text there, in CSS pixels from the top. WRL looks for 300 pixels or
+            more in one colour with at least 200 characters of text in them. The
+            capture is partial then, and the rendered HTML has the text.
+            Signed into the WACZ bundle's captureQuality. Absent when there is
+            none, and on captures made before 26 December 2026, which were not
+            checked.
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from:
+                type: integer
+                minimum: 0
+                description: First blank pixel row
+              to:
+                type: integer
+                minimum: 0
+                description: Where the page shows again, or the end of the screenshot
+          examples:
+            - - from: 752
+                to: 6361
         stages:
           $ref: '#/components/schemas/RenderStages'
           description: >
@@ -1077,7 +1103,8 @@ components:
             requests or loaded more than 50 MB and WRL blocked the rest
             (`render.subresourceLimitReached`, `render.sizeLimitReached`), or
             when another screenshot stands in for the last one of the whole page
-            (`render.screenshotFallback`).
+            (`render.screenshotFallback`), or when a part of the screenshot is
+            blank where the page has text (`render.screenshotBlank`).
             A page that timed out still gets the settle, scroll and consent
             steps, and fails like any other page when it is blank or shows a
             bot check.

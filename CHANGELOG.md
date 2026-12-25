@@ -78,6 +78,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A popup over a page no longer leaves the rest of the screenshot blank. On some shops everything below the first screen was missing, and the capture still said "full". The screenshot now shows the popup where a visitor sees it and the whole page below it.
+- A capture says when a part of its screenshot is blank although the page has text there: it is partial, and `render.screenshotBlank` has the stretches, signed into the bundle. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so.
+- The screenshot after a cookie banner was declined no longer shows a banner that stays open for some seconds to confirm the choice. WRL waits up to 4 seconds more until it is gone.
 - Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.

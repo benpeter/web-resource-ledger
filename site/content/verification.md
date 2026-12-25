@@ -154,6 +154,7 @@ WRL captures a page as it stands, instead of failing, when one of these happens:
 - The page's responses added up to more than 50 MB. WRL blocks the requests after that point (see the same section).
 - The browser could not take a screenshot of the whole page. The screenshot then shows only the part in the window.
 - The page stopped answering after WRL answered the cookie banner, or after the page changed by itself. WRL then keeps the screenshot and the HTML from before that.
+- A long stretch of the screenshot is blank, and the page has text there.
 
 In each case the capture has `"renderQuality": "partial"`. Images, fonts or content that would have loaded later may be missing from the screenshot and the HTML.
 
@@ -173,6 +174,8 @@ A page that hit the request cap records `"subresourceLimitReached": true`; when 
 
 `screenshotFallback` says that another screenshot stands in for the last one of the whole page: `window` when it shows only the part in the window, `earlier` when the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed. With `earlier`, `captureSettings.consent` still says what WRL did with the banner, but the screenshot shows the page before that. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so. Both captures are partial. Captures made before 25 December 2026 don't have the field; such pages failed then.
 
+`screenshotBlank` lists the stretches of the screenshot that show nothing though the page has text there, for example `[{"from": 752, "to": 6361}]`, in CSS pixels from the top. WRL looks for 300 pixels or more in one colour and counts the text the page has in them; empty space without text is not listed. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so, and the capture is partial. The HTML has the whole text. The field is there only when WRL found such a stretch, and captures made before 26 December 2026 were not checked.
+
 `windowHeight` is how high the window was for the screenshot, in CSS pixels. WRL makes it as high as the page where the page allows it (see [Screenshot Size](/limits/#screenshot-size)).
 
 `lazyLoad` says what WRL did to load lazy images before the screenshot: `imagesFilled` counts the images inside the screenshot whose `data-src` or `data-srcset` WRL used as their `src` or `srcset`, as a lazy-load library such as lazysizes does once an image scrolls into view (on spiegel.de these showed as empty boxes before 26 November 2026), and `scrollCutShort` is `true` when WRL stopped scrolling after 10 seconds, before the bottom of the page. Images below the screenshot are left alone.
@@ -189,7 +192,7 @@ A full capture records `"renderQuality": "full"`, `"waitUntilReached": "load"` a
 
 WRL acts on the page in one way: it answers the cookie banner, and it declines whenever the banner lets it. It never clicks anything outside the banner. Where a banner has no "Reject" button, declining takes more than one click: WRL opens the banner's settings, unticks what is ticked and saves. It accepts only a wall that offers no way to decline at all, and the capture then says so.
 
-After the page has loaded and been scrolled, WRL takes a screenshot. Then it runs [@duckduckgo/autoconsent](https://github.com/duckduckgo/autoconsent), which looks for a cookie banner it knows and chooses the opt-out. autoconsent knows a banner from one of about 1,000 rules: some cover a consent tool that many sites use (OneTrust, Cookiebot, Sourcepoint, CookieHub), others one site. When the opt-out worked, WRL takes a second screenshot. The capture's `captureSettings.consent` says what happened:
+After the page has loaded and been scrolled, WRL takes a screenshot. Then it runs [@duckduckgo/autoconsent](https://github.com/duckduckgo/autoconsent), which looks for a cookie banner it knows and chooses the opt-out. autoconsent knows a banner from one of about 1,000 rules: some cover a consent tool that many sites use (OneTrust, Cookiebot, Sourcepoint, CookieHub), others one site. When the opt-out worked, WRL takes a second screenshot. Some banners stay open for a few seconds to say that the choice was saved, so WRL waits until the banner is gone, up to about 6 seconds after the click. The capture's `captureSettings.consent` says what happened:
 
 | `result` | What it means | Screenshots |
 |---|---|---|
