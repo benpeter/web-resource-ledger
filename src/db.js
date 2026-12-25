@@ -736,24 +736,22 @@ export async function listCaseSources(db, tenantId, caseId) {
 
 /**
  * The case that a capture of a schedule may go into, or null when it has none or
- * the capture doesn't show the page. sameText: the newest capture in the case that
- * can be compared with it (src/page-version.js) has the same text.
+ * the capture doesn't show the page. newestId: the newest capture in the case that can
+ * be compared with it (src/page-version.js).
  *
- * @returns {Promise<{ tenantId: string, caseId: string, items: number, sameText: boolean } | null>}
+ * @returns {Promise<{ tenantId: string, caseId: string, items: number, newestId: string|null } | null>}
  */
 export async function findWatchedCase(db, captureId) {
   const row = await db.prepare(
     `SELECT cap.tenant_id, r.case_id,
             (SELECT COUNT(*) FROM case_items WHERE case_id = r.case_id) + (SELECT COUNT(*) FROM case_records WHERE case_id = r.case_id) AS items,
-            cap.text_hash = (
-              SELECT old.text_hash FROM case_items i JOIN captures old ON old.id = i.capture_id
-              WHERE i.case_id = r.case_id AND old.url = cap.url AND ${showsPageSql('old')} AND ${windowSql('old')} = ${windowSql('cap')}
-              ORDER BY old.created_at DESC, i.item_no DESC LIMIT 1
-            ) AS same_text
+            (SELECT old.id FROM case_items i JOIN captures old ON old.id = i.capture_id
+             WHERE i.case_id = r.case_id AND old.url = cap.url AND ${showsPageSql('old')} AND ${windowSql('old')} = ${windowSql('cap')}
+             ORDER BY old.created_at DESC, i.item_no DESC LIMIT 1) AS newest_id
      FROM captures cap JOIN crawls r ON r.id = cap.crawl_id
      WHERE cap.id = ? AND ${showsPageSql('cap')} AND r.schedule_id IS NOT NULL AND r.case_id IS NOT NULL`,
   ).bind(captureId).first();
-  return row && { tenantId: row.tenant_id, caseId: row.case_id, items: row.items, sameText: row.same_text === 1 };
+  return row && { tenantId: row.tenant_id, caseId: row.case_id, items: row.items, newestId: row.newest_id };
 }
 
 /** Puts one capture into a case that has room. @returns {Promise<boolean>} false when it was full or had it */

@@ -589,7 +589,7 @@ function sites_historyCsv(h) {
       c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl, sites_window(viewport) || '1280 x 720', sites_inert(c.title)]);
   };
   (h.versions || []).forEach(function(v) {
-    (v.captures || []).forEach(function(c) { add(c, v.number, v.textHash, v.viewport); });
+    (v.captures || []).forEach(function(c) { add(c, v.number, c.textHash || v.textHash, v.viewport); });
   });
   (h.withoutPage || []).forEach(function(c) { add(c, '', '', c.viewport); });
   rows.sort(function(a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });

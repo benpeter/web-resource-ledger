@@ -13,6 +13,7 @@
 import { jsonResponse, problemResponse } from './responses.js';
 import { checkUrlForm } from './url-validation.js';
 import { parseHost } from './host.js';
+import { selectorRemover } from './consent-boxes.js';
 import { deleteWatchStatements, getNotificationPreferences } from './db.js';
 import { log } from './log.js';
 import { verifyAuth, readBodyCapped } from './sites.js';
@@ -25,11 +26,6 @@ const MAX_SELECTOR_CHARS = 200;
 const MAX_BODY_BYTES = 16 * 1024;
 const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
 const FIELDS = ['email', 'minWords', 'ignoreNumbers', 'ignoreSelectors', 'muted'];
-
-/** An HTMLRewriter that removes the elements the selectors match. Throws on a selector it doesn't support. */
-export function selectorRemover(selectors) {
-  return selectors.reduce((rewriter, selector) => rewriter.on(selector, { element(el) { el.remove(); } }), new HTMLRewriter());
-}
 
 function isSupported(selector) {
   try {

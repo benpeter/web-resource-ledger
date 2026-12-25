@@ -21,9 +21,9 @@
  */
 
 import { getActiveWebhooksForEvent } from './db.js';
-import { pageText } from './change-detection.js';
+import { comparedText } from './change-detection.js';
 import { textChange, UNCOUNTED } from './changed-places.js';
-import { findWatch, selectorRemover } from './change-watches.js';
+import { findWatch } from './change-watches.js';
 import { buildChangePayload, enqueueWebhooks } from './webhook-dispatch.js';
 import { hostOf } from './host.js';
 import { windowSql, wholeTextSql } from './page-version.js';
@@ -179,19 +179,9 @@ async function textDifference(env, base, target, { ignoreNumbers, ignoreSelector
     const { previousCaptureId, ...difference } = JSON.parse(target.changed_places ?? '{}');
     if (previousCaptureId === base.id) return difference;
   }
-  const [baseText, targetText] = await Promise.all([base, target].map((capture) => storedText(env, capture, ignoreSelectors)));
+  const [baseText, targetText] = await Promise.all([base, target].map(({ artifacts }) => comparedText(env, JSON.parse(artifacts ?? '{}'), ignoreSelectors)));
   if (baseText === null || targetText === null) return base.text_hash && target.text_hash ? UNCOUNTED : null;
   return textChange(baseText, targetText, { ignoreNumbers });
-}
-
-/** The text of a page capture; null for a file, or when the HTML is gone. */
-async function storedText(env, capture, ignoreSelectors) {
-  const key = JSON.parse(capture.artifacts ?? '{}').html;
-  const object = key ? await env.BUCKET.get(key) : null;
-  if (!object) return null;
-  const html = await object.text();
-  if (ignoreSelectors.length === 0) return pageText(html);
-  return pageText(await selectorRemover(ignoreSelectors).transform(new Response(html)).text());
 }
 
 /**
