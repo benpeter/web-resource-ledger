@@ -52,6 +52,7 @@ const CHECK_LABELS = {
   timestampChain:       'Timestamp chain',
   qualifiedTimestampChain: 'Qualified chain',
   timestampRequired:    'Timestamp required',
+  signingKey:           'Signing key',
 };
 
 // Fixed display order
@@ -59,6 +60,7 @@ const CHECK_ORDER = [
   'artifactHashes',
   'bundleHash',
   'signature',
+  'signingKey',
   'timeVerification',
   'timestampChain',
   'qualifiedTimestampChain',

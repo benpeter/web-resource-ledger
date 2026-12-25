@@ -92,10 +92,21 @@ function timestampExplanations(container, noun, more = '') {
   };
 }
 
-const REQUIRED_EXPLANATION = {
-  what: 'The person who ran this verification asked for a file whose time an ' +
-    'independent authority confirms (--require-timestamp).',
-  fail: "No authority confirms the time. The date rests on WRL's statement alone.",
+// Checks that only some verifications have, the same for each kind of file
+const EXTRA_EXPLANATIONS = {
+  timestampRequired: {
+    what: 'The person who ran this verification asked for a file whose time an ' +
+      'independent authority confirms (--require-timestamp).',
+    fail: "No authority confirms the time. The date rests on WRL's statement alone.",
+  },
+  signingKey: {
+    what: "WRL's list of keys says that the key of this signature must not be " +
+      'trusted from a certain time on, because others may have it. Only a ' +
+      'timestamp by an independent authority shows that a file was signed before.',
+    pass: 'An independent timestamp is from before that time.',
+    fail: 'No independent timestamp is from before that time, so the signature ' +
+      'may be by somebody else.',
+  },
 };
 
 const EXPLANATIONS = {
@@ -330,7 +341,7 @@ function termsOf(result) {
 }
 
 function explanationOf(terms, name) {
-  return name === 'timestampRequired' ? REQUIRED_EXPLANATION : terms.explanations[name];
+  return EXTRA_EXPLANATIONS[name] ?? terms.explanations[name];
 }
 
 const LEGAL_DISCLAIMER =
@@ -446,6 +457,7 @@ export function formatLegal(result, opts = {}) {
     'artifactHashes',
     'bundleHash',
     'signature',
+    'signingKey',
     'timestamp',
     'qualifiedTimestamp',
     'timestampChain',
@@ -999,6 +1011,7 @@ export function formatLegalJson(result, opts = {}) {
       source: kr.source ?? null,
       origin: kr.origin ?? null,
       endpoint: kr.endpoint ?? null,
+      compromisedSince: kr.compromisedSince ?? null,
       publicKey: capture.publicKey ?? null,
       trustModel,
     },

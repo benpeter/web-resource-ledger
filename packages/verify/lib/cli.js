@@ -408,6 +408,7 @@ export async function run(argv) {
       trustedRoots,
       requireTimestamp,
       withoutFiles: opts.withoutFiles,
+      compromisedSince: keyResolution.compromisedSince,
     });
 
     if (opts.captures !== null) {
@@ -428,6 +429,7 @@ export async function run(argv) {
       source:   keyResolution.source,
       origin:   keyResolution.origin ?? null,
       endpoint: keyResolution.endpoint ?? null,
+      compromisedSince: keyResolution.compromisedSince ?? null,
     };
 
     // -----------------------------------------------------------------------

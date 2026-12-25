@@ -299,7 +299,7 @@ async function checkTimestamp(entry, { bundleHash, signedAt, roots, qualified })
  * @param {Uint8Array} waczBytes       Raw WACZ ZIP file bytes
  * @param {Uint8Array} publicKeyBytes  Trusted 32-byte Ed25519 public key
  * @param {{ trustedRoots?: string[], qualifiedRoots?: string[], verifyCmsChain?: boolean,
- *           withoutFiles?: boolean, requireTimestamp?: boolean }} [options]
+ *           withoutFiles?: boolean, requireTimestamp?: boolean, compromisedSince?: string|null }} [options]
  *   trustedRoots   Array of PEM-encoded trusted root certificates for CMS chain check.
  *                  Without them nothing says who made a timestamp.
  *   qualifiedRoots PEM-encoded certificates of qualified timestamp services, used with
@@ -307,6 +307,8 @@ async function checkTimestamp(entry, { bundleHash, signedAt, roots, qualified })
  *   verifyCmsChain Boolean flag; if false, timestampChain check is skipped even when
  *                  trustedRoots are provided. Defaults to true when trustedRoots present.
  *   requireTimestamp  A file whose time no authority confirms fails.
+ *   compromisedSince  Others may have had the signing key from this time on. A file passes
+ *                  only with a timestamp from before.
  *   withoutFiles   A file record may lack files it lists: they are skipped instead of
  *                  failing the check. Does nothing for a web archive.
  * @returns {Promise<{
@@ -329,7 +331,7 @@ async function checkTimestamp(entry, { bundleHash, signedAt, roots, qualified })
  * }>}
  */
 export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
-  const { trustedRoots, verifyCmsChain: doCmsChain = true, withoutFiles = false, requireTimestamp = false } = options;
+  const { trustedRoots, verifyCmsChain: doCmsChain = true, withoutFiles = false, requireTimestamp = false, compromisedSince } = options;
 
   // Step 1: Parse ZIP -- fflate throws on malformed input, never returns null
   let files;
@@ -520,7 +522,15 @@ export async function verifyWacz(waczBytes, publicKeyBytes, options = {}) {
   for (const stamp of [ts, qts]) {
     if (stamp?.late) warnings.push({ code: 'late_timestamp', detail: stamp.late });
   }
-  const timeConfirmed = [ts, qts].some(stamp => stamp?.data?.checked === true);
+  const confirmed = [ts, qts].filter(stamp => stamp?.data?.checked === true);
+  const timeConfirmed = confirmed.length > 0;
+  if (compromisedSince) {
+    // The other times in the file are what its signer wrote, who can be anybody
+    const older = confirmed.some(({ data }) => Date.parse(data.genTime) < Date.parse(compromisedSince));
+    checks.push({ name: 'signingKey', ...(older ? { status: 'pass' } : {
+      status: 'fail', detail: `Others may have had this key since ${printable(compromisedSince)}, and no timestamp shows that the file is older`,
+    }) });
+  }
   if (requireTimestamp && !timeConfirmed) {
     checks.push({ name: 'timestampRequired', status: 'fail', detail: 'No authority confirms the time of this file' });
   }

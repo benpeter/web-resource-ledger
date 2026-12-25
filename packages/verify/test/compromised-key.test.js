@@ -77,7 +77,7 @@ describe('a compromised signing key', () => {
   });
 
   it('a timestamp nobody checked does not count', async () => {
-    const result = await checked({ genTime: '20261224135156Z', compromisedSince: '2026-12-25T00:00:00.000Z', trustedRoots: undefined });
+    const result = await checked({ genTime: '20261224135156Z', compromisedSince: '2026-12-25T00:00:00.000Z', trustedRoots: [] });
     assert.equal(signingKey(result).status, 'fail');
   });
 

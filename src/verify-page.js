@@ -402,7 +402,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
   }
 
   // Canonical source: packages/verify/lib/format.js -- keep in sync
-  function mergeTimestampChecks(checks) {
+  function mergeTimestampChecks(checks, signing) {
     var ts  = null;
     var qts = null;
     for (var i = 0; i < checks.length; i++) {
@@ -423,6 +423,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var mergedDesc;
     if (mergedStatus === 'fail') {
       mergedDesc = 'Timestamp verification failed.';
+    } else if (qts && qts.status === 'pass' && ts && ts.status === 'pass') {
+      mergedDesc = 'Two independent authorities recorded the time of capture. One is on the EU Trusted List, and its timestamp is a qualified electronic one (eIDAS Article 41).';
     } else if (qts && qts.status === 'pass') {
       mergedDesc = 'Qualified electronic timestamp from an EU Trusted List TSA (eIDAS Article 41).';
     } else if (!qts && ts && ts.status === 'pass') {
@@ -431,7 +433,11 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       mergedDesc = 'No independent timestamp was obtained. Time is based on the capture service clock.';
     }
 
-    var merged = { name: 'timeVerification', status: mergedStatus, desc: mergedDesc };
+    // Who and when, set below as text (phase 0341)
+    var lines = [];
+    if (signing.timestamp) lines.push('time-standard');
+    if (signing.qualifiedTimestamp) lines.push('time-qualified');
+    var merged = { name: 'timeVerification', status: mergedStatus, desc: mergedDesc, lines: lines };
     if (mergedDetail !== undefined) merged.detail = mergedDetail;
 
     var removed = { timestamp: true, qualifiedTimestamp: true };
@@ -478,6 +484,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<div class="check-body">' +
           '<div class="check-label" data-check-label="' + c.name + '">' + label + '</div>' +
           '<div class="check-desc">' + desc + '</div>' +
+          (c.lines || []).map(function (id) { return '<div class="check-desc" id="' + id + '"></div>'; }).join('') +
           (c.detail ? '<div class="check-detail" data-check-detail="' + c.name + '"></div>' : '') +
         '</div></li>';
     }).join('');
@@ -637,7 +644,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     }
 
     // Merge timestamp checks for display
-    checks = mergeTimestampChecks(checks);
+    checks = mergeTimestampChecks(checks, signing);
 
     // Verification checks
     html += '<section aria-label="Verification checks"><h2>Checks</h2>' +
@@ -715,6 +722,16 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
             '<div class="crypto-row">' +
               '<div class="crypto-label">Timestamp issued</div>' +
               '<div class="crypto-value" id="tsa-time-value"></div>' +
+            '</div>'
+          ) : '') +
+          (signing && signing.qualifiedTimestamp ? (
+            '<div class="crypto-row">' +
+              '<div class="crypto-label">Qualified timestamp authority (eIDAS)</div>' +
+              '<div class="crypto-value" id="qtsa-name-value"></div>' +
+            '</div>' +
+            '<div class="crypto-row">' +
+              '<div class="crypto-label">Qualified timestamp issued</div>' +
+              '<div class="crypto-value" id="qtsa-time-value"></div>' +
             '</div>'
           ) : '') +
         '</div>' +
@@ -945,15 +962,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       keyUrlEl.appendChild(keyLink);
     }
 
-    var tsaNameEl = document.getElementById('tsa-name-value');
-    if (tsaNameEl && signing.timestamp && signing.timestamp.tsa) {
-      tsaNameEl.textContent = signing.timestamp.tsa;
-    }
-
-    var tsaTimeEl = document.getElementById('tsa-time-value');
-    if (tsaTimeEl && signing.timestamp && signing.timestamp.genTime) {
-      tsaTimeEl.textContent = fmtDate(signing.timestamp.genTime);
-    }
+    showTimestamp(signing.timestamp, 'Timestamp', 'time-standard', 'tsa');
+    showTimestamp(signing.qualifiedTimestamp, 'Qualified timestamp', 'time-qualified', 'qtsa');
 
     // Verify independently -- populate command and wire copy button
     var cliCommand = 'npx @w-r-l/verify ' + origin + '/v1/captures/' + captureId;
@@ -990,6 +1000,21 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         }
       });
     }
+  }
+
+  // One line in the check of the time, and two rows in the cryptographic details
+  function showTimestamp(stamp, label, lineId, rowId) {
+    if (!stamp) return;
+    var time = fmtDate(stamp.genTime);
+    var href = safeUrl(stamp.tsa);
+    var texts = {};
+    texts[lineId] = label + ': ' + (href ? new URL(href).hostname : stamp.tsa) + ', ' + time;
+    texts[rowId + '-name-value'] = stamp.tsa;
+    texts[rowId + '-time-value'] = time;
+    Object.keys(texts).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = texts[id];
+    });
   }
 
   function selectFallback(codeEl, statusEl) {

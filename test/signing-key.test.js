@@ -223,7 +223,7 @@ describe('GET /.well-known/signing-keys -- when a key is valid', () => {
   });
 
   it('answers with an error rather than a list that hides a compromised key', async () => {
-    for (const COMPROMISED_KEYS of ['{', '[]', 'null', '{"00000000":"2026-10-30T12:00:00Z"}', JSON.stringify({ [old.keyId]: 'last week' }), JSON.stringify({ [old.keyId]: null })]) {
+    for (const COMPROMISED_KEYS of ['{', '["key"]', 'null', '{"00000000":"2026-10-30T12:00:00Z"}', JSON.stringify({ [old.keyId]: 'last week' }), JSON.stringify({ [old.keyId]: null })]) {
       const res = await list({ COMPROMISED_KEYS });
       expect(res.status, COMPROMISED_KEYS).toBe(503);
       expect((await res.json()).detail).toBe('The list of signing keys is not configured correctly');
