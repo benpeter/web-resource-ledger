@@ -344,6 +344,10 @@ Why this matters: a capture signed only by the operator could theoretically be b
 
 The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI checks the TSA's signature and its certificates up to a DigiCert root that comes with it, so a changed time is found. Use version 0.10.0 or later: earlier versions did not notice a time that was changed inside a timestamp.
 
+### The words of the page
+
+**Text of this page** on the verification page has the title and the words of the captured page, for everybody who can't make out the screenshot. A long text is cut after 2,000 characters, and a button shows the rest. The words come from the captured HTML, so words in pictures are missing. The text can also have words that the screenshot doesn't show, for example from a closed menu.
+
 ### Is a quote in the capture?
 
 Add `?quote=` and a text to the address of a verification page, or open **Check a quote** on it. The page then says whether the text is in the captured page and shows the words around it. As JSON it is the field `quote`. [Cite a Web Page](/cite-a-web-page/) says what counts as the same text.
