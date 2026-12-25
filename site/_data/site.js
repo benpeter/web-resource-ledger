@@ -36,6 +36,7 @@ export default {
         { title: "Record Your Own Files", url: "/chat-exports/" },
         { title: "Verify Site Ownership", url: "/site-ownership/" },
         { title: "Support", url: "/support/" },
+        { title: "Accessibility", url: "/accessibility/" },
       ],
     },
     {
