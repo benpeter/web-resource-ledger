@@ -155,11 +155,14 @@ export function diffHtml(baseHtml, targetHtml) {
 }
 
 /**
- * Diff two header snapshots.
+ * Diff two header snapshots. Headers of the browser's page load (source:
+ * 'browser') are not compared with those of a request apart from it, which
+ * captures before phase 0342 have: a site answers the two differently without
+ * having changed.
  *
- * @param {{ status?: number, statusText?: string, headers?: Record<string, string> }} baseHeaders
- * @param {{ status?: number, statusText?: string, headers?: Record<string, string> }} targetHeaders
- * @returns {{ changed: boolean, added: Array, removed: Array, modified: Array, unchanged: number, statusChanged: boolean }}
+ * @param {{ source?: string, status?: number, statusText?: string, headers?: Record<string, string> }} baseHeaders
+ * @param {{ source?: string, status?: number, statusText?: string, headers?: Record<string, string> }} targetHeaders
+ * @returns {{ changed: boolean, compared?: false, added: Array, removed: Array, modified: Array, unchanged: number, statusChanged: boolean }}
  */
 export function diffHeaders(baseHeaders, targetHeaders) {
   const empty = { changed: false, added: [], removed: [], modified: [], unchanged: 0, statusChanged: false };
@@ -170,6 +173,8 @@ export function diffHeaders(baseHeaders, targetHeaders) {
   ) {
     return empty;
   }
+
+  if (baseHeaders.source !== targetHeaders.source) return { ...empty, compared: false };
 
   const baseH = baseHeaders.headers;
   const targetH = targetHeaders.headers;
@@ -255,6 +260,7 @@ export function computeChangeSummary(htmlDiff, headerDiff, screenshotDiff) {
     headers: {
       changed: headerChanged,
       changes: headerChanges,
+      ...(headerDiff?.compared === false ? { compared: false } : {}),
     },
   };
 }

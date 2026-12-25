@@ -15,10 +15,11 @@ import { createCapture, getCapture, failCapture, failCaptureAfterRetries, record
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
+import { parseReuseWithin, reuseCapture } from './reuse.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
-  checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
+  addWatchedCapture, checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
   handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
@@ -29,7 +30,7 @@ import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
-import { getSigningKeys } from './signing.js';
+import { getSigningKeys, publishedKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
 import { backfillSearch, searchError, snippets } from './search.js';
@@ -465,6 +466,13 @@ async function handleCaptureMessage(msg, env, ctx) {
       } catch (err) {
         // Graceful degradation: change_summary stays NULL, badge just does not show
         log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
+      }
+      if (scheduleId) {
+        try {
+          await addWatchedCapture(env, captureId);
+        } catch (err) {
+          log(env, 5, 'case', { event: 'case.watched_capture_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+        }
       }
       if (crawlId) {
         try {
@@ -1182,6 +1190,23 @@ async function handleCreateCapture(request, env, ctx) {
   // Optional caseId (phase 0299)
   const caseCheck = await checkCaptureCase(env, tenantId, body.caseId);
   if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+  // Optional reuseWithin (phase 0339): the capture of the last hour instead of a new one
+  const reuseCheck = parseReuseWithin(body.reuseWithin);
+  if (!reuseCheck.ok) return problemResponse(400, reuseCheck.detail);
+  const recent = await reuseCapture(env, tenantId, body.url, {
+    seconds: reuseCheck.seconds, viewport: viewportCheck.viewport, qualified: qualifiedCheck.value, caseId: caseCheck.caseId,
+  });
+  if (recent) {
+    ctx.waitUntil(log(env, 3, 'capture', { event: 'capture.reused', captureId: recent.captureId, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 200, cip }) ?? Promise.resolve());
+    return jsonResponse({
+      id: recent.captureId,
+      statusUrl: new URL(`/v1/captures/${recent.captureId}/status`, request.url).href,
+      note: 'This page was captured within the time you gave, so there is no new capture.',
+      reused: true,
+      createdAt: recent.createdAt,
+      ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
+    }, 200, { ...(recent.status === 'pending' ? { 'Retry-After': '10' } : {}), ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
+  }
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1220,7 +1245,7 @@ async function handleCreateCapture(request, env, ctx) {
 
   // Step 8: Write pending record to KV (synchronously before returning 202)
   try {
-    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
+    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId, body.viewport ? viewportCheck.viewport : null);
   } catch (err) {
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.kv_create_fail',
@@ -2887,7 +2912,19 @@ async function handleVerifyCapture(request, env, ctx, match) {
 
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
-    const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
+    // An authority's time is there only when its timestamp passed the check
+    const { signedAt, timestamp, qualifiedTimestamp } = result.capture ?? {};
+    const confirmedTime = (timestamp ?? qualifiedTimestamp)?.genTime;
+    const card = {
+      url: record.url,
+      completedAt: record.completedAt,
+      verified: result.verified,
+      since: confirmedTime ?? signedAt ?? record.completedAt,
+      timeConfirmed: Boolean(confirmedTime),
+      httpStatus: record.render?.httpStatus,
+      fileHash: waczFileHash(record.wacz),
+      keyId: record.wacz.keyId,
+    };
     const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });
@@ -3019,11 +3056,22 @@ async function handleGetSigningKeys(request, env, ctx) {
   const archived = await listArchivedSigningKeys(env.DB);
   const originDur = Date.now() - originStart;
 
+  let keys;
+  try {
+    keys = publishedKeys(archived, (await getSigningKeys(env))?.keyId, env.COMPROMISED_KEYS);
+  } catch (err) {
+    // Rather no list than one that hides a compromised key
+    ctx.waitUntil(log(env, 5, 'security', { event: 'signing.compromised_keys_invalid', errorMessage: String(err?.message ?? '').slice(0, 200), cip }) ?? Promise.resolve());
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 5, 'verify', { event: 'signing_keys.request', responseStatus: 503, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withTimingHeader(problemResponse(503, 'The list of signing keys is not configured correctly'));
+  }
+
   cacheStatus = 'miss';
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'signing_keys.request', responseStatus: 200, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
 
-  const resp = jsonResponse({ keys: archived }, 200, {
+  const resp = jsonResponse({ keys }, 200, {
     'Cache-Control': 'public, max-age=3600, stale-while-revalidate=300',
     'Access-Control-Allow-Origin': '*',
   });

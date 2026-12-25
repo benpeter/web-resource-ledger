@@ -1,8 +1,8 @@
 // tva
 import { fetchMock } from './fetch-mock.js';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { requestTimestamp, verifyTimestamp } from '../src/rfc3161.js';
-import { buildTSTInfo, buildTimeStampToken, buildValidTsaResponse } from './tsa-stub.js';
+import { buildTSTInfo, buildTimeStampToken, stubTsa } from './tsa-stub.js';
 
 // ---------------------------------------------------------------------------
 // Shared test bundle hash (valid sha256: format)
@@ -29,10 +29,6 @@ afterEach(() => {
 
 describe('verifyTimestamp -- valid token round-trip', () => {
   it('token built from bundleHash verifies successfully', () => {
-    const respDer = buildValidTsaResponse(BUNDLE_HASH);
-    // The ContentInfo (token) is child[1] of the TimeStampResp outer SEQUENCE.
-    // Extract it the same way parseAndValidate does: skip the PKIStatusInfo.
-    // For verifyTimestamp, we pass the full ContentInfo DER directly as base64.
     const token = buildTimeStampToken(buildTSTInfo(
       (() => {
         const hex = BUNDLE_HASH.slice(7);
@@ -183,16 +179,7 @@ describe('requestTimestamp -- HTTP error paths', () => {
 
 describe('requestTimestamp -- mocked TSA happy path', () => {
   it('returns token, genTime, tsa when TSA responds with valid DER', async () => {
-    // Build a TSA response that matches BUNDLE_HASH.
-    // The nonce in the real request will not match any nonce we build here,
-    // so we must set nonce validation to pass: build TSTInfo with no nonce field
-    // (nonce is optional in RFC 3161 -- if absent, the validator skips the check).
-    const respDer = buildValidTsaResponse(BUNDLE_HASH);
-
-    fetchMock
-      .get('https://tsa.example.com')
-      .intercept({ path: '/', method: 'POST' })
-      .reply(200, respDer, { headers: { 'content-type': 'application/timestamp-reply' } });
+    stubTsa(fetchMock, 'https://tsa.example.com');
 
     const result = await requestTimestamp('https://tsa.example.com', BUNDLE_HASH);
     expect(typeof result.token).toBe('string');
@@ -202,16 +189,57 @@ describe('requestTimestamp -- mocked TSA happy path', () => {
   });
 
   it('returned token verifies against the bundle hash', async () => {
-    const respDer = buildValidTsaResponse(BUNDLE_HASH);
-
-    fetchMock
-      .get('https://tsa.example.com')
-      .intercept({ path: '/', method: 'POST' })
-      .reply(200, respDer, { headers: { 'content-type': 'application/timestamp-reply' } });
+    stubTsa(fetchMock, 'https://tsa.example.com');
 
     const { token } = await requestTimestamp('https://tsa.example.com', BUNDLE_HASH);
     const verification = verifyTimestamp(token, BUNDLE_HASH);
     expect(verification.valid).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// requestTimestamp: a stamp that is stored has to be the answer to the request,
+// and unchanged. It comes over plain http.
+// ---------------------------------------------------------------------------
+
+describe('requestTimestamp -- what is not stored', () => {
+  const TSA = 'https://tsa.example.com';
+  const request = (options) => {
+    stubTsa(fetchMock, TSA, undefined, options);
+    return requestTimestamp(TSA, BUNDLE_HASH);
+  };
+
+  it('a stamp without the nonce of the request', async () => {
+    await expect(request({ nonce: () => undefined })).rejects.toThrow(/nonce/i);
+  });
+
+  it('a stamp with another nonce', async () => {
+    await expect(request({ nonce: () => new Uint8Array(16).fill(1) })).rejects.toThrow(/nonce/i);
+  });
+
+  it('a stamp whose time was changed after it was signed', async () => {
+    await expect(request({ shownTime: '20250316120000Z' })).rejects.toThrow(/changed/);
+  });
+
+  it('a stamp without signed attributes', async () => {
+    await expect(request({ signed: false })).rejects.toThrow(/sign/i);
+  });
+
+  it('a stamp with an outdated digest algorithm', async () => {
+    await expect(request({ hash: 'md5' })).rejects.toThrow(/algorithm/);
+  });
+
+  it('accepts SHA-384, which the qualified authority uses', async () => {
+    expect((await request({ hash: 'sha384' })).genTime).toBe('2026-03-16T12:00:00.000Z');
+  });
+
+  it('accepts a nonce that starts with zeros, without the zeros', async () => {
+    const random = vi.spyOn(crypto, 'getRandomValues').mockImplementation((bytes) => bytes.fill(0).fill(0x7f, 2));
+    try {
+      await expect(request({ nonce: (requested) => requested.slice(2) })).resolves.toBeDefined();
+    } finally {
+      random.mockRestore();
+    }
   });
 });
 
@@ -221,13 +249,8 @@ describe('requestTimestamp -- mocked TSA happy path', () => {
 
 describe('requestTimestamp -- DER request encoding', () => {
   it('sends a POST request to the TSA URL', async () => {
-    const respDer = buildValidTsaResponse(BUNDLE_HASH);
-
-    // intercept() with method: 'POST' ensures only POST requests match
-    fetchMock
-      .get('https://tsa.example.com')
-      .intercept({ path: '/', method: 'POST' })
-      .reply(200, respDer, { headers: { 'content-type': 'application/timestamp-reply' } });
+    // The stub only answers POST requests
+    stubTsa(fetchMock, 'https://tsa.example.com');
 
     // If the mock is satisfied (POST matched), this resolves without error
     const result = await requestTimestamp('https://tsa.example.com', BUNDLE_HASH);

@@ -11,12 +11,30 @@
  */
 
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { createServer as createTlsServer } from 'node:https';
+import { X509Certificate } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = join(__dirname, 'fixtures');
+
+/** A key and a certificate of its own for the https test server, made anew for each run. */
+function testCertificate() {
+  const dir = mkdtempSync(join(tmpdir(), 'wrl-tls-'));
+  try {
+    execFileSync('openssl', [
+      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'),
+      '-subj', '/O=WRL Test, Inc./CN=wrl-test.example', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost',
+    ], { stdio: 'pipe' });
+    return { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) };
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
 
 export async function setup({ provide }) {
   let price = '$49';
@@ -33,9 +51,36 @@ export async function setup({ provide }) {
       return;
     }
 
+    // Text files whose address doesn't end like one, in bytes a browser would
+    // change when it reads them as text (phase 0342)
+    if (url.pathname === '/latin1-text' || url.pathname === '/bom-json') {
+      hits.push(url.pathname.slice(1));
+      const json = url.pathname === '/bom-json';
+      res.writeHead(200, { 'Content-Type': json ? 'application/json' : 'text/plain; charset=iso-8859-1' });
+      res.end(json ? Buffer.from('\uFEFF{"price":"5 €"}', 'utf8') : Buffer.from('Gebühr\r\n', 'latin1'));
+      return;
+    }
+
     if (url.pathname === '/ping') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       res.end('pong');
+      return;
+    }
+
+    // A page whose server answers only a browser; any other request gets what
+    // Cloudflare answers when it can't reach a site (phase 0342)
+    if (url.pathname === '/court.html') {
+      hits.push('court.html');
+      if (!/Mozilla/.test(req.headers['user-agent'] ?? '')) {
+        res.writeHead(525, { Server: 'cloudflare' });
+        res.end('error code: 525');
+        return;
+      }
+      res.writeHead(404, [
+        'Server', 'Apache', 'Content-Type', 'text/html; charset=utf-8',
+        'Set-Cookie', 'id=secret1; Path=/', 'Set-Cookie', 'b=secret2; HttpOnly', 'X-Part', 'one', 'X-Part', 'two',
+      ]);
+      res.end('<!DOCTYPE html><html><head><title>Court</title></head><body><h1>This page does not exist</h1><script>document.title = "Court, script ran"</script></body></html>');
       return;
     }
 
@@ -230,6 +275,7 @@ export async function setup({ provide }) {
     // another host name of this server, and to a file
     const redirects = {
       '/moved': '/fast.html?from=moved',
+      '/moved-to-court': '/court.html',
       '/moved-to-other-host': `http://localhost:${req.socket.localPort}/fast.html`,
       '/moved-to-file': '/ping',
       '/site/old': '/site/new/',
@@ -246,6 +292,7 @@ export async function setup({ provide }) {
       '/cookie-banner.html': 'cookie-banner.html',
       '/consent-reload.html': 'consent-reload.html',
       '/consent-cookiehub.html': 'consent-cookiehub.html',
+      '/consent-closes-late.html': 'consent-closes-late.html',
       '/consent-wall.html': 'consent-wall.html',
       '/consent-wall-settings.html': 'consent-wall-settings.html',
       '/consent-wall-dialog.html': 'consent-wall-dialog.html',
@@ -289,7 +336,17 @@ export async function setup({ provide }) {
   const { port } = server.address();
   provide('testServerPort', port);
 
+  const tls = testCertificate();
+  const tlsServer = createTlsServer(tls, (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<!DOCTYPE html><title>TLS</title><h1>TLS</h1>');
+  });
+  await new Promise((resolve) => { tlsServer.listen(0, '127.0.0.1', resolve); });
+  provide('testTlsPort', tlsServer.address().port);
+  provide('testTlsFingerprint', `sha256:${new X509Certificate(tls.cert).fingerprint256.replaceAll(':', '').toLowerCase()}`);
+
   return () => {
+    tlsServer.close();
     return new Promise((resolve, reject) => {
       server.close((err) => {
         if (err) reject(err);

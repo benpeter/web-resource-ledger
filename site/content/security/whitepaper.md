@@ -152,7 +152,7 @@ This means WRL cannot provide customer-managed encryption keys (CMEK), per-tenan
 
 Each WACZ bundle is signed with an Ed25519 private key stored as a Cloudflare Worker secret (`SIGNING_KEY`, PKCS8 format, base64-encoded). The signing module (`src/signing.js`) lazily imports and caches the key, detecting key rotation by comparing the secret value on each call. The keyId is the first 8 hex characters of SHA-256(raw 32-byte public key), embedded in the WACZ `signedData` and stored in D1 for historical key lookup.
 
-The public key is published at `GET /.well-known/signing-key` (current key) and `GET /.well-known/signing-keys` (all historical keys). These endpoints are public; anyone can resolve the current signing key without contacting WRL's authenticated API.
+The public key is published at `GET /.well-known/signing-key` (current key) and `GET /.well-known/signing-keys` (all historical keys, with the time each was in use). These endpoints are public; anyone can resolve the current signing key without contacting WRL's authenticated API.
 
 ### 5.4 Hashing
 
@@ -186,7 +186,7 @@ WRL uses logical tenant isolation. All tenants share the same D1 database, R2 bu
 
 - Physical database-level isolation (separate D1 instances per tenant).
 - Per-tenant encryption keys.
-- Data residency guarantees (Cloudflare distributes D1 and R2 globally by default).
+- Data residency guarantees. WRL's database and the captured files are stored in Cloudflare's region Eastern Europe (checked on 2026-12-25), but Cloudflare gives no guarantee for this location.
 - Network-level tenant segmentation.
 
 Enterprises with residency, isolation, or CMEK requirements should evaluate whether WRL's shared-infrastructure model is appropriate for their use case before deployment.
@@ -305,7 +305,8 @@ WRL processes personal data as defined in GDPR Article 4(1). The following measu
 - **Right to deletion** — tenants can request deletion of their capture data. The operator can delete tenant records from D1 and artifacts from R2.
 - **Data subject access** — the operator can export D1 records for a given `tenantId` on request.
 - **Data Processing Agreement** — a DPA is available to enterprise customers on request.
-- **Breach notification** — the operator is the data controller. GDPR Article 33 requires notification to the supervisory authority within 72 hours of becoming aware of a personal data breach. Article 34 requires notification to affected data subjects where the breach is likely to result in a high risk to their rights and freedoms.
+- **Roles**: the operator is the controller for the account data of its customers (sign-in, notification address, billing, usage, logs). For personal data in captured pages, cases and file records, the customer is the controller and the operator processes it on the customer's instruction, as the [DPA](/security/dpa/) says.
+- **Breach notification**: as controller, the operator notifies the supervisory authority within 72 hours of becoming aware of a personal data breach (GDPR Article 33), and the people affected where the breach is likely to result in a high risk to their rights and freedoms (Article 34). As processor, it notifies the customer within 48 hours of confirming the breach.
 - **Legal basis** — capture submission is processed on the basis of contract performance (Article 6(1)(b)). IP pseudonymization for abuse prevention is processed on the basis of legitimate interest (Article 6(1)(f)).
 
 ### 11.2 eIDAS
@@ -330,11 +331,11 @@ The following risks are known, accepted, and documented. Each is accompanied by 
 |---|---|---|
 | **TOCTOU SSRF** | Browser Rendering re-resolves DNS independently of validation, creating a sub-second window for DNS rebinding attacks. Requires attacker DNS control over the target domain. | Cloudflare infrastructure blocks private IP connections at the network layer. Browser Rendering runs in an isolated gVisor sandbox. The blast radius is bounded: the artifact goes to R2 and the attacker must know the capture ID to retrieve it. Documented in `src/url-validation.js` and `src/capture.js`. |
 | **Infrastructure-managed encryption at rest** | WRL does not hold application-level encryption keys for D1, R2, or KV. Encryption is AES-256 managed by Cloudflare. | Customers requiring CMEK, per-tenant encryption, or data residency guarantees cannot be served by WRL in its current form. Accepted: WRL's threat model does not include a malicious Cloudflare infrastructure operator. |
-| **No data residency guarantees** | Cloudflare distributes D1, R2, and KV globally by default. WRL does not configure geo-restriction on storage. | Accepted: WRL's target market does not require EU data residency enforcement at this time. |
+| **No data residency guarantees** | WRL's database and the captured files are stored in Cloudflare's region Eastern Europe (checked on 2026-12-25), but Cloudflare gives no guarantee for this location. WRL has not set Cloudflare's EU jurisdiction, which would be a guarantee and can only be chosen when a database or a bucket is created. Workers KV, which holds short-lived data such as rate limit counters, isn't tied to a region. | Accepted: WRL's target market does not require EU data residency enforcement at this time. |
 | **Sole-proprietor operational model** | WRL is operated by one person. There is no second-person approval for production changes, no on-call rotation, and no 24/7 SOC. | Alert monitoring via Coralogix with email notification. Incident response times are best-effort. Not suitable for use cases requiring contractual SLA or 24/7 security monitoring. |
-| **RFC 3161 certificate chain validation deferred** | `src/rfc3161.js` verifies nonce and messageImprint but does not perform full X.509 CMS certificate chain validation. The code comment notes this is "not feasible in Cloudflare Workers." | The raw token DER is stored in the WACZ bundle. Offline verification (`npx @w-r-l/verify`) can perform full chain validation using the token. The TSA's signing certificate is requested in the `certReq` flag of each `TimeStampReq`. The CLI checks the chain against the DigiCert roots it ships, plus any root passed with `--trust-root` (`packages/verify/lib/cms-verify.js`). |
+| **The Worker does not check the TSA's signature** | Before it stores a timestamp, `src/rfc3161.js` checks the nonce, the messageImprint and the signed hash of the content. It does not check the signature of the TSA or its certificates. The DigiCert address uses plain HTTP, so somebody on the network path could answer with a timestamp of their own. | The timestamp is stored in the WACZ bundle, and `npx @w-r-l/verify` 0.10.0 or later refuses such a one: it checks the signature, the certificate the timestamp names, and each certificate up to a DigiCert root, or for a qualified timestamp up to the Sectigo service on the EU Trusted List (`packages/verify/lib/cms-verify.js`). |
 | **Fail-open threat check** | Google Web Risk API failures allow captures to proceed without pre-capture URL screening. | `threatCheck: "unavailable"` is recorded in capture metadata. The daily re-scan cron provides a compensating control: captures made during a degraded window are re-screened within 24 hours. The [WRL] Threat Check API Failures alert (P2) fires after more than two failures in 10 minutes. |
-| **Single signing key** | A single Ed25519 private key signs all WACZ bundles. Key compromise would affect all captures made with that key. | Key rotation is supported: `src/signing.js` detects rotation by comparing the `SIGNING_KEY` secret value. Historical public keys are archived in D1 `signing_keys` and published at `GET /.well-known/signing-keys`. All historical captures remain verifiable after rotation. |
+| **Single signing key** | A single Ed25519 private key signs all WACZ bundles. Key compromise would affect all captures made with that key. | Key rotation is supported: `src/signing.js` detects rotation by comparing the `SIGNING_KEY` secret value. Historical public keys are archived in D1 `signing_keys` and published at `GET /.well-known/signing-keys`. All historical captures remain verifiable after rotation. A key that others may have gets `compromisedSince` in that list, and `npx @w-r-l/verify` 0.10.0 or later then fails its captures, unless an independent timestamp is from before. |
 
 ---
 
@@ -347,7 +348,7 @@ The following risks are known, accepted, and documented. Each is accompanied by 
 | GitHub OAuth PKCE | PKCE S256; single-use state; access token discard | `src/oauth.js` |
 | Session cookie security | `__Host-` prefix; HMAC-SHA-256 signed; SHA-256 hashed in D1 | `src/session.js` |
 | Ed25519 signing | Every WACZ bundle signed; keyId fingerprint archived | `src/signing.js` |
-| RFC 3161 timestamping | DigiCert (standard) and Sectigo (eIDAS-qualified); nonce + messageImprint validation | `src/rfc3161.js` |
+| RFC 3161 timestamping | DigiCert (standard) and Sectigo (eIDAS-qualified); nonce, messageImprint and messageDigest are checked before a timestamp is stored | `src/rfc3161.js` |
 | IP pseudonymization | HMAC-SHA-256; daily key rotation; never stored in plaintext | `src/ip-hash.js` |
 | SSRF prevention | 8-step URL validation; private IP blocklist; encoding variant normalization | `src/url-validation.js` |
 | Pre-capture threat check | Google Web Risk API; allowlisted threat types; API key in header | `src/threat-check.js` |

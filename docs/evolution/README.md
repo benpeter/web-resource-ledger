@@ -329,10 +329,12 @@ software development.
 | [0321-say-what-happens](0321-say-what-happens/) | The dashboard says what the daily check captures and misses, what the storage number counts, and shows a rewritten page in whole passages |
 | [0322-case-warnings](0322-case-warnings/) | Lists say what is wrong with a complete capture, what its page is called and where it was captured from, and show addresses in their own letters |
 | [0323-case-exhibits](0323-case-exhibits/) | PDF exhibits of a case or a capture: the screenshots on letter or A4 pages, with address, time and exhibit number, made in the user's browser |
+| [0324-case-many](0324-case-many/) | Many captures at once: a case is filled from the captures list, a site, a crawl or a schedule, captured again as a whole, and saved as a list |
 | [0325-paste-from-spreadsheet](0325-paste-from-spreadsheet/) | Rows pasted from Excel or Google Sheets keep their addresses, the other cells become notes, and a list says what sites show before it is sent |
 | [0326-certificate-forms](0326-certificate-forms/) | Two certification forms, for the person who ordered the capture and for another qualified person, with WRL's description attached, and the manifest hash and the file's SHA-256 told apart |
 | [0327-true-claims](0327-true-claims/) | Texts that weren't so: the terms at one address, what one has to take WRL's word for, what a bundle holds, where captures run, the SWGDE mapping, and how to check without WRL |
 | [0328-find-your-page](0328-find-your-page/) | The landing page shows a real record and links guides by what somebody needs to prove; a page for people an online shop took money from, and a table of what WRL gets from each marketplace |
+| [0329-blank-picture](0329-blank-picture/) | A popup no longer leaves the picture below it blank, a part that is blank anyway is named in the capture, and an answered cookie banner gets time to close |
 | [0332-own-files](0332-own-files/) | A web page the user saved is signed as a file record, and every failed capture leads there; "Chat exports" is "Your files" |
 | [0333-files-in-cases](0333-files-in-cases/) | A case holds file records next to captures, marked everywhere as supplied by its owner and not seen by WRL |
 | [0334-refused-sites](0334-refused-sites/) | The docs say what to do when a site refuses WRL, on a computer and on a phone, and what a file of your own shows |
@@ -340,6 +342,14 @@ software development.
 | [0336-quote-check](0336-quote-check/) | A verification link with `?quote=` says whether the words are in the captured page and shows them, for people, programs and agents, and the docs have a page on citing web pages |
 | [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |
 | [0338-search-text](0338-search-text/) | Captures are found by the words on their page, in the API, MCP, the dashboard and inside a case, with an FTS5 index in D1 that holds no copy of the text |
+| [0339-reuse-capture](0339-reuse-capture/) | A capture call can return the capture of the last hour, so a retry or a second citation of a page doesn't make a new one |
+| [0340-verify-timestamps](0340-verify-timestamps/) | The verifier finds a changed or forged timestamp, calls one qualified only when the authority on the EU Trusted List signed it, and says when nobody but WRL confirms a date |
+| [0341-verify-page-timestamps](0341-verify-page-timestamps/) | The verification page names both timestamp authorities with their times, and the list of signing keys can say that others may have a key |
+| [0342-headers-of-the-page](0342-headers-of-the-page/) | The response headers are the ones the browser got with the page, from one request instead of two, and older ones are not compared with them |
+| [0343-server-identity](0343-server-identity/) | A capture says which server answered: IP address, certificate, protocol, redirects and the browser's version, from the page load itself |
+| [0344-verify-page-limits](0344-verify-page-limits/) | The verification page says first since when a record is unchanged and what it can't show, and compares a file somebody was given |
 | [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
+| [0346-header-and-focus](0346-header-and-focus/) | The dashboard's header fits on a phone with a long email address, the focus is never behind it, long IDs wrap, and borders and small texts have enough contrast |
 | [0350-same-window](0350-same-window/) | A capture is compared with the last one in a window of the same size, versions are counted per size, and a refusal or a login form is no version |
 | [0351-publish-hook-paths](0351-publish-hook-paths/) | A line the publish hook can't read is listed under `rejected` and the other pages are captured; 202 only when something was started |
+| [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |

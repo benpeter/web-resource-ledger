@@ -11,7 +11,8 @@ export const UI_CSS = `
 /* Suppress focus ring on programmatically-focused non-interactive elements */
 [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
 
-html { font-size: 100%; }
+/* The header is 56px high: what the browser scrolls to must not end up behind it */
+html { font-size: 100%; scroll-padding-top: calc(56px + var(--space-4)); }
 
 body {
   font-family: var(--font-sans);
@@ -76,7 +77,11 @@ input, select, textarea {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.site-header__nav .btn {
+  flex-shrink: 0;
 }
 
 .site-header__nav a:not(.btn) {
@@ -103,6 +108,10 @@ input, select, textarea {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
   padding: var(--space-2) var(--space-3);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------------------
@@ -192,7 +201,7 @@ input, select, textarea {
   font-weight: var(--weight-medium);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: rgba(248, 248, 250, 0.5);
+  color: rgba(248, 248, 250, 0.6);
   margin: 0 0 var(--space-3);
 }
 
@@ -713,6 +722,14 @@ input, select, textarea {
   min-width: 0;
 }
 
+@media (max-width: 420px) {
+  .captures-dates {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+  }
+}
+
 /* What the list is doing or what went wrong, next to "Load more" */
 .captures-note {
   font-size: var(--text-sm);
@@ -739,6 +756,7 @@ input, select, textarea {
 /* Header row */
 
 .capture-header-row {
+  padding-left: calc(2.75rem + var(--space-4));
   background: var(--color-surface-muted);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
@@ -766,16 +784,54 @@ input, select, textarea {
 
 /* Individual capture items */
 
-.capture-item {
-  color: var(--color-text);
-  text-decoration: none;
+.capture-row {
+  display: flex;
   border-bottom: 1px solid var(--color-border-subtle);
-  background: var(--color-surface);
-  transition: background 0.1s;
 }
 
-.capture-item:last-child {
+.capture-row:last-child {
   border-bottom: none;
+}
+
+.capture-tick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.75rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.capture-tick:hover {
+  background: var(--color-surface-muted);
+}
+
+.many-bar .cases-actions {
+  align-items: center;
+}
+
+.many-bar {
+  margin-bottom: var(--space-3);
+}
+
+.many-adder .qualified-row {
+  margin: var(--space-3) 0 0;
+}
+
+.many-adder,
+.many-cost,
+.schedule-case .input {
+  margin-bottom: var(--space-3);
+}
+
+.capture-item {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-text);
+  text-decoration: none;
+  background: var(--color-surface);
+  transition: background 0.1s;
 }
 
 .capture-item:hover {
@@ -1762,6 +1818,8 @@ input, select, textarea {
 
 .captures-filter a,
 .schedule-nudge a,
+.schedule-name-text a,
+.many-adder a,
 .capture-empty a {
   color: var(--color-accent);
 }
@@ -2024,8 +2082,15 @@ input, select, textarea {
 
 /* Data grid two-column layout */
 
+/* IDs and addresses break where they have to, so that a phone shows all of them */
+.data-grid .data-value,
+.detail-back-link {
+  overflow-wrap: anywhere;
+}
+
 .detail-data-grid {
   grid-template-columns: 8rem 1fr;
+  overflow-wrap: anywhere;
 }
 
 .detail-url-link {
@@ -2671,7 +2736,6 @@ a.compare-picker-item:focus-visible {
   border-right: 1px solid var(--color-border);
   background: var(--color-surface-muted);
   padding: 0 var(--space-2);
-  opacity: 0.7;
 }
 
 .diff-gutter-num {
@@ -2958,6 +3022,7 @@ a.compare-picker-item:focus-visible {
 #case [hidden],
 #crawl [hidden],
 #crawls-new [hidden],
+.many-adder [hidden],
 .bulk-capture__actions [hidden] {
   display: none !important;
 }

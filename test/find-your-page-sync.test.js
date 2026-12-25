@@ -61,3 +61,13 @@ describe('docs', () => {
     expect(rule).toContain('overflow-wrap: anywhere');
   });
 });
+
+describe('what a record cannot show', () => {
+  it('has a page, linked where people judge a record', () => {
+    expect(existsSync(join(root, 'site/content/what-a-record-cant-show.md'))).toBe(true);
+    for (const page of ['verification', 'legal-evidence', 'screenshots-in-court']) {
+      expect(read(`site/content/${page}.md`), page).toContain('(/what-a-record-cant-show/)');
+    }
+    expect(read('site/_data/site.js')).toContain('url: "/what-a-record-cant-show/"');
+  });
+});
