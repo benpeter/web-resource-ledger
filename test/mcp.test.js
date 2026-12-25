@@ -1,6 +1,7 @@
 // tva
 import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { fetchMock } from './fetch-mock.js';
+import { stubTsa } from './tsa-stub.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { hashApiKey } from '../src/auth.js';
 import { seedApiKey, seedSchedule, seedTenantWithTier, seedUsageCounter, cleanDb, TEST_SCHEDULE_ID, TEST_URL, TEST_IP, partialRenderer, consentNotDetectedRenderer } from './fixtures.js';
@@ -1078,6 +1079,35 @@ describe('tool: verify_capture -- site answered with an error status', () => {
     expect(text).toContain('Final address: https://example.com/denied');
     expect(text).toContain('HTTP status: 403');
     expect(text).toContain('The site answered with an error status; the capture shows that answer, which can be an error page or a block page.');
+  });
+});
+
+describe('tool: verify_capture -- two timestamps', () => {
+  const STAMPED_ID = 'cap_' + 'a1'.repeat(16);
+
+  beforeEach(async () => {
+    await cleanupCaptures();
+    fetchMock.activate();
+    fetchMock.disableNetConnect();
+    // Header fetch runs alongside rendering; answer it so it never hits the network.
+    fetchMock.get(new URL(TEST_URL).origin).intercept({ path: () => true, method: () => true }).reply(200, '', { headers: { 'content-type': 'text/html' } }).persist();
+    stubTsa(fetchMock, env.TSA_URL, '20261224141957Z');
+    stubTsa(fetchMock, env.QUALIFIED_TSA_URL, '20261224141958Z');
+    await createCapture(env.DB, STAMPED_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, STAMPED_ID, 'default', undefined, consentNotDetectedRenderer, 1, true);
+  });
+
+  afterEach(async () => {
+    fetchMock.deactivate();
+    await cleanupCaptures();
+  });
+
+  it('names both authorities with their times', async () => {
+    const res = await mcpPost(toolCall('verify_capture', { capture_id: STAMPED_ID }));
+    const text = (await res.json()).result.content[0].text;
+    expect(text).toContain('qualifiedTimestamp: PASS');
+    expect(text).toContain(`  Timestamp: 2026-12-24T14:19:57.000Z\n  TSA: ${env.TSA_URL}`);
+    expect(text).toContain(`  Qualified timestamp: 2026-12-24T14:19:58.000Z\n  Qualified TSA: ${env.QUALIFIED_TSA_URL}`);
   });
 });
 
