@@ -26,6 +26,7 @@ import { rateLimitCounter } from './kv.js';
 import { htmlToPdf } from './pdf.js';
 import { caseFile, publicCaseFile } from './case-files.js';
 import { captureFacts } from './capture-warnings.js';
+import { sameText } from './change-detection.js';
 import { caseFilePart, makeCaseReport } from './case-report.js';
 import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-export.js';
 import { resolveVerifyOrigin } from './admin.js';
@@ -232,8 +233,9 @@ export async function checkCrawlCase(env, tenantId, caseId, pages) {
  */
 export async function addWatchedCapture(env, captureId) {
   const found = await findWatchedCase(env.DB, captureId);
-  if (!found || found.sameText) return;
-  const { tenantId, caseId } = found;
+  if (!found) return;
+  const { tenantId, caseId, newestId } = found;
+  if (newestId && await sameText(env, newestId, captureId)) return;
   const added = found.items < MAX_CASE_CAPTURES && await addCaseItemIfRoom(env.DB, tenantId, caseId, captureId);
   await log(env, added ? 3 : 4, 'case', { event: added ? 'case.watched_capture_added' : 'case.full', tenantId, caseId, captureId });
 }
