@@ -102,8 +102,8 @@ test('serves public verification page without authentication', async ({ page }) 
   ).toBe(true);
 
   // The capture URL should appear on the page (linked in the metadata section).
-  // example.com is what we captured; assert the text appears somewhere in the page.
-  await expect(page.getByText('example.com', { exact: false })).toBeVisible();
+  // The citation has it too, as text.
+  await expect(page.getByRole('link', { name: 'https://example.com/', exact: true })).toBeVisible();
 
   // No JavaScript errors should have been thrown by the page's own code.
   expect(
