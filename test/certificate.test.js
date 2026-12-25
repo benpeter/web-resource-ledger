@@ -392,6 +392,26 @@ describe('certificate generation -- further screenshots (phase 0330)', () => {
   });
 });
 
+describe('certificate generation -- a popup over the page (phase 0331)', () => {
+  const text = async (popup) => {
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200, overlayCoverage: 1, popup } }), await getSigningKeys(env));
+    return (words) => pdfContains(streams, words);
+  };
+
+  it('says that WRL pressed Escape, and what came of it', async () => {
+    const closed = await text({ pressed: 'Escape', closed: true, screenshotHeight: 8000 });
+    expect(closed('pressed the Escape key')).toBe(true);
+    expect(closed('took another screenshot')).toBe(true);
+    const open = await text({ pressed: 'Escape', closed: false });
+    expect(open('pressed the Escape key')).toBe(true);
+    expect(open('took another screenshot')).toBe(false);
+  });
+
+  it('says nothing about it when WRL pressed nothing', async () => {
+    expect((await text(undefined))('Escape')).toBe(false);
+  });
+});
+
 describe('certificate generation -- fetch capture (backlog #58)', () => {
   it('describes fetching the file instead of rendering it in a browser', async () => {
     const signingKeys = await getSigningKeys(env);
