@@ -13,6 +13,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 ### Added
 
 - The Captures page of the dashboard has a search box for a part of the address, the buttons **All**, **Captured**, **Failed** and **Changed**, and two dates. The choice is in the page's address, so Back, reload and a bookmark keep it. When you open a capture and go back, the list has the same rows and is where you left it.
+- After a break of more than four hours, a line above your captures says what is new: "Since December 1 at 14:05 UTC: 528 new captures, 71 failed, 12 changed". Each number shows these captures. Your browser keeps the time of your last visit.
 - `GET /v1/captures` takes `url_contains`, a part of the host or the path in any case. MCP `list_captures` has it too.
 - The Sites page has a box to find a website once there are more than ten, and says first that it lists every website you captured.
 - A schedule can crawl a website: send `crawl` with `POST` or `PATCH /v1/schedules`, or choose **A website, by following its links** in the dashboard form. Each run captures all pages again and ends with its own signed list. The estimate says "at most", because nobody knows before a run how many pages it finds. **Put on a schedule** on the page of a crawl fills in the form. Self-hosters apply migration 0034 first.
@@ -96,6 +97,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - Opening several captures in a row no longer shows the sign-in form. The dashboard asks for your session on every page, and these requests used up the limit of 10 sign-in attempts a minute that everybody behind one IP address shares. They have a limit of their own now, 60 a minute for each signed-in browser.
 - The dashboard shows the sign-in form only when WRL says that nobody is signed in. If WRL is busy, has a problem or can't be reached, the page says so and tries again by itself. If signing out fails, it says that you are still signed in.
 - The welcome page has a **Try again** button when your first API key could not be loaded.
+- **Compare with another capture** lists every capture of the page, up to 5,000. It stopped at 20, and could not load the list when the address has a `%` or a `_`.
+- The page list of a site could show more versions than captures, such as "55 captures · 56 versions". It happened when older captures of the page had been deleted. The number is now the same as in the page's history, in the dashboard, in `GET /v1/sites/{host}/pages` and in MCP `list_site_pages`.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.
 - The HTML of a capture no longer has WRL's own `data-wrl-wall` attributes on buttons that stayed on screen after a cookie wall was answered.

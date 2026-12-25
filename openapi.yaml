@@ -1676,7 +1676,7 @@ components:
           description: Complete captures.
         versions:
           type: integer
-          description: 1 plus the complete captures whose text differed from the capture before; 0 without a complete capture.
+          description: Versions of the page, the same number as in its history. The oldest complete capture starts version 1, and each later one whose text changed starts another. 0 without a complete capture.
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
