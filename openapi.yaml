@@ -5698,11 +5698,14 @@ paths:
       description: >
         Returns a paginated list of captures for the authenticated tenant in
         descending chronological order (newest first by default). Supports
-        filtering by status, URL prefix, and date range, with configurable
-        sort order.
+        filtering by status, URL prefix, a part of the address, and date range,
+        with configurable sort order.
 
         Pagination is offset-based. Use `offset` and `limit` to navigate
         pages. The response includes a `total` count for the matched query.
+
+        Up to 30 requests a minute per account. They don't count toward the limit for
+        captures.
       tags: [captures]
       security:
         - bearerAuth: []
@@ -5746,6 +5749,20 @@ paths:
             Filter by URL prefix match. Minimum 4 characters. Must not contain
             `%` or `_` wildcard characters. Returns captures whose URL starts
             with the given string.
+        - name: url_contains
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+            example: example.com/news
+          description: >
+            Only captures whose URL contains this text in the host, the port, the path
+            or the query. Upper and lower case are the same, and there are no
+            wildcards. `http://` or `https://` at the start is ignored, so a pasted
+            address finds captures of both. Letters that a URL stores encoded, such as
+            in `münchen.de`, are found too.
         - name: created_after
           in: query
           required: false
@@ -9915,8 +9932,9 @@ paths:
         key includes it) or a dashboard session; it is the only `/v1/account/` route that
         takes an API key. MCP's `get_usage` tool returns the same numbers.
 
-        It allows 10 requests a minute per IP address, shared with sign-in and the
-        dashboard's account routes.
+        With an API key it allows 10 requests a minute per IP address, shared with
+        sign-in and changes to the account in the dashboard. With a dashboard session
+        it allows 60 a minute per session.
       tags: [account]
       security:
         - bearerAuth: []

@@ -133,7 +133,7 @@ curl https://api.webresourceledger.com/v1/captures \
 }
 ```
 
-Optional query parameters: `limit` (1-100, default 20), `offset` (for paging), `status` (`pending`, `complete`, `failed`, or `quarantined`), `url`, `created_after`, `created_before`, `sort` (`created_at` or `-created_at`, the default) and `schedule_id`.
+Optional query parameters: `limit` (1-100, default 20), `offset` (for paging), `status` (`pending`, `complete`, `failed`, or `quarantined`), `url` (start of the URL), `url_contains` (any part of it), `created_after`, `created_before`, `sort` (`created_at` or `-created_at`, the default) and `schedule_id`.
 
 Captures are rate-limited to 10 a minute per tenant by default; each URL in a batch counts. Verification is limited to 60 a minute per IP address. See [Limits](https://docs.webresourceledger.com/limits/) for the rest. Error responses use RFC 9457 `application/problem+json` format. For full details, see [`openapi.yaml`](openapi.yaml).
 

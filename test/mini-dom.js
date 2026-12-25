@@ -78,6 +78,7 @@ export function miniDocument() {
     activeElement: null,
     body: null,
     createElement: (tag) => new Element(tag),
+    createElementNS: (_, tag) => new Element(tag),
     createTextNode: (text) => new Text(text),
     getElementById: (id) => doc.body.all().find((el) => el.id === id) ?? null,
     querySelector: (selector) => doc.body.querySelector(selector),
