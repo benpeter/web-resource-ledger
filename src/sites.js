@@ -151,6 +151,8 @@ async function ensureSite(env, tenantId, host, fields = {}) {
  * What a hook call or POST /v1/sites/{host}/check does with its body: capture
  * the URLs it names, or ask for a check. readOptions: the body may also set
  * maxCaptures and qualifiedTimestamp for this one call; a hook call may not.
+ * 202 only when something is queued (phase 0351): a call that starts nothing is
+ * 200, and one without a single usable address is an error with its reasons.
  */
 async function runSiteRequest(env, ctx, site, text, delaySeconds, { readOptions = false } = {}) {
   const parsed = parseHookBody(text, site.host, { readOptions });
@@ -168,18 +170,25 @@ async function runSiteRequest(env, ctx, site, text, delaySeconds, { readOptions 
     tenantId: site.tenantId, host: site.host, urls: parsed.urls, source: 'publish', delaySeconds,
     qualifiedTimestamp: qualified.value ?? site.qualifiedTimestamp,
   });
-  return {
-    status: 202,
-    body: {
-      site: site.host,
-      mode: 'urls',
-      accepted: job.accepted.length,
-      captures: job.accepted,
-      skipped: job.skipped,
-      rejected: [...parsed.rejected, ...job.rejected],
-      leftOut: job.leftOut,
-    },
+  const body = {
+    site: site.host,
+    mode: 'urls',
+    accepted: job.accepted.length,
+    captures: job.accepted,
+    skipped: job.skipped,
+    rejected: [...parsed.rejected, ...job.rejected],
+    leftOut: job.leftOut,
   };
+  if (body.accepted > 0) return { status: 202, body };
+  if (body.rejected.length > 0 && body.skipped.length === 0 && body.leftOut.length === 0) {
+    return { status: 400, body, error: "WRL can't use any of the addresses in this call, so it captured nothing. 'rejected' says why." };
+  }
+  return { status: 200, body };
+}
+
+/** The answer to a hook call or a check that runSiteRequest refused. */
+function siteRequestProblem(out) {
+  return problemResponse(out.status, out.error, {}, out.body ? { rejected: out.body.rejected } : {});
 }
 
 /** The path, query included, of a URL on the site: what the tree shows. */
@@ -341,7 +350,7 @@ export async function handleSiteCheck(request, env, ctx, match) {
   const { site, response } = await ensureSite(env, auth.tenantId, host);
   if (response) return response;
   const out = await runSiteRequest(env, ctx, site, text, 0, { readOptions: true });
-  if (out.error) return problemResponse(out.status, out.error);
+  if (out.error) return siteRequestProblem(out);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.check_request', tenantId: auth.tenantId, host, mode: out.body.mode, authMethod: auth.authMethod, responseStatus: out.status }) ?? Promise.resolve());
   return jsonResponse(out.body, out.status);
 }
@@ -457,7 +466,7 @@ export async function handleSiteHook(request, env, ctx, match) {
     return problemResponse(429, `This hook takes ${HOOK_CALLS_PER_HOUR} calls an hour. Try again in ${counter.resetIn} seconds.`, { 'Retry-After': String(counter.resetIn) });
   }
   const out = await runSiteRequest(env, ctx, site, text, site.hookDelaySeconds);
-  if (out.error) return problemResponse(out.status, out.error);
+  if (!out.body) return siteRequestProblem(out);
   const at = new Date().toISOString();
   const summary = out.body.mode === 'check'
     ? { mode: 'check' }
@@ -465,7 +474,7 @@ export async function handleSiteHook(request, env, ctx, match) {
   await recordSiteHookCall(env.DB, site.tenantId, site.host, at, summary);
   // Log the site, never the token.
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.hook_call', tenantId: site.tenantId, host: site.host, ...summary, responseStatus: out.status }) ?? Promise.resolve());
-  return jsonResponse(out.body, out.status);
+  return out.error ? siteRequestProblem(out) : jsonResponse(out.body, out.status);
 }
 
 /**
