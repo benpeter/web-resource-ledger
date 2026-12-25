@@ -78,6 +78,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The page of a site says what WRL does for it instead of "Kept current: on publish and by a daily check". The daily check captures new pages and those the sitemap dates later than their last capture, so a page whose date in the sitemap never changes was not captured again, and nothing said so. It says now what the check misses, when the publish hook was last called, and offers **Capture all pages on a schedule**, which shows its cost before you save it. MCP `list_sites` has the same facts.
+- Settings says what the storage number is: the new storage of this month. "Storage 9.8 GB of 32.2 GB. Resets Jan 1, 2027" read as if captures were deleted then.
+- A comparison of two captures whose text is mostly different shows the old and new passages whole, next to each other, and the screenshots first. Old and new words alternated one by one. Small changes still have their words marked.
 - Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.

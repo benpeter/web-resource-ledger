@@ -1439,7 +1439,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_sites',
-    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
+    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with the daily sitemap check and the publish hook, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
     {},
     async () => {
       let sites;

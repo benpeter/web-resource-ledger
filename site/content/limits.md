@@ -29,6 +29,8 @@ Each tenant is assigned a tier that determines their monthly limits.
 | Free (no payment method) | 200 | 10 GB |
 | Pay per capture (payment method on file) | No limit | No limit |
 
+Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there.
+
 ### Checking Usage
 
 Every successful capture response includes `X-Quota-*` headers so you can monitor usage without making a separate request.
