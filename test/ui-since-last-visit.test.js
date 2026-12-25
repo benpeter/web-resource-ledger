@@ -125,7 +125,7 @@ const day = (n) => new Date(Date.parse('2026-11-01T00:00:00Z') + n * 3600000).to
 
 /** The history of a page with `count` captures, newest first, two in each version. */
 const history = (count, over = {}) => {
-  const all = Array.from({ length: count }, (_, i) => ({ id: id(count - i), createdAt: day(count - i), scheduleId: null }));
+  const all = Array.from({ length: count }, (_, i) => ({ id: id(count - i), createdAt: day(count - i), completedAt: day(count - i), scheduleId: null }));
   const versions = [];
   for (let i = 0; i < all.length; i += 2) versions.push({ number: 0, captures: all.slice(i, i + 2) });
   return [200, { url: PAGE, captures: count, versions, attempts: [], truncated: false, ...over }];
@@ -135,7 +135,7 @@ async function picker(answers, current = 40) {
   const asked = [];
   const queue = [...answers];
   const page = open(() => [500, {}], '#/captures/' + id(current), { history: (path) => { asked.push(path); return queue.length > 1 ? queue.shift() : queue[0]; } });
-  page.view.appendChild(page.ui.buildCompareSection(id(current), { url: PAGE, createdAt: day(current) }));
+  page.view.appendChild(page.ui.buildCompareSection(id(current), { url: PAGE, createdAt: day(current), completedAt: day(current) }));
   await page.press('Compare with another capture\u2026');
   return Object.assign(page, {
     asked,

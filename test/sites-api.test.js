@@ -19,8 +19,8 @@ async function seed(n, url, { at, status = 'complete', textChanged = null, quali
   } else if (status === 'failed') {
     await failCapture(env.DB, id(n), 'timeout', false);
   }
-  await env.DB.prepare('UPDATE captures SET created_at = ?, text_changed = ?, quarantined = ? WHERE id = ?')
-    .bind(at, textChanged, quarantined, id(n)).run();
+  await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ?, text_changed = ?, quarantined = ? WHERE id = ?')
+    .bind(at, status === 'complete' ? at : null, textChanged, quarantined, id(n)).run();
 }
 
 function get(path) {

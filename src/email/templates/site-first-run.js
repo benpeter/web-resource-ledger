@@ -23,7 +23,7 @@ function paragraphs({ host, started, captured, failed, unfinished }) {
   if (failed > 0 || unfinished > 0) {
     out.push('The pages without a capture are listed under Needs attention on the site\'s page. A later check captures them again, or capture them from there.');
   }
-  out.push('From now on the record grows with each publish hook call and daily check.');
+  out.push('What comes next depends on the settings of the site: the daily check captures new pages and those the sitemap dates later than their last capture, and a call of the publish hook the pages it names.');
   return out;
 }
 

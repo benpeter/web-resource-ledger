@@ -1,5 +1,5 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
-import { verifyApiKey, verifyAdminKey } from './auth.js';
+import { verifyApiKey, verifyAdminKey, hashApiKey } from './auth.js';
 import { validateUrl, UNRESOLVED_HOST } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
@@ -65,7 +65,7 @@ import { handleGetUnsubscribe, handlePostUnsubscribe } from './unsubscribe.js';
 import { handleGetVerifyEmail, handlePostVerifyEmail } from './email-verify.js';
 import { handleBillingCheckout, handleBillingPortal, handleStripeWebhook } from './billing.js';
 import { handleResendWebhook } from './resend-webhook.js';
-import { verifySession } from './session.js';
+import { verifySession, readSignedSessionId } from './session.js';
 import { handleScheduledTick } from './scheduler.js';
 import { reportPendingMeterEvents } from './meter-reporter.js';
 import { generateCertificate } from './certificate.js';
@@ -93,6 +93,7 @@ async function verifyAuth(request, env, options) {
         keyHashPrefix: null,
       };
     }
+    if (session.response.status >= 500) return session;
   }
   // Fall back to API key
   return verifyApiKey(request, env, options);
@@ -289,6 +290,31 @@ function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/notifications/unsubscribe')) return 'auth';
   if (pathname.startsWith('/v1/notifications/verify-email')) return 'auth';
   return null;
+}
+
+/**
+ * The rate limit of the sign-in, account, billing and emailed-link routes.
+ *
+ * AUTH_RATE_LIMITER is for sign-in attempts, mail and changes: 10 a minute per
+ * IP address, so an office shares them. A signed-in browser reads its own
+ * session and account with every page of the dashboard. These requests, and
+ * signing out, are counted per session instead (phase 0319). Only a cookie with
+ * WRL's signature counts as one: it can't be made up, and a new one needs a
+ * sign-in, which AUTH_RATE_LIMITER limits.
+ *
+ * @returns {Promise<{ allowed: boolean, group: 'auth'|'session' }>}
+ */
+async function checkAuthRateLimit(request, env, pathname) {
+  const isOwnSession = !request.headers.has('Authorization') && (request.method === 'GET'
+    ? pathname === '/auth/session' || pathname.startsWith('/v1/account/')
+    : request.method === 'POST' && pathname === '/auth/logout');
+  const signed = isOwnSession ? await readSignedSessionId(request, env) : { ok: false };
+  const group = signed.ok ? 'session' : 'auth';
+  const limiter = signed.ok ? env.VERIFY_RATE_LIMITER : env.AUTH_RATE_LIMITER;
+  if (!limiter) return { allowed: true, group };
+  const key = signed.ok ? `session:${await hashApiKey(signed.sessionId)}` : request.headers.get('CF-Connecting-IP') || 'unknown';
+  const { success } = await limiter.limit({ key });
+  return { allowed: success, group };
 }
 
 // ---------------------------------------------------------------------------
@@ -664,6 +690,7 @@ export default {
     if (isHead) request = new Request(request, { method: 'GET' });
 
     let response;
+    let rateLimitGroup = getRateLimitGroup(request.method, pathname);
 
     // Host-based route restriction for verify subdomains.
     // verify.webresourceledger.com and verify-staging.webresourceledger.com only
@@ -747,30 +774,21 @@ export default {
         }
       }
 
-      // Auth rate limit for /auth/* routes, /v1/notifications/unsubscribe, and /v1/notifications/verify-email
+      // Auth rate limit for /auth/*, /v1/account/*, /v1/billing/*, /v1/notifications/unsubscribe and /v1/notifications/verify-email
       const isAuthRoute = pathname.startsWith('/auth/');
       const isUnsubscribeRoute = pathname.startsWith('/v1/notifications/unsubscribe');
       const isVerifyEmailRoute = pathname.startsWith('/v1/notifications/verify-email');
-      if (!response && (isAuthRoute || isUnsubscribeRoute || isVerifyEmailRoute) && env.AUTH_RATE_LIMITER) {
-        const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-        const { success } = await env.AUTH_RATE_LIMITER.limit({ key: clientIp });
-        if (!success) {
+      const isAccountRoute = pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/');
+      if (!response && (isAuthRoute || isUnsubscribeRoute || isVerifyEmailRoute || isAccountRoute)) {
+        const { allowed, group } = await checkAuthRateLimit(request, env, pathname);
+        rateLimitGroup = group;
+        if (!allowed) {
           response = problemResponse(429, 'Rate limit exceeded. Try again later.', { 'Retry-After': '60' });
         }
       }
 
       // Session auth gate for /v1/account/* and /v1/billing/* routes
-      const isAccountRoute = pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/');
       if (!response && isAccountRoute) {
-        // Rate limit: per-IP using AUTH_RATE_LIMITER
-        if (env.AUTH_RATE_LIMITER) {
-          const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-          const { success } = await env.AUTH_RATE_LIMITER.limit({ key: clientIp });
-          if (!success) {
-            response = problemResponse(429, 'Rate limit exceeded. Try again later.', { 'Retry-After': '60' });
-          }
-        }
-
         // GET /v1/account/usage also takes an API key with the read scope, like MCP get_usage
         const isUsageKeyRequest = request.method === 'GET'
           && pathname === '/v1/account/usage'
@@ -901,13 +919,13 @@ export default {
 
     // X-RateLimit headers: authenticated handlers set their own (Limit/Remaining/Reset);
     // fall back to static Limit for unauthenticated endpoints (verify, admin)
-    const rateLimitGroup = getRateLimitGroup(request.method, pathname);
     const rateLimitConfig = RATE_LIMITS[rateLimitGroup];
     if (rateLimitConfig && response.status !== 503 && !response.headers.has('X-RateLimit-Limit')) {
       response.headers.set('X-RateLimit-Limit', String(rateLimitConfig.limit));
     }
 
-    response.headers.set('Referrer-Policy', 'no-referrer');
+    // The page of an emailed sign-in link has a policy of its own (email-login.js).
+    if (!response.headers.has('Referrer-Policy')) response.headers.set('Referrer-Policy', 'no-referrer');
     // Nothing this Worker serves belongs in search results: verification pages
     // and artifacts show pages tenants captured, often as evidence (backlog #64).
     // Docs and the landing page are separate Workers.
@@ -1706,6 +1724,8 @@ async function handleBatchCapture(request, env, ctx) {
         source: authMethod === 'session' ? 'dashboard' : 'api',
         ua: request.headers.get('User-Agent')?.slice(0, 256) || undefined,
       },
+      // Above the account's captures of this minute (phase 0337)
+      delaySeconds: rl.delays?.[queueMessages.length] ?? 0,
     });
 
     const statusUrl = new URL(`/v1/captures/${captureId}/status`, request.url).href;
@@ -2580,11 +2600,13 @@ async function handleDiffCaptures(request, env, ctx, match) {
       id: base.captureId,
       url: base.url,
       createdAt: base.createdAt,
+      completedAt: base.completedAt,
     },
     target: {
       id: target.captureId,
       url: target.url,
       createdAt: target.createdAt,
+      completedAt: target.completedAt,
     },
     summary: {
       changed: changeSummary.changed,

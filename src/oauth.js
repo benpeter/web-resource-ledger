@@ -603,6 +603,8 @@ export async function handleAuthSession(request, env, ctx) {
   const auth = await verifySession(request, env);
 
   if (!auth.ok) {
+    // "Could not look" is not "nobody is signed in"
+    if (auth.response.status >= 500) return auth.response;
     return jsonResponse({ authenticated: false });
   }
 

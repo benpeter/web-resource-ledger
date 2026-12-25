@@ -43,7 +43,7 @@ describe('page history: bundle hash', () => {
   it('the CSV has url and bundle_hash columns', () => {
     const csv = evalFromSource(SITES_JS, 'sites_historyCsv')({
       url: URL_,
-      versions: [{ number: 1, textHash: 'sha256:t', captures: [{ id: 'cap_1', createdAt: 't', source: 'check', bundleHash: 'sha256:abc', verifyUrl: 'v' }] }],
+      versions: [{ number: 1, textHash: 'sha256:t', captures: [{ id: 'cap_1', completedAt: 't', source: 'check', bundleHash: 'sha256:abc', verifyUrl: 'v' }] }],
     });
     expect(csv.split('\n')).toEqual([
       'captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url',

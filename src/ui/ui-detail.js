@@ -122,14 +122,13 @@ function buildMetadataSection(data) {
   // Status
   addDataRow(grid, 'Status', data.status || '');
 
-  // Created at
-  if (data.createdAt) {
-    addDataRow(grid, 'Created', formatDatetime(data.createdAt));
+  // The time on the verification page and the certificate (phase 0320)
+  if (data.completedAt) {
+    addDataRow(grid, 'Captured', formatDatetime(data.completedAt));
   }
 
-  // Completed at
-  if (data.completedAt) {
-    addDataRow(grid, 'Completed', formatDatetime(data.completedAt));
+  if (data.createdAt) {
+    addDataRow(grid, 'Requested', formatDatetime(data.createdAt));
   }
 
   // Failed at
@@ -322,7 +321,7 @@ function buildCompareSection(currentId, data) {
     }
     var before = list.children.length;
     captures.slice(before, before + DETAIL_COMPARE_ROWS).forEach(function(c) {
-      list.appendChild(detail_compareItem(c, currentId, data.createdAt));
+      list.appendChild(detail_compareItem(c, currentId, data.completedAt));
     });
     var shown = list.children.length;
     statusRegion.textContent = 'Showing ' + shown + ' of ' + (truncated ? 'the newest ' : '') + captures.length + ' captures of this page';
@@ -386,19 +385,19 @@ function detail_compareCaptures(history) {
   return captures;
 }
 
-function detail_compareItem(capture, currentId, currentCreatedAt) {
+function detail_compareItem(capture, currentId, currentCapturedAt) {
   var current = capture.id === currentId;
   var item = document.createElement(current ? 'span' : 'a');
   item.className = 'compare-picker-item' + (current ? ' compare-picker-item--current' : '');
   // The older capture is the base
   if (!current) {
-    item.href = new Date(capture.createdAt) < new Date(currentCreatedAt)
+    item.href = new Date(capture.completedAt) < new Date(currentCapturedAt)
       ? '#/diff/' + capture.id + '/' + currentId
       : '#/diff/' + currentId + '/' + capture.id;
   }
   var date = document.createElement('span');
   date.className = 'compare-picker-item-date';
-  date.textContent = formatDatetime(capture.createdAt);
+  date.textContent = formatDatetime(capture.completedAt);
   item.appendChild(date);
   if (current || capture.scheduleId) {
     var badge = document.createElement('span');
