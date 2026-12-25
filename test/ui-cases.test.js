@@ -880,7 +880,7 @@ describe('the row on a capture\'s page', () => {
   it('offers a new case to an account without any', async () => {
     const page = await show([], []);
     expect(page.text()).toContain('None');
-    expect(page.link('New case').href).toBe('#/cases/new');
+    expect(page.link('New case').href).toBe(`#/cases/new?capture=${cap(1)}`);
   });
 
   it('says so when the capture is not in the account', async () => {

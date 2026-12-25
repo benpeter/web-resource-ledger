@@ -252,13 +252,21 @@ describe('GET /v1/verify/{id} -- HTML template content', () => {
 // ---------------------------------------------------------------------------
 
 describe('GET /v1/verify/{id} -- error paths', () => {
-  it('404 error path returns application/problem+json even with Accept: text/html', async () => {
-    const missingId = `cap_${'0'.repeat(32)}`;
-    const res = await SELF.fetch(
-      new Request(`https://worker.test/v1/verify/${missingId}`, { headers: { Accept: 'text/html' } }),
-    );
-    expect(res.status).toBe(404);
-    expect(res.headers.get('Content-Type')).toContain('application/problem+json');
+  it('says in a browser that a wrong, cut off or unknown link does not work', async () => {
+    const wrong = [`/v1/verify/cap_${'f'.repeat(32)}`, `/v1/verify/crl_${'f'.repeat(32)}`, `/v1/verify/${TEST_ID.slice(0, -1)}`, `/v1/verify/${TEST_ID}).`, `/v1/verify/${TEST_ID}/x`, '/v1/verify/', '/v1/verify/%3Cimg%20src=x%3E'];
+    for (const origin of ['https://worker.test', 'https://verify.webresourceledger.com']) {
+      for (const path of wrong) {
+        const page = await SELF.fetch(origin + path, { headers: { Accept: 'text/html' } });
+        expect([path, page.status, page.headers.get('Content-Type'), page.headers.get('Cache-Control')]).toEqual([path, 404, 'text/html; charset=utf-8', 'private, no-store']);
+        expect(page.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+        const text = await page.text();
+        expect(text).toContain('<h1>This link does not work</h1>');
+        expect(text).toContain('WRL has no finished record at this address. The address may be incomplete, or the capture may have been deleted. Ask the person who sent it to you.');
+        expect(text).not.toContain('<img');
+        const data = await SELF.fetch(origin + path);
+        expect([path, data.status, data.headers.get('Content-Type')]).toEqual([path, 404, 'application/problem+json']);
+      }
+    }
   });
 
   it('unverified capture HTML response Cache-Control is not public long-cache', async () => {
