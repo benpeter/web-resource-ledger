@@ -134,6 +134,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A page that crashes the browser at the screenshot, such as a long Wikipedia article, no longer fails in the same way four times. WRL loads it again at once and lets the browser draw it with one pixel per CSS pixel, and after another crash it takes screenshots of 4,000 px instead of 8,000. `render.screenshotScale` says that the screenshot has one pixel per CSS pixel, signed into the bundle, and so do the verification page, the certification PDF and MCP `get_capture`.
+- WRL takes no further screenshots of a long page once one of them would show nothing, for example behind a cookie wall. The capture says how far down the screenshots reach.
 - After you cancel the paid plan you are on the free plan again, with 200 free captures a month, and you can add a payment method again whenever you like. The account was blocked until now, and **Set up billing** refused it. An unpaid bill still stops captures until it is paid. WRL now says that this is the reason, and the Billing page has a button to pay it.
 - Captures in the seven days after a failed payment answer as usual. They were made, but the answer was HTTP 500. The Billing page names the day by which to pay.
 - Someone who adds a payment method no longer pays for the free captures of the month before. WRL reported them to Stripe, which counted them in the new month.
