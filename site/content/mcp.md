@@ -754,7 +754,7 @@ HTML hunks (1):
   + From 24 EUR a month
 ```
 
-The first line reads `Page text: unchanged` when only something else differs. It reads `Page text: not compared` with the reason when a capture has no HTML, such as a captured PDF, or when the HTML is larger than 2 MB.
+The first line reads `Page text: unchanged` when only something else differs. It reads `Page text: not compared` with the reason when a capture has no text, such as a captured PDF, or when the text is longer than 500,000 characters. The HTML is not compared when it is larger than 2 MB. Its line says so, and the text is compared all the same.
 
 The text section compares what a reader sees: markup, scripts and styles are left out, so a changed price shows as one removed and one added word, and a new tracking script doesn't show at all. It lists up to 40 pieces of text; long unchanged stretches appear as a count of characters. The HTML section shows up to 10 changed places, each with at most 5 lines; `+` marks a line added in the target, `-` a line removed from the base.
 

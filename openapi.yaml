@@ -2884,6 +2884,10 @@ components:
             deletions:
               type: integer
               description: Lines removed from the rendered HTML.
+            compared:
+              type: boolean
+              enum: [false]
+              description: Only there, and false, when WRL did not compare the HTML because it is over 2 million characters.
         screenshot:
           type: object
           properties:
@@ -8376,6 +8380,11 @@ paths:
         line, smaller ones character by character. A line in the answer is
         cut at 2,000 characters.
         With `include=text` it also compares the page text word by word, without markup.
+        A section that WRL did not compare has `compared: false`, here and in the summary.
+        That happens for HTML over 2 MB, for a text over 500 KB, for headers
+        recorded in different ways, and when one of the captures lacks the part, as a
+        captured file has no text. `changed` is then true when WRL knows that the two
+        are not the same.
         Both captures must belong to the requesting tenant. The `include` query
         parameter controls which diff sections are computed; omitted sections
         still appear in the summary with cached or default values.
@@ -8476,17 +8485,29 @@ paths:
                                 type: integer
                               deletions:
                                 type: integer
+                              compared:
+                                type: boolean
+                                enum: [false]
+                                description: As in `html`.
                           screenshot:
                             type: object
                             properties:
                               changed:
                                 type: boolean
+                              compared:
+                                type: boolean
+                                enum: [false]
+                                description: As in `screenshot`.
                           text:
                             type: object
                             description: Present only when `text` is in the `include` parameter.
                             properties:
                               changed:
                                 type: boolean
+                              compared:
+                                type: boolean
+                                enum: [false]
+                                description: As in `text`.
                           headers:
                             type: object
                             properties:
@@ -8508,11 +8529,18 @@ paths:
                     properties:
                       changed:
                         type: boolean
+                      compared:
+                        type: boolean
+                        enum: [false]
+                        description: >
+                          Only there, and false, when WRL did not compare the HTML,
+                          because it is over 2 MB in one of the captures (`truncated` is
+                          true) or one of them has none.
                       truncated:
                         type: boolean
                         description: >
-                          True when the HTML of a capture is over 2 MB and the diff
-                          was skipped, or when the diff has more than 200 hunks and
+                          True when the HTML of a capture is over 2 MB and WRL did not
+                          compare it, or when the diff has more than 200 hunks and
                           only the first 200 are returned.
                       stats:
                         type: object
@@ -8551,9 +8579,18 @@ paths:
                       the page text without markup, scripts and styles, word by word, so a
                       changed price shows as one removed and one added word. Long unchanged
                       runs are shortened to `skip` segments that give the number of characters left out.
+                      The size of the HTML does not matter.
                     properties:
                       changed:
                         type: boolean
+                        description: For two captured files, whether their bytes differ.
+                      compared:
+                        type: boolean
+                        enum: [false]
+                        description: >
+                          Only there, and false, when WRL did not compare the texts,
+                          because one is over 500 KB (`truncated` is true) or one of the
+                          captures has none.
                       truncated:
                         type: boolean
                         description: True if a page text was over 500 KB (no segments) or the output was cut at 100 KB.
@@ -8586,6 +8623,10 @@ paths:
                     properties:
                       changed:
                         type: boolean
+                      compared:
+                        type: boolean
+                        enum: [false]
+                        description: Only there, and false, when one of the captures has no screenshot.
                       method:
                         type: string
                         enum: [hash]
@@ -8635,8 +8676,8 @@ paths:
                         enum: [false]
                         description: >
                           Only there, and false, when the headers were not
-                          compared because one capture has them from the page
-                          load and the other from a separate request.
+                          compared, because one capture has none, or has them from
+                          the page load and the other from a separate request.
               examples:
                 changed:
                   summary: Captures with detected changes
