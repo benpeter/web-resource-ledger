@@ -420,7 +420,7 @@ Capture a whole website, or a part of it. WRL starts at a page, follows the link
 | `max_depth` | integer | no | How many links deep to go from the start address. No limit if left out |
 | `max_pages` | integer | no | At most this many pages, 1 to 10,000 (default 100). Each page counts as one capture |
 | `sitemap` | boolean | no | `false`: don't use the sitemap of the site |
-| `name` | string | no | A name for your own list (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `name` | string | no | A name for your own list, 1 to 128 characters on one line |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture, `false` for none. Leave out to use the account setting |
 | `max_cost_eur` | number | only if the crawl can cost something | The highest cost in euros that the user has agreed to |
 
@@ -1030,7 +1030,7 @@ Register a recurring capture schedule for a URL, for a watch list of up to 10,00
 |-----------|------|----------|-------------|
 | `url` | string | one of `url` and `urls` | The URL to capture on each run (`http://` or `https://`) |
 | `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 10,000 URLs, each captured on every run and counted against the monthly capture limit. A call can have 256 KB, about 2,500 URLs; for longer lists use `POST /v1/schedules` |
-| `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `name` | string | yes | Human-readable name, 1 to 128 characters on one line |
 | `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
 | `crawl` | object | no | [Crawl a website](/schedules/#crawl-a-website) on each run, starting at `url` or at up to 100 `urls`. Fields, all optional: `scope` (`host` or `subdomains`), `path_prefix`, `max_depth`, `max_pages` (default 100) and `sitemap`, as in `start_crawl`. `{}` takes the defaults |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
@@ -1072,7 +1072,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, let i
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `schedule_id` | string | yes | The schedule to change (`sch_` followed by 32 hex characters) |
-| `name` | string | no | New name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `name` | string | no | New name, 1 to 128 characters on one line |
 | `url` | string | no | New URL to capture (`http://` or `https://`, public address); replaces a watch list with this one URL |
 | `urls` | string[] | no | New watch list of 1 to 10,000 URLs, replacing the current URL or list; not together with `url` |
 | `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |

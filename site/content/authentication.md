@@ -42,6 +42,8 @@ Every API key is granted one or more scopes that control which endpoints it can 
 
 Because `capture` implies `read`, a key with `capture` scope can do everything a `read`-only key can do plus submit new captures.
 
+To let somebody look at your account, give them a key with only the `read` scope. They sign in to the [dashboard](https://api.webresourceledger.com/ui) with it, see your captures, crawls, cases and sites, and get no forms to capture. `keyScopes` in `GET /v1/account/usage` names the scopes of the key you send.
+
 ### Endpoint scope requirements
 
 | Endpoint | Required scope |
@@ -160,7 +162,7 @@ Request fields:
 |-------|------|-------------|
 | `tenantId` | string | Identifier for the tenant this key belongs to. Lowercase letters, digits, underscores, and hyphens. Max 64 characters. |
 | `scopes` | array | One or more of: `capture`, `read`, `admin`. |
-| `name` | string | Human-readable label. 1-128 characters. |
+| `name` | string | Human-readable label, 1 to 128 characters on one line. |
 
 ### List keys
 

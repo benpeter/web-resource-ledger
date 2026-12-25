@@ -344,3 +344,4 @@ software development.
 | [0350-same-window](0350-same-window/) | A capture is compared with the last one in a window of the same size, versions are counted per size, and a refusal or a login form is no version |
 | [0351-publish-hook-paths](0351-publish-hook-paths/) | A line the publish hook can't read is listed under `rejected` and the other pages are captured; 202 only when something was started |
 | [0352-crawl-pace](0352-crawl-pace/) | Free slots go to the account and the crawl with the fewest captures in progress, then to the one that has waited longest; the time left comes from the pace so far |
+| [0353-more-sites](0353-more-sites/) | 100 sites with a payment method, the home page and short addresses first, pages with one date in the sitemap once a month, any text as a name, no forms for a key that can only read |

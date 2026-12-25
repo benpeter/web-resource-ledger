@@ -81,6 +81,9 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - "What did this page say on" in a page history takes an optional time in UTC besides the day.
 - `GET /v1/sites/{host}/history` gives each capture its `bundleHash`, and the page history CSV has `url` and `bundle_hash` columns.
 - A site check records the pages on record that the sitemap doesn't list (`lastCheck.notInSitemap`, up to 100, and `notInSitemapCount`); the dashboard notes them on their rows and offers a **Not in the sitemap** filter. Pages whose captures all failed count too.
+- An account with a payment method can set up 100 sites, before it was 10. The Sites page says how many are in use ("7 of 10 sites are set up"), refuses the next one before it reads the sitemap and says what to do, as the `409` of the API does. `GET /v1/sites` has `used` and `limit`.
+- `stampedPages` and `stampedAt` in the last check of a site, for the pages a sitemap gives one date.
+- `keyScopes` in `GET /v1/account/usage`, the scopes of the API key that asks. With a key that can only read, the dashboard shows "You can look at this account, but not capture" in the place of the forms.
 
 ### Changed
 
@@ -101,6 +104,10 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - When the first run of Add a site can't take every page, the form says that the daily check captures the other pages, up to 100 per check.
 - The site tree shows a folder with only one page under it as that page, and sorts numbers in paths by value (`/page2` before `/page10`).
 - The dashboard's list and sitemap import under Captures points site owners to Sites, which keeps a site's record current.
+- When most pages of a sitemap file have the same date, as the products of a Shopify shop or all pages after a build, a site check captures them in turn, each about once a month. Before, it captured up to 100 of them a day without a change on the page. New pages and pages with a date of their own are captured at once, as before.
+- A site check takes new pages by the length of their address: the home page, then `/about` and `/pricing`, long blog addresses last. With a limit of 25 you no longer get 19 blog posts and no home page.
+- The page of a site says how many pages of the sitemap are not captured, such as "36 pages in the sitemap, 2 captured, 34 not captured".
+- Names of schedules, crawls, API keys and webhooks can have any characters, also commas, quotes and umlauts, up to 128 on one line.
 
 ### Fixed
 
