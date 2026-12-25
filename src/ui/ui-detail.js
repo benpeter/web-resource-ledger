@@ -26,9 +26,10 @@ function formatDatetime(isoStr) {
 
 function buildBackLink() {
   var back = document.createElement('a');
-  back.href = '#/captures';
+  back.href = submit_backHash();
   back.className = 'detail-back-link';
   back.textContent = 'Back to captures';
+  back.addEventListener('click', submit_wantList);
   return back;
 }
 

@@ -960,6 +960,13 @@ function renderDiff(id1, id2) {
 // comes in a request of its own after the rest is shown.
 var DIFF_HTML_TIMEOUT_MS = 60000;
 
+function diff_htmlFailed(err) {
+  var reason = (err && err.message) || '';
+  var status = reason.indexOf('http_') === 0 ? ' (HTTP ' + reason.slice(5) + ')' : '';
+  if (reason === 'fetch_timeout') return 'The HTML comparison of these two captures took too long. The text comparison above is complete.';
+  return 'Could not load the HTML comparison' + status + '. Reload the page in a minute. The text comparison above is complete.';
+}
+
 function diff_loadHtml(id1, id2, normalised, text) {
   var placeholder = document.getElementById('diff-html-section');
   apiFetch('/v1/captures/' + id1 + '/diff/' + id2 + '?include=html', { timeoutMs: DIFF_HTML_TIMEOUT_MS }).then(function(res) {
@@ -978,11 +985,11 @@ function diff_loadHtml(id1, id2, normalised, text) {
     normalised.htmlChangedLines = htmlPart.htmlChangedLines;
     var banner = document.querySelector('.diff-summary-banner');
     if (banner) banner.textContent = diff_summaryParts(normalised, text).join(' | ');
-  }).catch(function() {
+  }).catch(function(err) {
     var section = document.getElementById('diff-html-section');
     if (!section) return;
     var msg = section.querySelector('p');
-    if (msg) msg.textContent = 'The HTML comparison of these two captures took too long. The text comparison above is complete.';
+    if (msg) msg.textContent = diff_htmlFailed(err);
   });
   return placeholder;
 }

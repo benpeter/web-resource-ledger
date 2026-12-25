@@ -663,7 +663,7 @@ function renderSites(addHost) {
 
   var intro = document.createElement('p');
   intro.className = 'sites-intro';
-  intro.textContent = 'A record of your website, page by page. Add your site to keep it current.';
+  intro.textContent = 'All websites you captured, page by page. Choose one to see its pages and when they changed. If one of them is your own, use Add a site: WRL then looks for new and changed pages every day or when you publish.';
   view.appendChild(intro);
 
   view.appendChild(sites_addSiteForm(addHost));
@@ -673,6 +673,49 @@ function renderSites(addHost) {
   list.setAttribute('aria-busy', 'true');
   view.appendChild(list);
   sites_message(list, 'Loading sites\\u2026');
+}
+
+// From this many websites on, the list has a box to find one (phase 0317).
+var SITES_FIND_FROM = 11;
+
+// Takes a part of a host name or a pasted address.
+function sites_findSites(sites, query) {
+  var host = query.trim().toLowerCase().replace(/^https?:\\/\\//, '').split('/')[0];
+  return sites.filter(function(s) { return s.host.indexOf(host) !== -1; });
+}
+
+function sites_findBox(sites, list) {
+  var row = document.createElement('div');
+  row.className = 'sites-controls';
+  var label = document.createElement('label');
+  label.htmlFor = 'sites-find';
+  label.className = 'sites-search-label';
+  label.textContent = 'Find a website';
+  row.appendChild(label);
+  var box = document.createElement('input');
+  box.type = 'search';
+  box.id = 'sites-find';
+  box.className = 'input sites-search';
+  box.placeholder = 'example.com';
+  box.autocomplete = 'off';
+  box.addEventListener('input', function() {
+    if (box.value.trim() === '') { sites_showSites(list, sites); return; }
+    var found = sites_findSites(sites, box.value);
+    list.textContent = '';
+    if (found.length === 0) sites_message(list, 'No website matches.');
+    else sites_appendRows(list, found);
+    sites_announce(found.length === 0 ? 'No website matches.' : sites_plural(found.length, 'site') + '.');
+  });
+  row.appendChild(box);
+  return row;
+}
+
+function sites_appendRows(list, sites) {
+  var ul = document.createElement('ul');
+  ul.className = 'sites-rows';
+  sites.forEach(function(s) { ul.appendChild(sites_siteRow(s)); });
+  list.appendChild(ul);
+  return ul;
 }
 
 // Sites with settings first, under "Your sites" (sites PR 28).
@@ -744,6 +787,36 @@ function sites_groupHeading(list, text) {
   list.appendChild(h2);
 }
 
+function sites_showSites(list, sites) {
+  list.textContent = '';
+  sites_announce(sites_plural(sites.length, 'site') + '.');
+  var groups = sites_splitSites(sites);
+  if (groups.own.length > 0) {
+    sites_groupHeading(list, 'Your sites');
+    sites_appendRows(list, groups.own);
+    if (groups.other.length === 0) return;
+    sites_groupHeading(list, 'Other websites you captured');
+  }
+  var folded = sites_foldSites(groups.other);
+  sites_appendRows(list, folded.main);
+  if (folded.small.length === 0) return;
+  var more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'btn btn--ghost btn--sm sites-more';
+  more.setAttribute('aria-expanded', 'false');
+  more.setAttribute('aria-controls', 'sites-small');
+  more.textContent = sites_plural(folded.small.length, 'other site') + ' with 1 or 2 pages';
+  list.appendChild(more);
+  var smallUl = sites_appendRows(list, folded.small);
+  smallUl.id = 'sites-small';
+  smallUl.hidden = true;
+  more.addEventListener('click', function() {
+    var open = more.getAttribute('aria-expanded') === 'true';
+    more.setAttribute('aria-expanded', open ? 'false' : 'true');
+    smallUl.hidden = open;
+  });
+}
+
 function mountSites() {
   apiFetch('/v1/sites').then(function(res) {
     if (!res) return;
@@ -761,42 +834,8 @@ function mountSites() {
       sites_announce('No sites yet.');
       return;
     }
-    var groups = sites_splitSites(sites);
-    if (groups.own.length > 0) {
-      sites_groupHeading(list, 'Your sites');
-      var ownUl = document.createElement('ul');
-      ownUl.className = 'sites-rows';
-      groups.own.forEach(function(s) { ownUl.appendChild(sites_siteRow(s)); });
-      list.appendChild(ownUl);
-      if (groups.other.length === 0) { sites_announce(sites_plural(sites.length, 'site') + '.'); return; }
-      sites_groupHeading(list, 'Other websites you captured');
-    }
-    var folded = sites_foldSites(groups.other);
-    var ul = document.createElement('ul');
-    ul.className = 'sites-rows';
-    folded.main.forEach(function(s) { ul.appendChild(sites_siteRow(s)); });
-    list.appendChild(ul);
-    if (folded.small.length > 0) {
-      var more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'btn btn--ghost btn--sm sites-more';
-      more.setAttribute('aria-expanded', 'false');
-      more.setAttribute('aria-controls', 'sites-small');
-      more.textContent = sites_plural(folded.small.length, 'other site') + ' with 1 or 2 pages';
-      var smallUl = document.createElement('ul');
-      smallUl.className = 'sites-rows';
-      smallUl.id = 'sites-small';
-      smallUl.hidden = true;
-      folded.small.forEach(function(s) { smallUl.appendChild(sites_siteRow(s)); });
-      more.addEventListener('click', function() {
-        var open = more.getAttribute('aria-expanded') === 'true';
-        more.setAttribute('aria-expanded', open ? 'false' : 'true');
-        smallUl.hidden = open;
-      });
-      list.appendChild(more);
-      list.appendChild(smallUl);
-    }
-    sites_announce(sites_plural(sites.length, 'site') + '.');
+    if (sites.length >= SITES_FIND_FROM) list.parentNode.insertBefore(sites_findBox(sites, list), list);
+    sites_showSites(list, sites);
   }).catch(function() {
     var list = document.getElementById('sites-list');
     if (!list) return;
