@@ -139,7 +139,7 @@ export async function watchPageLoad(context, page, logLine = () => {}) {
       protocol: protocol ?? undefined,
       tls: dates ? {
         version: tls.protocol,
-        ...(await certificateOf(new URL(response.url()), dates) ?? { subject: tls.subjectName, issuer: tls.issuer, ...dates }),
+        ...(await certificateOf(new URL(response.url()), dates) ?? withoutUndefined({ subject: tls.subjectName || undefined, issuer: tls.issuer, ...dates })),
       } : undefined,
     });
   }
@@ -183,14 +183,15 @@ export function pageLoadRows(settings) {
     if (protocol === 'http:') {
       rows.push(['Server', `The connection to ${hostname} was not encrypted (http), so the server did not prove who it is.${ip}`]);
     } else if (tls) {
-      rows.push(['Server', `The server identified itself as ${hostname} with a certificate from ${tls.issuerOrganization ?? tls.issuer}${tls.subjectOrganization ? `, issued to ${tls.subjectOrganization}` : ''}.${ip} A service that delivers websites, such as a CDN, can answer in place of the site's own server.`]);
+      const from = `${tls.issuerOrganization ?? tls.issuer}${tls.subjectOrganization ? `, issued to ${tls.subjectOrganization}` : ''}`;
+      rows.push(['Server', `The server identified itself as ${hostname} with a certificate from ${from.replace(/\.$/, '')}.${ip} A service that delivers websites, such as a CDN, can answer in place of the site's own server.`]);
     }
   }
   if (tls) {
-    const names = tls.names ?? [tls.subject];
+    const names = tls.names ?? (tls.subject ? [tls.subject] : []);
     const total = tls.namesTotal ?? names.length;
     const shown = names.slice(0, 3);
-    rows.push(['Certificate', `Valid from ${tls.validFrom.slice(0, 10)} to ${tls.validTo.slice(0, 10)} for ${shown.join(', ')}${total > shown.length ? ` and ${total - shown.length} more` : ''}.${tls.fingerprint ? ` Fingerprint ${tls.fingerprint}` : ''}`]);
+    rows.push(['Certificate', `Valid from ${tls.validFrom.slice(0, 10)} to ${tls.validTo.slice(0, 10)}${shown.length > 0 ? ` for ${shown.join(', ')}` : ''}${total > shown.length ? ` and ${total - shown.length} more` : ''}.${tls.fingerprint ? ` Fingerprint ${tls.fingerprint}` : ''}`]);
   }
   if (steps.length > 1) {
     rows.push(['Redirects', steps.map((step) => `HTTP ${step.status} from ${step.url ?? 'a very long address'}`).join(', then ')]);
@@ -213,16 +214,16 @@ function pageLoad_rows(settings) {
     if (address.protocol === 'http:') {
       rows.push(['Server', 'The connection to ' + address.hostname + ' was not encrypted (http), so the server did not prove who it is.' + ip]);
     } else if (tls) {
-      rows.push(['Server', 'The server identified itself as ' + address.hostname + ' with a certificate from ' + (tls.issuerOrganization || tls.issuer) +
-        (tls.subjectOrganization ? ', issued to ' + tls.subjectOrganization : '') + '.' + ip +
+      var from = (tls.issuerOrganization || tls.issuer) + (tls.subjectOrganization ? ', issued to ' + tls.subjectOrganization : '');
+      rows.push(['Server', 'The server identified itself as ' + address.hostname + ' with a certificate from ' + from.replace(/[.]$/, '') + '.' + ip +
         ' A service that delivers websites, such as a CDN, can answer in place of the site\\'s own server.']);
     }
   }
   if (tls) {
-    var names = tls.names || [tls.subject];
+    var names = tls.names || (tls.subject ? [tls.subject] : []);
     var total = tls.namesTotal || names.length;
     var shown = names.slice(0, 3);
-    rows.push(['Certificate', 'Valid from ' + tls.validFrom.slice(0, 10) + ' to ' + tls.validTo.slice(0, 10) + ' for ' + shown.join(', ') +
+    rows.push(['Certificate', 'Valid from ' + tls.validFrom.slice(0, 10) + ' to ' + tls.validTo.slice(0, 10) + (shown.length > 0 ? ' for ' + shown.join(', ') : '') +
       (total > shown.length ? ' and ' + (total - shown.length) + ' more' : '') + '.' + (tls.fingerprint ? ' Fingerprint ' + tls.fingerprint : '')]);
   }
   if (steps.length > 1) {

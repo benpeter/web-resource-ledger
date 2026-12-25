@@ -232,6 +232,21 @@ describe('pageLoadRows', () => {
     expect(both({ pageLoad: { ...PAGE_LOAD, tls: { ...PAGE_LOAD.tls, names, namesTotal: 120 } } }).Certificate).toContain('for a0.example, a1.example, a2.example and 117 more.');
   });
 
+  it('ends a sentence with one period when the name of the organization has one', () => {
+    const tls = { ...PAGE_LOAD.tls, subjectOrganization: undefined };
+    expect(both({ pageLoad: { ...PAGE_LOAD, tls } }).Server).toContain('with a certificate from Example Trust, Inc. Its IP address');
+  });
+
+  it('names no host when the certificate gave none', async () => {
+    const browser = fakeBrowser({ certificate: null });
+    const load = await watchPageLoad(browser.context, browser.page);
+    const pageLoad = await load.record(browser.answer(`https://${HOST}/`, 200, {
+      securityDetails: async () => ({ protocol: 'TLS 1.3', subjectName: '', issuer: 'YE1', validFrom: 1798206334, validTo: 1829742334 }),
+    }));
+    expect(pageLoad.tls).not.toHaveProperty('subject');
+    expect(both({ pageLoad }).Certificate).toBe('Valid from 2026-12-25 to 2027-12-25.');
+  });
+
   it('leaves out what is missing', () => {
     expect(both({ pageLoad: { steps: [{ url: 'https://a.example/', status: 200 }] } })).toEqual({});
     expect(both({ version: 1 })).toEqual({});
