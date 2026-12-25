@@ -425,7 +425,7 @@ Capture a whole website, or a part of it. WRL starts at a page, follows the link
 | `max_pages` | integer | no | At most this many pages, 1 to 10,000 (default 100). Each page counts as one capture |
 | `sitemap` | boolean | no | `false`: don't use the sitemap of the site |
 | `name` | string | no | A name for your own list (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
-| `case_id` | string | no | Put every capture of the crawl into this case (`case_` and 32 hex characters). A case holds 500 captures, and `max_pages` has to fit |
+| `case_id` | string | no | Put every capture of the crawl into this case (`case_` and 32 hex characters). A case holds 500 captures and file records, and `max_pages` has to fit |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture, `false` for none. Leave out to use the account setting |
 | `max_cost_eur` | number | only if the crawl can cost something | The highest cost in euros that the user has agreed to |
 

@@ -237,7 +237,7 @@ curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b
 
 The case gets the first capture of each page, and after that each one whose text differs from the newest capture of the page in the case. It compares the text as [Sites](/sites/#how-wrl-decides-the-text-changed) does, so the rules for change emails don't apply. A failed capture is not added.
 
-A case holds 500 captures. A full one gets no more, and the schedule goes on without it. A schedule can't be saved with a case that is full already. `null` takes the schedule off the case, and what is in the case stays there.
+A case holds 500 captures and file records. A full one gets no more, and the schedule goes on without it. A schedule can't be saved with a case that is full already. `null` takes the schedule off the case, and what is in the case stays there.
 
 ---
 
