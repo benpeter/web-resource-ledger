@@ -362,9 +362,9 @@ function scheduleStatusBadge(schedule) {
 }
 
 // The URLs typed into a URL field, one per line: trimmed, blank lines left out.
+// Of a row pasted from a spreadsheet, the address.
 function scheduleUrlLines(text) {
-  return (text || '').split(/\\r?\\n/).map(function(line) { return line.trim(); })
-    .filter(function(line) { return line !== ''; });
+  return bulk_lines(text);
 }
 
 // The URL part of a schedule body: url for one line, urls for a watch list.

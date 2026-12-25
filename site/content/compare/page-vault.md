@@ -30,7 +30,7 @@ Facts about Page Vault were checked against its public pages in November 2026, t
 
 ## Where Page Vault is the better choice
 
-You need a person to stand behind the evidence. Page Vault provides affidavits and expert witnesses who can explain its process to a court. WRL provides a certification PDF that describes its process, but a qualified person on your side still has to adopt and sign it, and WRL does not testify.
+You need a person to stand behind the evidence. Page Vault provides affidavits and expert witnesses who can explain its process to a court. WRL makes a certification form with a description of its process attached, but someone on your side has to sign it, and WRL does not testify.
 
 The case is in a US court and the other side is likely to fight the evidence. Page Vault's captures have been through that in federal cases; WRL's are new to it. A cryptographic proof is strong, but a judge has to be shown what it means, and Page Vault's people do that for you.
 
@@ -52,7 +52,7 @@ The price is public. 200 captures a month are free; after that a capture costs â
 
 ## Using both
 
-Capturing with WRL does not rule out Page Vault later. If pages you captured with WRL become part of US litigation and you want a witness, Page Vault can capture the ones still online with its own process. For pages that have changed or gone since, the signed WACZ files and their certification PDFs are the record, and a lawyer or expert can work from them.
+Capturing with WRL does not rule out Page Vault later. If pages you captured with WRL become part of US litigation and you want a witness, Page Vault can capture the ones still online with its own process. For pages that have changed or gone since, the signed WACZ files and their certification forms are the record, and a lawyer or expert can work from them.
 
 ## Further reading
 

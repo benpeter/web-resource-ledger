@@ -1581,8 +1581,10 @@ describe('tool: get_certificate -- happy path', () => {
     expect(body.result.isError).toBeUndefined();
     const text = body.result.content[0].text;
     expect(text).toContain(CERT_ID);
-    expect(text.toLowerCase()).toContain('bundle hash');
-    expect(text.toLowerCase()).toContain('certificate');
+    expect(text).toContain('Manifest hash (SHA-256, `bundleHash` in the API): sha256:' + 'b'.repeat(64));
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=requester`);
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=qualified-person`);
+    expect(text).toContain('Have a lawyer read');
   });
 });
 

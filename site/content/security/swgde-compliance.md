@@ -201,12 +201,12 @@ WRL records the following documentation automatically for every capture:
 | Timestamps | Capture-submitted-at and capture-completed-at in UTC; RFC 3161 timestamp from DigiCert binding the bundle hash to an independently verified time |
 | Browser identity | Headless Chromium on Cloudflare Browser Rendering. The WACZ names the WRL release and commit that made it (`software` in `datapackage.json`, the signed `datapackage-digest.json` and the WARC `warcinfo` record, for example `WRL/1.3.0+564eae4`), not the browser version |
 | Access IP address | Originates from Cloudflare egress; Cloudflare egress IPs are publicly documented |
-| Physical location of access | The Cloudflare data center and country WRL's browser went out to the web from, as Cloudflare's trace page reported it to that browser: `captureSettings.browserLocation`, for example `LAX` and `US`. Signed into the WACZ, shown on the verification page, the dashboard, the certification PDF and in MCP. Captures made before 25 November 2026 don't have it |
-| Process description | Automated capture pipeline described in certification PDF and [Architecture](/architecture/) |
+| Physical location of access | The Cloudflare data center and country WRL's browser went out to the web from, as Cloudflare's trace page reported it to that browser: `captureSettings.browserLocation`, for example `LAX` and `US`. Signed into the WACZ, shown on the verification page, the dashboard, the certification form and in MCP. Captures made before 25 November 2026 don't have it |
+| Process description | Automated capture pipeline described in certification form and [Architecture](/architecture/) |
 
 Domain registration information and archival history (WHOIS, archive.org) are investigator-side documentation tasks that fall outside automated capture scope. The tenant or examiner is responsible for those records.
 
-WRL generates a certification PDF for every signed capture (`GET /v1/captures/{captureId}/certificate`) that consolidates the process description, operator identity, bundle hash, Ed25519 signature, and RFC 3161 timestamp in a single document. This is designed to support the collection documentation requirement alongside the WACZ bundle. See [Legal Evidence](/legal-evidence/) for how these documentation elements map to legal authentication standards.
+For every signed capture WRL makes a certification form (`GET /v1/captures/{captureId}/certificate`). Its Attachment A has the process description, the operator's name and address, the SHA-256 of the WACZ file, the manifest hash, the key ID and the timestamps in one document, for the collection documentation. See [Legal Evidence](/legal-evidence/) for how these documentation elements map to legal authentication standards.
 
 ---
 
@@ -236,7 +236,7 @@ WRL's preservation format is the WACZ bundle. WACZ is a ZIP-based archive satisf
 - The captured URL and the capture time in UTC (`mainPageUrl`, `mainPageDate`) and per-artifact SHA-256 hashes in `datapackage.json`, whose hash is the bundle hash
 - Ed25519 signature and RFC 3161 timestamp in `datapackage-digest.json`
 
-The operator identity is in the certification PDF (`GET /v1/captures/{captureId}/certificate`), and the submitted-at and completed-at times are in the capture record (`GET /v1/captures/{captureId}`); neither is inside the bundle.
+The operator identity is in the certification form (`GET /v1/captures/{captureId}/certificate`), and the submitted-at and completed-at times are in the capture record (`GET /v1/captures/{captureId}`); neither is inside the bundle.
 
 The WACZ bundle is stored in R2 object storage. Anyone with the capture ID can download it without an API key, unless the capture was quarantined (its artifacts then answer `451`). Tenants can download the bundle to long-term storage under their own custody. For preservation beyond WRL's infrastructure, tenants are responsible for downloading and archiving the bundle according to their evidence management procedures. See [Data Retention](/security/data-retention/) for WRL's retention policies.
 
