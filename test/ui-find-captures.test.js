@@ -12,13 +12,14 @@ import { QUALIFIED_JS } from '../src/ui/ui-qualified.js';
 import { SCHEDULES_JS } from '../src/ui/ui-schedules.js';
 import { SITES_JS } from '../src/ui/ui-sites.js';
 import { CASES_JS } from '../src/ui/ui-cases.js';
+import { MANY_JS } from '../src/ui/ui-many.js';
 import { POLL_JS } from '../src/ui/ui-poll.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { htmlDashboard } from '../src/ui/ui-shell.js';
 import { miniDocument } from './mini-dom.js';
 
-const SOURCE = [AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, CASES_JS, POLL_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS].join('\n');
+const SOURCE = [AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, CASES_JS, MANY_JS, POLL_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS].join('\n');
 const SCHEDULE = 'sch_' + 'd'.repeat(32);
 const CASE = 'case_' + 'c'.repeat(32);
 const id = (n) => 'cap_' + String(n).padStart(32, '0');

@@ -21,6 +21,7 @@ import * as submit from '../src/ui/ui-submit.js';
 import * as tos from '../src/ui/ui-tos.js';
 import * as welcome from '../src/ui/ui-welcome.js';
 import { CASES_JS } from '../src/ui/ui-cases.js';
+import { MANY_JS } from '../src/ui/ui-many.js';
 import { htmlDashboard } from '../src/ui/ui-shell.js';
 import { miniDocument } from './mini-dom.js';
 
@@ -36,7 +37,7 @@ const item = (itemNo, over = {}) => ({
   createdAt: '2026-12-24T09:01:00.000Z', completedAt: '2026-12-24T10:01:00.000Z', ...over,
 });
 
-const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, sites.SITES_JS, poll.POLL_JS, settings.SETTINGS_JS, CASES_JS, submit.SUBMIT_VIEW_JS, detail.DETAIL_VIEW_JS].join('\n');
+const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, sites.SITES_JS, poll.POLL_JS, settings.SETTINGS_JS, CASES_JS, MANY_JS, submit.SUBMIT_VIEW_JS, detail.DETAIL_VIEW_JS].join('\n');
 
 const EXPOSED = [
   'renderCases', 'mountCases', 'renderNewCase', 'mountNewCase', 'renderCase', 'mountCase', 'renderCaptures', 'mountCaptures',
@@ -422,7 +423,7 @@ describe('#/cases/{caseId}', () => {
     it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
       const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
       expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
-        .toEqual(['Make report', 'Make exhibits', 'Download bundles', 'Share', 'Edit', 'Delete']);
+        .toEqual(['Make report', 'Make exhibits', 'Download bundles', 'Download list', 'Capture all again', 'Share', 'Edit', 'Delete']);
       page.button('Make report').click();
       const panel = page.document.getElementById('case-panel');
       expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');
@@ -672,7 +673,8 @@ describe('capturing into a case', () => {
 
   it('leaves the form as it is for an account without cases', async () => {
     const page = await show([]);
-    expect(page.view.querySelectorAll('select')).toHaveLength(2);
+    expect(page.document.getElementById('capture-case')).toBe(null);
+    expect(page.document.getElementById('bulk-case')).toBe(null);
     expect(page.document.getElementById('capture-case')).toBe(null);
     expect(page.controls()).toBe(page.controlsBefore + page.view.querySelectorAll('.capture-empty button').length);
   });
