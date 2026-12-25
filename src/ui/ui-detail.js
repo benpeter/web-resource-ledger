@@ -594,15 +594,7 @@ function renderDetailComplete(view, id, data) {
   if (data.wacz) {
     addArtifactLink('WACZ archive', '/v1/captures/' + id + '/artifacts/wacz');
 
-    var certLi = document.createElement('li');
-    certLi.className = 'detail-artifact-cert';
-    var certLink = document.createElement('a');
-    certLink.href = '/v1/captures/' + id + '/certificate';
-    certLink.className = 'btn btn--ghost';
-    certLink.setAttribute('download', '');
-    certLink.textContent = 'Download Certificate (PDF)';
-    certLi.appendChild(certLink);
-    artList.appendChild(certLi);
+    artList.appendChild(detail_certificateForms(id));
   }
 
   artifactsSection.appendChild(artList);
@@ -632,6 +624,27 @@ function renderDetailComplete(view, id, data) {
   }
 
   view.appendChild(card);
+}
+
+// The two forms of a certification for a US court (phase 0326): who signs decides
+function detail_certificateForms(id) {
+  var li = document.createElement('li');
+  li.className = 'detail-artifact-cert';
+  var intro = document.createElement('p');
+  intro.textContent = 'Certification forms for US courts (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed.';
+  li.appendChild(intro);
+  [
+    ['?form=requester', 'Form for the person who ordered the capture'],
+    ['?form=qualified-person', 'Form for another qualified person'],
+  ].forEach(function(form) {
+    var link = document.createElement('a');
+    link.href = '/v1/captures/' + id + '/certificate' + form[0];
+    link.className = 'btn btn--ghost';
+    link.setAttribute('download', '');
+    link.textContent = form[1];
+    li.appendChild(link);
+  });
+  return li;
 }
 
 // ---------------------------------------------------------------------------

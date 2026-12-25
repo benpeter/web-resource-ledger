@@ -1996,6 +1996,13 @@ input, select, textarea {
 
 .detail-artifact-cert {
   margin-top: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.detail-artifact-cert p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .detail-artifact-cert .btn--ghost {
   font-size: var(--font-size-sm);

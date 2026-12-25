@@ -26,6 +26,7 @@ import { signDatapackage } from './sign-datapackage.js';
 import { getSigningKeys } from './signing.js';
 import { escapeHtml } from './verify-page.js';
 import { sha256 } from './warc.js';
+import { waczFileHash } from './wacz.js';
 
 const enc = new TextEncoder();
 const NOTICE = 'This text was typed by the owner of the case. WRL stores it as typed and has not checked it. The signature shows that it has not been changed since the report was made. It does not show that it is true.';
@@ -112,7 +113,7 @@ export function buildReportRecord(caseRecord, items, { origin, generatedAt, note
     renderQuality: item.renderQuality ?? 'full',
     // A capture whose bundle could not be made has none of these
     bundleHash: item.wacz?.bundleHash ?? null,
-    waczSha256: item.wacz?.key.match(/sha256:[a-f0-9]{64}/)?.[0] ?? null,
+    waczSha256: waczFileHash(item.wacz),
     waczBytes: item.wacz?.size ?? null,
     keyId: item.wacz?.keyId ?? null,
     timestamps: {
@@ -235,7 +236,9 @@ function captureHtml(capture, note) {
     ['Captured', utc(capture.completedAt)],
     ['Page answer', capture.httpStatus === null ? 'Not recorded' : `HTTP ${capture.httpStatus}`],
     ['Timestamps', timestampsText(capture.timestamps)],
-    ['Bundle hash', capture.bundleHash ? code(capture.bundleHash) : 'None. WRL could not make a signed bundle of this capture.'],
+    ...(capture.bundleHash
+      ? [...(capture.waczSha256 ? [['SHA-256 of the file', code(capture.waczSha256)]] : []), ['Manifest hash', code(capture.bundleHash)]]
+      : [['Signed file', 'None. WRL could not make a signed bundle of this capture.']]),
     ['Capture ID', code(capture.captureId)],
     ...(capture.verifyUrl ? [['Check this capture', { html: `<a href="${escapeHtml(capture.verifyUrl)}">${escapeHtml(capture.verifyUrl)}</a>` }]] : []),
   ])}${capture.renderQuality === 'full' ? '' : '<p>This capture is partial. Some parts of the page did not load.</p>'
@@ -272,7 +275,8 @@ ${details([
 <p>Web Resource Ledger (WRL) made this list from its own records.</p>
 <ul>
 <li>Each capture listed here was in the case when the report was made.</li>
-<li>Each bundle hash is the one WRL signed when it captured the page. A bundle file with the same hash has not been changed since.</li>
+<li>The SHA-256 of the file is the hash of the signed file (.wacz) of a capture. A file with that SHA-256 is the one WRL made, byte for byte.</li>
+<li>The manifest hash is the hash of the list of parts inside that file. It is the hash WRL signed when it captured the page, and the timestamps are for it.</li>
 <li>The ZIP this PDF came in carries a signature by WRL${timestamp
     ? ' and an independent timestamp (RFC 3161). They cover' : '. It covers'} this PDF and the data files with it.</li>
 </ul>

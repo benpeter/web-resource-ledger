@@ -65,6 +65,9 @@ function rowToCapture(row) {
     ip: row.ip,
     tenantId: row.tenant_id,
     scheduleId: row.schedule_id ?? null,
+    crawlId: row.crawl_id ?? null,
+    // 'publish' or 'check' for captures a site started (phase 0224)
+    source: row.source ?? null,
     createdAt: row.created_at,
     completedAt: row.completed_at ?? null,
     artifacts: row.artifacts ? JSON.parse(row.artifacts) : null,

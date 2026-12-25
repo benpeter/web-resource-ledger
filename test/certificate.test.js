@@ -398,7 +398,7 @@ describe('certificate generation -- who signs (phase 0326)', () => {
   it('is for the person who ordered the capture, unless another form is asked for', async () => {
     const words = await pdfWords(mockCapture());
     expect(words).toContain('DECLARATION OF THE PERSON WHO ORDERED THE CAPTURE');
-    expect(words).toContain('On 2026-01-15 at 10:00:00 UTC I entered this address in Web Resource Ledger (WRL)');
+    expect(words).toContain('On 2026-01-15 10:00:00 UTC I entered this address in Web Resource Ledger (WRL)');
     expect(words).toContain('fairly shows what I saw');
     expect(words).toBe(await pdfWords(mockCapture(), 'requester'));
   });
@@ -710,6 +710,8 @@ describe('GET /v1/captures/{id}/certificate -- happy path', () => {
     const cd = res.headers.get('Content-Disposition');
     expect(cd).toContain('attachment');
     expect(cd).toContain(`certificate-${CAP_COMPLETE}.pdf`);
+    const other = await SELF.fetch(`https://example.com/v1/captures/${CAP_COMPLETE}/certificate?form=qualified-person`);
+    expect(other.headers.get('Content-Disposition')).toContain(`certificate-${CAP_COMPLETE}-qualified-person.pdf`);
   });
 
   it('response body starts with %PDF-', async () => {

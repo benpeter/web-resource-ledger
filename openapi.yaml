@@ -611,8 +611,10 @@ components:
           type: string
           format: uri
           description: >
-            Full-page PNG screenshot (best available). When consent was dismissed,
-            this is the post-dismissal screenshot. Served via the API Worker with
+            PNG screenshot from the top of the page down to a height limit (8,000
+            CSS pixels in a window up to 1,280 wide); `render.screenshotClipped`
+            says whether the page was taller. When consent was dismissed, this is
+            the post-dismissal screenshot. Served via the API Worker with
             Content-Type: image/png and Content-Disposition: attachment.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
@@ -666,10 +668,21 @@ components:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
           description: >
-            SHA-256 hash of the canonical JSON of the WACZ datapackage.json,
-            in the form "sha256:{hex}". Use to verify bundle integrity.
+            SHA-256 hash of the canonical JSON of the WACZ datapackage.json, the
+            manifest, in the form "sha256:{hex}". The certification form and the
+            verification page call it the manifest hash. WRL signed this hash. It
+            is not the hash of the WACZ file, which is `sha256`.
           examples:
             - 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+        sha256:
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: >
+            SHA-256 hash of the WACZ file at `url`, byte for byte, in the form
+            "sha256:{hex}". The file never changes, so a copy with another hash
+            is not the file WRL made.
+          examples:
+            - 'sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae'
         size:
           type: integer
           minimum: 0
@@ -1111,9 +1124,10 @@ components:
           type: string
           format: uri
           description: >
-            URL to the FRE 902(13) certification PDF for this capture. Present only
-            when `wacz` is present. The PDF is generated deterministically from the
-            capture record and signed with the operator's Ed25519 key. Omitted when
+            URL to the certification form (PDF, FRE 902(13)) for the person who
+            ordered this capture. Add `?form=qualified-person` for the form for
+            somebody else who knows the process. Present only when `wacz` is
+            present. The PDF is signed with the operator's Ed25519 key. Omitted when
             the capture has no WACZ bundle.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate
@@ -7019,17 +7033,22 @@ paths:
   /v1/captures/{captureId}/certificate:
     get:
       operationId: getCaptureCertificate
-      summary: Download FRE 902(13) certification PDF
+      summary: Download a certification form (FRE 902(13))
       description: >
-        Generates a deterministic PDF certification document for a completed capture.
-        The document describes the automated capture process, integrity evidence, and
-        operator identity in a format designed to support Federal Rules of Evidence
-        902(13) self-authentication. The PDF is signed with the operator's Ed25519 key;
-        the signature is delivered in the `X-Signature-Ed25519` response header.
+        Returns a PDF form for a completed capture, written to support a
+        certification under Federal Rule of Evidence 902(13). `form` chooses who
+        signs it, the person who ordered the capture or another qualified person.
+        Both forms have the wording of 28 U.S.C. 1746 for signing inside and outside
+        the United States, and the same Attachment A, WRL's own description of the
+        process and of this capture: what the screenshot shows and what it doesn't,
+        the SHA-256 of the WACZ file, the manifest hash, the signature and the
+        timestamps.
 
-        No authentication required. The PDF is generated on demand and cached at the
-        edge. A qualified person must still adopt and sign the certification statement
-        when introducing the document as evidence.
+        The form is empty until somebody signs it. Have a lawyer read it first;
+        WRL gives no legal advice.
+
+        No authentication required. The PDF is signed with the operator's Ed25519
+        key; the signature is in the `X-Signature-Ed25519` response header.
       tags: [captures]
       security: []
       parameters:
@@ -7039,13 +7058,24 @@ paths:
           schema:
             $ref: '#/components/schemas/CaptureId'
           description: Capture ID returned by POST /v1/captures.
+        - name: form
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [requester, qualified-person]
+            default: requester
+          description: >
+            Who signs. `requester` is the person who ordered the capture and looked
+            at the result. `qualified-person` is somebody else who knows the process
+            from training, experience or tests, such as a forensic examiner.
       responses:
         '200':
           description: >
-            Certification PDF. Response headers include:
+            Certification form as PDF. Response headers include:
 
             - `Content-Disposition: attachment; filename="certificate-{captureId}.pdf"`: triggers download.
-            - `Cache-Control: public, max-age=31536000, immutable`: deterministic output; cached aggressively.
+            - `Cache-Control: public, max-age=3600`: the text of the form can change with a release.
             - `X-Signature-Ed25519`: base64-encoded Ed25519 signature over the PDF bytes, using the operator signing key.
             - `X-Signature-Key-Id`: 8-character key fingerprint identifying which signing key produced the signature.
             - `Access-Control-Expose-Headers: X-Signature-Ed25519, X-Signature-Key-Id`: exposes signature headers to browser clients.
@@ -7058,13 +7088,14 @@ paths:
               description: >
                 Always `attachment` with a filename derived from the capture ID,
                 e.g. `attachment; filename="certificate-cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.pdf"`.
+                The name of the other form ends in `-qualified-person.pdf`.
               schema:
                 type: string
             Cache-Control:
-              description: Certificate is deterministic and immutable; aggressively cached.
+              description: One hour, because the text of the form can change with a release.
               schema:
                 type: string
-                enum: ['public, max-age=31536000, immutable']
+                enum: ['public, max-age=3600']
             X-Signature-Ed25519:
               description: Base64-encoded Ed25519 signature over the PDF bytes, using the operator signing key.
               schema:
@@ -7085,6 +7116,16 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          description: Unknown `form`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                unknownForm:
+                  summary: Unknown form
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Query parameter 'form' must be 'requester' or 'qualified-person'."}
         '404':
           description: Capture not found, not yet complete, or has no WACZ bundle.
           content:

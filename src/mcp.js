@@ -64,6 +64,8 @@ import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { viewportText, screenshotFallbackText } from './viewport.js';
+import { captureNotes } from './capture-notes.js';
+import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, parseCaseFields, parseCaseCaptures, makeCase, addCaptures, publicCaseItem, logCase,
@@ -2089,7 +2091,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'get_certificate',
-    'Retrieve certificate metadata for a complete capture, summarizing the FRE 902(13) attestation details, bundle hash, Ed25519 key ID, and timestamp status. Returns formatted text, not a binary PDF; use the certificate URL to download the actual PDF. Useful for programmatic verification of signing metadata before presenting evidence.',
+    'Get the links to the two forms of a certification under US Federal Rule of Evidence 902(13) for a complete capture, one for the person who ordered the capture and one for another qualified person, with what the capture shows and does not show, its hashes, key ID and timestamp status. Returns text; the forms are PDFs. Tell the user to have a lawyer read a form before it is signed.',
     { capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).') },
     async ({ capture_id: captureId }) => {
       const record = await getCapture(env.DB, captureId);
@@ -2148,15 +2150,20 @@ function createMcpServer(env, ctx, auth, origin) {
         `Captured at:    ${record.completedAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
         '',
+        'What this capture shows:',
+        ...captureNotes(record).map((note) => `  - ${note}`),
+        '',
         'Integrity evidence:',
-        `  Bundle hash (SHA-256): ${record.wacz.bundleHash ?? '(unavailable)'}`,
+        `  Manifest hash (SHA-256, \`bundleHash\` in the API): ${record.wacz.bundleHash ?? '(unavailable)'}`,
+        ...(waczFileHash(record.wacz) ? [`  SHA-256 of the WACZ file: ${waczFileHash(record.wacz)}`] : []),
         `  Signing algorithm:     Ed25519`,
         `  Key ID:                ${record.wacz.keyId ?? signingKeys.keyId}`,
         `  RFC 3161 timestamp:    ${tsStatus}`,
         `  eIDAS qualified ts:    ${qualifiedStatus}`,
         '',
-        'Certificate URL (PDF):',
-        `  ${origin}/v1/captures/${captureId}/certificate`,
+        'Forms to sign (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.',
+        `  For the person who ordered the capture: ${origin}/v1/captures/${captureId}/certificate?form=requester`,
+        `  For another qualified person, such as an examiner: ${origin}/v1/captures/${captureId}/certificate?form=qualified-person`,
         '',
         'Verification URL:',
         `  ${origin}/v1/verify/${captureId}`,
@@ -2506,7 +2513,7 @@ function fileRecordText(record, origin) {
     '',
     `RFC 3161 timestamp:    ${record.timestamps.standard ? 'present' : 'none'}`,
     `eIDAS qualified ts:    ${record.qualifiedTimestampStatus}`,
-    `Bundle hash (SHA-256): ${record.bundleHash}`,
+    `Manifest hash (SHA-256): ${record.bundleHash}`,
     `Key ID:                ${record.keyId}`,
     '',
     'WRL did not receive the files and has no copy. Keep them unchanged.',
