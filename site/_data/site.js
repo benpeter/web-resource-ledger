@@ -30,7 +30,7 @@ export default {
         { title: "WordPress", url: "/wordpress/" },
         { title: "Headless CMS", url: "/headless-cms/" },
         { title: "Zapier, Make and n8n", url: "/automation/" },
-        { title: "Record a Chat Export", url: "/chat-exports/" },
+        { title: "Record Your Own Files", url: "/chat-exports/" },
         { title: "Verify Site Ownership", url: "/site-ownership/" },
         { title: "Support", url: "/support/" },
       ],
