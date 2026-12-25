@@ -291,7 +291,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
 
 To see what changed between two versions, add `?include=text` to the `diffUrl`. The answer then has a `text` section that compares the page text word by word, without markup: a changed price shows as one removed and one added word. In the dashboard, "Compare with version 3" opens the same comparison with a "Text Changes" section. It shows the text changes, the screenshots and the headers first and loads the HTML comparison after them. When most of the text is different, as on the home page of a news site, the screenshots come first, and the old and new passages stand whole next to each other instead of single marked words.
 
-For two captures whose HTML is over 200 KB together, WRL compares the HTML line by line. Smaller pages are compared character by character. Either way a line in the answer is cut at 2,000 characters. When the HTML of one capture is over 2 MB, WRL compares neither the HTML nor the text, and `truncated` is `true` in both sections.
+For two captures whose HTML is over 200 KB together, WRL compares the HTML line by line. Smaller pages are compared character by character. Either way a line in the answer is cut at 2,000 characters. When the HTML of one capture is over 2 MB, WRL compares the text and not the HTML. A text of more than 500 KB is not compared either. A part that WRL did not compare has `"compared": false` in the answer, and the dashboard says "not compared" with the reason. `changed` is then `true` when WRL knows that the two are not the same.
 
 ## Recent changes
 
