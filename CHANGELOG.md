@@ -63,6 +63,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- The certification PDF is now a form for the person who signs it, and there are two: `GET /v1/captures/{id}/certificate` for the person who ordered the capture, and `?form=qualified-person` for another qualified person, such as an examiner. Before, it made the signer an officer of Web Resource Ledger. Both have the wording of 28 U.S.C. 1746 for signing inside and outside the United States, and WRL's description of its process is an attachment marked as WRL's. The PDF is cached for one hour instead of a year.
+- The hash that WRL signs is called "Manifest hash" on the verification page, in the certification forms and in the case report, because it is the hash of the list inside the bundle, not of the WACZ file. The SHA-256 of the WACZ file stands next to it, and is `wacz.sha256` in `GET /v1/captures/{id}`. `bundleHash` keeps its name in the API.
 - Files such as PDFs can be up to 25 MB. The limit was 10 MB. WRL holds the file in memory once while it signs and packs it, and no longer several times over.
 - Landing page: crawls, schedules with change emails, the Chrome extension, cases and chat exports have their own feature row, and a new question covers chat exports. Two sentences said more than WRL does (a capture has no stylesheets and images, and the process is not "deterministic"). On a phone the header menu no longer runs into the page, and links in texts have the site's color.
 - The content policy says who starts a crawl and what limits it.
@@ -78,6 +80,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The certification PDF says what the capture shows and what it doesn't, as the verification page does: how much of the page the screenshot shows, what WRL did with a cookie banner, what covered the page, and whether the site answered with an error. It no longer calls every screenshot "full-page", and long addresses are printed in full, inside the margins. The terms, the content policy and the API description say how far down a screenshot goes, too.
 - Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.

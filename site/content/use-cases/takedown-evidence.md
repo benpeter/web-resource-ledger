@@ -81,7 +81,7 @@ Whether a platform, a dispute settlement body or a court accepts a capture is up
 2. Open the screenshot of each capture before you rely on it. WRL doesn't get around bot checks, and it cannot capture what only a signed-in user sees. Its browsers have so far all been in the United States, so a capture shows what a visitor there gets: content that a platform has blocked in only one country may still show up in the capture.
 3. Create a [schedule](/schedules/) with the URLs you want watched, for example daily (`"cron": "0 6 * * *"`). One schedule can have up to 10,000 URLs and run as often as every minute. Each capture counts against your quota.
 4. For a dispute in the EU, set Qualified Timestamps (eIDAS) to Always on the capture form before you capture, or turn it on in Settings for every capture. Captures then also have a timestamp from a qualified trust service provider, which eIDAS Article 41(2) presumes to be accurate. The first 50 a month are free, then €0.10 each.
-5. Keep each capture's verification link (`https://api.webresourceledger.com/v1/verify/{id}`) with your notice or your reply, and download the WACZ bundle and the certification PDF for your own files.
+5. Keep each capture's verification link (`https://api.webresourceledger.com/v1/verify/{id}`) with your notice or your reply, and download the WACZ bundle and the certification form for your own files.
 
 The free tier covers 200 captures and 10 GB of storage a month; see [Limits & Quotas](/limits/).
 
