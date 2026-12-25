@@ -130,11 +130,11 @@ export function screenshotHeightCap(width) {
 }
 
 // A longer page has further screenshots (phase 0330), at one pixel per CSS pixel: at
-// two each of them was 2 to 22 MB, at one 1 to 7. Five in all show 40,000 px, the whole
+// two each of them was 2 to 22 MB, at one 7.5 at most. Five in all show 40,000 px, the whole
 // page on 103 of 107 pages. A bundle is read into the Worker as a whole when it is
 // verified, so WRL takes no other once all screenshots together have MAX_SCREENSHOT_BYTES.
 const MAX_SCREENSHOTS = 5;
-const MAX_SCREENSHOT_BYTES = 40 * 1024 * 1024;
+const MAX_SCREENSHOT_BYTES = 64 * 1024 * 1024;
 const MORE_SCREENSHOTS_MAX_MS = 30000;
 // Screenshot resolution relative to CSS pixels. 4 until phase 0118 (2026-10-23);
 // 2 keeps text sharp and makes screenshots, most of a capture's size, about 4x smaller.

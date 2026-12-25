@@ -17,6 +17,7 @@
  */
 
 import { crc32 } from 'node:zlib';
+import { unzipSync } from 'fflate';
 
 const enc = new TextEncoder();
 
@@ -70,6 +71,36 @@ export async function storedZip(files) {
     ...directory,
     fields([4, 0x06054b50], [2, 0], [2, 0], [2, files.length], [2, files.length], [4, byteLength(directory)], [4, offset], [2, 0]),
   ];
+}
+
+/**
+ * The files of an archive, as views of its bytes where a file has no compression. A
+ * bundle of 64 MB of screenshots takes no second 64 MB while it is verified (phase
+ * 0330): fflate's unzipSync copies each file. It reads everything else here.
+ *
+ * @param {Uint8Array} zip
+ * @returns {Record<string, Uint8Array>}
+ * @throws {Error} When the bytes are no ZIP archive
+ */
+export function unzipInPlace(zip) {
+  const stored = [];
+  // This checks the archive and copies nothing
+  unzipSync(zip, { filter: ({ compression }) => { stored.push(compression === 0); return false; } });
+  if (!stored.every(Boolean)) return unzipSync(zip);
+
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  let end = zip.length - 22;
+  while (view.getUint32(end, true) !== 0x06054b50) end--;
+  let at = view.getUint32(end + 16, true);
+  const files = {};
+  for (let i = 0; i < stored.length; i++) {
+    const [nameLength, extraLength, commentLength] = [28, 30, 32].map((offset) => view.getUint16(at + offset, true));
+    const header = view.getUint32(at + 42, true);
+    const start = header + 30 + view.getUint16(header + 26, true) + view.getUint16(header + 28, true);
+    files[new TextDecoder().decode(zip.subarray(at + 46, at + 46 + nameLength))] = zip.subarray(start, start + view.getUint32(at + 20, true));
+    at += 46 + nameLength + extraLength + commentLength;
+  }
+  return files;
 }
 
 /** Little-endian numbers of two or four bytes. */
