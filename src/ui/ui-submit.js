@@ -1,7 +1,7 @@
 // tva
 // Combined capture submission form + capture list view.
 // Exports a JS string constant for inline use in the HTML shell.
-import { siteNote } from '../site-note.js';
+import { knownSite } from '../site-note.js';
 
 export const SUBMIT_VIEW_JS = `
 // ---------------------------------------------------------------------------
@@ -24,11 +24,12 @@ function safeUrl(urlStr) {
 }
 
 // The rule the API uses too, from src/site-note.js
-var submit_siteNote = ${siteNote.toString()};
+var submit_knownSite = ${knownSite.toString()};
 
 // What to know about the address in the URL field. '' when there is nothing.
 function submit_siteNoteFor(raw) {
-  return submit_siteNote(safeUrl(raw.trim()) || '') || '';
+  var known = submit_knownSite(bulk_parseList(raw).urls[0] || '');
+  return known ? known.note : '';
 }
 
 function submit_formatDate(isoStr) {
@@ -838,10 +839,13 @@ function handleSubmit(urlInput, submitBtn, formErrorEl, qualified, caseId) {
   formErrorEl.style.display = 'none';
   urlInput.classList.remove('input--error');
 
-  // Validate URL
-  var safe = safeUrl(raw);
-  if (!raw || !safe) {
-    formErrorEl.textContent = 'Enter a valid URL (e.g. example.com or https://example.com).';
+  // Validate URL. A row pasted from a spreadsheet counts as its address.
+  var parsed = bulk_parseList(raw);
+  var safe = parsed.urls[0];
+  if (!safe) {
+    formErrorEl.textContent = parsed.spaced.length
+      ? 'There is a space in this address. Take it out, or write %20 if it belongs there.'
+      : 'Enter a valid URL (e.g. example.com or https://example.com).';
     formErrorEl.style.display = '';
     urlInput.classList.add('input--error');
     urlInput.focus();
@@ -913,26 +917,126 @@ var BULK_MAX_URLS = 200;
 var BULK_MAX_BATCH = 20;
 var BULK_DEFAULT_PER_MINUTE = 10;
 
-function bulk_lines(text) {
-  return text.split('\\n').map(function(line) { return line.trim(); }).filter(Boolean);
+// The rows of a pasted list, as { address, note }. Excel and Google Sheets put
+// a tab between the cells of a row, and quotes around a cell with a line break.
+// The first cell that is an address is taken, the others are the note.
+function bulk_rows(text) {
+  var plain = String(text || '').replace(/\\t"((?:[^"]|"")*)"(?=\\t|\\r?\\n|$)/g, function(_, cell) {
+    return '\\t' + cell.replace(/""/g, '"').replace(/\\s+/g, ' ');
+  });
+  return plain.split(/\\r?\\n/).map(function(line) {
+    var cells = line.split('\\t').map(function(cell) { return cell.trim(); }).filter(Boolean);
+    function first(re) { return cells.filter(function(cell) { return re.test(cell) && safeUrl(cell); })[0]; }
+    var address = cells.length < 2 ? cells[0]
+      : first(/^https?:\\/\\/\\S+$/i) || first(/^[^\\s\\/:@]+\\.[\\p{L}][\\p{L}\\d-]+([:\\/?#]\\S*)?$/u) || first(/^https?:\\/\\//i);
+    if (!address) return { address: cells.join(' | '), note: '' };
+    cells.splice(cells.indexOf(address), 1);
+    return { address: address, note: cells.join('\\n') };
+  }).filter(function(row) { return row.address; });
 }
 
-function bulk_parseList(text) {
+// The address of each row, for the forms of crawls and schedules too
+function bulk_lines(text) {
+  return bulk_rows(text).map(function(row) { return row.address; });
+}
+
+// The addresses of a list with their notes. Addresses with a space in them are
+// set apart, because the space can also be the start of a remark.
+function bulk_parseList(text, keepSpaces) {
   var urls = [];
   var invalid = [];
+  var spaced = [];
+  var notes = {};
   var seen = {};
   var capped = false;
-  String(text || '').split(/\\r?\\n/).forEach(function(line) {
-    var raw = line.trim();
-    if (!raw) return;
-    var safe = safeUrl(raw);
-    if (!safe) { invalid.push(raw); return; }
-    if (seen[safe]) return;
-    seen[safe] = true;
-    if (urls.length >= BULK_MAX_URLS) { capped = true; return; }
-    urls.push(safe);
+  bulk_rows(text).forEach(function(row) {
+    var safe = safeUrl(row.address);
+    if (!safe) { invalid.push(row.address); return; }
+    if (!keepSpaces && /\\s/.test(row.address)) { spaced.push(row.address); return; }
+    if (!seen[safe]) {
+      if (urls.length >= BULK_MAX_URLS) { capped = true; return; }
+      seen[safe] = true;
+      urls.push(safe);
+    }
+    if (row.note && notes[safe] !== row.note && !(notes[safe] || '').endsWith('\\n' + row.note)) {
+      notes[safe] = (notes[safe] ? notes[safe] + '\\n' : '') + row.note;
+    }
   });
-  return { urls: urls, invalid: invalid, capped: capped };
+  return { urls: urls, invalid: invalid, spaced: spaced, notes: notes, capped: capped };
+}
+
+// The list with the address that shows what the user means in the place of each
+// one that doesn't. Everything else in it stays as it is.
+function bulk_withInstead(text) {
+  return text.replace(/[^\\t\\r\\n]+/g, function(cell) {
+    var known = submit_knownSite(safeUrl(cell.trim()) || '');
+    return known && known.instead ? known.instead : cell;
+  });
+}
+
+// 'a, b, c and 4 more'
+function bulk_some(texts) {
+  return texts.slice(0, 5).join(', ') + (texts.length > 5 ? ' and ' + (texts.length - 5) + ' more' : '');
+}
+
+// What to know about a list before it is sent: where the other cells go, and
+// which addresses a site is known to refuse or to hide. '' and no button when
+// there is nothing. useInstead() is called by the button.
+function bulk_showCheck(box, parsed, caseId, useInstead) {
+  var parts = [];
+  if (Object.keys(parsed.notes).length) {
+    parts.push([caseId ? 'The other cells of a row go into the note of its capture.'
+      : 'Only the addresses are used. To keep the other cells as notes, capture the list into a case.']);
+  }
+  var groups = {};
+  var others = 0;
+  parsed.urls.forEach(function(url) {
+    var known = submit_knownSite(url);
+    if (!known) return;
+    if (!groups[known.about]) {
+      groups[known.about] = [];
+      parts.push([known.about, groups[known.about]]);
+    }
+    if (known.instead) others += 1;
+    groups[known.about].push(known.instead ? url + ' (' + known.hint + ' ' + known.instead + ')' : url);
+  });
+  // The box is read out when it changes, so it changes only with its content
+  var key = JSON.stringify(parts);
+  if (box.dataset.shown === key) return;
+  box.dataset.shown = key;
+  box.textContent = '';
+  parts.forEach(function(part) {
+    box.appendChild(cases_el('p', 'bulk-capture__hint', part[0]));
+    if (!part[1]) return;
+    var ul = cases_el('ul', 'bulk-capture__known');
+    part[1].slice(0, 5).forEach(function(line) { ul.appendChild(cases_el('li', '', line)); });
+    if (part[1].length > 5) ul.appendChild(cases_el('li', '', 'and ' + (part[1].length - 5) + ' more'));
+    box.appendChild(ul);
+  });
+  if (others) {
+    box.appendChild(cases_button(others === 1 ? 'Use the other address' : 'Use the other ' + others + ' addresses', 'btn--ghost btn--sm', useInstead));
+  }
+}
+
+// Asks about the addresses with a space in them. answer(true) when the space is
+// part of the address.
+function bulk_askSpaces(box, spaced, answer) {
+  var one = spaced.length === 1;
+  box.textContent = '';
+  var question = cases_el('div', 'settings-confirm');
+  question.setAttribute('role', 'group');
+  question.setAttribute('aria-label', 'Addresses with a space');
+  question.appendChild(cases_el('span', 'settings-confirm-text', (one ? 'This address has a space in it: ' : 'These addresses have a space in them: ') +
+    bulk_some(spaced) + '. ' + (one ? 'Is the space part of the address?' : 'Are the spaces part of the addresses?')));
+  function reply(text, keep) {
+    var button = cases_button(text, 'btn--ghost btn--sm', function() { box.textContent = ''; answer(keep); });
+    question.appendChild(button);
+    return button;
+  }
+  reply(one ? 'Yes, capture it' : 'Yes, capture them', true);
+  var no = reply(one ? 'No, leave it out' : 'No, leave them out', false);
+  box.appendChild(question);
+  no.focus();
 }
 
 // How many URLs to send next and how long to wait first, from the rate-limit
@@ -955,17 +1059,31 @@ function bulk_batchBody(urls, qualified, caseId) {
   return body;
 }
 
-function bulk_run(urls, qualified, caseId, ui) {
+// Writes the notes of captures that were just accepted, one after the other.
+// items: [captureId, url, note] each. failed gets a line for each one not saved.
+function bulk_saveNotes(caseId, items, failed) {
+  return items.reduce(function(before, item) {
+    return before.then(function() {
+      return cases_send('PATCH', '/v1/cases/' + caseId + '/captures/' + item[0], { note: item[2] });
+    }).then(function(result) {
+      if (!result.ok) failed.push(item[1] + ': The capture runs, but its note was not saved. ' + cases_detailOf(result, 'Add it on the page of the case.'));
+    });
+  }, Promise.resolve());
+}
+
+// notes: the note of each address, for a list that goes into a case
+function bulk_run(urls, notes, qualified, caseId, ui) {
   var index = 0;
   var accepted = 0;
   var failed = [];
+  var unsaved = [];
   var stopped = false;
   var timer = null;
   var step = { chunk: Math.min(BULK_DEFAULT_PER_MINUTE, BULK_MAX_BATCH), waitSeconds: 0 };
 
   function done(message) {
     if (timer) { clearInterval(timer); timer = null; }
-    ui.finish(message, failed);
+    ui.finish(message, failed.concat(unsaved));
   }
 
   function wait(seconds, then) {
@@ -1009,19 +1127,23 @@ function bulk_run(urls, qualified, caseId, ui) {
           return done('Stopped: ' + detail + '. ' + accepted + ' of ' + urls.length + ' submitted.');
         }
         var quotaHit = null;
+        var noted = [];
         ((data && data.items) || []).forEach(function(item, i) {
           if (item.status === 202 && item.id) {
             prependPendingItem(item.id, item.url || part[i]);
             accepted += 1;
+            if (caseId && notes[part[i]]) noted.push([item.id, part[i], notes[part[i]]]);
           } else {
             if (item.status === 429 && item.limitType === 'quota') quotaHit = item;
             failed.push((item.url || part[i]) + ': ' + (item.detail ? truncate(item.detail, 160) : 'HTTP ' + item.status));
           }
         });
         index += part.length;
-        if (quotaHit) return done(submit_quotaMessage(quotaHit) + ' ' + accepted + ' of ' + urls.length + ' submitted.');
         step = bulk_nextStep(res.headers);
-        next();
+        return bulk_saveNotes(caseId, noted, unsaved).then(function() {
+          if (quotaHit) return done(submit_quotaMessage(quotaHit) + ' ' + accepted + ' of ' + urls.length + ' submitted.');
+          next();
+        });
       });
     }).catch(function() {
       done('Connection failed. ' + accepted + ' of ' + urls.length + ' submitted.');
@@ -1113,10 +1235,19 @@ function renderCaptures() {
   siteNoteEl.setAttribute('role', 'status');
   form.appendChild(siteNoteEl);
   urlInput.setAttribute('aria-describedby', siteNoteEl.id);
-  urlInput.addEventListener('input', function() {
+  var siteUseBtn = cases_button('Use this address', 'btn--ghost btn--sm', function() {
+    urlInput.value = bulk_withInstead(urlInput.value);
+    showSiteNote();
+    urlInput.focus();
+  });
+  siteUseBtn.style.display = 'none';
+  form.appendChild(siteUseBtn);
+  function showSiteNote() {
     var note = submit_siteNoteFor(urlInput.value);
     if (siteNoteEl.textContent !== note) siteNoteEl.textContent = note;
-  });
+    siteUseBtn.style.display = note && bulk_withInstead(urlInput.value) !== urlInput.value ? '' : 'none';
+  }
+  urlInput.addEventListener('input', showSiteNote);
 
   var qualifiedSelect = qualified_select('capture-qualified', null);
   form.appendChild(qualified_row(qualifiedSelect));
@@ -1159,6 +1290,11 @@ function renderCaptures() {
   bulkText.rows = 8;
   bulkText.placeholder = 'https://example.com/\\nhttps://example.com/about';
   bulk.appendChild(bulkText);
+
+  var bulkCheck = cases_el('div', 'bulk-capture__check');
+  bulkCheck.id = 'bulk-check';
+  bulkCheck.setAttribute('role', 'status');
+  bulk.appendChild(bulkCheck);
 
   var sitemapRow = document.createElement('div');
   sitemapRow.className = 'capture-form-row bulk-capture__sitemap';
@@ -1217,10 +1353,22 @@ function renderCaptures() {
   bulkCrawl.addEventListener('click', function() {
     crawls_openForm({ urls: bulk_lines(bulkText.value), scope: 'list', qualifiedTimestamp: qualified_fromValue(bulkQualified.value) });
   });
-  function bulkOfferCrawl() { bulkCrawl.hidden = bulk_lines(bulkText.value).length <= BULK_MAX_BATCH; }
-  bulkText.addEventListener('input', bulkOfferCrawl);
   bulkActions.appendChild(bulkCrawl);
   bulk.appendChild(bulkActions);
+  var bulkAsk = cases_el('div');
+  bulk.appendChild(bulkAsk);
+
+  function bulkChanged() {
+    bulkCrawl.hidden = bulk_lines(bulkText.value).length <= BULK_MAX_BATCH;
+    bulkAsk.textContent = '';
+    bulk_showCheck(bulkCheck, bulk_parseList(bulkText.value), cases_chosen('bulk-case'), function() {
+      bulkText.value = bulk_withInstead(bulkText.value);
+      bulkChanged();
+      bulkText.focus();
+    });
+  }
+  bulkText.addEventListener('input', bulkChanged);
+  bulk.addEventListener('change', bulkChanged); // the case, too
 
   var bulkStatus = document.createElement('p');
   bulkStatus.className = 'bulk-capture__status';
@@ -1264,7 +1412,7 @@ function renderCaptures() {
           return;
         }
         bulkText.value = data.urls.join('\\n');
-        bulkOfferCrawl();
+        bulkChanged();
         bulkStatus.textContent = data.truncated
           ? 'Loaded the first ' + data.urls.length + ' of ' + data.total + ' URLs. Remove the ones you do not need, then capture.'
           : 'Loaded ' + data.urls.length + ' URLs. Remove the ones you do not need, then capture.';
@@ -1278,7 +1426,14 @@ function renderCaptures() {
   var bulkUi = null;
   bulkStart.addEventListener('click', function() {
     var parsed = bulk_parseList(bulkText.value);
-    bulkShowErrors(parsed.invalid.map(function(line) { return 'Not a URL: ' + line; }));
+    if (!parsed.spaced.length) { bulkBegin(parsed); return; }
+    bulkStatus.textContent = '';
+    bulk_askSpaces(bulkAsk, parsed.spaced, function(keep) { bulkBegin(bulk_parseList(bulkText.value, keep)); });
+  });
+  function bulkBegin(parsed) {
+    var leftOut = parsed.invalid.map(function(line) { return 'Not a URL: ' + line; })
+      .concat(parsed.spaced.map(function(line) { return 'Left out, has a space in it: ' + line; }));
+    bulkShowErrors(leftOut);
     if (parsed.urls.length === 0) { bulkStatus.textContent = 'Paste at least one URL, or load a sitemap.'; return; }
     bulkStart.disabled = true;
     sitemapBtn.disabled = true;
@@ -1287,15 +1442,15 @@ function renderCaptures() {
       status: function(text) { bulkStatus.textContent = text; },
       finish: function(text, failed) {
         bulkStatus.textContent = text + (parsed.capped ? ' Only the first 200 URLs were used.' : '');
-        bulkShowErrors(parsed.invalid.map(function(line) { return 'Not a URL: ' + line; }).concat(failed));
+        bulkShowErrors(leftOut.concat(failed));
         bulkStart.disabled = false;
         sitemapBtn.disabled = false;
         bulkStop.style.display = 'none';
         announce(text);
       },
     };
-    bulk_run(parsed.urls, qualified_fromValue(bulkQualified.value), cases_chosen('bulk-case'), bulkUi);
-  });
+    bulk_run(parsed.urls, parsed.notes, qualified_fromValue(bulkQualified.value), cases_chosen('bulk-case'), bulkUi);
+  }
   bulkStop.addEventListener('click', function() {
     if (bulkUi && bulkUi.stop) bulkUi.stop();
     bulkStatus.textContent = 'Stopping after the current batch...';
