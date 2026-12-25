@@ -11,7 +11,7 @@
  */
 
 import { browserLocationText } from './browser-location.js';
-import { screenshotBlankText } from './viewport.js';
+import { screenshotBlankText, scrollBoxText } from './viewport.js';
 
 /**
  * The warnings of a capture, the ones that matter most first.
@@ -43,6 +43,8 @@ export function captureWarnings({ renderQuality, render }) {
     warn('top_only', 'Top of the page only', `The screenshot shows the top ${px(render.screenshotHeight)} of ${
       render.pageHeight ? `a ${px(render.pageHeight)} page` : 'the page'}. The HTML has the whole page.`);
   }
+  const box = scrollBoxText(render);
+  if (box) warn('inner_scroll', 'Part not shown', box);
   if (renderQuality === 'partial' && !partialBecauseBlank(render)) warn('partial', 'Partial', partialText(render ?? {}));
   return warnings;
 }

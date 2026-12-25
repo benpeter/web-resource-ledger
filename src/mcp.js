@@ -68,7 +68,7 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
 import { pageLoadRows } from './page-load.js';
-import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText, popupText } from './viewport.js';
+import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText, scrollBoxText, popupText } from './viewport.js';
 import { unusualWindow } from './page-version.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
@@ -631,6 +631,7 @@ function captureText(record, origin) {
       : []),
     ...(screenshotFallbackText(record.render) ? [screenshotFallbackText(record.render)] : []),
     ...(screenshotBlankText(record.render) ? [screenshotBlankText(record.render)] : []),
+    ...(scrollBoxText(record.render) ? [scrollBoxText(record.render)] : []),
     ...(record.render?.screenshotClipped
       ? [`Screenshot covers the top ${record.render.screenshotHeight} px of ${record.render.pageHeight ? `a ${record.render.pageHeight} px page` : 'the page'}; the HTML has the whole page.`]
       : []),
