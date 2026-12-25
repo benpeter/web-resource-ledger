@@ -1015,7 +1015,7 @@ describe('tool: verify_capture -- not found', () => {
     const body = await res.json();
     expect(body.result.isError).toBe(true);
     const text = body.result.content[0].text;
-    expect(text.toLowerCase()).toMatch(/not found|not yet complete/);
+    expect(text.toLowerCase()).toContain('not found');
   });
 });
 
@@ -1168,7 +1168,7 @@ describe('tool: diff_captures -- happy path', () => {
     const text = body.result.content[0].text;
     expect(text).toContain(DIFF_BASE_ID);
     expect(text).toContain(DIFF_TARGET_ID);
-    expect(text).toMatch(/overall changed/i);
+    expect(text).toContain('Page text: unchanged');
   });
 });
 

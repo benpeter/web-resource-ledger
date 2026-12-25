@@ -55,7 +55,7 @@ describe('Add a site quote', () => {
   });
 
   it('says that the daily check is turned on', () => {
-    expect(dailyNote()).toBe('WRL then checks the sitemap once a day and captures new and changed pages, at most 100 per check.');
+    expect(dailyNote()).toBe('WRL then reads the sitemap once a day and captures new pages and those it dates later than their last capture, at most 100 per check.');
     expect(SITES_JS).toContain('sites_dailyNote()');
     expect(SITES_JS).toContain("useOther.textContent = 'Use ' + ");
   });

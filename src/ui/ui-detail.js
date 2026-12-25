@@ -26,9 +26,10 @@ function formatDatetime(isoStr) {
 
 function buildBackLink() {
   var back = document.createElement('a');
-  back.href = '#/captures';
+  back.href = submit_backHash();
   back.className = 'detail-back-link';
   back.textContent = 'Back to captures';
+  back.addEventListener('click', submit_wantList);
   return back;
 }
 
@@ -121,14 +122,13 @@ function buildMetadataSection(data) {
   // Status
   addDataRow(grid, 'Status', data.status || '');
 
-  // Created at
-  if (data.createdAt) {
-    addDataRow(grid, 'Created', formatDatetime(data.createdAt));
+  // The time on the verification page and the certificate (phase 0320)
+  if (data.completedAt) {
+    addDataRow(grid, 'Captured', formatDatetime(data.completedAt));
   }
 
-  // Completed at
-  if (data.completedAt) {
-    addDataRow(grid, 'Completed', formatDatetime(data.completedAt));
+  if (data.createdAt) {
+    addDataRow(grid, 'Requested', formatDatetime(data.createdAt));
   }
 
   // Failed at
@@ -279,40 +279,68 @@ function buildCompareSection(currentId, data) {
   // Capture list
   var list = document.createElement('ul');
   list.className = 'compare-picker-list';
-  list.setAttribute('aria-label', 'Captures of this URL');
+  list.setAttribute('aria-label', 'Captures of this page');
   picker.appendChild(list);
 
-  // Load more button
+  // Shows more rows, or asks again after an error
   var moreBtn = document.createElement('button');
   moreBtn.type = 'button';
   moreBtn.className = 'btn btn--ghost compare-picker-more';
-  moreBtn.textContent = 'Load more';
   moreBtn.hidden = true;
   picker.appendChild(moreBtn);
 
   section.appendChild(picker);
 
-  // State
-  var loaded = false;
-  var cursor = null;
+  var captures = null; // all of the page, once they are here
+  var truncated = false;
+
+  function load() {
+    statusRegion.textContent = 'Loading captures\u2026';
+    moreBtn.hidden = true;
+    // The history of the page: GET /v1/captures?url= has the pages below it too,
+    // and takes no % or _ (phase 0318)
+    apiFetch('/v1/sites/' + encodeURIComponent(historyHost) + '/history?url=' + encodeURIComponent(data.url)).then(function(res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function(history) {
+      captures = detail_compareCaptures(history);
+      truncated = history.truncated;
+      showMore();
+    }).catch(function() {
+      statusRegion.textContent = 'Could not load the captures. Check your connection and try again.';
+      moreBtn.textContent = 'Try again';
+      moreBtn.hidden = false;
+    });
+  }
+
+  function showMore() {
+    if (!captures.some(function(c) { return c.id !== currentId; })) {
+      statusRegion.textContent = 'This is the only capture of this page.';
+      list.hidden = true;
+      return;
+    }
+    var before = list.children.length;
+    captures.slice(before, before + DETAIL_COMPARE_ROWS).forEach(function(c) {
+      list.appendChild(detail_compareItem(c, currentId, data.completedAt));
+    });
+    var shown = list.children.length;
+    statusRegion.textContent = 'Showing ' + shown + ' of ' + (truncated ? 'the newest ' : '') + captures.length + ' captures of this page';
+    moreBtn.textContent = 'Load more';
+    moreBtn.hidden = shown === captures.length;
+    var links = list.querySelectorAll('.compare-picker-item');
+    for (var i = before; i < links.length; i++) {
+      if (links[i].href) { links[i].focus(); break; }
+    }
+  }
 
   toggleBtn.addEventListener('click', function() {
     var expanded = picker.hidden;
     picker.hidden = !expanded;
     toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-
-    if (expanded && !loaded) {
-      loaded = true;
-      loadCompareCaptures(data.url, currentId, data.createdAt, list, moreBtn, statusRegion, null);
-    }
-
-    if (expanded) {
-      // Focus first non-current link in the list
-      setTimeout(function() {
-        var first = list.querySelector('a.compare-picker-item:not(.compare-picker-item--current)');
-        if (first) first.focus();
-      }, 0);
-    }
+    if (!expanded) return;
+    if (!captures) { load(); return; }
+    var first = list.querySelector('a');
+    if (first) first.focus();
   });
 
   // Escape key closes the picker
@@ -325,13 +353,9 @@ function buildCompareSection(currentId, data) {
   });
 
   moreBtn.addEventListener('click', function() {
-    if (cursor) {
-      loadCompareCaptures(data.url, currentId, data.createdAt, list, moreBtn, statusRegion, cursor);
-    }
+    if (captures) showMore();
+    else load();
   });
-
-  // Store cursor setter on moreBtn for loadCaptures to update
-  moreBtn._setCursor = function(c) { cursor = c; };
 
   var nudgeHref = detail_showScheduleNudge(_authMethod, data) ? scheduleNudgeHref(data.url) : null;
   if (nudgeHref) {
@@ -349,138 +373,41 @@ function buildCompareSection(currentId, data) {
   return section;
 }
 
-function loadCompareCaptures(url, currentId, currentCreatedAt, list, moreBtn, statusRegion, cursorParam) {
-  // Show loading state
-  if (!cursorParam) {
-    statusRegion.textContent = 'Loading captures\u2026';
-    var spinner = document.createElement('div');
-    spinner.className = 'detail-spinner';
-    spinner.setAttribute('aria-hidden', 'true');
-    list.parentNode.insertBefore(spinner, list);
-  }
+var DETAIL_COMPARE_ROWS = 100;
 
-  var apiUrl = '/v1/captures?url=' + encodeURIComponent(url)
-    + '&status=complete&limit=20&sort=-created_at';
-  if (cursorParam) {
-    apiUrl += '&cursor=' + encodeURIComponent(cursorParam);
-  }
-
-  apiFetch(apiUrl).then(function(res) {
-    // Remove spinner if present
-    var sp = list.parentNode.querySelector('.detail-spinner');
-    if (sp) sp.remove();
-
-    if (!res || !res.ok) {
-      statusRegion.textContent = 'Could not load captures.';
-      return;
-    }
-    res.json().then(function(body) {
-      var captures = body.data || [];
-
-      // Client-side exact URL filter (API uses prefix matching)
-      captures = captures.filter(function(c) { return c.url === url; });
-
-      if (!cursorParam && captures.length === 0) {
-        // No other captures -- hide the entire section
-        var section = list.closest('.compare-section');
-        if (section) {
-          // Only hide the toggle and picker, keep quick-compare if present
-          var toggle = section.querySelector('.compare-toggle');
-          if (toggle) toggle.hidden = true;
-          list.parentNode.hidden = true;
-        }
-        statusRegion.textContent = '';
-        return;
-      }
-
-      var count = 0;
-      for (var i = 0; i < captures.length; i++) {
-        var cap = captures[i];
-        var li = document.createElement('li');
-
-        if (cap.id === currentId) {
-          // Current capture -- show but disabled
-          var span = document.createElement('span');
-          span.className = 'compare-picker-item compare-picker-item--current';
-
-          var dateSpan = document.createElement('span');
-          dateSpan.className = 'compare-picker-item-date';
-          dateSpan.textContent = formatDatetime(cap.createdAt);
-          span.appendChild(dateSpan);
-
-          var badge = document.createElement('span');
-          badge.className = 'compare-picker-item-badge';
-          badge.textContent = '(current)';
-          span.appendChild(badge);
-
-          li.appendChild(span);
-        } else {
-          // Selectable capture -- link to diff view
-          var a = document.createElement('a');
-          a.className = 'compare-picker-item';
-
-          // Order by date: base (older) first, target (newer) second
-          var currentDate = new Date(currentCreatedAt);
-          var capDate = new Date(cap.createdAt);
-          if (capDate < currentDate) {
-            a.href = '#/diff/' + cap.id + '/' + currentId;
-          } else {
-            a.href = '#/diff/' + currentId + '/' + cap.id;
-          }
-
-          var aDate = document.createElement('span');
-          aDate.className = 'compare-picker-item-date';
-          aDate.textContent = formatDatetime(cap.createdAt);
-          a.appendChild(aDate);
-
-          if (cap.scheduleId) {
-            var sBadge = document.createElement('span');
-            sBadge.className = 'compare-picker-item-badge compare-picker-item-badge--scheduled';
-            sBadge.textContent = 'Scheduled';
-            a.appendChild(sBadge);
-          }
-
-          li.appendChild(a);
-          count++;
-        }
-
-        list.appendChild(li);
-      }
-
-      // If all captures were the current one, hide the picker
-      if (count === 0 && !cursorParam) {
-        var section = list.closest('.compare-section');
-        if (section) {
-          var toggle = section.querySelector('.compare-toggle');
-          if (toggle) toggle.hidden = true;
-          list.parentNode.hidden = true;
-        }
-        statusRegion.textContent = '';
-        return;
-      }
-
-      // Update status for screen readers
-      if (!cursorParam) {
-        statusRegion.textContent = count + ' capture' + (count !== 1 ? 's' : '') + ' available';
-      } else {
-        statusRegion.textContent = count + ' more capture' + (count !== 1 ? 's' : '') + ' loaded';
-      }
-
-      // Pagination
-      if (body.pagination && body.pagination.hasMore && body.pagination.cursor) {
-        moreBtn.hidden = false;
-        moreBtn._setCursor(body.pagination.cursor);
-      } else {
-        moreBtn.hidden = true;
-      }
-    }).catch(function() {
-      statusRegion.textContent = 'Could not load captures.';
-    });
-  }).catch(function() {
-    var sp = list.parentNode.querySelector('.detail-spinner');
-    if (sp) sp.remove();
-    statusRegion.textContent = 'Could not load captures.';
+// The captures of a page's history, newest first, without those held back for
+// a security check: they can't be compared.
+function detail_compareCaptures(history) {
+  var captures = [];
+  history.versions.forEach(function(version) {
+    version.captures.forEach(function(c) { if (!c.quarantined) captures.push(c); });
   });
+  return captures;
+}
+
+function detail_compareItem(capture, currentId, currentCapturedAt) {
+  var current = capture.id === currentId;
+  var item = document.createElement(current ? 'span' : 'a');
+  item.className = 'compare-picker-item' + (current ? ' compare-picker-item--current' : '');
+  // The older capture is the base
+  if (!current) {
+    item.href = new Date(capture.completedAt) < new Date(currentCapturedAt)
+      ? '#/diff/' + capture.id + '/' + currentId
+      : '#/diff/' + currentId + '/' + capture.id;
+  }
+  var date = document.createElement('span');
+  date.className = 'compare-picker-item-date';
+  date.textContent = formatDatetime(capture.completedAt);
+  item.appendChild(date);
+  if (current || capture.scheduleId) {
+    var badge = document.createElement('span');
+    badge.className = 'compare-picker-item-badge' + (current ? '' : ' compare-picker-item-badge--scheduled');
+    badge.textContent = current ? '(current)' : 'Scheduled';
+    item.appendChild(badge);
+  }
+  var li = document.createElement('li');
+  li.appendChild(item);
+  return li;
 }
 
 // ---------------------------------------------------------------------------

@@ -81,7 +81,7 @@ Fired when a capture finishes successfully with all artifacts available. For a U
 
 #### Change detection (conditional)
 
-When your account has an earlier complete capture of the same URL, the payload includes a `changeDetection` object that compares the two, however the capture was started: by hand, in a batch, by a schedule, through MCP, by a publish hook call or by a site check. It is absent for the first capture of a URL. `textChanged` says whether the page's text changed; the other three flags are also true for changes a reader doesn't see, such as a new script or a response header that differs on each request.
+When your account has an earlier complete capture of the same URL, the payload includes a `changeDetection` object that compares the two, however the capture was started: by hand, in a batch, by a schedule, through MCP, by a publish hook call or by a site check. It is absent for the first capture of a URL. `summary.textChanged` says whether the page's text changed. The other three flags are also true for changes a reader doesn't see, such as a new script or a response header that differs on each request. `changed` is true when the HTML, the screenshot or a header differs, so it is true for nearly every capture. To react to changes of the page, use `summary.textChanged` or the event [`capture.changed`](#capture-changed).
 
 ```json
 {
