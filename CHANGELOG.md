@@ -98,6 +98,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - An account with a payment method can set up 100 sites, before it was 10. The Sites page says how many are in use ("7 of 10 sites are set up"), refuses the next one before it reads the sitemap and says what to do, as the `409` of the API does. `GET /v1/sites` has `used` and `limit`.
 - `stampedPages` and `stampedAt` in the last check of a site, for the pages a sitemap gives one date.
 - `keyScopes` in `GET /v1/account/usage`, the scopes of the API key that asks. With a key that can only read, the dashboard shows "You can look at this account, but not capture" in the place of the forms.
+- Guides for shops: [Capture a Shopify Shop](https://docs.webresourceledger.com/shopify/), and in [Capture WordPress Pages on Publish](https://docs.webresourceledger.com/wordpress/) a file that has a WooCommerce product captured when its price changes.
 
 ### Changed
 
@@ -219,6 +220,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - A plain-text publish hook body such as `status: done` now asks for a check instead of being rejected; only lines that start with `/`, `http://` or `https://` count as page addresses.
 - On a site page, screen readers now hear the same counts as the header (pages in the sitemap, captured, needing attention) instead of the number of captured pages alone.
 - The `check_site` MCP tool says a check starts within about a minute, as the API and dashboard do, instead of within a few minutes.
+- An empty address in a call to the publish hook, such as `{"urls": [""]}`, is listed under `rejected`. Before, WRL captured the home page.
 
 ## [1.7.0] - 2026-11-29
 

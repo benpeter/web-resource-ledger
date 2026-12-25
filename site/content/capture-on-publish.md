@@ -87,7 +87,7 @@ A check finds an edited page only through its `<lastmod>`. A date without a time
 
 ### When many pages have the same date
 
-Some sitemaps give most of their pages one `<lastmod>`: the time of the last build, or in a Shopify shop the current time for each product. Such a date doesn't say which page changed. WRL captures these pages in turn, a thirtieth of them a day, the ones captured longest ago first. So each of them is captured about once a month. New pages and pages with a date of their own are captured with the next check, as always.
+Some sitemaps give most of their pages one `<lastmod>`: the time of the last build, or in a [Shopify shop](/shopify/) the current time for each product. Such a date doesn't say which page changed. WRL captures these pages in turn, a thirtieth of them a day, the ones captured longest ago first. So each of them is captured about once a month. New pages and pages with a date of their own are captured with the next check, as always.
 
 For 300 such pages that is 10 captures a day, about 300 a month, or €5.00 after the 200 free ones. Capturing all of them every day would be 9,000 captures.
 
@@ -150,7 +150,7 @@ Someone who has the hook URL can start captures of pages on your site, on your a
 ## Related
 
 - [Sites and Page History](/sites/): what is on record for each page
-- [Capture on Deploy with GitHub Actions](/github-actions/), [Netlify, Vercel and Cloudflare Pages](/hosting-platforms/), [Capture WordPress Pages on Publish](/wordpress/) and [Capture on Publish from a Headless CMS](/headless-cms/): step-by-step setups
+- [Capture on Deploy with GitHub Actions](/github-actions/), [Netlify, Vercel and Cloudflare Pages](/hosting-platforms/), [Capture WordPress Pages on Publish](/wordpress/), [Capture a Shopify Shop](/shopify/) and [Capture on Publish from a Headless CMS](/headless-cms/): step-by-step setups
 - [Webhooks](/webhooks/): hear about each capture and whether the page's text changed
 - [Schedules](/schedules/): capture pages on a timetable instead
 - [Crawl a Website](/crawls/): capture a site once by following its links, also without a sitemap
