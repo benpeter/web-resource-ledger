@@ -236,6 +236,13 @@ git revert <bad-commit-sha>
 git push origin main
 ```
 
+**After a rollback to a commit from before phase 0338** (search for words on the page), and once a newer version is live again, delete the KV key `backfill:search-text`. The old version makes captures without the words for the search. The backfill has said `done` in that key and would never look at them, so nobody would find these captures by words on their page:
+```bash
+wrangler kv key delete "backfill:search-text" --binding KV --preview false --remote                # production
+wrangler kv key delete "backfill:search-text" --binding KV --preview false --remote --env staging  # staging
+```
+The cron then goes through all captures again, 20 a minute. Captures that are in the search already stay as they are.
+
 ### Option B: Emergency wrangler CLI (bypasses CD)
 
 Use when GitHub Actions is unavailable or you need to skip approval gates.
