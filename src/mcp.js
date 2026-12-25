@@ -726,12 +726,13 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_captures',
-    'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, host, date range, schedule, crawl, changed text, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
+    'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, a part of the address, host, date range, schedule, crawl, changed text, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
     {
       status: z.enum(['pending', 'complete', 'failed']).optional().describe('Filter by capture status.'),
       limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of captures to return (1-100, default 20).'),
       offset: z.number().int().min(0).optional().describe('Number of captures to skip for pagination (default 0).'),
       url: z.string().optional().describe('Filter captures whose URL starts with this prefix (min 4 characters).'),
+      url_contains: z.string().trim().min(1).max(2048).optional().describe("Only captures whose address contains this text in the host or the path, such as 'bbc.com' or 'example.com/news'. Upper and lower case are the same."),
       created_after: z.string().optional().describe('Filter captures created after this ISO 8601 timestamp.'),
       created_before: z.string().optional().describe('Filter captures created before this ISO 8601 timestamp.'),
       sort: z.enum(['created_at', '-created_at']).optional().describe('Sort order: -created_at (newest first, default) or created_at (oldest first).'),
@@ -740,7 +741,7 @@ function createMcpServer(env, ctx, auth, origin) {
       crawl_id: z.string().optional().describe('Only the captures of this crawl (crl_ followed by 32 hex characters). Use list_crawls to find crawl IDs.'),
       changed: z.boolean().optional().describe('true: only captures whose text differs from the previous capture of the same page.'),
     },
-    async ({ status, limit = 20, offset = 0, url, created_after, created_before, sort = '-created_at', schedule_id, host, crawl_id, changed }) => {
+    async ({ status, limit = 20, offset = 0, url, url_contains, created_after, created_before, sort = '-created_at', schedule_id, host, crawl_id, changed }) => {
       let hostKey;
       if (host !== undefined) {
         hostKey = parseHost(host);
@@ -760,7 +761,7 @@ function createMcpServer(env, ctx, auth, origin) {
       if (crawl_id !== undefined && !CRAWL_ID_RE.test(crawl_id)) return toolError('Invalid crawl ID format (crl_ followed by 32 hex characters).');
       let result;
       try {
-        result = await listCaptures(env.DB, auth.tenantId, { offset, limit, status, url, created_after, created_before, sort, schedule_id, host: hostKey, crawl_id, changed });
+        result = await listCaptures(env.DB, auth.tenantId, { offset, limit, status, url, url_contains, created_after, created_before, sort, schedule_id, host: hostKey, crawl_id, changed });
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'capture', {
           event: 'capture.list_fail',
@@ -886,7 +887,7 @@ function createMcpServer(env, ctx, auth, origin) {
               type: 'text',
               text: [
                 `Verification FAILED for capture ${captureId}.`,
-                `Captured: ${record.createdAt}`,
+                `Captured: ${record.completedAt}`,
                 '',
                 'Checks:',
                 '  artifactHashes: FAIL — WACZ bundle not found in storage',
@@ -917,8 +918,8 @@ function createMcpServer(env, ctx, auth, origin) {
         `Verification ${verdict} for capture ${captureId}.`,
         `Captured URL: ${record.url}`,
         ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
-        `Captured: ${record.createdAt}`,
-        `Completed: ${record.completedAt}`,
+        `Captured: ${record.completedAt}`,
+        `Requested: ${record.createdAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
         ...(browserLocationText(record.captureSettings?.browserLocation)
           ? [`Captured from: ${browserLocationText(record.captureSettings.browserLocation)}`]
@@ -1439,7 +1440,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
   server.tool(
     'list_sites',
-    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
+    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with the daily sitemap check and the publish hook, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
     {},
     async () => {
       let sites;
@@ -1457,8 +1458,8 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  ${site.host}: ${site.pages} page${site.pages === 1 ? '' : 's'}, ${site.captures} capture${site.captures === 1 ? '' : 's'}, last capture ${site.lastCaptureAt ?? 'none yet'}`);
         if (site.keptCurrent) {
           // Sites with settings come first (sites PR 28).
-          const how = [site.keptCurrent.onPublish && 'on publish', site.keptCurrent.dailyCheck && 'daily check'].filter(Boolean);
-          lines.push(`    kept current: ${how.length ? how.join(' and ') : 'no'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
+          const { onPublish, dailyCheck } = site.keptCurrent;
+          lines.push(`    daily sitemap check: ${dailyCheck ? 'on' : 'off'}; publish hook: ${onPublish ? 'set up' : 'none'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
           if (site.sitemapPages != null) lines.push(`    sitemap: ${site.sitemapPages} page${site.sitemapPages === 1 ? '' : 's'}, ${site.capturedPages} captured`);
         }
       }
@@ -1547,7 +1548,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const b = out.body;
       const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
       if (b.at) {
-        const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
+        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
           if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
@@ -1558,7 +1559,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`Version ${v.number}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
         if (v.changeFromPrevious) lines.push(`  compare with version ${v.number - 1}: ${v.changeFromPrevious.diffUrl}`);
-        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.createdAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
+        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.completedAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
         if (v.captures.length > 10) lines.push(`  ... ${v.captures.length - 10} more`);
       }
       if (b.attempts.length) {

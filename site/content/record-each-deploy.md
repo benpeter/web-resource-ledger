@@ -54,7 +54,7 @@ On 3 December you publish a blog post. The deploy runs, the step calls the hook,
 
 The same push changes an answer in the FAQ on the pricing page. On 7 December you look at the site's page, and `/pricing/` still has its one capture from the first day. The line above the tree says why:
 
-> Kept current: on publish and by a daily check. Last check Dec 7, 2026: 47 pages in the sitemap, all of them captured before. The sitemap has no last-modified dates, so a check finds new pages but not edited ones.
+> Once a day WRL reads the sitemap and captures new pages and those it dates later than their last capture. The publish hook was last called on Dec 3, 2026. Last check Dec 7, 2026: 47 pages in the sitemap, all of them captured before, so nothing was captured. The sitemap has no last-modified dates, so a check finds new pages but not edited ones.
 
 A check finds an edited page only through its `<lastmod>` in the sitemap, and this site's generator writes none. A sitemap that gives all pages the time of the build has the opposite problem: after each deploy all pages look edited, and a check captures them again.
 
@@ -134,9 +134,12 @@ example.com
 49 pages in the sitemap · 49 captured · 0 need attention
 · last text change Dec 29, 2026 · last capture Dec 29, 2026
 
-Kept current: on publish and by a daily check. Last check Dec 30, 2026:
-49 pages in the sitemap, all of them captured before. The sitemap has no
+Once a day WRL reads the sitemap and captures new pages and those it
+dates later than their last capture. The publish hook was last called on
+Dec 29, 2026. Last check Dec 30, 2026: 49 pages in the sitemap, all of
+them captured before, so nothing was captured. The sitemap has no
 last-modified dates, so a check finds new pages but not edited ones.
+Capture all pages on a schedule
 
 All pages   Needs attention (0)   Changed (16)
 

@@ -661,6 +661,37 @@ input, select, textarea {
   margin-bottom: var(--space-1);
 }
 
+/* The filters above the list (phase 0317); search and buttons use the Sites styles below */
+
+.captures-controls .sites-controls {
+  margin-bottom: var(--space-2);
+}
+
+.captures-dates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.captures-dates .input {
+  width: auto;
+  min-width: 0;
+}
+
+/* What the list is doing or what went wrong, next to "Load more" */
+.captures-note {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+  margin: var(--space-2) 0 0;
+}
+
+.captures-note:empty {
+  display: none;
+}
+
 /* Shared column layout for header row and items */
 
 .capture-header-row,
@@ -2774,6 +2805,32 @@ a.compare-picker-item:focus-visible {
 .diff-text del {
   background: #ffebe9;
   text-decoration: line-through;
+}
+
+/* Whole passages when most of the text is different (phase 0321) */
+
+.diff-passages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.diff-text .diff-passage {
+  padding: var(--space-3);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.diff-passage__label {
+  display: block;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .diff-passages {
+    grid-template-columns: 1fr;
+  }
 }
 
 .diff-text-skip {
