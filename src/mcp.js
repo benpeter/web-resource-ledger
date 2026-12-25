@@ -33,7 +33,7 @@ import { siteNote } from './site-note.js';
 import { parseHost, parsePagesQuery, publicPage, siteRequest, pageHistory, siteChanges } from './sites.js';
 import { hostOf } from './host.js';
 import {
-  createCapture, getCapture, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
+  createCapture, getCapture, NOT_STARTED, failCapture, listCaptures, getTenantConfig, setCaptureThreatCheck,
   createSchedule, listSchedules, deleteSchedule, getSchedule, updateSchedule,
   countSchedules, getEffectiveScheduleLimit,
   listSites, getSiteSummary, listSitePages, SITE_PAGE_STATES, getSiteSettings,
@@ -78,6 +78,7 @@ import {
   MAX_CASE_CAPTURES, MAX_CASE_NAME_LENGTH, MAX_CASE_TEXT_LENGTH,
 } from './cases.js';
 import { fileTitle, suppliedNotice } from './case-files.js';
+import { worthTryingAgain } from './failed-capture.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
 // The largest real input is the URL list of a schedule: 256 KB hold about 2,500 URLs
@@ -569,6 +570,9 @@ function captureText(record, origin) {
       `Failed: ${record.failedAt}`,
       `Error: ${record.error}`,
       `Retryable: ${record.retryable}`,
+      '',
+      ...(worthTryingAgain(record) ? ['The page may load on another attempt: call capture_url again.'] : []),
+      'If the page opens in the browser of the user, they can save it as a screenshot or PDF, and create_file_record signs that file.',
     ].join('\n');
   }
 
@@ -823,7 +827,7 @@ function createMcpServer(env, ctx, auth, origin) {
           enqueuedAt: Date.now(), qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified,
         });
       } catch (err) {
-        await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
+        await failCapture(env.DB, captureId, NOT_STARTED, true);
         ctx.waitUntil(log(env, 5, 'capture', {
           event: 'capture.enqueue_fail', captureId, tenantId: auth.tenantId, cip: 'mcp',
           errorMessage: String(err?.message ?? '').slice(0, 256),
@@ -1422,7 +1426,7 @@ function createMcpServer(env, ctx, auth, origin) {
             qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified,
           }, { delaySeconds: rateLimit.delays[accepted] });
         } catch (err) {
-          await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
+          await failCapture(env.DB, captureId, NOT_STARTED, true);
           ctx.waitUntil(log(env, 5, 'capture', {
             event: 'capture.enqueue_fail', captureId, tenantId: auth.tenantId, cip: 'mcp',
             errorMessage: String(err?.message ?? '').slice(0, 256),

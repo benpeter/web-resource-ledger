@@ -150,6 +150,7 @@ const POPUP_CLOSE_MAX_MS = 2000;
 // 2 keeps text sharp and makes screenshots, most of a capture's size, about 4x smaller.
 export const DEVICE_SCALE_FACTOR = 2;
 const NAV_TIMEOUT_MS = 20000;
+const RENDER_DEADLINE_MS = 600000; // 10 min hard cap within 15-min queue consumer budget
 const SETTLE_MAX_MS = 3000;
 const SETTLE_QUIESCENCE_MS = 500;
 const HEADER_FETCH_TIMEOUT_MS = 10000;
@@ -274,7 +275,6 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       });
     };
 
-    const RENDER_DEADLINE_MS = 600000; // 10 min hard cap within 15-min queue consumer budget
     const renderWithDeadline = Promise.race([
       // At two pixels per CSS pixel the screenshot of a heavy page can crash the
       // tab (merriam-webster.com), so later attempts take it at one (phase 0308)
@@ -470,9 +470,13 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       + (waczInfo?.size ?? 0);
     return { ok: true, storedBytes, qualifiedTimestampStatus: waczInfo?.qualifiedTimestampStatus ?? 'skipped' };
   } catch (err) {
-    // Catch-all: retryable -- leave KV pending, let queue consumer retry
+    // Catch-all: retryable -- leave KV pending, let queue consumer retry. The site
+    // has no part in what fails here: storage, the database, the signature.
     await log(env, 5, 'capture', { event: 'capture.fail', captureId, tenantId, stage: 'catch_all', errorClass: err?.constructor?.name, errorMessage: String(err?.message ?? '').slice(0, 256), cip, attempt });
-    return { ok: false, retryable: true, error: 'Capture could not be completed' };
+    const message = 'A fault at WRL, not at the site, stopped this capture';
+    await recordAttemptError(env.DB, captureId, message).catch((dbErr) =>
+      log(env, 4, 'capture', { event: 'capture.attempt_error_record_fail', captureId, tenantId, errorMessage: String(dbErr?.message ?? '').slice(0, 256) }));
+    return { ok: false, retryable: true, error: message };
   }
 }
 
@@ -1079,15 +1083,15 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
 
   let timedOut = false;
   let readyState = 'complete';
+  let totalBytes = 0;
+  let sizeLimitReached = false;
   try {
     // Request interception for isolation and safety limits (context level)
     let subresourceCount = 0;
-    let totalBytes = 0;
     // Past either cap the page stops loading more and is captured as partial
     // (backlog #98, #99). The responses never reach the Worker; what does is
     // the rendered HTML, which readHtml() checks before reading it.
     let subresourceLimitReached = false;
-    let sizeLimitReached = false;
     let blockedRequests = 0;
     let refusals = 0;
     const refuse = async (route) => {
@@ -1664,6 +1668,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     if (timedOut) {
       logLine(3, { event: 'render.default.partial_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
     }
+    // Why a tab crashes is often the size of the page, so the reason names it
+    if (sizeLimitReached && err.message !== FILE_TOO_LARGE) err.pageBytes = totalBytes;
     throw err;
   } finally {
     // MANDATORY: close context before disconnecting to clear all isolation state.
@@ -2623,10 +2629,16 @@ export async function inspectPageCover(page) {
  * Maps an error to a user-facing message and retryable flag.
  * SECURITY: Never expose stack traces or internal error details.
  *
- * @param {Error} error
+ * @param {Error & { pageBytes?: number }} error  pageBytes: the size of a page over MAX_PAGE_BYTES
  * @returns {{ message: string, retryable: boolean }}
  */
 export function categorizeError(error) {
+  const reason = failureReason(error);
+  if (!error?.pageBytes) return reason;
+  return { ...reason, message: `${reason.message.replace(/\.$/, '')}. The files of this page add up to ${Math.round(error.pageBytes / 1024 / 1024)} MB` };
+}
+
+function failureReason(error) {
   const msg = error?.message ?? '';
 
   if (msg.startsWith('Bot check')) {
@@ -2657,7 +2669,7 @@ export function categorizeError(error) {
     return { message: 'The URL starts a file download, which WRL could not fetch', retryable: false };
   }
   // Heavy pages crash the tab, often during the screenshot; a retry can pass
-  if (msg.includes('Target crashed')) {
+  if (/(target|page) crashed/i.test(msg)) {
     return { message: 'The browser tab crashed on this page, often because the page needs too much memory', retryable: true };
   }
   if (
@@ -2705,11 +2717,14 @@ export function categorizeError(error) {
   if (msg.includes('stopped answering while it was checked')) {
     return { message: 'The page stopped answering while WRL checked it', retryable: true };
   }
+  if (msg.includes('Content extraction timeout')) {
+    return { message: 'The page stopped answering while WRL read it', retryable: true };
+  }
   if (msg.includes('did not respond')) {
     return { message: 'The site did not respond, possibly because it blocks automated visits or this region', retryable: false };
   }
   if (msg.includes('Render deadline exceeded')) {
-    return { message: 'Capture timed out', retryable: true };
+    return { message: `The capture was not done after ${RENDER_DEADLINE_MS / 60000} minutes, so WRL stopped it`, retryable: true };
   }
   if (msg.includes('Deadline exceeded')) {
     return { message: `Page did not finish loading within ${NAV_TIMEOUT_MS / 1000} seconds`, retryable: true };
@@ -2724,33 +2739,21 @@ export function categorizeError(error) {
   if (msg.includes('HTML exceeded 15 MB')) {
     return { message: 'The page\'s HTML is larger than 15 MB, more than WRL can sign in one capture', retryable: false };
   }
-  // Playwright-specific: browser or page lifecycle errors (must precede generic
-  // 'Navigation' check -- Playwright crash messages include the word "Navigation")
-  if (
-    msg.includes('page crashed') ||
-    msg.includes('page was closed') ||
-    msg.includes('browser has been closed') ||
-    msg.includes('Target closed')
-  ) {
-    return { message: 'Browser session was unexpectedly closed', retryable: true };
+  // The browser or its session ended (keep_alive expiry, CDP breakdown). Before
+  // the check for 'Navigation', a word that Playwright also uses here.
+  if (/page was closed|browser has been closed|Target closed|Session expired|session has been closed|Protocol error|Connection refused|ECONNREFUSED/.test(msg)) {
+    return { message: "WRL's browser stopped before the capture was done", retryable: true };
+  }
+  if (/net::ERR_(CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE|HTTP2_PROTOCOL_ERROR)/.test(msg)) {
+    return { message: 'The site closed the connection before it sent the page', retryable: true };
   }
   if (msg.includes('Could not navigate') || msg.includes('net::ERR') || msg.includes('Navigation')) {
-    return { message: 'Could not navigate to the target URL', retryable: true };
+    return { message: "WRL's browser could not open this address", retryable: true };
   }
   // Session pool exhaustion
   if (msg.includes('session pool')) {
-    return { message: 'No browser session available; try again shortly', retryable: true };
-  }
-  // Session lifecycle errors (keep_alive expiry, CDP breakdown)
-  if (msg.includes('Session expired') || msg.includes('session has been closed')) {
-    return { message: 'Browser session expired', retryable: true };
-  }
-  if (msg.includes('Protocol error')) {
-    return { message: 'The browser hit an internal error', retryable: true };
-  }
-  if (msg.includes('Connection refused') || msg.includes('ECONNREFUSED')) {
-    return { message: 'Browser connection refused', retryable: true };
+    return { message: 'WRL had no browser free for this capture', retryable: true };
   }
 
-  return { message: 'Capture could not be completed', retryable: true };
+  return { message: 'The capture failed, and WRL does not know why', retryable: true };
 }

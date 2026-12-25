@@ -97,7 +97,7 @@ describe('the page of a failed capture', () => {
     const { ui } = open();
     expect(ui.detail_worthTryingAgain({ url: URL_X, error: 'WRL lost track of this capture before it finished.', retryable: true })).toBe(true);
     expect(ui.detail_worthTryingAgain({ url: URL_X, error: 'The capture failed 4 times without a recorded reason.' })).toBe(true);
-    expect(ui.detail_worthTryingAgain({ url: null, error: TIMED_OUT, retryable: true })).toBe(false);
+    expect((await openFailed({ url: null, error: TIMED_OUT, retryable: true })).button('Try again')).toBeUndefined();
   });
 
   it('captures the page again and opens the new capture', async () => {

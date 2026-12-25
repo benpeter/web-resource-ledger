@@ -17,7 +17,7 @@
  * twice or more pages than allowed.
  */
 
-import { addCaseItemIfRoomStatements, computePeriod, failCapture, getTenantConfig } from './db.js';
+import { addCaseItemIfRoomStatements, computePeriod, NOT_STARTED, failCapture, getTenantConfig } from './db.js';
 import { reportFailedCapture } from './capture-failure.js';
 import { quotaRoom, limitReachedEmailData } from './quotas.js';
 import { getEffectiveLimit } from './rate-limits.js';
@@ -689,7 +689,7 @@ async function sendMessages(env, ctx, messages) {
       }) ?? Promise.resolve());
       // Without a message nothing would end these captures for a day
       for (const { body } of chunk) {
-        await failCapture(env.DB, body.captureId, 'Queue dispatch failed', true);
+        await failCapture(env.DB, body.captureId, NOT_STARTED, true);
         ctx.waitUntil(reportFailedCapture(env, body.captureId));
       }
     }

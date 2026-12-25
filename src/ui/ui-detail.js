@@ -2,6 +2,7 @@
 // Capture detail view for WRL Web UI.
 
 import { citation } from '../citation.js';
+import { worthTryingAgain } from '../failed-capture.js';
 import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
 
 export const DETAIL_VIEW_JS = `
@@ -862,12 +863,8 @@ function renderDetailPending(view, id, statusData) {
 // Failed capture layout
 // ---------------------------------------------------------------------------
 
-// Another attempt can help when WRL itself calls the failure one that passes
-// (retryable), or used all its attempts on it, which is what these texts say.
-function detail_worthTryingAgain(data) {
-  if (!data.url) return false;
-  return Boolean(data.retryable) || /(WRL tried \\d+ times\\.|failed \\d+ times without a recorded reason\\.)$/.test(data.error || '');
-}
+// Whether another attempt can help, from src/failed-capture.js
+var detail_worthTryingAgain = ${worthTryingAgain.toString()};
 
 // The way on from a failed capture (phase 0332): another attempt when that can
 // help, and always a file the user saved.
@@ -878,7 +875,7 @@ function detail_failedNextSection(data) {
   h2.textContent = 'What you can do';
   section.appendChild(h2);
 
-  if (detail_worthTryingAgain(data)) {
+  if (data.url && detail_worthTryingAgain(data)) {
     var again = document.createElement('p');
     again.textContent = 'The page may load on another attempt. ';
     var againBtn = document.createElement('button');
@@ -934,14 +931,13 @@ function renderDetailFailed(view, id, data) {
     errorSection.className = 'section detail-section';
 
     var errH2 = document.createElement('h2');
-    errH2.textContent = 'Error';
+    errH2.textContent = 'What happened';
     errorSection.appendChild(errH2);
 
     var errDiv = document.createElement('div');
     errDiv.className = 'alert alert--error';
     errDiv.setAttribute('role', 'alert');
-    var errMsg = typeof data.error === 'string' ? data.error : String(data.error);
-    errDiv.textContent = errMsg.length > 200 ? errMsg.slice(0, 200) + '...' : errMsg;
+    errDiv.textContent = data.error;
     errorSection.appendChild(errDiv);
 
     card.appendChild(errorSection);
