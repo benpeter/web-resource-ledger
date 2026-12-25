@@ -1587,6 +1587,7 @@ components:
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         keptCurrent:
           type: ['object', 'null']
           description: >
@@ -1625,9 +1626,11 @@ components:
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1675,9 +1678,11 @@ components:
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1757,10 +1762,11 @@ components:
               firstSeenAt:
                 type: string
                 format: date-time
-                description: Time of the version's first capture. WRL knows nothing about the time between two captures.
+                description: When WRL made the version's first capture (its `completedAt`). WRL knows nothing about the time between two captures.
               lastSeenAt:
                 type: string
                 format: date-time
+                description: When WRL made the version's last capture (its `completedAt`).
               changeFromPrevious:
                 type: ['object', 'null']
                 description: The last capture of the version before and the first of this one, with their comparison. Null for version 1.
@@ -1817,13 +1823,18 @@ components:
               description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
-      required: [id, createdAt, version]
+      required: [id, createdAt, completedAt, version]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         version:
           type: integer
         httpStatus:
@@ -1831,13 +1842,18 @@ components:
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         source:
           $ref: '#/components/schemas/CaptureSource'
         scheduleId:
@@ -2046,7 +2062,7 @@ components:
               at:
                 type: string
                 format: date-time
-                description: When WRL made the capture with the new text.
+                description: When WRL made the capture with the new text (its `completedAt`).
               captureId:
                 $ref: '#/components/schemas/CaptureId'
               version:
@@ -7183,7 +7199,7 @@ paths:
                 properties:
                   base:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7193,9 +7209,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   target:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7205,6 +7226,11 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   summary:
                     type: object
                     required: [changed, sections]
@@ -13858,7 +13884,8 @@ paths:
         the count matches `versions` in the pages list. Captures that are not
         complete are listed under `attempts` and belong to no version. With
         `at`, the answer also names the last complete capture at or before
-        that time and the first after it. Covers the latest 5,000 captures of
+        that time and the first after it, by the time WRL made them
+        (`completedAt`). Covers the latest 5,000 captures of
         the page.
       tags: [sites]
       security:

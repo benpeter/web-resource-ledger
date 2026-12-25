@@ -78,6 +78,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- A capture has the same time everywhere: when WRL made it, as on the verification page and the certificate. The site pages, the page history, the list to compare a capture with, both CSV files and the change emails gave the time the capture was requested, up to six minutes earlier, and called it the capture time. A capture's page now has "Captured" and "Requested". In the API, page histories and comparisons have `completedAt` next to `createdAt`, and `firstSeenAt`, `lastSeenAt`, `firstCaptureAt`, `lastCaptureAt`, `lastChangeAt`, the `at` of a change, and the `at`, `since` and `before` parameters go by it. `createdAt` is still the time of the request.
 - Signing in with an emailed link works. The button on the page the link opens answered 403 in every browser, since the feature came out in October: the page told browsers to keep its origin to themselves, and the server then refused the form.
 - Cookie settings whose "Save" button is in a bar at the edge of the dialog are saved. On tradingview.com WRL opened the settings, didn't see the button and left the dialog open over half the page. Settings that WRL opened and can't save are closed again.
 - WRL reads "Nicht erlauben" as a refusal and "Verwalten" as the way to the settings. On de.tradingview.com it accepted all cookies.

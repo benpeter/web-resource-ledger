@@ -513,7 +513,7 @@ The versions of one page, newest first: when each was first and last seen, its c
 
 ```
 https://example.com/pricing: 14 capture(s), 4 version(s).
-At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:12.000Z (version 3), first after cap_9a... at 2026-10-08T06:00:09.000Z (version 3).
+At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:55.000Z (version 3), first after cap_9a... at 2026-10-08T06:01:02.000Z (version 3).
 Both show the same text, so the page most likely said this in between.
 
 Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.000Z, 3 capture(s), text sha256:9f2c...
@@ -592,8 +592,8 @@ Verify the cryptographic integrity of a capture. Checks artifact hashes, WACZ bu
 ```
 Verification PASSED for capture cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.
 Captured URL: https://example.com
-Captured: 2026-03-22T10:30:00.000Z
-Completed: 2026-03-22T10:30:12.481Z
+Captured: 2026-03-22T10:30:12.481Z
+Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
 HTTP status: 200
