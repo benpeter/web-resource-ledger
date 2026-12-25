@@ -71,7 +71,7 @@ function open(answers = {}, hash = '#/captures') {
   );
   const view = document.getElementById('view');
   return {
-    ui, document, view, sent, saved, copied, location,
+    ui, document, view, sent, saved, copied, location, answers,
     text: () => view.textContent,
     byId: (id) => document.getElementById(id),
     button: (label) => view.querySelectorAll('button').find((b) => b.textContent === label),
@@ -136,6 +136,16 @@ describe('the tick boxes of the captures list', () => {
     expect(page.text()).toContain('3 ticked');
     page.button('Clear').click();
     expect(page.boxes().some((b) => b.checked)).toBe(false);
+  });
+
+  it('keep the ticks from another filter when all shown are ticked', async () => {
+    const page = await openList(rows, { [`POST /v1/cases/${CASE}/captures`]: added(3) });
+    await page.tick(2);
+    page.answers['GET /v1/captures'] = [200, { data: rows.slice(0, 2), pagination: { total: 2, hasMore: false } }];
+    page.button('Captured').click();
+    await page.settle();
+    page.button('Tick all 2 shown').click();
+    expect(page.text()).toContain('3 ticked');
   });
 
   it('make a new case first when the user wants one, and only one after an error', async () => {
