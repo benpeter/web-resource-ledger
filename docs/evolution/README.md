@@ -348,3 +348,4 @@ software development.
 | [0343-server-identity](0343-server-identity/) | A capture has the redirects with their statuses and the browser's version. Cloudflare's browser doesn't tell which server answered, so the record doesn't either |
 | [0344-verify-page-limits](0344-verify-page-limits/) | The verification page says first since when a record is unchanged and what it can't show, and compares a file somebody was given |
 | [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
+| [0346-header-and-focus](0346-header-and-focus/) | The dashboard's header fits on a phone with a long email address, the focus is never behind it, long IDs wrap, and borders and small texts have enough contrast |
