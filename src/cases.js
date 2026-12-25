@@ -23,6 +23,7 @@ import { log } from './log.js';
 import { parseHost } from './host.js';
 import { rateLimitCounter } from './kv.js';
 import { htmlToPdf } from './pdf.js';
+import { captureFacts } from './capture-warnings.js';
 import { caseFilePart, makeCaseReport } from './case-report.js';
 import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-export.js';
 import { resolveVerifyOrigin } from './admin.js';
@@ -222,6 +223,7 @@ export function publicCaseItem(item, origin) {
     shown.renderQuality = item.renderQuality ?? 'full';
     shown.httpStatus = item.render?.httpStatus ?? null;
     if (item.render?.finalUrl) shown.finalUrl = item.render.finalUrl;
+    Object.assign(shown, captureFacts(item));
     if (item.wacz) {
       shown.bundleHash = item.wacz.bundleHash;
       shown.waczBytes = item.wacz.size;

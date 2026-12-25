@@ -14,6 +14,15 @@ If you own a website, WRL can keep a signed record of it: each page captured whe
 
 Each capture counts against your quota like any other and is signed and verifiable the same way.
 
+## What the daily check misses
+
+The daily check goes by the sitemap. A page that is on record already is captured again only when its `<lastmod>` is later than its latest capture. When a page changes and the sitemap keeps the old date, or has no dates, the daily check finds nothing to do and the record has a gap. Open your sitemap and look at the dates: if the home page changed last week and its date is from spring, you need one of these as well.
+
+- Call the publish hook with the addresses of the pages you changed.
+- Capture the whole site again on a [schedule](/schedules/), for example once a month. On the site's page in the dashboard, **Capture all pages on a schedule** opens the form filled in. It shows how many captures a month that makes and what they cost before you save it.
+
+WRL doesn't capture all pages again by itself, because each capture counts and can cost money.
+
 ## Set up a site
 
 In the dashboard, open Sites and choose Add a site: enter the address, and WRL reads the sitemap, shows how many pages it lists and what capturing them costs, then captures them in the background and turns on the daily check. When every page is captured already, it offers Turn on the daily check instead. That starts no first run, but the first daily check runs within a few minutes and captures the pages whose `<lastmod>` is later than their latest capture. When the sitemap of a name like `example.com` can't be read, it offers `www.example.com`, since some sites serve their sitemap only there. For a site that is set up already, it says how (daily check, hook, cap per check) and links to the site's page instead of offering a first run. A site's Settings page holds the fields below, the publish hook (create, copy, replace, turn off) and a Check the sitemap now button.

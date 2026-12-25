@@ -435,9 +435,11 @@ components:
           type: string
           description: >
             What is known about this site before the capture runs, for people to
-            read. Present for addresses of X (x.com, twitter.com), which refuses
-            WRL's browser, and for the address of a single Telegram post
-            (t.me/channel/123), which shows only a card. The capture runs anyway.
+            read. Present for sites that refuse WRL's browser (X) or show it a
+            login (Instagram, Facebook, TikTok, YouTube, LinkedIn, Threads,
+            old.reddit.com), and for addresses of a single Telegram post that
+            don't show the post alone. With another address that works, the text
+            names it. The capture runs anyway.
           examples:
             - X refuses WRL's browser, so this capture will probably fail. Failed captures are not counted or billed.
 
@@ -544,6 +546,33 @@ components:
           $ref: '#/components/schemas/CaseId'
           description: The case the accepted captures are in. Only when the request named one.
 
+    CaptureWarning:
+      type: object
+      description: >
+        Something that is wrong with a complete capture. The capture is signed
+        like any other, but may not show what you wanted to keep.
+      required: [code, label, text]
+      properties:
+        code:
+          type: string
+          enum: [http_error, login, covered, top_only, partial]
+          description: >
+            `http_error`, the site answered with status 400 or higher. `login`,
+            the page asked for a login. `covered`, a popup or another fixed
+            element covered at least 30% of the window. `top_only`, the page is
+            longer than the screenshot. `partial`, the page did not load
+            completely.
+        label:
+          type: string
+          description: A few words, as the dashboard shows them next to "Complete".
+        text:
+          type: string
+          description: The same in a sentence.
+      examples:
+        - code: http_error
+          label: HTTP 403
+          text: The site answered with HTTP 403, so the capture can show an error page or a block page.
+
     CaptureStatus:
       type: object
       description: Current state of a capture. Fields depend on status value.
@@ -568,6 +597,13 @@ components:
             the same as `render.httpStatus` on the capture. With 400 or higher
             the capture shows the site's error answer. Absent on captures made
             before 15 November 2026.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         error:
           type: string
           description: Present when status is "failed". Human-readable failure reason.
@@ -611,8 +647,10 @@ components:
           type: string
           format: uri
           description: >
-            Full-page PNG screenshot (best available). When consent was dismissed,
-            this is the post-dismissal screenshot. Served via the API Worker with
+            PNG screenshot from the top of the page down to a height limit (8,000
+            CSS pixels in a window up to 1,280 wide); `render.screenshotClipped`
+            says whether the page was taller. When consent was dismissed, this is
+            the post-dismissal screenshot. Served via the API Worker with
             Content-Type: image/png and Content-Disposition: attachment.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
@@ -678,10 +716,21 @@ components:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
           description: >
-            SHA-256 hash of the canonical JSON of the WACZ datapackage.json,
-            in the form "sha256:{hex}". Use to verify bundle integrity.
+            SHA-256 hash of the canonical JSON of the WACZ datapackage.json, the
+            manifest, in the form "sha256:{hex}". The certification form and the
+            verification page call it the manifest hash. WRL signed this hash. It
+            is not the hash of the WACZ file, which is `sha256`.
           examples:
             - 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+        sha256:
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: >
+            SHA-256 hash of the WACZ file at `url`, byte for byte, in the form
+            "sha256:{hex}". The file never changes, so a copy with another hash
+            is not the file WRL made.
+          examples:
+            - 'sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae'
         size:
           type: integer
           minimum: 0
@@ -847,6 +896,17 @@ components:
             captures made before 24 December 2026.
           examples:
             - https://example.com/blog/descaling-guide/
+        title:
+          type: string
+          maxLength: 300
+          description: >
+            What the page calls itself, from the title element of its HTML, on one
+            line. Cut after 300 characters. The site wrote it, and WRL has not
+            checked it. Not in the bundle's captureQuality, because the signed HTML
+            has it. Absent when the page has no title, on file captures and on
+            captures made before 26 December 2026.
+          examples:
+            - Descaling guide
         durationMs:
           type: integer
           minimum: 0
@@ -1097,6 +1157,13 @@ components:
             timestamped WACZ bundle like full ones, and the bundle's
             datapackage.json records the render quality in `captureQuality`.
             Defaults to 'full' for captures created before this feature.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         render:
           $ref: '#/components/schemas/RenderInfo'
           description: >
@@ -1123,9 +1190,10 @@ components:
           type: string
           format: uri
           description: >
-            URL to the FRE 902(13) certification PDF for this capture. Present only
-            when `wacz` is present. The PDF is generated deterministically from the
-            capture record and signed with the operator's Ed25519 key. Omitted when
+            URL to the certification form (PDF, FRE 902(13)) for the person who
+            ordered this capture. Add `?form=qualified-person` for the form for
+            somebody else who knows the process. Present only when `wacz` is
+            present. The PDF is signed with the operator's Ed25519 key. Omitted when
             the capture has no WACZ bundle.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate
@@ -1317,8 +1385,8 @@ components:
       type: object
       description: >
         A capture in a case. The fields after `createdAt` depend on its status.
-        A complete capture has `completedAt`, `renderQuality` and `httpStatus`,
-        and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps`,
+        A complete capture has `completedAt`, `renderQuality`, `httpStatus` and
+        `warnings`, `title` and `capturedFrom` when they were recorded, and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps`,
         `verifyUrl` and, when the note has a quote, `quoteUrl`. A failed one has `failedAt`, `error` and `retryable`, a
         quarantined one `quarantinedAt`.
       required: [itemNo, note, addedAt, id, status, url, createdAt]
@@ -1366,6 +1434,21 @@ components:
           description: >
             Address of the page the capture shows. Only when it was recorded
             and is not `url`, for example after a redirect.
+        title:
+          type: string
+          maxLength: 300
+          description: As `title` in `RenderInfo`. Absent when the page had none.
+        capturedFrom:
+          type: string
+          description: Where WRL's browser went out to the web, as text.
+          examples: ['DFW, US (Cloudflare data center)']
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         bundleHash:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
@@ -1505,7 +1588,7 @@ components:
           description: The finished captures by item number.
           items:
             type: object
-            required: [itemNo, id, url, completedAt, timestamps]
+            required: [itemNo, id, url, completedAt, timestamps, warnings]
             properties:
               itemNo:
                 type: integer
@@ -1517,6 +1600,21 @@ components:
                 type: string
                 format: uri
                 description: The URL that was captured.
+              title:
+                type: string
+                maxLength: 300
+                description: As `title` in `RenderInfo`. Absent when the page had none.
+              capturedFrom:
+                type: string
+                description: Where WRL's browser went out to the web, as text.
+                examples: ['DFW, US (Cloudflare data center)']
+              warnings:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaptureWarning'
+                description: >
+                  What is wrong with the capture,
+                  empty when nothing is.
               completedAt:
                 type: string
                 format: date-time
@@ -1610,6 +1708,7 @@ components:
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         keptCurrent:
           type: ['object', 'null']
           description: >
@@ -1648,9 +1747,11 @@ components:
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1694,13 +1795,15 @@ components:
           description: Complete captures.
         versions:
           type: integer
-          description: 1 plus the complete captures whose text differed from the capture before; 0 without a complete capture.
+          description: Versions of the page, the same number as in its history. The oldest complete capture starts version 1, and each later one whose text changed starts another. 0 without a complete capture.
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1780,10 +1883,11 @@ components:
               firstSeenAt:
                 type: string
                 format: date-time
-                description: Time of the version's first capture. WRL knows nothing about the time between two captures.
+                description: When WRL made the version's first capture (its `completedAt`). WRL knows nothing about the time between two captures.
               lastSeenAt:
                 type: string
                 format: date-time
+                description: When WRL made the version's last capture (its `completedAt`).
               changeFromPrevious:
                 type: ['object', 'null']
                 description: The last capture of the version before and the first of this one, with their comparison. Null for version 1.
@@ -1840,13 +1944,18 @@ components:
               description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
-      required: [id, createdAt, version]
+      required: [id, createdAt, completedAt, version]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         version:
           type: integer
         httpStatus:
@@ -1854,13 +1963,18 @@ components:
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         source:
           $ref: '#/components/schemas/CaptureSource'
         scheduleId:
@@ -2069,7 +2183,7 @@ components:
               at:
                 type: string
                 format: date-time
-                description: When WRL made the capture with the new text.
+                description: When WRL made the capture with the new text (its `completedAt`).
               captureId:
                 $ref: '#/components/schemas/CaptureId'
               version:
@@ -2223,7 +2337,7 @@ components:
 
         Always present: id, status, url, createdAt.
         Additional fields when status is "complete": completedAt, renderQuality,
-        httpStatus.
+        httpStatus, warnings.
         Additional fields when status is "failed": failedAt, error, retryable.
         No additional fields when status is "pending".
 
@@ -2265,6 +2379,13 @@ components:
             the same as `render.httpStatus` on the capture. With 400 or higher
             the capture shows the site's error answer. Absent on captures made
             before 15 November 2026.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         failedAt:
           type: string
           format: date-time
@@ -7090,17 +7211,22 @@ paths:
   /v1/captures/{captureId}/certificate:
     get:
       operationId: getCaptureCertificate
-      summary: Download FRE 902(13) certification PDF
+      summary: Download a certification form (FRE 902(13))
       description: >
-        Generates a deterministic PDF certification document for a completed capture.
-        The document describes the automated capture process, integrity evidence, and
-        operator identity in a format designed to support Federal Rules of Evidence
-        902(13) self-authentication. The PDF is signed with the operator's Ed25519 key;
-        the signature is delivered in the `X-Signature-Ed25519` response header.
+        Returns a PDF form for a completed capture, written to support a
+        certification under Federal Rule of Evidence 902(13). `form` chooses who
+        signs it, the person who ordered the capture or another qualified person.
+        Both forms have the wording of 28 U.S.C. 1746 for signing inside and outside
+        the United States, and the same Attachment A, WRL's own description of the
+        process and of this capture: what the screenshot shows and what it doesn't,
+        the SHA-256 of the WACZ file, the manifest hash, the signature and the
+        timestamps.
 
-        No authentication required. The PDF is generated on demand and cached at the
-        edge. A qualified person must still adopt and sign the certification statement
-        when introducing the document as evidence.
+        The form is empty until somebody signs it. Have a lawyer read it first;
+        WRL gives no legal advice.
+
+        No authentication required. The PDF is signed with the operator's Ed25519
+        key; the signature is in the `X-Signature-Ed25519` response header.
       tags: [captures]
       security: []
       parameters:
@@ -7110,13 +7236,24 @@ paths:
           schema:
             $ref: '#/components/schemas/CaptureId'
           description: Capture ID returned by POST /v1/captures.
+        - name: form
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [requester, qualified-person]
+            default: requester
+          description: >
+            Who signs. `requester` is the person who ordered the capture and looked
+            at the result. `qualified-person` is somebody else who knows the process
+            from training, experience or tests, such as a forensic examiner.
       responses:
         '200':
           description: >
-            Certification PDF. Response headers include:
+            Certification form as PDF. Response headers include:
 
             - `Content-Disposition: attachment; filename="certificate-{captureId}.pdf"`: triggers download.
-            - `Cache-Control: public, max-age=31536000, immutable`: deterministic output; cached aggressively.
+            - `Cache-Control: public, max-age=3600`: the text of the form can change with a release.
             - `X-Signature-Ed25519`: base64-encoded Ed25519 signature over the PDF bytes, using the operator signing key.
             - `X-Signature-Key-Id`: 8-character key fingerprint identifying which signing key produced the signature.
             - `Access-Control-Expose-Headers: X-Signature-Ed25519, X-Signature-Key-Id`: exposes signature headers to browser clients.
@@ -7129,13 +7266,14 @@ paths:
               description: >
                 Always `attachment` with a filename derived from the capture ID,
                 e.g. `attachment; filename="certificate-cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.pdf"`.
+                The name of the other form ends in `-qualified-person.pdf`.
               schema:
                 type: string
             Cache-Control:
-              description: Certificate is deterministic and immutable; aggressively cached.
+              description: One hour, because the text of the form can change with a release.
               schema:
                 type: string
-                enum: ['public, max-age=31536000, immutable']
+                enum: ['public, max-age=3600']
             X-Signature-Ed25519:
               description: Base64-encoded Ed25519 signature over the PDF bytes, using the operator signing key.
               schema:
@@ -7156,6 +7294,16 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          description: Unknown `form`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                unknownForm:
+                  summary: Unknown form
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Query parameter 'form' must be 'requester' or 'qualified-person'."}
         '404':
           description: Capture not found, not yet complete, or has no WACZ bundle.
           content:
@@ -7254,7 +7402,7 @@ paths:
                 properties:
                   base:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7264,9 +7412,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   target:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7276,6 +7429,11 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   summary:
                     type: object
                     required: [changed, sections]
@@ -13179,8 +13337,10 @@ paths:
 
         In the ZIP are the bundles as `captures/001-example.com-cap_….wacz`,
         `captures.csv` with every capture of the range (item, capture ID, status,
-        URL, capture time, bundle hash, SHA-256 of the WACZ file, file name) and
-        `README.txt`. Notes are not in it. Captures without a bundle are in the
+        URL, capture time, bundle hash, SHA-256 of the WACZ file, file name, page
+        title, final address, HTTP status, warnings, place, verification link) and
+        `README.txt`. Notes are not in it. A title that starts with a character a
+        spreadsheet program reads as a formula has a `'` in front. Captures without a bundle are in the
         CSV without a file name.
 
 
@@ -13430,6 +13590,9 @@ paths:
                     url: https://shop-x.example/products/winter-jacket
                     completedAt: '2026-12-24T09:02:41.000Z'
                     timestamps: {standard: true, qualified: false}
+                    title: Northwind Ltd - Offices
+                    capturedFrom: DFW, US (Cloudflare data center)
+                    warnings: []
                     bundleHash: sha256:3991aef73e8bdefd72d2f7cc27e59125932e9f874cb9481a3dbbdfc4e2f8719d
                     verifyUrl: https://verify.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     waczUrl: https://verify.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/wacz
@@ -13946,7 +14109,8 @@ paths:
         the count matches `versions` in the pages list. Captures that are not
         complete are listed under `attempts` and belong to no version. With
         `at`, the answer also names the last complete capture at or before
-        that time and the first after it. Covers the latest 5,000 captures of
+        that time and the first after it, by the time WRL made them
+        (`completedAt`). Covers the latest 5,000 captures of
         the page.
       tags: [sites]
       security:

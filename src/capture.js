@@ -85,6 +85,7 @@ import { buildWacz } from './wacz.js';
 import { pageText } from './change-detection.js';
 import { byteLength } from './stored-zip.js';
 import { log } from './log.js';
+import { pageTitle } from './page-title.js';
 import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_VERSION } from './consent.js';
 import { dismissConsentWall, wallConsentSettings } from './consent-wall.js';
 import { inspectLoginWall } from './login-wall.js';
@@ -384,7 +385,9 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       captureQuality,
     }, qualifiedTimestamps);
 
-    await completeCapture(env.DB, captureId, artifacts, waczInfo, renderQuality, render || null, captureSettings);
+    // For lists. Not in render itself, which is logged: a title is text of the page
+    const title = pageTitle(html);
+    await completeCapture(env.DB, captureId, artifacts, waczInfo, renderQuality, title ? { ...render, title } : render || null, captureSettings);
 
     if (partial) {
       await log(env, 3, 'capture', {
