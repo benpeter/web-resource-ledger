@@ -3,8 +3,8 @@
 // and not once per step (phase 0309).
 import { env } from 'cloudflare:test';
 import { describe, it, expect } from 'vitest';
-import { unzipSync } from 'fflate';
-import { storedZip, byteLength, bytesOf } from '../src/stored-zip.js';
+import { unzipSync, zipSync } from 'fflate';
+import { storedZip, byteLength, bytesOf, unzipInPlace } from '../src/stored-zip.js';
 import { sha256 } from '../src/warc.js';
 import { buildWacz } from '../src/wacz.js';
 
@@ -70,6 +70,36 @@ describe('a part that is read when it is needed', () => {
     const { resources } = JSON.parse(new TextDecoder().decode(files['datapackage.json']));
     expect(await sha256(files['archive/data.warc'])).toBe(resources[0].hash);
     expect(new TextDecoder().decode(files['archive/data.warc'].slice(0, 5000))).toContain('WARC-Target-URI: urn:wrl:screenshot:2:https://example.com/');
+  });
+});
+
+// Phase 0330: verifying a bundle took its size in memory twice
+describe('unzipInPlace', () => {
+  const contents = { 'a.txt': enc.encode('hello world'), 'dir/empty.bin': new Uint8Array(0), 'dir/b.bin': new Uint8Array(5000).fill(3) };
+
+  it('reads what storedZip writes, as views of the archive', async () => {
+    const zip = await joined(await storedZip(Object.entries(contents).map(([name, bytes]) => [name, [bytes]])));
+    const files = unzipInPlace(zip);
+    expect(files).toEqual(unzipSync(zip));
+    for (const bytes of Object.values(files)) expect(bytes.buffer).toBe(zip.buffer);
+  });
+
+  it('reads an archive with compression too', () => {
+    const zip = zipSync({ ...contents, 'stored.bin': [contents['dir/b.bin'], { level: 0 }] });
+    expect(unzipInPlace(zip)).toEqual(unzipSync(zip));
+  });
+
+  it('takes the last of two files with one name, as other programs do', async () => {
+    const zip = await joined(await storedZip([['a', [enc.encode('first')]], ['a', [enc.encode('second')]]]));
+    expect(new TextDecoder().decode(unzipInPlace(zip).a)).toBe('second');
+    expect(unzipInPlace(zip)).toEqual(unzipSync(zip));
+  });
+
+  it('refuses what is no archive', async () => {
+    const zip = await joined(await storedZip([['a', [enc.encode('123')]]]));
+    for (const bytes of [new Uint8Array(0), enc.encode('hello, this is no archive at all'), zip.slice(0, -5)]) {
+      expect(() => unzipInPlace(bytes)).toThrow();
+    }
   });
 });
 
