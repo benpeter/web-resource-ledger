@@ -64,7 +64,7 @@ WRL is a Cloudflare-native system. All components run in Cloudflare's network. E
 | Ed25519 signature | R2 (embedded in WACZ), D1 (wacz column) | Same as WACZ bundle |
 | RFC 3161 timestamp token | R2 (embedded in WACZ), D1 | Same as WACZ bundle |
 | SHA-256 artifact hashes | D1 `captures.artifacts` (JSON), WACZ manifest | Same as WACZ bundle |
-| File records (hashes, sizes and types of the account's own files, the app, a note, signature and timestamps) | D1 `file_records` table; the files never reach WRL | Until the account deletes them, or 30 days after account deletion |
+| File records (hashes, sizes and types of the account's own files, the app, the page address and time if entered, a note, signature and timestamps) | D1 `file_records` table; the files never reach WRL | Until the account deletes them, or 30 days after account deletion |
 | API key hash | D1 `api_keys` table | Until key deletion |
 | Structured logs | Coralogix EU2 (Stockholm) | About two days (Coralogix retention), never longer than 90 days |
 
@@ -122,11 +122,11 @@ Six Cloudflare rate limit bindings are declared in `wrangler.toml`. These are in
 | Binding | Purpose |
 |---|---|
 | `CAPTURE_RATE_LIMITER` | Per-tenant capture submission ceiling |
-| `VERIFY_RATE_LIMITER` | Public reads per IP (verification, certificate, artifacts, signing keys, keyless MCP discovery); MCP `verify_capture` per tenant |
+| `VERIFY_RATE_LIMITER` | Public reads per IP (verification, certificate, artifacts, signing keys, keyless MCP discovery); MCP `verify_capture` per tenant; reads of the own session and account per signed-in session |
 | `GLOBAL_CAPTURE_LIMITER` | Global capture submission across all tenants |
 | `ADMIN_RATE_LIMITER` | Admin API operations |
 | `CAPTURE_IP_GUARD` | Per-IP capture submission |
-| `AUTH_RATE_LIMITER` | Every request per IP to sign-in routes, emailed unsubscribe and email confirmation links, and account and billing routes |
+| `AUTH_RATE_LIMITER` | Every request per IP to sign-in routes, emailed unsubscribe and email confirmation links, and account and billing routes. A request with a session cookie that WRL signed doesn't count when it only reads its own session or account, or signs out |
 
 ### 4.5 OAuth PKCE Flow
 

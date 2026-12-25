@@ -11,8 +11,8 @@
  */ // tva
 
 import {
-  checkLabel, captureQualityNotes, browserLocationText, recordAppText, recordVerdict, reportCountsText, reportVerdict,
-  unlistedFilesNote, hasNoTimestamp, undatedVerdict, authorityName,
+  checkLabel, captureQualityNotes, browserLocationText, recordLines, recordVerdict, reportCountsText, reportVerdict,
+  signedStatement, unlistedFilesNote, hasNoTimestamp, undatedVerdict, authorityName,
 } from './format.js';
 
 // ---------------------------------------------------------------------------
@@ -270,8 +270,8 @@ const CAPTURE_TERMS = {
   timeLabel: 'Capture time:',
   timeSource: 'self-asserted by capture service',
   subject:
-    'A web resource capture is a snapshot of web content (HTML pages, ' +
-    'images, stylesheets, and other resources) preserved in a WACZ ' +
+    'A web resource capture is a snapshot of a web page (its HTML, the ' +
+    'response headers and screenshots) or of a file, preserved in a WACZ ' +
     '(Web Archive Collection Zipped) archive format. The archive ' +
     'includes a cryptographic manifest listing each captured resource ' +
     'and its hash, a digital signature binding the manifest to a ' +
@@ -458,6 +458,12 @@ export function formatLegal(result, opts = {}) {
   const applicable = reportedChecks.filter(c => c.status !== 'skip');
   const failed = applicable.filter(c => c.status === 'fail');
 
+  const statement = record && signedStatement(result);
+  if (statement) {
+    out.push('Statement by WRL, covered by the signature:');
+    out.push(wrap(`"${statement}"`));
+    out.push('');
+  }
   if (record) {
     out.push(wrap(`Result: ${recordVerdict(reportedChecks, record)}`));
   } else if (report) {
@@ -481,7 +487,7 @@ export function formatLegal(result, opts = {}) {
   }
   out.push('');
   if (record) {
-    out.push(`App:       ${recordAppText(record)}`);
+    for (const [label, text] of recordLines(record)) out.push(`${`${label}:`.padEnd(11)}${text}`);
   }
   if (report) {
     out.push(`Case:      ${report.name ?? 'unknown'}`);
@@ -502,7 +508,7 @@ export function formatLegal(result, opts = {}) {
 
   const capture = record ?? report ?? result.capture ?? {};
   if (record) {
-    out.push(`App:           ${recordAppText(record)}`);
+    for (const [label, text] of recordLines(record)) out.push(`${`${label}:`.padEnd(15)}${text}`);
     out.push(`Record ID:     ${record.id ?? 'unknown'}`);
   }
   if (report) {
@@ -538,11 +544,6 @@ export function formatLegal(result, opts = {}) {
       out.push(`  ${file.hash}`);
     }
     out.push('');
-    if (record.statement) {
-      out.push('Statement by WRL, covered by the signature:');
-      out.push(wrap(`"${record.statement}"`));
-      out.push('');
-    }
   }
 
   if (report && report.captures.length > 0) {
@@ -980,6 +981,8 @@ export function formatLegalJson(result, opts = {}) {
             id: record.id,
             tool: record.tool,
             toolStatedBy: record.toolStatedBy,
+            pageUrl: record.pageUrl,
+            seenAt: record.seenAt,
             statement: record.statement,
             files: record.files,
           }

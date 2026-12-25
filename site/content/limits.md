@@ -29,6 +29,8 @@ Each tenant is assigned a tier that determines their monthly limits.
 | Free (no payment method) | 200 | 10 GB |
 | Pay per capture (payment method on file) | No limit | No limit |
 
+Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there.
+
 ### Checking Usage
 
 Every successful capture response includes `X-Quota-*` headers so you can monitor usage without making a separate request.
@@ -126,6 +128,7 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 | Request body with a list of URLs | 1 MB (256 KB in MCP) |
 | Captures a run starts | 10 a minute for an account, over all its schedules |
 | Captures started on one host | 10 a minute, over all accounts |
+| Pages of schedules and crawls captured at the same time | 20, over all accounts |
 | Longest run | 7 days, then the remaining pages are left out |
 
 Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. A run that crawls a website uses one capture per page it finds, up to `maxPages`. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.
@@ -166,14 +169,14 @@ If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, o
 
 ## Case Limits
 
-A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
+A case is a named group of your captures, and of [files you recorded yourself](/cases/#add-your-own-files), with a note for each. Cases are free and don't count toward any quota.
 
 | What | Limit |
 |---|---|
 | Cases per account | 200 |
-| Captures per case | 500 |
+| Captures and file records per case | 500 together |
 | Case name | 120 characters, one line |
-| Case description, and the note of a capture | 2,000 characters each |
+| Case description, and the note of a capture or file record | 2,000 characters each |
 | Body of a request to `/v1/cases` | 64 KB |
 | Reports | 10 a minute per account |
 | ZIP file with bundles | 500 MB. A larger case is split, and `GET /v1/cases/{caseId}` lists the files under `export` |
@@ -182,11 +185,11 @@ One case or capture too many answers `409`. For a case, `limitType` is `"cases"`
 
 - "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again."
 
-For captures it is `"case_captures"`, and none of the captures in the call is added:
+For captures and file records it is `"case_captures"`, and nothing in the call is added:
 
-- "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added."
+- "A case can hold 500 captures and file records. This one has 490, and you asked to add 34. Nothing was added."
 
-`POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
+`POST /v1/captures`, `POST /v1/captures/batch` and `POST /v1/records` with a `caseId` check this before they capture or sign anything, and the MCP tools return the same text as a tool error.
 
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
@@ -235,7 +238,11 @@ Unauthenticated or low-trust requests are subject to per-IP rate limiting. The l
 | What | Limit per IP address |
 |---|---|
 | Verification and signing keys (`/v1/verify/{id}`, `/.well-known/signing-key`, `/.well-known/signing-keys`), shared cases (`/v1/shared-cases/{token}`), capture records, status, artifact and certificate downloads without an API key (`/v1/captures/{id}`, `/status`, `/artifacts/...`, `/certificate`), and MCP tool listing without a key | 60 a minute, shared |
-| `GET /v1/account/usage`, sign-in and the dashboard's account routes | 10 a minute, shared |
+| `GET /v1/account/usage` with an API key, sign-in, and changes to the account in the dashboard | 10 a minute, shared |
+
+### Per-Session Limits
+
+A signed-in browser can read its own session, usage and settings 60 times a minute. This doesn't count toward the limits of the IP address, so several people in one office don't block each other.
 
 ### Per-Tenant Limits
 
@@ -273,9 +280,9 @@ Content-Type: application/json
 ```
 
 - `limitType` is `'tenant'` for per-tenant limits, or absent for per-IP limits
-- `Retry-After` is an integer number of seconds until the window resets
+- `Retry-After` is the number of seconds until you can send again. That is the start of the next minute, or a later one when a batch has used the next minutes already
 
-When you receive a rate-limit `429`, wait the number of seconds in `Retry-After` before retrying. For batch requests, each URL counts against the rate limit; see [Batch Captures](/batch/) for details.
+When you receive a rate-limit `429`, wait the number of seconds in `Retry-After` before retrying. Each URL of a batch counts. A batch that is larger than what is left of the minute is accepted, and WRL starts its other URLs in the next minutes; see [Batch Captures](/batch/#rate-limits-and-quotas).
 
 ---
 
@@ -303,7 +310,7 @@ The page's HTML has its own limit, because WRL holds it in memory to sign it and
 
 ## Files: PDF, JSON, images
 
-A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is fetched, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot and no rendered HTML. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. WRL doesn't follow redirects when it fetches a file. A URL that redirects, or a site whose bot protection turns WRL's fetch away, is opened in the browser; when the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
+A URL that answers with a file instead of a web page (a 2xx answer whose content type isn't HTML: a PDF, JSON from an API, an image, plain text) is fetched, not rendered. The capture holds the file byte for byte, as the `resource` artifact and in the WACZ bundle, with the HTTP headers; there is no screenshot, no rendered HTML and no `text`. `captureSettings.method` is `fetch` and `render` has the file's `contentType` and size in `bytes`. A file can be up to 25 MB, because WRL holds it in memory while it signs and packs it; a larger one fails with "The file is larger than 25 MB, more than WRL fetches in one capture". Until 25 December 2026 the limit was 10 MB. WRL doesn't follow redirects when it fetches a file. A URL that redirects, or a site whose bot protection turns WRL's fetch away, is opened in the browser; when the browser receives a file there, WRL records that file the same way, and `captureSettings.fetchedBy` is `browser`. When the browser receives the file as a download instead (a zip, for example), WRL fetches it directly, with the same limit. Until 26 November 2026 a PDF failed with "The page loaded but showed nothing (blank page)".
 
 ## Why Captures Fail
 
@@ -349,7 +356,7 @@ WRL opens a page as a visitor who isn't signed in, with a browser in a Cloudflar
 
 | Site | What a capture shows |
 |---|---|
-| Telegram, public channels | The posts, at `https://t.me/s/channel` for a channel and `https://t.me/s/channel/123` for one post. The address the app copies, `https://t.me/channel/123`, shows only a card of the channel. |
+| Telegram, public channels | The latest posts at `https://t.me/s/channel`, and one post at `https://t.me/channel/123?embed=1&mode=tme`. The address the app copies, `https://t.me/channel/123`, shows only a card of the channel. `https://t.me/s/channel/123` shows many posts, and the one you mean can be below the end of the screenshot. |
 | Reddit | Subreddits on `www.reddit.com`, with their posts. `old.reddit.com` shows a login page. |
 | Bluesky | Profiles, with their posts. |
 | YouTube, LinkedIn, Threads | Part of the page, with a sign-in notice or dialog over the rest. |
@@ -360,9 +367,39 @@ WRL opens a page as a visitor who isn't signed in, with a browser in a Cloudflar
 
 X refuses every request with the `Signature-Agent` header, which Cloudflare's browser sends to say that it is automated. WRL can't take that header out and doesn't hide what it is, so another attempt ends the same way.
 
-The dashboard says so when you type an address of X or of a single Telegram post. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
+The dashboard says so when you type or paste such an address, for a list before you send it. For a Telegram post and for `old.reddit.com` it offers the address that works. `POST /v1/captures` has the same text in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs, and one that fails is not counted.
 
 WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. When WRL recognizes a login dialog or a login page, the capture says so: `render.loginWall` in the API, a "Login" row on the verification page and in the dashboard. It doesn't recognize all of them, so open the screenshot before you rely on a capture.
+
+### What you can do instead
+
+Save the page yourself, and let WRL sign and timestamp the file. The file stays on your device. WRL gets its SHA-256 hash, a fingerprint that changes when a single byte of the file does.
+
+On a computer:
+
+1. Open the page in your browser, close what covers it, and reload it.
+2. Print it (Ctrl+P, on a Mac Cmd+P) and save it as a PDF. Turn on headers and footers in the print dialog, so that each page of the PDF has the address and the date. Take a screenshot too, because the PDF can look different from the page.
+3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) and enter the address and when you saw the page.
+4. Choose the PDF and the screenshot, click **Create record**, and download the ZIP.
+
+On a phone:
+
+1. Open the page in the browser of the phone, not in the app of the site if you can avoid it. The browser shows the address.
+2. Take a screenshot. For the whole page, tap the preview and then **Full Page** on an [iPhone](https://support.apple.com/guide/iphone/take-a-screenshot-iphc872c0115/ios), or **Capture more** on [Android](https://support.google.com/android/answer/9075928) 12 or later. In Chrome on Android you can also [save a PDF](https://support.google.com/chrome/answer/1069693?co=GENIE.Platform%3DAndroid): **Share**, then **Print**.
+3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) in the same browser. Type in the address, because a screenshot of the whole page often doesn't show it.
+4. Choose the file, tap **Create record**, and download the ZIP. Keep it somewhere safe, since WRL has no copy.
+
+Do this on the day you see the page. If the capture is already in the dashboard, its page has the button **Sign my own screenshot or PDF**, which fills in the address. If you collect captures in a [case](/cases/#add-your-own-files), the file can go into it.
+
+What such a record shows, and what it doesn't:
+
+| It shows | It doesn't show |
+|---|---|
+| The file existed at the time of the timestamp | That the page looked like this. WRL did not open it |
+| The file has not changed since | That nobody changed the page or the picture before the file was recorded |
+| Which address and time you stated | That the address and the time are right |
+
+A capture is stronger, because WRL opens the page and you can't change what it shows. If another copy of the content is on a page that WRL can open, such as a public Telegram channel or a news article that quotes it, capture that as well. [Record Your Own Files](/chat-exports/) has the details, also for chats, and says [what to give to whom](/chat-exports/#what-to-give-to-whom).
 
 ## Custom Quotas (Operators)
 

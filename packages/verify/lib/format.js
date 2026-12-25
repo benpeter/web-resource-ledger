@@ -236,7 +236,10 @@ export function captureQualityNotes(quality) {
 // File records
 // ---------------------------------------------------------------------------
 
+const STATED = '(stated by the account holder)';
+
 const TOOL_LABELS = {
+  webpage:     'Web page',
   slack:       'Slack',
   teams:       'Microsoft Teams',
   google_chat: 'Google Chat',
@@ -256,8 +259,57 @@ const TOOL_LABELS = {
  * @param {object} record  result.record
  * @returns {string}
  */
-export function recordAppText(record) {
-  return `${TOOL_LABELS[record.tool] ?? record.tool ?? 'unknown'} (stated by the account holder)`;
+function recordAppText(record) {
+  return `${TOOL_LABELS[record.tool] ?? record.tool ?? 'unknown'} ${STATED}`;
+}
+
+/**
+ * What a file record says about its files, as label and text: the app, or for a
+ * web page the account holder saved its address and when they saw it.
+ *
+ * @param {object} record  result.record
+ * @returns {Array<[string, string]>}
+ */
+export function recordLines(record) {
+  return [
+    [record.tool === 'webpage' ? 'Kind' : 'App', recordAppText(record)],
+    ...(record.pageUrl ? [['Page', `${record.pageUrl} ${STATED}`]] : []),
+    ...(record.seenAt ? [['Seen', `${record.seenAt} ${STATED}`]] : []),
+  ];
+}
+
+/**
+ * What WRL signed about a file record, or null when the signature does not
+ * cover it: then anyone can have written it.
+ *
+ * @param {object} result  verifyWacz result
+ * @returns {string|null}
+ */
+export function signedStatement({ checks, record }) {
+  const passed = (name) => checks.some(c => c.name === name && c.status === 'pass');
+  return passed('bundleHash') && passed('signature') ? record.statement : null;
+}
+
+/**
+ * The first words on a record that passed. Not "Verified": WRL did not see the
+ * files, so all there is to say is that they have not changed.
+ */
+function recordHeader(record) {
+  const date     = String(record.signedAt).slice(0, 10);
+  const supplied = record.files.filter(f => f.supplied).length;
+  if (supplied === record.files.length) return `Unchanged since ${date}`;
+  return `Signed on ${date}, ${supplied === 0 ? 'files not checked' : 'not all files checked'}`;
+}
+
+/** Breaks a text into lines for the terminal. */
+function wrapLines(text, width = 76) {
+  const lines = [];
+  for (const word of text.split(' ')) {
+    const longer = `${lines.at(-1)} ${word}`;
+    if (lines.length > 0 && longer.length <= width) lines[lines.length - 1] = longer;
+    else lines.push(word);
+  }
+  return lines;
 }
 
 /**
@@ -314,13 +366,15 @@ export function recordVerdict(checks, record) {
 // ---------------------------------------------------------------------------
 
 /**
- * "12 captured, 2 not captured, 1 withheld", from the signed record.
+ * "12 captured, 2 not captured, 1 withheld", from the signed record, and how
+ * many items are files of the case owner, which WRL has not seen.
  *
- * @param {{ captured: number|null, notCaptured: number|null, withheld: number|null }} counts
+ * @param {{ captured: number|null, notCaptured: number|null, withheld: number|null, fileRecords?: number|null }} counts
  * @returns {string}
  */
 export function reportCountsText(counts) {
-  return `${counts.captured ?? '?'} captured, ${counts.notCaptured ?? '?'} not captured, ${counts.withheld ?? '?'} withheld`;
+  return `${counts.captured ?? '?'} captured, ${counts.notCaptured ?? '?'} not captured, ${counts.withheld ?? '?'} withheld${
+    counts.fileRecords ? `, ${counts.fileRecords} supplied by the case owner and not seen by WRL` : ''}`;
 }
 
 /**
@@ -407,11 +461,17 @@ export function formatHuman(result, opts = {}) {
 
   // Line 1: verdict header
   const undated = hasNoTimestamp(merged);
-  const passed = undated && !record ? 'Unchanged since it was signed' : 'Verified';
+  const passed = record ? recordHeader(record) : undated ? 'Unchanged since it was signed' : 'Verified';
   const headerLabel = result.verified
     ? bold(green(undated ? `${passed}, date stated by WRL only` : passed, color), color)
     : bold(red('FAILED', color), color);
   process.stdout.write(`${headerLabel}  ${result.source}\n\n`);
+
+  const statement = record && signedStatement(result);
+  if (statement) {
+    for (const line of wrapLines(statement)) process.stdout.write(`  ${line}\n`);
+    process.stdout.write('\n');
+  }
 
   // Check table
   const COL_WIDTH = 22; // label column width (padded to align status)
@@ -439,7 +499,7 @@ export function formatHuman(result, opts = {}) {
   process.stdout.write('\n');
 
   if (record) {
-    process.stdout.write(`  App       ${recordAppText(record)}\n`);
+    for (const [label, text] of recordLines(record)) process.stdout.write(`  ${label.padEnd(10)}${text}\n`);
     for (const file of record.files) {
       process.stdout.write(`  File      ${file.path} (${file.bytes} bytes${file.supplied ? '' : ', not supplied'})\n`);
     }
