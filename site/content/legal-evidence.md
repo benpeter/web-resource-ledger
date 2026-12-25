@@ -87,6 +87,8 @@ You fill in names, dates and the exhibit mark by hand. Strike out or change ever
 
 **Important:** An unsigned form is not a certification. The rule asks for a written certification of a qualified person, and whether the person who signs is qualified, and whether the certification is enough, is for the court to decide.
 
+**To attach the page itself:** **Make an exhibit (PDF)** on a capture, or **Make exhibits** on a [case](/cases/#make-exhibits), gives you the screenshot cut into letter or A4 pages with the address, the time and an exhibit number. It is a copy for reading, not a certification.
+
 ### What WRL attaches to the form
 
 Both forms end with Attachment A. WRL wrote it, and it says so on every page, so that the signer does not vouch for a process they only used.
