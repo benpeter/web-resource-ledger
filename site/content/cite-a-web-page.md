@@ -22,6 +22,18 @@ Whoever opens it reads "This text is in the captured page", with the quoted word
 
 In a [case](/cases/) you can put the words in quotation marks into the note of a capture. The note then has the link **Check the quote**.
 
+## Copy the citation
+
+**Cite** on the verification page, and on the page of a capture in the dashboard, has a citation to copy: the title of the page, its address, when WRL captured it, the link to check that, and the SHA-256 of the signed file.
+
+```
+"Example Domain". https://example.com/ (captured 25 December 2026, 13:51:07 UTC by Web Resource Ledger). https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6 (SHA-256 of the signed file: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08)
+```
+
+**Download BibTeX** and **Download RIS** save the same for LaTeX, Zotero, EndNote and other programs that keep sources. The time is always in UTC. WRL doesn't know who wrote the page or when, so add the author and the date yourself. A page without a title is cited by its address.
+
+Save the signed file with your work: **Download the file (WACZ)** at the top of the verification page. If the link stops working, a reader can still compare your copy with the hash.
+
 ## For an agent with MCP
 
 With the [MCP server](/mcp/) connected, three calls do it:
@@ -75,8 +87,10 @@ if (!check.verified) throw new Error('The capture did not pass verification');
 
 if (check.quote.found) {
   // 4. Cite the words of the page, not your copy of them
-  const day = check.capture.completedAt.slice(0, 10);
-  console.log(`"${check.quote.match}" (${url}, captured ${day}, ${link})`);
+  const { completedAt } = check.capture;
+  const day = new Date(completedAt).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+  const time = completedAt.slice(11, 19);
+  console.log(`"${check.quote.match}" ${url} (captured ${day}, ${time} UTC by Web Resource Ledger). ${link}`);
 } else {
   // 5. Not there: read what the page says and correct the quote
   const text = await (await fetch(`${api}/v1/captures/${id}/artifacts/text`)).text();

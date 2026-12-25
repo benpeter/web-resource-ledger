@@ -357,6 +357,8 @@ The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapa
 
 Add `?quote=` and a text to the address of a verification page, or open **Check a quote** on it. The page then says whether the text is in the captured page and shows the words around it. As JSON it is the field `quote`. [Cite a Web Page](/cite-a-web-page/) says what counts as the same text.
 
+**Cite** on the page has a citation to copy, and the same for BibTeX and RIS.
+
 ### WACZ bundle structure
 
 A WRL WACZ bundle is a ZIP archive containing:
@@ -364,7 +366,7 @@ A WRL WACZ bundle is a ZIP archive containing:
 ```
 datapackage.json           Manifest: file list with SHA-256 hashes for each artifact
 datapackage-digest.json    Signing metadata: bundle hash, Ed25519 signature, RFC 3161 timestamp
-pages/pages.jsonl          Page records, with the text of the page
+pages/pages.jsonl          Page records, with the title and the text of the page
 archive/                   WARC file(s) containing the captured content
 ```
 

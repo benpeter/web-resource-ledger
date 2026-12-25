@@ -131,7 +131,7 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 | `cancelled` | You cancelled it |
 | `stopped` | WRL ended it early. `endReason` says why |
 
-`GET /v1/captures?crawl_id=...` lists the captures of a crawl. The dashboard also saves the list of pages as a CSV file, with the address, the result, the time, the bundle hash and the verification link of each page.
+`GET /v1/captures?crawl_id=...` lists the captures of a crawl. The dashboard also saves the list of pages as a CSV file, with the address, the title, the result, the time, the bundle hash and the verification link of each page.
 
 To stop a crawl, choose **Cancel crawl** or call `POST /v1/crawls/{crawlId}/cancel`. Captures in progress finish, and everything captured so far stays.
 

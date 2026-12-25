@@ -136,7 +136,7 @@ A site's page starts with its totals: pages, captures, how many pages need atten
 
 A page that failed, answered with an HTTP error or rendered only in part has **Capture again** and a **Why?** link to the reasons; a page in the sitemap without a capture has **Capture now**. Both start one capture of that page, which counts like any other capture. The page history has **Capture again**, which does the same.
 
-**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status and verification link. Pages a check left out are in it with empty capture fields.
+**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status, verification link and page title. Pages a check left out are in it with empty capture fields.
 
 **Add all captures to a case** puts every capture of the site into a [case](/cases/), or only those since a day.
 
@@ -213,6 +213,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
       "lastChangeAt": "2026-11-27T15:02:10.000Z",
       "last": {
         "id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+        "title": "Pricing",
         "status": "complete",
         "httpStatus": 200,
         "renderQuality": "full",
@@ -239,7 +240,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. The versions of captures in another window than 1,280 by 720 name it, as in "Version 1 · window 390 x 844", and are counted from 1. Captures on which the site refused WRL or showed only a login form are listed apart under "Captures without the page" (`withoutPage`), and so are captures that did not complete. Both belong to no version. First and last seen are the times WRL made the captures: it knows nothing about the page between two captures. Each capture has two times. `completedAt` is when WRL made it, the time that the dashboard, the CSV file, the verification page and the certificate give. `createdAt` is when it was requested.
 
-In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it in a window of the same size, and whether both show the same text. When a capture recorded an error answer of the site (for example a 404 page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality`, `verify_url` and `window`. `version` is empty for a capture without the page. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it in a window of the same size, and whether both show the same text. When a capture recorded an error answer of the site (for example a 404 page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality`, `verify_url`, `window` and `title`, the page's title at the time. `version` is empty for a capture without the page. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
@@ -260,7 +261,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "title": "Pricing", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],
