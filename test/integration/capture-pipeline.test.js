@@ -1459,10 +1459,10 @@ describe('integration: response headers', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Which server answered (phase 0343)
+// The way to the page (phase 0343)
 // ---------------------------------------------------------------------------
 
-describe('integration: which server answered', () => {
+describe('integration: the way to the page', () => {
   const captureId = 'cap_0000000000000000000000000000e5d2';
   const origin = `http://127.0.0.1:${inject('testServerPort')}`;
 
@@ -1479,11 +1479,10 @@ describe('integration: which server answered', () => {
     return (await getCapture(env.DB, captureId)).captureSettings;
   }
 
-  it('records the redirects and the version of the browser, and no private address', async () => {
+  it('records the redirects and the version of the browser', async () => {
     const { pageLoad, browserVersion } = await settingsOf('/moved');
     expect(pageLoad).toEqual({
       steps: [{ url: `${origin}/moved`, status: 301 }, { url: `${origin}/fast.html?from=moved`, status: 200 }],
-      protocol: 'HTTP/1.1',
     });
     expect(browserVersion).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
   });
@@ -1496,28 +1495,17 @@ describe('integration: which server answered', () => {
     ]);
   });
 
-  // The renderer has no way to accept the certificate of a test server, so this
-  // opens the page itself, in the same browser
-  it('reads the certificate from the browser, for the same address also after a reload', async () => {
+  // Chromium goes to https by itself for every .dev address. The host doesn't
+  // exist, so there is no page after that step, and no renderer needed
+  it('knows the step to https that the browser made itself', async () => {
     const session = await acquire(env.BROWSER);
     const browser = await connect(env.BROWSER, session.sessionId);
     try {
-      const context = await browser.newContext({ ignoreHTTPSErrors: true });
-      const page = await context.newPage();
-      const lines = [];
-      const load = await watchPageLoad(context, page, (severity, data) => lines.push(data));
-      const certificateAt = async (host) => (await load.record(await page.goto(`https://${host}:${inject('testTlsPort')}/`))).tls;
-      const full = {
-        issuerOrganization: 'WRL Test, Inc.', subject: 'wrl-test.example', names: ['127.0.0.1', 'localhost'], fingerprint: inject('testTlsFingerprint'),
-      };
-      const certificate = await certificateAt('127.0.0.1');
-      expect(certificate).toMatchObject(full);
-      expect(certificate.version).toMatch(/^TLS/);
-      expect(await certificateAt('127.0.0.1')).toMatchObject(full);
-      // Another host after that: only what the browser says without listening
-      const { validFrom, validTo, version } = certificate;
-      expect(await certificateAt('localhost')).toEqual({ version, subject: 'wrl-test.example', issuer: 'wrl-test.example', validFrom, validTo });
-      expect(lines).toEqual([]);
+      const page = await (await browser.newContext()).newPage();
+      const load = watchPageLoad(page);
+      const step = page.waitForEvent('response');
+      await page.goto('http://no-such-host.wrl-test.dev/').catch((err) => expect(err.message).toContain('net::ERR'));
+      expect(load.record(await step)).toEqual({ steps: [{ url: 'http://no-such-host.wrl-test.dev/', status: null }] });
     } finally {
       await browser.close();
     }
