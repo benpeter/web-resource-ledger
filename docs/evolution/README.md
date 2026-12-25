@@ -325,3 +325,4 @@ software development.
 | [0317-find-captures](0317-find-captures/) | The Captures page finds a capture by a part of its address, by state and by day, and Back brings the same rows and place |
 | [0319-session-rate-limit](0319-session-rate-limit/) | Reading your own session no longer uses up the sign-in limit of the IP address, and the dashboard shows the sign-in form only when nobody is signed in |
 | [0320-one-capture-time](0320-one-capture-time/) | A capture has one time in the dashboard, the CSV files, the emails and the API: when WRL made it, as on the verification page and the certificate |
+| [0321-say-what-happens](0321-say-what-happens/) | The dashboard says what the daily check captures and misses, what the storage number counts, and shows a rewritten page in whole passages |

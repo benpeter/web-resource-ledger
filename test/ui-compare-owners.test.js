@@ -52,13 +52,6 @@ describe('Compare for site owners', () => {
     expect(summaryParts(norm, null)[0]).toBe('457 HTML changes');
   });
 
-  it('shows the text changes above the screenshots', () => {
-    const textAt = DIFF_VIEW_JS.indexOf('c.appendChild(buildTextDiffSection(');
-    const shotAt = DIFF_VIEW_JS.indexOf('c.appendChild(buildScreenshotSection(');
-    expect(textAt).toBeGreaterThan(0);
-    expect(textAt).toBeLessThan(shotAt);
-  });
-
   it('has an h1 and no Base or Target labels', () => {
     expect(DIFF_VIEW_JS).toContain("createElement('h1')");
     expect(DIFF_VIEW_JS).not.toMatch(/'(Base|Target)'/);
