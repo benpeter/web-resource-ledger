@@ -1038,6 +1038,7 @@ function cases_sharePanel(page, panel) {
     field.appendChild(line);
     box.appendChild(field);
     box.appendChild(cases_el('p', 'sites-hint', 'Anyone with this link can open the page. It always shows the case as it is now, so captures you add later appear too. Search engines are told not to list it.'));
+    box.appendChild(cases_el('p', 'sites-hint', 'Each capture in the case has a public link of its own. It keeps working when you turn this link off.'));
 
     var notes = notesBox();
     notes.checked = share.notes;

@@ -65,7 +65,7 @@ describe('the retention page', () => {
 });
 
 it('the footer of the docs links the DPA and the subprocessors', () => {
-  const footer = read('site/_includes/layouts/base.njk').split('<footer')[1];
+  const footer = read('site/_includes/layouts/base.njk').split('<footer').at(-1);
   expect(footer).toContain('href="/security/dpa/"');
   expect(footer).toContain('href="/security/subprocessors/"');
 });
