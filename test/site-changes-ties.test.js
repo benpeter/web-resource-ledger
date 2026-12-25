@@ -16,7 +16,7 @@ const SAME = '2026-10-05T07:00:00.000Z';
 async function seed(n, url, at, textChanged = null) {
   await createCapture(env.DB, id(n), url, '1.2.3.4', 'default');
   await completeCapture(env.DB, id(n), { html: `captures/${id(n)}/rendered.html` }, null, 'full', { httpStatus: 200 });
-  await env.DB.prepare('UPDATE captures SET created_at = ?, text_changed = ? WHERE id = ?').bind(at, textChanged, id(n)).run();
+  await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ?, text_changed = ? WHERE id = ?').bind(at, at, textChanged, id(n)).run();
 }
 
 async function changes(query) {

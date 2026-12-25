@@ -27,8 +27,8 @@ function diffFormatDatetime(isoStr) {
 
 // Column names by time: the API compares in the order of the URL.
 function diff_labels(base, target) {
-  var b = base && base.createdAt;
-  var t = target && target.createdAt;
+  var b = base && base.completedAt;
+  var t = target && target.completedAt;
   if (b && t && b <= t) return ['Earlier capture', 'Later capture'];
   return ['First capture', 'Second capture'];
 }
@@ -76,8 +76,8 @@ function diff_summaryParts(normalised, text) {
 // Normalise API response into a flat shape for rendering
 //
 // API response shape (from GET /v1/captures/:id1/diff/:id2):
-//   data.base     = { id, url, createdAt }
-//   data.target   = { id, url, createdAt }
+//   data.base     = { id, url, createdAt, completedAt }
+//   data.target   = { id, url, createdAt, completedAt }
 //   data.summary  = { changed, sections: { html, screenshot, headers } }
 //   data.html     = { changed, truncated, stats: { additions, deletions }, hunks }
 //                   hunks[].lines[].type = 'addition' | 'deletion' | 'context'
@@ -611,7 +611,7 @@ function buildCaptureDetailsSection(base, target) {
     if (data) {
       addRow('ID', data.id || '');
       addRow('URL', data.url || '');
-      addRow('Captured', diffFormatDatetime(data.completedAt || data.createdAt));
+      addRow('Captured', diffFormatDatetime(data.completedAt));
     } else {
       addRow('Status', 'Not available');
     }
@@ -1022,6 +1022,13 @@ function renderDiff(id1, id2) {
 // comes in a request of its own after the rest is shown.
 var DIFF_HTML_TIMEOUT_MS = 60000;
 
+function diff_htmlFailed(err) {
+  var reason = (err && err.message) || '';
+  var status = reason.indexOf('http_') === 0 ? ' (HTTP ' + reason.slice(5) + ')' : '';
+  if (reason === 'fetch_timeout') return 'The HTML comparison of these two captures took too long. The text comparison above is complete.';
+  return 'Could not load the HTML comparison' + status + '. Reload the page in a minute. The text comparison above is complete.';
+}
+
 function diff_loadHtml(id1, id2, normalised, text) {
   var placeholder = document.getElementById('diff-html-section');
   apiFetch('/v1/captures/' + id1 + '/diff/' + id2 + '?include=html', { timeoutMs: DIFF_HTML_TIMEOUT_MS }).then(function(res) {
@@ -1040,11 +1047,11 @@ function diff_loadHtml(id1, id2, normalised, text) {
     normalised.htmlChangedLines = htmlPart.htmlChangedLines;
     var banner = document.querySelector('.diff-summary-banner');
     if (banner) banner.textContent = diff_summaryParts(normalised, text).join(' | ');
-  }).catch(function() {
+  }).catch(function(err) {
     var section = document.getElementById('diff-html-section');
     if (!section) return;
     var msg = section.querySelector('p');
-    if (msg) msg.textContent = 'The HTML comparison of these two captures took too long. The text comparison above is complete.';
+    if (msg) msg.textContent = diff_htmlFailed(err);
   });
   return placeholder;
 }

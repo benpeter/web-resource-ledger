@@ -26,9 +26,10 @@ function formatDatetime(isoStr) {
 
 function buildBackLink() {
   var back = document.createElement('a');
-  back.href = '#/captures';
+  back.href = submit_backHash();
   back.className = 'detail-back-link';
   back.textContent = 'Back to captures';
+  back.addEventListener('click', submit_wantList);
   return back;
 }
 
@@ -121,14 +122,13 @@ function buildMetadataSection(data) {
   // Status
   addDataRow(grid, 'Status', data.status || '');
 
-  // Created at
-  if (data.createdAt) {
-    addDataRow(grid, 'Created', formatDatetime(data.createdAt));
+  // The time on the verification page and the certificate (phase 0320)
+  if (data.completedAt) {
+    addDataRow(grid, 'Captured', formatDatetime(data.completedAt));
   }
 
-  // Completed at
-  if (data.completedAt) {
-    addDataRow(grid, 'Completed', formatDatetime(data.completedAt));
+  if (data.createdAt) {
+    addDataRow(grid, 'Requested', formatDatetime(data.createdAt));
   }
 
   // Failed at
@@ -303,7 +303,7 @@ function buildCompareSection(currentId, data) {
 
     if (expanded && !loaded) {
       loaded = true;
-      loadCompareCaptures(data.url, currentId, data.createdAt, list, moreBtn, statusRegion, null);
+      loadCompareCaptures(data.url, currentId, data.completedAt, list, moreBtn, statusRegion, null);
     }
 
     if (expanded) {
@@ -326,7 +326,7 @@ function buildCompareSection(currentId, data) {
 
   moreBtn.addEventListener('click', function() {
     if (cursor) {
-      loadCompareCaptures(data.url, currentId, data.createdAt, list, moreBtn, statusRegion, cursor);
+      loadCompareCaptures(data.url, currentId, data.completedAt, list, moreBtn, statusRegion, cursor);
     }
   });
 
@@ -349,7 +349,7 @@ function buildCompareSection(currentId, data) {
   return section;
 }
 
-function loadCompareCaptures(url, currentId, currentCreatedAt, list, moreBtn, statusRegion, cursorParam) {
+function loadCompareCaptures(url, currentId, currentCapturedAt, list, moreBtn, statusRegion, cursorParam) {
   // Show loading state
   if (!cursorParam) {
     statusRegion.textContent = 'Loading captures\u2026';
@@ -405,7 +405,7 @@ function loadCompareCaptures(url, currentId, currentCreatedAt, list, moreBtn, st
 
           var dateSpan = document.createElement('span');
           dateSpan.className = 'compare-picker-item-date';
-          dateSpan.textContent = formatDatetime(cap.createdAt);
+          dateSpan.textContent = formatDatetime(cap.completedAt);
           span.appendChild(dateSpan);
 
           var badge = document.createElement('span');
@@ -420,8 +420,8 @@ function loadCompareCaptures(url, currentId, currentCreatedAt, list, moreBtn, st
           a.className = 'compare-picker-item';
 
           // Order by date: base (older) first, target (newer) second
-          var currentDate = new Date(currentCreatedAt);
-          var capDate = new Date(cap.createdAt);
+          var currentDate = new Date(currentCapturedAt);
+          var capDate = new Date(cap.completedAt);
           if (capDate < currentDate) {
             a.href = '#/diff/' + cap.id + '/' + currentId;
           } else {
@@ -430,7 +430,7 @@ function loadCompareCaptures(url, currentId, currentCreatedAt, list, moreBtn, st
 
           var aDate = document.createElement('span');
           aDate.className = 'compare-picker-item-date';
-          aDate.textContent = formatDatetime(cap.createdAt);
+          aDate.textContent = formatDatetime(cap.completedAt);
           a.appendChild(aDate);
 
           if (cap.scheduleId) {

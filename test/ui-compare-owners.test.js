@@ -20,9 +20,9 @@ const labels = evalFromSource(DIFF_VIEW_JS, 'diff_labels');
 const heading = evalFromSource(DIFF_VIEW_JS, 'diff_heading');
 const summaryParts = evalFromSource(DIFF_VIEW_JS, 'diff_summaryParts');
 
-const EARLY = { id: 'cap_1', url: 'https://example.com/terms?v=2', createdAt: '2026-11-29T10:35:00.000Z' };
-const LATE = { id: 'cap_2', url: 'https://example.com/terms?v=2', createdAt: '2026-11-29T10:36:00.000Z' };
-const OTHER = { id: 'cap_3', url: 'https://example.com/privacy', createdAt: '2026-11-29T10:37:00.000Z' };
+const EARLY = { id: 'cap_1', url: 'https://example.com/terms?v=2', completedAt: '2026-11-29T10:35:00.000Z' };
+const LATE = { id: 'cap_2', url: 'https://example.com/terms?v=2', completedAt: '2026-11-29T10:36:00.000Z' };
+const OTHER = { id: 'cap_3', url: 'https://example.com/privacy', completedAt: '2026-11-29T10:37:00.000Z' };
 
 describe('Compare for site owners', () => {
   it('names the columns by time', () => {

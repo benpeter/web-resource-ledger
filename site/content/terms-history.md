@@ -88,11 +88,13 @@ Next to the page's versions, the answer has an `at` object:
   "before": {
     "id": "cap_5e1c9a3f7b2d4086a4c7e19d0b36f582",
     "createdAt": "2027-02-27T06:00:12.000Z",
+    "completedAt": "2027-02-27T06:00:51.000Z",
     "version": 2
   },
   "after": {
     "id": "cap_9d4b7e20c6a14f3e8b05d2c7a1f96e43",
     "createdAt": "2027-02-28T06:00:09.000Z",
+    "completedAt": "2027-02-28T06:00:47.000Z",
     "version": 2
   },
   "sameText": true

@@ -15,6 +15,7 @@ const BINDING_FOR_GROUP = {
   verify: 'VERIFY_RATE_LIMITER',
   admin: 'ADMIN_RATE_LIMITER',
   auth: 'AUTH_RATE_LIMITER',
+  session: 'VERIFY_RATE_LIMITER',
 };
 
 describe('RATE_LIMITS header values', () => {
