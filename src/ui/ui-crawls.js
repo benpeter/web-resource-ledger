@@ -533,6 +533,9 @@ function crawls_form(prefill) {
   var qualified = qualified_select('crawl-qualified', prefill && prefill.qualifiedTimestamp !== undefined ? prefill.qualifiedTimestamp : null);
   more.appendChild(qualified_row(qualified));
   form.appendChild(more);
+  var intoCase = schedules_caseField('crawl-case', prefill && prefill.caseId, 'Each capture of the crawl goes into the case.', changed);
+  form.appendChild(intoCase.el);
+  intoCase.load();
 
   var answer = cases_el('div', 'crawls-estimate');
   answer.setAttribute('role', 'status');
@@ -556,6 +559,7 @@ function crawls_form(prefill) {
     if (withName && name.value.trim()) fields.name = name.value.trim();
     var stamps = qualified_fromValue(qualified.value);
     if (stamps !== null) fields.qualifiedTimestamp = stamps;
+    if (intoCase.value()) fields.caseId = intoCase.value();
     return fields.scope === 'list' ? fields : Object.assign(fields, links.read());
   }
   function say(lines) {
@@ -774,6 +778,10 @@ function crawls_buildPage(box, first) {
       schedules_openForm({ urls: pages.map(function(p) { return p.url; }), name: crawl.name, qualifiedTimestamp: crawl.qualifiedTimestamp, crawl: null });
     });
   });
+
+  var intoCase = many_crawlButton(function() { return crawls_allPages(crawl.id, ''); });
+  actions.appendChild(intoCase.button);
+  box.appendChild(intoCase.panel);
 
   // The line of a schedule's run: what changed since the run before
   function showRun(record) {

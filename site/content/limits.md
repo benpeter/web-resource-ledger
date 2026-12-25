@@ -191,6 +191,12 @@ For captures and file records it is `"case_captures"`, and nothing in the call i
 
 `POST /v1/captures`, `POST /v1/captures/batch` and `POST /v1/records` with a `caseId` check this before they capture or sign anything, and the MCP tools return the same text as a tool error.
 
+`POST /v1/crawls` with a `caseId` answers `409` too when the case has less room than the crawl can have pages:
+
+- "A case can hold 500 captures. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100."
+
+A schedule can't be saved with a full case. When its case fills up later, the schedule goes on and the case gets no more.
+
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
 ---
@@ -296,7 +302,7 @@ A longer page goes on in further screenshots: from 8,000 to 16,000 pixels, from 
 
 The rendered HTML in the bundle has the whole page, however long it is.
 
-`POST /v1/captures` takes another window size as `viewport`, for example a phone's `{"width": 390, "height": 844}`: width 320 to 1,920 and height 320 to 1,440 CSS pixels. Up to 1,280 wide each screenshot covers 8,000 pixels of the page; in a wider window it covers less, so it never has more pixels (5,333 at 1,920 wide). Batch captures, schedules, MCP and the dashboard render at 1,280 by 720. The capture records the size as `captureSettings.viewport`, signed into the WACZ bundle.
+`POST /v1/captures` takes another window size as `viewport`, for example a phone's `{"width": 390, "height": 844}`: width 320 to 1,920 and height 320 to 1,440 CSS pixels. Up to 1,280 wide each screenshot covers 8,000 pixels of the page; in a wider window it covers less, so it never has more pixels (5,333 at 1,920 wide). Batch captures, schedules, MCP and the dashboard render at 1,280 by 720. The capture records the size as `captureSettings.viewport`, signed into the WACZ bundle. Captures are [compared with those of the same size](/sites/#how-wrl-decides-the-text-changed) only.
 
 When the page goes on below the last screenshot, `render.screenshotClipped` is `true`. `render.pageHeight` is the height of the page and `render.screenshotHeight` how far down the screenshots reach. The same three fields are signed into the WACZ bundle's `captureQuality`, the verification page says it under the screenshot, and so do the certification form and MCP `get_capture`.
 

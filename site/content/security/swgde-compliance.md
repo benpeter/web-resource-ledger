@@ -204,8 +204,9 @@ WRL records the following documentation automatically for every capture:
 |---|---|
 | URL (full, with protocol, domain, path) | Captured URL stored in D1 and recorded in WACZ `pages.jsonl` and `datapackage.json` |
 | Timestamps | Capture-submitted-at and capture-completed-at in UTC; RFC 3161 timestamp from DigiCert binding the bundle hash to an independently verified time |
-| Browser identity | Headless Chromium on Cloudflare Browser Rendering. The WACZ names the WRL release and commit that made it (`software` in `datapackage.json`, the signed `datapackage-digest.json` and the WARC `warcinfo` record, for example `WRL/1.3.0+564eae4`), not the browser version |
+| Browser identity | Headless Chromium on Cloudflare Browser Rendering. The WACZ names the WRL release and commit that made it (`software` in `datapackage.json`, the signed `datapackage-digest.json` and the WARC `warcinfo` record, for example `WRL/1.3.0+564eae4`). `captureSettings.browserVersion` is the version of Chromium, signed too. Captures made before late December 2026 don't have the browser version |
 | Access IP address | Originates from Cloudflare egress; Cloudflare egress IPs are publicly documented |
+| Server that answered | The IP address and port of the server that sent the page, its TLS certificate (subject, issuer, dates, names, fingerprint), the protocol, and each redirect with its status: `captureSettings.pageLoad`, signed into the WACZ. A CDN can answer in place of the site's own server. DNS answers are not recorded. See [Which server answered](/verification/#which-server-answered) |
 | Physical location of access | The Cloudflare data center and country WRL's browser went out to the web from, as Cloudflare's trace page reported it to that browser: `captureSettings.browserLocation`, for example `LAX` and `US`. Signed into the WACZ, shown on the verification page, the dashboard, the certification form and in MCP. Captures made before 25 November 2026 don't have it |
 | Process description | Automated capture pipeline described in certification form and [Architecture](/architecture/) |
 

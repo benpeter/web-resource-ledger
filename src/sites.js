@@ -27,6 +27,8 @@ import {
 import { RATE_LIMITS } from './rate-limits.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { hostOf, parseHost } from './host.js';
+import { windowSize } from './page-version.js';
+import { captureWarnings } from './capture-warnings.js';
 
 export { hostOf, parseHost };
 
@@ -151,6 +153,8 @@ async function ensureSite(env, tenantId, host, fields = {}) {
  * What a hook call or POST /v1/sites/{host}/check does with its body: capture
  * the URLs it names, or ask for a check. readOptions: the body may also set
  * maxCaptures and qualifiedTimestamp for this one call; a hook call may not.
+ * 202 only when something is queued (phase 0351): a call that starts nothing is
+ * 200, and one without a single usable address is an error with its reasons.
  */
 async function runSiteRequest(env, ctx, site, text, delaySeconds, { readOptions = false } = {}) {
   const parsed = parseHookBody(text, site.host, { readOptions });
@@ -168,18 +172,25 @@ async function runSiteRequest(env, ctx, site, text, delaySeconds, { readOptions 
     tenantId: site.tenantId, host: site.host, urls: parsed.urls, source: 'publish', delaySeconds,
     qualifiedTimestamp: qualified.value ?? site.qualifiedTimestamp,
   });
-  return {
-    status: 202,
-    body: {
-      site: site.host,
-      mode: 'urls',
-      accepted: job.accepted.length,
-      captures: job.accepted,
-      skipped: job.skipped,
-      rejected: [...parsed.rejected, ...job.rejected],
-      leftOut: job.leftOut,
-    },
+  const body = {
+    site: site.host,
+    mode: 'urls',
+    accepted: job.accepted.length,
+    captures: job.accepted,
+    skipped: job.skipped,
+    rejected: [...parsed.rejected, ...job.rejected],
+    leftOut: job.leftOut,
   };
+  if (body.accepted > 0) return { status: 202, body };
+  if (body.rejected.length > 0 && body.skipped.length === 0 && body.leftOut.length === 0) {
+    return { status: 400, body, error: "WRL can't use any of the addresses in this call, so it captured nothing. 'rejected' says why." };
+  }
+  return { status: 200, body };
+}
+
+/** The answer to a hook call or a check that runSiteRequest refused. */
+function siteRequestProblem(out) {
+  return problemResponse(out.status, out.error, {}, out.body ? { rejected: out.body.rejected } : {});
 }
 
 /** The path, query included, of a URL on the site: what the tree shows. */
@@ -341,7 +352,7 @@ export async function handleSiteCheck(request, env, ctx, match) {
   const { site, response } = await ensureSite(env, auth.tenantId, host);
   if (response) return response;
   const out = await runSiteRequest(env, ctx, site, text, 0, { readOptions: true });
-  if (out.error) return problemResponse(out.status, out.error);
+  if (out.error) return siteRequestProblem(out);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.check_request', tenantId: auth.tenantId, host, mode: out.body.mode, authMethod: auth.authMethod, responseStatus: out.status }) ?? Promise.resolve());
   return jsonResponse(out.body, out.status);
 }
@@ -457,7 +468,7 @@ export async function handleSiteHook(request, env, ctx, match) {
     return problemResponse(429, `This hook takes ${HOOK_CALLS_PER_HOUR} calls an hour. Try again in ${counter.resetIn} seconds.`, { 'Retry-After': String(counter.resetIn) });
   }
   const out = await runSiteRequest(env, ctx, site, text, site.hookDelaySeconds);
-  if (out.error) return problemResponse(out.status, out.error);
+  if (!out.body) return siteRequestProblem(out);
   const at = new Date().toISOString();
   const summary = out.body.mode === 'check'
     ? { mode: 'check' }
@@ -465,7 +476,7 @@ export async function handleSiteHook(request, env, ctx, match) {
   await recordSiteHookCall(env.DB, site.tenantId, site.host, at, summary);
   // Log the site, never the token.
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.hook_call', tenantId: site.tenantId, host: site.host, ...summary, responseStatus: out.status }) ?? Promise.resolve());
-  return jsonResponse(out.body, out.status);
+  return out.error ? siteRequestProblem(out) : jsonResponse(out.body, out.status);
 }
 
 /**
@@ -576,6 +587,7 @@ export async function siteChanges(env, tenantId, host, { since, before, limit } 
         diffUrl: `${origin}/v1/captures/${r.prev_id}/diff/${r.id}`,
         verifyUrl: `${origin}/v1/verify/${r.id}`,
         httpStatus: r.http_status ?? null,
+        viewport: windowSize(r.window_size),
       })),
       nextBefore: more ? page[page.length - 1].at : null,
     },
@@ -604,8 +616,11 @@ function captureSource(row) {
 /**
  * Versions of a page from its captures (newest first, as listPageCaptures
  * returns them). A version starts at the first complete capture and at each
- * complete capture whose text changed; captures that aren't complete are
- * attempts and belong to no version. The rows are in the order of the requests.
+ * complete capture whose text changed. Captures in a window of another size have
+ * versions of their own, counted from 1 (phase 0350). Captures that aren't
+ * complete are attempts, and those on which the site refused WRL or showed only a
+ * login form are in withoutPage. Neither belongs to a version. The rows are in
+ * the order of the requests.
  * "Seen" and `at` go by the time a capture was made, which is not always the
  * same order: a request that waited can finish after a later one (phase 0320).
  */
@@ -613,32 +628,14 @@ export function buildPageHistory(rows, origin, at = null) {
   const oldestFirst = [...rows].reverse();
   const versions = [];
   const attempts = [];
-  const complete = [];
+  const withoutPage = [];
+  const shown = []; // the captures that belong to a version
+  const windows = new Map(); // window size -> { count, current } of its versions
   for (const row of oldestFirst) {
     if (row.status !== 'complete') {
       attempts.push({ id: row.id, createdAt: row.created_at, status: row.status, error: row.error ?? null, source: captureSource(row) });
       continue;
     }
-    let current = versions[versions.length - 1];
-    if (!current || row.text_changed === 1) {
-      const previous = current;
-      current = {
-        number: versions.length + 1,
-        textHash: row.text_hash ?? null,
-        firstSeenAt: row.captured_at,
-        lastSeenAt: row.captured_at,
-        changeFromPrevious: previous ? {
-          baseId: previous.captures[previous.captures.length - 1].id,
-          targetId: row.id,
-          diffUrl: `${origin}/v1/captures/${previous.captures[previous.captures.length - 1].id}/diff/${row.id}`,
-        } : null,
-        captures: [],
-      };
-      versions.push(current);
-    }
-    if (row.captured_at < current.firstSeenAt) current.firstSeenAt = row.captured_at;
-    if (row.captured_at > current.lastSeenAt) current.lastSeenAt = row.captured_at;
-    if (!current.textHash && row.text_hash) current.textHash = row.text_hash;
     const capture = {
       id: row.id,
       createdAt: row.created_at,
@@ -651,33 +648,66 @@ export function buildPageHistory(rows, origin, at = null) {
       verifyUrl: `${origin}/v1/verify/${row.id}`,
     };
     if (row.quarantined === 1) capture.quarantined = true;
+    const viewport = windowSize(row.window_size);
+    if (!row.shows_page) {
+      const warnings = captureWarnings({ render: { httpStatus: row.http_status, loginWall: row.login_wall } });
+      withoutPage.push({ ...capture, viewport, warnings });
+      continue;
+    }
+    if (!windows.has(row.window_size)) windows.set(row.window_size, { count: 0, current: null });
+    const ofSize = windows.get(row.window_size);
+    if (!ofSize.current || row.text_changed === 1) {
+      const previous = ofSize.current;
+      const base = previous?.captures[previous.captures.length - 1];
+      ofSize.count++;
+      ofSize.current = {
+        number: ofSize.count,
+        viewport,
+        textHash: row.text_hash ?? null,
+        firstSeenAt: row.captured_at,
+        lastSeenAt: row.captured_at,
+        changeFromPrevious: base ? { baseId: base.id, targetId: row.id, diffUrl: `${origin}/v1/captures/${base.id}/diff/${row.id}` } : null,
+        captures: [],
+      };
+      versions.push(ofSize.current);
+    }
+    const { current } = ofSize;
+    if (row.captured_at < current.firstSeenAt) current.firstSeenAt = row.captured_at;
+    if (row.captured_at > current.lastSeenAt) current.lastSeenAt = row.captured_at;
+    if (!current.textHash && row.text_hash) current.textHash = row.text_hash;
     current.captures.push(capture);
-    complete.push({ id: row.id, createdAt: row.created_at, completedAt: row.captured_at, version: current.number, compared: Boolean(row.text_hash), httpStatus: row.http_status ?? null });
+    shown.push({ ...capture, version: current.number, compared: Boolean(row.text_hash), windowSize: row.window_size });
   }
   const out = {
-    captures: complete.length,
+    captures: rows.length - attempts.length,
     versions: versions.reverse().map((v) => ({ ...v, captures: v.captures.reverse() })),
+    withoutPage: withoutPage.reverse(),
     attempts: attempts.reverse(),
   };
-  if (at) {
-    let before = null;
-    let after = null;
-    for (const c of complete) {
-      if (c.completedAt <= at) {
-        if (!before || c.completedAt >= before.completedAt) before = c;
-      } else if (!after || c.completedAt < after.completedAt) after = c;
-    }
-    // sites PR 22: two captures without a text hash were never compared, so
-    // "same version" says nothing about their text.
-    let sameText = Boolean(before && after && before.version === after.version);
-    if (before && after && (!before.compared || !after.compared)) sameText = null;
-    // Nothing on one side, nothing to compare (live test, P3-22).
-    if (!before || !after) sameText = null;
-    // httpStatus: a capture of an error answer is the site failing (final pass on staging).
-    const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, completedAt: c.completedAt, version: c.version, httpStatus: c.httpStatus } : null);
-    out.at = { requested: at, before: strip(before), after: strip(after), sameText };
-  }
+  if (at) out.at = capturesAround(shown, at);
   return out;
+}
+
+/**
+ * The last capture made by a time, and the first one after it in a window of the
+ * same size. Without one, the first of any size, and then nothing is said about
+ * the text between the two.
+ *
+ * @param {object[]} captures  Those that show the page
+ */
+function capturesAround(captures, at) {
+  const later = (a, b) => (!a || b.completedAt >= a.completedAt ? b : a);
+  const earlier = (a, b) => (!a || b.completedAt < a.completedAt ? b : a);
+  const before = captures.filter((c) => c.completedAt <= at).reduce(later, null);
+  const next = captures.filter((c) => c.completedAt > at);
+  const sameSize = next.filter((c) => c.windowSize === before?.windowSize);
+  const after = (sameSize.length > 0 ? sameSize : next).reduce(earlier, null);
+  // sites PR 22: two captures without a text hash were never compared, so
+  // "same version" says nothing about their text.
+  const compared = before && sameSize.length > 0 && before.compared && after.compared;
+  // httpStatus: a capture of an error answer is the site failing (final pass on staging).
+  const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, completedAt: c.completedAt, version: c.version, httpStatus: c.httpStatus, viewport: windowSize(c.windowSize) } : null);
+  return { requested: at, before: strip(before), after: strip(after), sameText: compared ? before.version === after.version : null };
 }
 
 /** Shared by the route and MCP get_page_history: { status, body } or { status, error }. */

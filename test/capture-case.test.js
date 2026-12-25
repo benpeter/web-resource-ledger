@@ -146,7 +146,7 @@ describe('createCapture', () => {
     await createCapture(db, 'cap_' + '1'.repeat(32), URL_A, '1.2.3.4', TENANT);
     expect(db.statements).toEqual([
       'INSERT OR IGNORE INTO tenants (id) VALUES (?)',
-      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source, capture_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ]);
   });
 

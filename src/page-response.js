@@ -10,6 +10,8 @@
  * Tests: test/page-response.test.js
  */
 
+import { answerWithin } from './answer-within.js';
+
 const ALL_HEADERS_MAX_MS = 2000;
 
 /**
@@ -38,18 +40,12 @@ export function withoutCookieValues(entries) {
  */
 export async function responseRecord(response, logLine = () => {}) {
   if (!response) return null;
-  let timer;
   let all;
   try {
-    all = await Promise.race([
-      response.allHeaders(),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('The full list of headers did not come')), ALL_HEADERS_MAX_MS); }),
-    ]);
+    all = await answerWithin(response.allHeaders(), ALL_HEADERS_MAX_MS, 'The full list of headers did not come');
   } catch (err) {
     logLine(4, { event: 'render.default.all_headers_fail', errorMessage: String(err?.message ?? '').slice(0, 256) });
     all = response.headers();
-  } finally {
-    clearTimeout(timer);
   }
   const url = new URL(response.url());
   url.username = '';

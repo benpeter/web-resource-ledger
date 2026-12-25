@@ -6,7 +6,7 @@ description: Third-party subprocessors used by WRL — cloud infrastructure, sto
 
 # Subprocessors
 
-Last updated: 2026-12-24
+Last updated: 2026-12-25
 
 > **What this page is:** WRL runs on Cloudflare's infrastructure and integrates with a small set of external services to authenticate users, process payments, send email, screen URLs for threats, and issue cryptographic timestamps. This page lists every third-party service that processes data on behalf of WRL or its customers, what data each service receives, and the legal mechanism that governs the transfer. No service receives personal data beyond what is strictly necessary for its function.
 
@@ -25,7 +25,7 @@ If you object to a planned addition, contact [hello@webresourceledger.com](mailt
 **Entity:** Cloudflare, Inc. (USA)
 **Purpose:** Infrastructure — compute (Workers), relational database (D1), key-value store (KV), object storage (R2), headless browser rendering, and message queues
 **Data processed:** All service data, including capture artifacts, account records, session state, and operational logs
-**Data location:** Global (processed at the nearest Cloudflare point of presence; data stored in the primary region configured for each product)
+**Data location:** WRL's database and the captured files are stored in Cloudflare's region Eastern Europe (checked on 2026-12-25), but Cloudflare gives no guarantee for this location. Requests are handled in the Cloudflare data center nearest to the caller, and the browsers that open the pages run mostly in the USA. Each capture says where it ran.
 **Transfer mechanism:** EU-US Data Privacy Framework + Standard Contractual Clauses
 **DPA / Privacy:** [cloudflare.com/trust-hub/gdpr](https://www.cloudflare.com/trust-hub/gdpr/)
 

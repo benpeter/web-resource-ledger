@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { AUTH_JS } from '../src/ui/ui-auth.js';
 import { CASES_JS } from '../src/ui/ui-cases.js';
+import { MANY_JS } from '../src/ui/ui-many.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { EXHIBITS_JS } from '../src/ui/ui-exhibits.js';
 import { POLL_JS } from '../src/ui/ui-poll.js';
@@ -237,7 +238,7 @@ describe('in the dashboard', () => {
     const made = [];
     const answers = [];
     const ui = new Function('document', 'location', 'window', 'navigator', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'URL', 'made', 'answers', `
-      ${[AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, EXHIBITS_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS].join('\n')}
+      ${[AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, EXHIBITS_JS, MANY_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS].join('\n')}
       _authMethod = 'session';
       exhibits_make = function(items, options) { made.push([items, options]); return new Promise(function(resolve) { answers.push(resolve); }); };
       return { cases_buildPage, exhibits_captureForm };`)(
