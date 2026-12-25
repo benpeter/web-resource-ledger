@@ -25,7 +25,7 @@ const PAGE = (n) => `https://93.184.216.34/${n}`;
 const cap = (n) => 'cap_' + String(n).padStart(32, '0');
 
 let sent;
-let site; // path -> HTML, or an Error for a capture that fails
+let site; // path -> HTML, or { html, render }, or an Error for a capture that fails
 let testEnv;
 
 const headers = (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' });
@@ -78,8 +78,8 @@ async function consume() {
       continue;
     }
     const html = `captures/${body.captureId}/rendered.html`;
-    await env.BUCKET.put(html, page);
-    await completeCapture(env.DB, body.captureId, { html }, null, 'full', { httpStatus: 200 });
+    await env.BUCKET.put(html, page.html ?? page);
+    await completeCapture(env.DB, body.captureId, { html }, null, 'full', { httpStatus: 200, ...page.render });
     await detectChange(testEnv, body.captureId);
     await addWatchedCapture(testEnv, body.captureId);
   }
@@ -264,6 +264,52 @@ describe('a schedule into a case', () => {
     const { json } = await schedule({ caseId: id });
     await run(json.id, 1);
     expect(await itemsOf(id)).toEqual([]);
+  });
+
+  it.each([
+    ['a block page', { httpStatus: 403 }],
+    ['a login form', { loginWall: 'form' }],
+  ])('leaves out %s, and then the page it has already', async (_, render) => {
+    const id = await makeCase();
+    const { json } = await schedule({ caseId: id });
+    await run(json.id, 1);
+    site['/1'] = { html: '<p>Please wait</p>', render };
+    await run(json.id, 5);
+    expect(await itemsOf(id)).toHaveLength(1);
+    // The owner puts the block page into the case
+    const refused = await env.DB.prepare('SELECT id FROM captures ORDER BY created_at DESC LIMIT 1').first('id');
+    expect((await api('POST', `/v1/cases/${id}/captures`, { captureIds: [refused] })).json).toMatchObject({ added: 1 });
+    delete site['/1'];
+    await run(json.id, 9);
+    expect(await itemsOf(id)).toHaveLength(2);
+    site['/1'] = '<p>New price</p>';
+    await run(json.id, 13);
+    expect(await itemsOf(id)).toHaveLength(3);
+  });
+
+  it('adds a page that is gone, which is a change', async () => {
+    const id = await makeCase();
+    const { json } = await schedule({ caseId: id });
+    await run(json.id, 1);
+    site['/1'] = { html: '<p>Not found</p>', render: { httpStatus: 404 } };
+    await run(json.id, 5);
+    expect(await itemsOf(id)).toHaveLength(2);
+  });
+
+  it('does not compare with a capture in another window', async () => {
+    const id = await makeCase();
+    const { json } = await schedule({ caseId: id });
+    await run(json.id, 1);
+    // The owner has the page as a phone shows it in the case too
+    await startCrawl({ scope: 'list', url: PAGE(1), caseId: id });
+    await tick(5);
+    site['/1'] = '<p>Page for phones</p>';
+    await consume();
+    await env.DB.prepare("UPDATE captures SET capture_settings = '{\"viewport\":{\"width\":390,\"height\":844}}' WHERE schedule_id IS NULL").run();
+    expect(await itemsOf(id)).toHaveLength(2);
+    delete site['/1'];
+    await run(json.id, 9);
+    expect(await itemsOf(id)).toHaveLength(2);
   });
 
   it('goes on when the case is full, and adds nothing more', async () => {

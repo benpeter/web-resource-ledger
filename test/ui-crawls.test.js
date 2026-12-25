@@ -38,7 +38,7 @@ const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, changes.CHANGES_JS, schedu
 const EXPOSED = [...CRAWLS_JS.matchAll(/^function ([\w$]+)/gm)].map((m) => m[1]).concat('renderCaptures', 'sites_addSiteForm', 'renderSchedules', 'mountSchedules');
 
 /** The views with a document and an API that answers from `answers`, as in ui-cases.test.js. */
-function open(answers = {}, { method = 'session' } = {}) {
+function open(answers = {}, { method = 'session', scopes = null } = {}) {
   const document = miniDocument();
   const sent = [];
   const saved = [];
@@ -66,6 +66,7 @@ function open(answers = {}, { method = 'session' } = {}) {
   const ui = new Function('document', 'location', 'window', 'request', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'URL', 'Date', `${SOURCE}
     apiFetch = request;
     _authMethod = '${method}';
+    _authScopes = ${JSON.stringify(scopes)};
     return { ${EXPOSED.join(', ')} };`)(
     document, location, { addEventListener() {}, history: { replaceState() {} } }, request,
     (fn, ms) => { timers.set(++lastTimer, { fn, ms }); return lastTimer; }, () => 0, (id) => timers.delete(id), () => {}, FileURL,
@@ -258,6 +259,8 @@ describe('the state of a crawl', () => {
     expect(text(waiting)).toBe('Waiting. The free captures of this month are used up. 200 pages are captured, at least 112 are left. The crawl goes on when you add a payment method or when a new month starts on 1 Jan 2027.');
     expect(ui.crawls_statusText({ ...waiting, waitingUntil: '2026-12-30T10:00:00.000Z' }, NOW))
       .toContain('The crawl goes on when you add a payment method, or ends on 30 Dec 2026.');
+    expect(text(waiting, { hasPaymentMethod: true, billing: { monthlyLimit: { amount: 20, currency: 'EUR', used: 20, reached: true } } }))
+      .toBe('Waiting. The monthly limit of \u20ac20.00 is reached. 200 pages are captured, at least 112 are left. The crawl goes on when you raise the limit or when a new month starts on 1 Jan 2027.');
     expect(text(waiting, { hasPaymentMethod: true })).toBe('Waiting. The captures of this account for this month are used up. 200 pages are captured, at least 112 are left. The crawl goes on when a new month starts on 1 Jan 2027.');
   });
 
@@ -307,10 +310,10 @@ describe('a page of a crawl', () => {
   });
 
   it('as a line of the CSV', () => {
-    expect(ui.crawls_csv([item(2, '/a"b,c'), item(3, '/x', { state: 'left_out', reason: 'robots', captureId: null, httpStatus: null, capturedAt: null, bundleHash: null, verifyUrl: null, foundOn: null })])).toBe([
-      'url,state,reason,depth,found_on,capture_id,captured_at,http_status,bundle_hash,verify_url',
-      `"https://old.example.edu/a""b,c",captured,,1,https://old.example.edu/,${CAP},2026-12-28T09:16:40.000Z,200,sha256:ab,https://api.webresourceledger.com/v1/verify/${CAP}`,
-      'https://old.example.edu/x,left_out,robots,1,,,,,,',
+    expect(ui.crawls_csv([item(2, '/a"b,c', { title: '+1 "x"' }), item(3, '/x', { state: 'left_out', reason: 'robots', captureId: null, httpStatus: null, capturedAt: null, bundleHash: null, verifyUrl: null, foundOn: null })])).toBe([
+      'url,state,reason,depth,found_on,capture_id,captured_at,http_status,bundle_hash,verify_url,title',
+      `"https://old.example.edu/a""b,c",captured,,1,https://old.example.edu/,${CAP},2026-12-28T09:16:40.000Z,200,sha256:ab,https://api.webresourceledger.com/v1/verify/${CAP},"'+1 ""x"""`,
+      'https://old.example.edu/x,left_out,robots,1,,,,,,,',
       '',
     ].join('\r\n'));
   });
@@ -318,8 +321,8 @@ describe('a page of a crawl', () => {
 
 describe('#/crawls', () => {
   const EMPTY = { 'GET /v1/crawls': [200, { data: [], next: null }], 'GET /v1/account/notifications': [200, { email: 'a@example.com', emailVerified: true, notifications: { crawl_finished: true } }] };
-  async function list(answers = {}, { prefill, method } = {}) {
-    const page = open({ ...EMPTY, ...answers }, { method });
+  async function list(answers = {}, { prefill, method, scopes } = {}) {
+    const page = open({ ...EMPTY, ...answers }, { method, scopes });
     page.ui.renderCrawls(prefill);
     page.ui.mountCrawls();
     await page.settle();
@@ -453,11 +456,11 @@ describe('#/crawls', () => {
   });
 
   it('with a key that can only read there is no form', async () => {
-    const readOnly = await list({ 'POST /v1/crawls/estimate': [403, { detail: "API key does not grant 'capture' scope" }] }, { method: 'apikey' });
-    expect(readOnly.text()).toContain('This key can read crawls but not start them.');
+    const readOnly = await list({}, { method: 'apikey', scopes: ['read'] });
+    expect(readOnly.text()).toContain('You can look at this account, but not capture.');
     expect(readOnly.view.querySelector('details')).toBeNull();
     expect(readOnly.sent.some(([, path]) => path.includes('notifications'))).toBe(false);
-    const full = await list({ 'POST /v1/crawls/estimate': [400, { detail: "Field 'url' or 'urls' is required" }] }, { method: 'apikey' });
+    const full = await list({}, { method: 'apikey', scopes: ['capture', 'read'] });
     expect(full.view.querySelector('details')).not.toBeNull();
     expect(full.text()).toContain('It appears in the list below.');
   });

@@ -36,7 +36,7 @@ Open a few captures and compare the screenshots with the site.
 
 ## Step 3: Keep the links and the files
 
-Choose **Download pages (CSV)** on the page of the crawl. The file has each address with its result, the time, the bundle hash and the link to its verification page.
+Choose **Download pages (CSV)** on the page of the crawl. The file has each address with its title, its result, the time, the bundle hash and the link to its verification page.
 
 A verification page needs no account, so you can put the links in a report or in a message to whoever needs the copy. The WACZ bundle opens in [ReplayWeb.page](https://replayweb.page), which shows the captured HTML without stylesheets and images, and the [`@w-r-l/verify`](/verification/) CLI checks a bundle offline.
 

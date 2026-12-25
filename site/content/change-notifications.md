@@ -68,7 +68,7 @@ You also hear about it when:
 - The page answers with an error. 404 and 410 are reported at once. Other errors, such as 403, 429 or 503, often pass, so they are reported when two captures in a row show one.
 - The page is back after an error.
 
-The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off. The next full one is. A capture that shows only a login form is not compared either, and a capture in a window of another size is compared with the last one of that size.
+The first capture of a page is never a change, and neither is a capture that failed. A [partial capture](/verification/#partial-captures) is not compared, because its text may be cut off. The next full one is. If the capture is partial only because its screenshot has a blank part, WRL has the whole text and compares it. A capture that shows only a login form is not compared either, and a capture in a window of another size is compared with the last one of that size.
 
 A capture is compared with the version WRL reported last, not with the capture before it. For a new setting that is the last capture from before you turned it on. So small changes add up: if a page changes by two words a day and you asked for changes of five words, you hear about it on the third day. A page that goes back to the reported version is not reported.
 

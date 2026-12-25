@@ -7,6 +7,22 @@ export const QUALIFIED_JS = `
 var QUALIFIED_LABEL = 'Qualified Timestamps (eIDAS)';
 var QUALIFIED_PRICE = 'First 50/month free, then EUR 0.10/capture';
 
+// The question before they are turned on for the whole account, with what a month costs
+// when it goes on like this one so far. usageData: GET /v1/account/usage, or null.
+function qualified_question(usageData, now) {
+  var text = 'Turn on qualified timestamps for every capture? 50 a month are free, then they cost EUR 0.10 each.';
+  if (!usageData) return text;
+  if (!usageData.hasPaymentMethod) return text + ' Without a payment method you are charged nothing.';
+  if (!usageData.captures.used) return text;
+  var year = now.getUTCFullYear();
+  var month = now.getUTCMonth();
+  var start = Date.UTC(year, month, 1);
+  var perDay = usageData.captures.used / Math.max(1, (now.getTime() - start) / 86400000);
+  var captures = Math.round(perDay * (Date.UTC(year, month + 1, 1) - start) / 86400000);
+  var pace = " At this month's pace, about " + captures.toLocaleString('en-US') + ' captures, ';
+  return text + pace + (captures > 50 ? 'that is about ' + formatCurrency((captures - 50) * 0.1) + ' a month.' : 'they stay free.');
+}
+
 // The account setting as last read; null when it isn't known.
 var _qualifiedAccountOn = null;
 

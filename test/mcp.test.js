@@ -629,6 +629,33 @@ describe('tool: get_capture -- pending capture', () => {
   });
 });
 
+describe('tool: get_capture -- failed capture', () => {
+  const FAILED_ID = 'cap_' + 'f0'.repeat(16);
+  const PAGE = 'https://example.com/rates';
+  const failedText = async (error, retryable = false) => {
+    const { createCapture: create, failCapture } = await import('../src/db.js');
+    await create(env.DB, FAILED_ID, PAGE, '93.184.216.34', 'default');
+    await failCapture(env.DB, FAILED_ID, error, retryable);
+    return (await (await mcpPost(toolCall('get_capture', { capture_id: FAILED_ID }))).json()).result.content[0].text;
+  };
+
+  afterEach(cleanupCaptures);
+
+  it('has the address, the reason and the way on when the site refused', async () => {
+    const text = await failedText("The site refused WRL's browser (HTTP 403)");
+    expect(text).toContain(`URL: ${PAGE}`);
+    expect(text).toContain("Error: The site refused WRL's browser (HTTP 403)");
+    expect(text).toContain('If the page opens in the browser of the user, they can save it as a screenshot or PDF, and create_file_record signs that file.');
+    expect(text).not.toContain('capture_url');
+  });
+
+  it('suggests another try when that can help', async () => {
+    const text = await failedText('Page did not finish loading within 20 seconds. WRL tried 4 times.');
+    expect(text).toContain('The page may load on another attempt: call capture_url again.');
+    expect(text).toContain('create_file_record');
+  });
+});
+
 describe('tool: get_capture -- complete capture', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
@@ -870,7 +897,7 @@ describe('tool: get_capture -- where the capture was made from', () => {
       screenshot: `captures/${COMPLETE_ID}/screenshot.png`,
       html: `captures/${COMPLETE_ID}/rendered.html`,
     }, null, 'full', { waitUntilReached: 'load', timedOut: false, durationMs: 4000 },
-    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' }, browserVersion: '159.0.8154.112', pageLoad: { steps: [{ url: 'http://example.com/', status: 200 }] } });
+    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' }, browserVersion: '159.0.8154.112', pageLoad: { steps: [{ url: 'http://example.com/', status: 301 }, { url: 'https://example.com/', status: 200 }] } });
   });
 
   afterEach(cleanupCaptures);
@@ -887,10 +914,10 @@ describe('tool: get_capture -- where the capture was made from', () => {
     expect(text).toContain('Viewport: 390 x 844 CSS pixels');
   });
 
-  it('says which server answered and in which browser (phase 0343)', async () => {
+  it('says by which way the browser came and which one it was (phase 0343)', async () => {
     const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
     const text = (await res.json()).result.content[0].text;
-    expect(text).toContain('Server: The connection to example.com was not encrypted (http)');
+    expect(text).toContain('Redirects: HTTP 301 from http://example.com/, then HTTP 200 from https://example.com/');
     expect(text).toContain('Browser: Chromium 159.0.8154.112');
   });
 });
@@ -1400,7 +1427,14 @@ describe("tool: get_usage -- accounts that can't capture", () => {
     const text = await usageText();
     expect(text).toMatch(/Captures used: +150 \/ 200/);
     expect(text).toContain('Billing status: blocked');
-    expect(text).toContain('Account is blocked');
+    expect(text).toContain("This account is blocked because a bill isn't paid.");
+  });
+
+  it('says when the paid plan ends (phase 0364)', async () => {
+    await env.DB.prepare("UPDATE tenants SET payment_method_added_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(USAGE_TENANT).run();
+    expect(await usageText()).not.toContain('Paid plan ends');
+    await env.DB.prepare("UPDATE tenants SET plan_ends_at = '2027-01-01T13:05:00.000Z' WHERE id = ?").bind(USAGE_TENANT).run();
+    expect(await usageText()).toContain('Payment method on file: yes\nPaid plan ends: 2027-01-01T13:05:00.000Z\n');
   });
 
   it('shows the numbers and the deletion date while a deletion is pending', async () => {

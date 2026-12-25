@@ -24,7 +24,10 @@ const LC = { pagesRead: 36, newPages: 36, changedPages: 0, captured: 2, leftOutC
 
 describe('site header counts', () => {
   it('counts from the sitemap once a check has read it', () => {
-    expect(summaryCounts(SITE, LC)).toBe('36 pages in the sitemap \u00b7 2 captured \u00b7 0 need attention');
+    expect(summaryCounts(SITE, LC)).toBe('36 pages in the sitemap \u00b7 2 captured \u00b7 34 not captured \u00b7 0 need attention');
+    // A page outside the sitemap doesn't make another one captured
+    expect(summaryCounts({ ...SITE, pages: 3 }, { ...LC, notInSitemapCount: 1 })).toBe('36 pages in the sitemap \u00b7 3 captured \u00b7 34 not captured \u00b7 1 not in the sitemap \u00b7 0 need attention');
+    expect(summaryCounts({ ...SITE, pages: 36, captures: 40 }, LC)).toBe('36 pages in the sitemap \u00b7 36 captured \u00b7 0 need attention');
   });
 
   it('counts captures without a sitemap read', () => {

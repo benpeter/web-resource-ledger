@@ -293,4 +293,15 @@ describe('POST /v1/captures/batch -- X-Quota-* headers on 207', () => {
     expect(res.headers.get('X-Quota-Used')).toBe('0');
     expect(res.headers.get('X-Quota-Remaining')).toBe(String(FREE_CAPTURE_LIMIT));
   });
+
+  it('has only X-Quota-Used for an account with a payment method, which has no limit', async () => {
+    await seedUsage({ captureCount: 640 });
+    await env.DB.prepare("UPDATE tenants SET payment_method_added_at = '2026-01-01T00:00:00.000Z' WHERE id = 'default'").run();
+
+    const res = await batchCapture([{ url: 'https://example.com' }]);
+    expect(res.status).toBe(207);
+    expect(res.headers.get('X-Quota-Used')).toBe('640');
+    expect(res.headers.get('X-Quota-Limit')).toBeNull();
+    expect(res.headers.get('X-Quota-Remaining')).toBeNull();
+  });
 });

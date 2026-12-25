@@ -352,11 +352,23 @@ software development.
 | [0344-verify-page-limits](0344-verify-page-limits/) | The verification page says first since when a record is unchanged and what it can't show, and compares a file somebody was given |
 | [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
 | [0346-header-and-focus](0346-header-and-focus/) | The dashboard's header fits on a phone with a long email address, the focus is never behind it, long IDs wrap, and borders and small texts have enough contrast |
+| [0347-said-once](0347-said-once/) | The dashboard says each piece of news once, keeps the keyboard focus after an action, names captures, buttons and email sections, and a wrong verification link opens a page |
+| [0348-read-the-page](0348-read-the-page/) | The capture page and the verification page have the title and the text of the captured page, for everybody who can't make out the screenshot |
+| [0349-accessibility-page](0349-accessibility-page/) | A docs page says what works without a mouse or without seeing the screen, what doesn't yet, and how it was tested |
 | [0350-same-window](0350-same-window/) | A capture is compared with the last one in a window of the same size, versions are counted per size, and a refusal or a login form is no version |
 | [0351-publish-hook-paths](0351-publish-hook-paths/) | A line the publish hook can't read is listed under `rejected` and the other pages are captured; 202 only when something was started |
 | [0352-crawl-pace](0352-crawl-pace/) | Free slots go to the account and the crawl with the fewest captures in progress, then to the one that has waited longest; the time left comes from the pace so far |
+| [0353-more-sites](0353-more-sites/) | 100 sites with a payment method, the home page and short addresses first, pages with one date in the sitemap once a month, any text as a name, no forms for a key that can only read |
+| [0354-shops](0354-shops/) | A guide for Shopify, a WooCommerce product captured when its price changes and not with each sale, and an empty address in a hook call is not the home page |
 | [0355-delete-a-capture](0355-delete-a-capture/) | An owner deletes a single capture, with a question before it. The ID, the times and the hashes stay, and a link to it answers "deleted by its owner" with HTTP 410 |
+| [0356-leave-wrl](0356-leave-wrl/) | An owner deletes the account in Settings, can take it back for 30 days, and downloads everything: lists as CSV and JSON, and all signed files in ZIP files |
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |
 | [0360-every-difference](0360-every-difference/) | A change report shows up to three places that differ, those with a price first, and says how many more there are; the word comparison has a limit that works on Workers |
 | [0361-false-alarms](0361-false-alarms/) | A change in the notice of a consent tool such as OneTrust is no change of the page; the text hash stays, and hidden text still counts |
 | [0362-monday-email](0362-monday-email/) | Change emails can come once a week, on Monday, also when nothing changed; the weekly and the daily email name the pages that could not be compared, with the reason |
+| [0364-cancelled-plan](0364-cancelled-plan/) | Cancelling the paid plan leads back to the free one and a new checkout works; only an unpaid bill blocks, until it is paid. The Billing page and the API say when the plan ends |
+| [0365-monthly-limit](0365-monthly-limit/) | An account can set the most a month may cost. WRL then stops as it does at the free limit, warns at 80%, and doesn't save schedules that cost more |
+| [0366-billing-docs](0366-billing-docs/) | A docs page about bills, failed payments and cancelling, a refund policy that knows about the subscription, X-Quota-Used for everybody, and the price in the question before qualified timestamps go on |
+| [0370-cite](0370-cite/) | A citation to copy on the verification page and the capture page, with BibTeX and RIS; the bundle of a new capture and the CSV files have the title of the page |
+| [0371-failed-says-why](0371-failed-says-why/) | A failed capture says in plain words what happened, with the size of a page over 50 MB; a crash is no longer "could not be completed", and MCP says what to do next |
+| [0374-how-it-fits](0374-how-it-fits/) | Page history after a deletion, change reports for a screenshot with a blank part, the verifier's note, the certificate without headers and a watched case follow the same rules as the rest of the queue |

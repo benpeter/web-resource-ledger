@@ -35,7 +35,7 @@ export function paymentFailureEmail({ gracePeriodEnd, portalUrl, unsubscribeUrl 
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="background-color:${colors.errorBg};border-left:4px solid ${colors.error};padding:20px 32px;">
-          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.errorText};line-height:1.2;">Payment failed &mdash; action required</p>
+          <h1 style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.errorText};line-height:1.2;">Payment failed &mdash; action required</h1>
         </td>
       </tr>
     </table>

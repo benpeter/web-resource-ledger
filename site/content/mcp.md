@@ -266,8 +266,6 @@ Created: 2026-03-22T10:30:00.000Z
 Completed: 2026-03-22T10:30:12.481Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
-Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
-Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
 Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
@@ -398,7 +396,7 @@ Found 2 capture(s) (57 total):
   Status: failed
   Created: 2026-03-22T09:15:00.000Z
   Failed: 2026-03-22T09:18:41.077Z
-  Error: Capture permanently failed after all retry attempts
+  Error: Page did not finish loading within 20 seconds. WRL tried 4 times.
 
 Next page: pass offset=2 to list_captures for the next page.
 ```
@@ -424,7 +422,7 @@ Capture a whole website, or a part of it. WRL starts at a page, follows the link
 | `max_depth` | integer | no | How many links deep to go from the start address. No limit if left out |
 | `max_pages` | integer | no | At most this many pages, 1 to 10,000 (default 100). Each page counts as one capture |
 | `sitemap` | boolean | no | `false`: don't use the sitemap of the site |
-| `name` | string | no | A name for your own list (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `name` | string | no | A name for your own list, 1 to 128 characters on one line |
 | `case_id` | string | no | Put every capture of the crawl into this case (`case_` and 32 hex characters). A case holds 500 captures and file records, and `max_pages` has to fit |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture, `false` for none. Leave out to use the account setting |
 | `max_cost_eur` | number | only if the crawl can cost something | The highest cost in euros that the user has agreed to |
@@ -696,8 +694,6 @@ Captured: 2026-03-22T10:30:12.481Z
 Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
-Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
-Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
 Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
@@ -995,13 +991,14 @@ Period: 2026-11
 Resets: 2026-12-01T00:00:00.000Z
 Billing status: free
 Payment method on file: no
+Monthly limit: none
 
 Captures used:   42 / 200
 Storage used:    0.1 GB / 10.0 GB
 Qualified ts:    12 (50 free)
 ```
 
-With a payment method on file, both limits read `unlimited`. When the account is blocked or a deletion is pending, the output ends with a line saying so, and the capture tools refuse. The REST equivalent is `GET /v1/account/usage` with the same API key.
+With a payment method on file, both limits read `unlimited`, and `Monthly limit` has the [amount the account has set](/limits/#monthly-limit) and what is used of it. After you cancelled the paid plan, a line `Paid plan ends` has the time. When the account is blocked or a deletion is pending, the output ends with a line saying so, and the capture tools refuse. The REST equivalent is `GET /v1/account/usage` with the same API key.
 
 ---
 
@@ -1044,7 +1041,7 @@ Register a recurring capture schedule for a URL, for a watch list of up to 10,00
 |-----------|------|----------|-------------|
 | `url` | string | one of `url` and `urls` | The URL to capture on each run (`http://` or `https://`) |
 | `urls` | string[] | one of `url` and `urls` | A watch list: 1 to 10,000 URLs, each captured on every run and counted against the monthly capture limit. A call can have 256 KB, about 2,500 URLs; for longer lists use `POST /v1/schedules` |
-| `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `name` | string | yes | Human-readable name, 1 to 128 characters on one line |
 | `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
 | `crawl` | object | no | [Crawl a website](/schedules/#crawl-a-website) on each run, starting at `url` or at up to 100 `urls`. Fields, all optional: `scope` (`host` or `subdomains`), `path_prefix`, `max_depth`, `max_pages` (default 100) and `sitemap`, as in `start_crawl`. `{}` takes the defaults |
 | `case_id` | string or null | no | Put captures of this schedule into this case: the first one of each page, and then those whose text has changed. See [Collect the changes in a case](/schedules/#collect-the-changes-in-a-case) |
@@ -1087,7 +1084,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, let i
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `schedule_id` | string | yes | The schedule to change (`sch_` followed by 32 hex characters) |
-| `name` | string | no | New name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `name` | string | no | New name, 1 to 128 characters on one line |
 | `url` | string | no | New URL to capture (`http://` or `https://`, public address); replaces a watch list with this one URL |
 | `urls` | string[] | no | New watch list of 1 to 10,000 URLs, replacing the current URL or list; not together with `url` |
 | `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |
@@ -1215,7 +1212,7 @@ Input: { "capture_id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "wait_seconds": 5
 
 The answer comes as soon as the capture has finished. If it says `is pending`, call it again. `capture_url` takes `wait_seconds` too, so for one page you can leave out this step. When the capture completes, the response includes all artifact URLs and a verification link.
 
-WRL retries failed attempts, so a capture can stay pending for a few minutes. Once it fails, `get_capture` shows the reason; resubmit with a new `capture_url` call if the error is retryable.
+WRL retries failed attempts, so a capture can stay pending for a few minutes. Once it fails, `get_capture` has the address, the reason and what to do next: call `capture_url` again when another attempt can help, or sign a file the user saved with `create_file_record`.
 
 ### Step 3: Verify cryptographic integrity
 
@@ -1272,13 +1269,17 @@ A global capacity limit applies across all tenants. Retry after 10 seconds.
 
 `capture_url`, `batch_capture` and `create_file_record` check the monthly quota first, as the REST API does. Without a payment method an account gets 200 captures and 10 GB of storage a month. `batch_capture` refuses the whole batch when it would go past the limit ("Batch of 20 captures would exceed free tier limit"), even if a few captures are left; send a smaller batch. `get_usage` shows what is left and when it resets. Add a payment method in Settings to remove the limit, or wait for the reset date the message gives. See [Limits & Quotas](/limits/).
 
+### "would cost more than your monthly limit"
+
+The user has set the most a month may cost, and the next capture would go past it. No tool can change the limit. The user can raise it on the Billing page of the dashboard, or wait for the next month. `create_schedule` and `update_schedule` answer "Your monthly limit is EUR 20.00" when all schedules together would cost more than that, whatever `max_cost_eur` says. See [Monthly Limit](/limits/#monthly-limit).
+
 ### "URL flagged by content security screening"
 
 Google Web Risk lists the URL as malware, social engineering (phishing) or unwanted software, so WRL won't capture it. `capture_url` refuses it; `batch_capture` rejects that URL and captures the others. The REST API refuses the same URLs. If you think the listing is wrong, Google has a form to report it; WRL doesn't override the list.
 
-### "Account is blocked" or "This account is scheduled for deletion"
+### "This account is blocked" or "This account is scheduled for deletion"
 
-The account can't capture: it is blocked for non-payment, or a deletion was requested. The read tools keep working. Contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com); a deletion can be cancelled during the 30 days before it is carried out.
+The account can't capture: a bill isn't paid, or a deletion was requested. The read tools keep working. A blocked account captures again once the bill is paid, on the Billing page of the dashboard. To keep an account that is scheduled for deletion, sign in to the dashboard and choose **Keep account**.
 
 ### "Payload Too Large" or "arguments contain more than the maximum of 5000 elements"
 

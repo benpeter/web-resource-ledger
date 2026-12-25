@@ -91,6 +91,38 @@ export function calculateEidasCharge(count) {
 }
 
 /**
+ * The price of a month in EUR: its captures and its qualified timestamps.
+ *
+ * @param {{ captures: number, qualified: number }} used
+ * @returns {number}
+ */
+export function priceOf({ captures, qualified }) {
+  return Math.round((calculateCharges(captures).amount + calculateEidasCharge(qualified)) * 100) / 100;
+}
+
+/**
+ * How many captures more a monthly limit pays for (phase 0365).
+ *
+ * @param {number} limitCents
+ * @param {{ captures: number, qualified: number }} used  Of this month
+ * @param {boolean} qualified  Whether each of them gets a qualified timestamp
+ * @returns {number}
+ */
+export function capturesWithin(limitCents, used, qualified) {
+  const fits = (n) => Math.round(priceOf({ captures: used.captures + n, qualified: used.qualified + (qualified ? n : 0) }) * 100) <= limitCents;
+  if (!fits(0)) return 0;
+  let most = 0;
+  // Each capture after the free ones costs more than 1 cent
+  let tooMany = VOLUME_TIERS[0].to + limitCents + 1;
+  while (tooMany - most > 1) {
+    const middle = Math.floor((most + tooMany) / 2);
+    if (fits(middle)) most = middle;
+    else tooMany = middle;
+  }
+  return most;
+}
+
+/**
  * Compute the number of captures that have not yet been reported to Stripe.
  *
  * @param {number} captureCount         - Current total captures this period.

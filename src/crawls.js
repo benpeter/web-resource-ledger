@@ -17,11 +17,11 @@
  * twice or more pages than allowed.
  */
 
-import { addCaseItemIfRoomStatements, computePeriod, failCapture, getTenantConfig } from './db.js';
+import { addCaseItemIfRoomStatements, computePeriod, NOT_STARTED, failCapture, getTenantConfig } from './db.js';
 import { reportFailedCapture } from './capture-failure.js';
-import { quotaRoom, limitReachedEmailData } from './quotas.js';
+import { quotaRoom } from './quotas.js';
+import { sendLimitEmail } from './limit-emails.js';
 import { getEffectiveLimit } from './rate-limits.js';
-import { dispatchNotification } from './email-dispatch.js';
 import { checkUrl } from './threat-check.js';
 import { hostOf } from './host.js';
 import { urlKey } from './crawl-urls.js';
@@ -307,9 +307,11 @@ async function stopAtHost(env, ctx, crawlId, host) {
 
 /** Crawls that waited for new captures go on when there are some. */
 async function resumeCrawls(env, now) {
-  const { results } = await env.DB.prepare(`SELECT DISTINCT tenant_id AS tenantId FROM ${ACTIVE_CRAWLS} AND status = 'waiting' AND end_reason IS NULL`).all();
-  for (const { tenantId } of results) {
-    const { room, quota } = await quotaRoom(env.DB, tenantId);
+  const { results } = await env.DB.prepare(
+    `SELECT tenant_id AS tenantId, MAX(qualified_timestamp) AS qualified FROM ${ACTIVE_CRAWLS} AND status = 'waiting' AND end_reason IS NULL GROUP BY tenant_id`,
+  ).all();
+  for (const { tenantId, qualified } of results) {
+    const { room, quota } = await quotaRoom(env.DB, tenantId, qualified === 1 ? true : null);
     if (room > 0) {
       await env.DB.prepare("UPDATE crawls SET status = 'running' WHERE tenant_id = ? AND status = 'waiting' AND end_reason IS NULL").bind(tenantId).run();
     } else if (!isOutOfQuota(quota)) {
@@ -318,7 +320,7 @@ async function resumeCrawls(env, now) {
   }
 }
 
-const isOutOfQuota = (quota) => ['payment_required', 'capture_limit', 'storage_limit'].includes(quota.reason);
+const isOutOfQuota = (quota) => ['payment_required', 'capture_limit', 'storage_limit', 'monthly_limit'].includes(quota.reason);
 
 /**
  * Statements that leave out the queued pages of the active crawls that match, with a
@@ -446,13 +448,16 @@ async function loadAccounts(env, ctx, now) {
   const accounts = [];
   for (const [tenantId, list] of byTenant) {
     try {
-      const { room, quota } = await quotaRoom(env.DB, tenantId);
+      // With one crawl that asks for qualified timestamps, the monthly limit counts them for
+      // every page. The other crawls may then stop up to EUR 0.10 early, and none goes over it.
+      const qualified = list.some((crawl) => crawl.qualifiedTimestamp === 1) ? true : null;
+      const { room, quota } = await quotaRoom(env.DB, tenantId, qualified);
       const pace = getEffectiveLimit(await getTenantConfig(env.DB, tenantId), 'capture');
       const pacePerMinute = Math.max(1, Math.floor((pace.limit * 60) / pace.period));
       const mine = capturing.results.filter((r) => r.tenantId === tenantId);
       const left = Math.min(pacePerMinute - sum(mine, 'recent'), room);
       accounts.push({
-        tenantId, room, quota, left, perTick: pacePerMinute, started: 0, running: sum(mine, 'n'),
+        tenantId, qualified, room, quota, left, perTick: pacePerMinute, started: 0, running: sum(mine, 'n'),
         ...(left > 0 ? await loadPages(env.DB, tenantId, list.map((crawl) => ({ ...crawl, running: sum(mine.filter((r) => r.crawlId === crawl.id), 'n') }))) : { crawls: [] }),
       });
     } catch (err) {
@@ -626,7 +631,7 @@ async function startPage(env, ctx, account, crawl, page, { now, slots, dns }) {
   // A capture that ended seconds ago may not be in usage_counters yet, so it counts
   // here as well. If a page doesn't start for that reason, the next tick takes it.
   // The other limits are part of it too: another tick can have started pages since.
-  const limit = account.room === Infinity ? null : quota.quota.capturesPerMonth;
+  const limit = account.room === Infinity ? null : quota.captureCount + quota.pendingCount + account.room;
   const [claim] = await env.DB.batch([
     env.DB.prepare(
       `UPDATE crawl_pages SET state = 'capturing', capture_id = ?1, started_at = ?2
@@ -689,7 +694,7 @@ async function sendMessages(env, ctx, messages) {
       }) ?? Promise.resolve());
       // Without a message nothing would end these captures for a day
       for (const { body } of chunk) {
-        await failCapture(env.DB, body.captureId, 'Queue dispatch failed', true);
+        await failCapture(env.DB, body.captureId, NOT_STARTED, true);
         ctx.waitUntil(reportFailedCapture(env, body.captureId));
       }
     }
@@ -703,7 +708,7 @@ async function sendMessages(env, ctx, messages) {
 async function pauseWithoutRoom(env, ctx, account, now) {
   const { tenantId } = account;
   // Read again: the pages started in this tick are pending captures now
-  const { room, quota } = await quotaRoom(env.DB, tenantId);
+  const { room, quota } = await quotaRoom(env.DB, tenantId, account.qualified);
   if (room > 0) return;
   if (!isOutOfQuota(quota)) {
     await env.DB.batch(leaveOut(env.DB, 'tenant_id = ?2', 'account', tenantId));
@@ -726,8 +731,7 @@ async function pauseWithoutRoom(env, ctx, account, now) {
   }
   // An email about the crawl says that the limit is reached, so one is enough
   if (told || (ended.meta.changes === 0 && waiting.results.length === 0)) return;
-  const limitEmail = limitReachedEmailData(env, quota);
-  if (limitEmail) await dispatchNotification(env, tenantId, 'limit_reached', limitEmail);
+  await sendLimitEmail(env, tenantId, quota);
 }
 
 /** Says when work waits for the system, not for the pace of an account: the sign to raise RUN_SLOTS. */

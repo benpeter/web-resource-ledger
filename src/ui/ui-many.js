@@ -371,21 +371,18 @@ function many_watch(page) {
 // The list of a case as rows of cells, the first one with the names of the
 // columns: those of captures.csv in the download of a case
 function many_table(items, notes) {
-  // A title or a note is text, also when it starts like a formula
-  function inert(text) { return /^[=+\\-@]/.test(text) ? "'" + text : text; }
   var head = ['item', 'title', 'url', 'final_url', 'http_status', 'warnings', 'captured_at', 'captured_from', 'verify_url'];
   return [notes ? head.concat('note') : head].concat(items.map(function(item) {
     var warnings = item.status === 'failed' ? 'Failed: ' + (item.error || 'no reason was recorded')
       : item.status === 'complete' ? (item.warnings || []).map(function(w) { return w.label; }).join('; ')
         : item.status === 'pending' ? 'Still running' : 'Withheld';
-    var row = [item.itemNo, inert(item.title || ''), item.url, item.finalUrl, item.httpStatus, warnings, item.completedAt, item.capturedFrom, item.verifyUrl];
-    return (notes ? row.concat(inert(item.note || '')) : row).map(function(value) { return value === null || value === undefined ? '' : String(value); });
+    var row = [item.itemNo, sites_inert(item.title), item.url, item.finalUrl, item.httpStatus, warnings, item.completedAt, item.capturedFrom, item.verifyUrl];
+    return (notes ? row.concat(sites_inert(item.note)) : row).map(function(value) { return value === null || value === undefined ? '' : String(value); });
   }));
 }
 
-// With the mark that makes Excel read the file as UTF-8
 function many_csv(items, notes) {
-  return '\\ufeff' + many_table(items, notes).map(function(row) {
+  return many_table(items, notes).map(function(row) {
     return row.map(function(text) { return /[",\\r\\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text; }).join(',') + '\\r\\n';
   }).join('');
 }

@@ -26,7 +26,7 @@ import { textChange, UNCOUNTED } from './changed-places.js';
 import { findWatch } from './change-watches.js';
 import { buildChangePayload, enqueueWebhooks } from './webhook-dispatch.js';
 import { hostOf } from './host.js';
-import { windowSql } from './page-version.js';
+import { windowSql, wholeTextSql } from './page-version.js';
 import { log } from './log.js';
 
 const EVENT = 'capture.changed';
@@ -34,8 +34,8 @@ const NO_WATCH = { minWords: 1, ignoreNumbers: false, ignoreSelectors: [] };
 
 export const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER)";
 const COLUMNS = `id, tenant_id, url, host, schedule_id, crawl_id, created_at, text_hash, changed_places, artifacts, ${STATUS} AS http_status, ${windowSql()} AS window_size`;
-// The captures that count as a version of a page. The text of a partial one may be cut off.
-export const VERSIONS = "status = 'complete' AND quarantined = 0 AND render_quality IS NOT 'partial' AND json_extract(render, '$.loginWall') IS NOT 'form'";
+// The captures that count as a version of a page
+export const VERSIONS = `status = 'complete' AND quarantined = 0 AND ${wholeTextSql()} AND json_extract(render, '$.loginWall') IS NOT 'form'`;
 const OF_PAGE = `FROM captures WHERE tenant_id = ?1 AND host IS ?2 AND url = ?3 AND ${windowSql()} = ?4 AND ${VERSIONS}`;
 
 const isError = (capture) => capture.http_status >= 400;

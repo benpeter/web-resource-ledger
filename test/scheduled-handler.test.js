@@ -90,6 +90,28 @@ describe('scheduled handler -- no due schedules', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Accounts whose 30 days are over (phase 0356)
+// ---------------------------------------------------------------------------
+
+describe('scheduled handler -- accounts to delete', () => {
+  it('deletes an account 30 days after its owner asked for it, at the full hour', async () => {
+    await env.DB.prepare("UPDATE tenants SET deletion_requested_at = '2026-11-01T10:30:00.000Z' WHERE id = 'default'").run();
+    const tenant = () => env.DB.prepare("SELECT id FROM tenants WHERE id = 'default'").first();
+    const run = async (time) => {
+      const ctx = createExecutionContext();
+      await worker.scheduled(makeController(Date.parse(time)), env, ctx);
+      await waitOnExecutionContext(ctx);
+    };
+    await run('2026-12-01T10:00:00.000Z');
+    expect(await tenant()).not.toBeNull();
+    await run('2026-12-01T10:59:00.000Z');
+    expect(await tenant()).not.toBeNull();
+    await run('2026-12-01T11:00:00.000Z');
+    expect(await tenant()).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // 2. One due schedule -- creates one pending capture with schedule_id, advances next_run_at
 // ---------------------------------------------------------------------------
 

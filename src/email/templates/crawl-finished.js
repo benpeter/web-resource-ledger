@@ -5,8 +5,9 @@
  *
  * Data: { crawl, crawlUrl, unsubscribeUrl, wait }
  *   crawl: as GET /v1/crawls/{id} shows it
- *   wait: only for a crawl that waits, { limit, storage, paying, resetsAt, cost, billingUrl }.
+ *   wait: only for a crawl that waits, { limit, storage, monthly, paying, resetsAt, cost, billingUrl }.
  *     limit: what is used up, as text. storage: it is storage, not captures.
+ *     monthly: it is the monthly limit the account has set for its bill.
  *     paying: the account has a payment method, so its limit is one of its own.
  *
  * Tests: test/crawl-emails.test.js
@@ -92,14 +93,16 @@ function ended(crawl, crawlUrl) {
 }
 
 /** Subject, sentences and links of a crawl that waits. */
-function waiting(crawl, crawlUrl, { limit, storage = false, paying, resetsAt, cost, billingUrl }) {
+function waiting(crawl, crawlUrl, { limit, storage = false, monthly = false, paying, resetsAt, cost, billingUrl }) {
   const { captured, capturing, failed, queued } = crawl.counts;
   const started = captured + capturing + failed;
   const left = Math.min(queued, crawl.maxPages - started);
   // Below its limit a crawl can still find pages
   const known = started + left < crawl.maxPages && crawl.scope !== 'list' ? 'at least ' : '';
   const goesOn = Date.parse(resetsAt) < Date.parse(crawl.waitingUntil);
-  const usedUp = storage
+  // What the account can do so that the crawl goes on by itself
+  const remedy = monthly ? ['a higher limit', 'Raise the limit'] : paying ? null : ['a payment method', 'Add a payment method'];
+  const usedUp = monthly ? `The monthly limit of ${limit} is reached` : storage
     ? `The ${limit} of ${paying ? 'storage a month of this account' : 'free storage of this month'} are used up`
     : `The ${limit} ${paying ? 'captures a month of this account' : 'free captures of this month'} are used up`;
   const month = new Date(resetsAt).toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
@@ -113,10 +116,10 @@ function waiting(crawl, crawlUrl, { limit, storage = false, paying, resetsAt, co
     facts: [],
     paragraphs: [
       `WRL captured ${pages(captured)}${capturing > 0 ? ` and is capturing ${number(capturing)} more` : ''}. ${usedUp}, and ${known}${pages(left)} ${left === 1 ? 'is' : 'are'} left.`,
-      ...(paying ? [] : ['With a payment method the crawl goes on by itself.']),
-      `${paying ? 'The crawl' : 'Without one, it'} ${next} The pages captured so far stay in your account.`,
+      ...(remedy ? [`With ${remedy[0]} the crawl goes on by itself.`] : []),
+      `${remedy ? 'Without one, it' : 'The crawl'} ${next} The pages captured so far stay in your account.`,
     ],
-    ...(paying ? {} : { cost: [`The ${pages(left)} ${left === 1 ? 'costs' : 'cost'} about EUR ${cost.toFixed(2)}`, billingUrl] }),
+    ...(remedy ? { cost: [`The ${pages(left)} ${left === 1 ? 'costs' : 'cost'} about EUR ${cost.toFixed(2)}`, billingUrl, remedy[1]] } : {}),
     links: [['See the crawl', crawlUrl]],
     button: 'Open the Crawl',
   };
@@ -141,7 +144,7 @@ export function crawlFinishedEmail({ crawl, crawlUrl, unsubscribeUrl, wait = nul
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="background-color:${banner};border-left:4px solid ${line};padding:20px 32px;">
-          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${bannerText};line-height:1.2;">${title}</p>
+          <h1 style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${bannerText};line-height:1.2;">${title}</h1>
           ${about.map(([, value]) => `<p style="margin:4px 0 0 0;font-family:${fontSans};font-size:14px;color:${bannerText};">${escapeHtml(value)}</p>`).join('')}
         </td>
       </tr>
@@ -149,7 +152,7 @@ export function crawlFinishedEmail({ crawl, crawlUrl, unsubscribeUrl, wait = nul
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="padding:24px 32px;font-family:${fontSans};font-size:14px;color:${colors.text};line-height:1.5;">
-          ${paragraphs.map((text) => p(escapeHtml(text))).join('')}${cost ? p(`${escapeHtml(cost[0])}. ${link('Add a payment method', cost[1])}`) : ''}
+          ${paragraphs.map((text) => p(escapeHtml(text))).join('')}${cost ? p(`${escapeHtml(cost[0])}. ${link(cost[2], cost[1])}`) : ''}
           <table role="presentation" cellspacing="0" cellpadding="0" border="0">
             <tr>
               <td style="border-radius:4px;background-color:${colors.primary};">

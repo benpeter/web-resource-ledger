@@ -449,7 +449,6 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
 
     var addonConfirmText = document.createElement('span');
     addonConfirmText.className = 'settings-confirm-text';
-    addonConfirmText.textContent = 'Enable qualified timestamps? First 50/month are free.';
     addonConfirm.appendChild(addonConfirmText);
 
     var addonConfirmBtn = document.createElement('button');
@@ -475,7 +474,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
         // Show inline confirmation before applying
         toggleInput.checked = false; // revert visually until confirmed
         addonConfirm.style.display = '';
-        addonConfirmText.textContent = 'Enable qualified timestamps? First 50/month are free.';
+        addonConfirmText.textContent = qualified_question(usageData, new Date());
         addonConfirmBtn.style.display = '';
         addonCancelBtn.style.display = '';
         addonCancelBtn.focus();
@@ -555,6 +554,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   keysHeading.id = 'settings-keys-heading';
   keysHeading.className = 'settings-section-heading';
   keysHeading.textContent = 'API Keys';
+  keysHeading.tabIndex = -1;
   keysHeader.appendChild(keysHeading);
 
   var limitEl = document.createElement('span');
@@ -603,7 +603,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   nameInput.className = 'input';
   nameInput.placeholder = 'e.g. My App';
   nameInput.setAttribute('aria-label', 'New key name');
-  nameInput.maxLength = 64;
+  nameInput.maxLength = 128;
   nameRow.appendChild(nameInput);
 
   createForm.appendChild(nameRow);
@@ -666,6 +666,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   keysSection.appendChild(newKeyDisplay);
 
   view.appendChild(keysSection);
+  leave_settings(view);
 
   // Wire the create form
   createForm._nameInput = nameInput;
@@ -747,6 +748,7 @@ function buildKeyRow(key, totalKeys, keyLimit, keyListEl, allKeys) {
   revokeBtn.type = 'button';
   revokeBtn.className = 'btn btn--ghost btn--sm settings-revoke-btn';
   revokeBtn.textContent = 'Revoke';
+  revokeBtn.setAttribute('aria-label', 'Revoke ' + nameEl.textContent);
   revokeBtn.dataset.keyHash = key.keyHash || '';
 
   if (isLastKey) {
@@ -823,6 +825,7 @@ function buildKeyRow(key, totalKeys, keyLimit, keyListEl, allKeys) {
         // Update limit indicator
         var limitEl = document.getElementById('settings-keys-limit');
         if (limitEl) limitEl.textContent = allKeys.length + ' of ' + keyLimit + ' keys';
+        focusBack(document.getElementById('settings-keys-heading'));
         settingsAnnounce('API key revoked.');
         return;
       }
@@ -831,11 +834,13 @@ function buildKeyRow(key, totalKeys, keyLimit, keyListEl, allKeys) {
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'Confirm';
       cancelConfirmBtn.disabled = false;
+      focusBack(confirmBtn);
       settingsAnnounce('Could not revoke key (HTTP ' + res.status + '). Try again.');
     }).catch(function() {
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'Confirm';
       cancelConfirmBtn.disabled = false;
+      focusBack(confirmBtn);
       settingsAnnounce('Connection failed revoking key. Check your network.');
     });
   });

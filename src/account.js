@@ -19,24 +19,23 @@
  *   - Last-key guard prevents tenants from locking themselves out.
  *   - All responses set Cache-Control: private, no-store.
  *   - CSRF header check on POST/DELETE (defense in depth -- router also checks).
- *   - keyName validated by NAME_RE at creation time (invariant-safe for logging).
+ *   - keyName goes through nameForLog before it is logged.
  */ // tva
 
 import { jsonResponse, problemResponse } from './responses.js';
 import { hashApiKey } from './auth.js';
-import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRecord, acceptTos, acceptTosEmail, getEidasQualified, setEidasQualified } from './db.js';
+import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRecord, acceptTos, acceptTosEmail, getEidasQualified, setEidasQualified, setMonthlyLimit } from './db.js';
 import { log } from './log.js';
 import { computeCip } from './ip-hash.js';
-import { checkQuota, computeQuotaReset, readTenantUsage } from './quotas.js';
+import { checkQuota, computeQuotaReset, monthlySpending, readTenantUsage } from './quotas.js';
+import { isName, NAME_ERROR, nameForLog } from './names.js';
 import { calculateCharges, calculateEidasCharge, EIDAS_FREE_LIMIT, INVOICE_THRESHOLD_EUR } from './pricing.js';
-
-const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 
 // Scopes a self-serve user may request. 'admin' is explicitly excluded.
 const ALLOWED_SELF_SERVE_SCOPES = ['capture', 'read'];
 const MAX_KEYS_PER_TENANT = 5;
 
-const ACCOUNT_CACHE = { 'Cache-Control': 'private, no-store' };
+export const ACCOUNT_CACHE = { 'Cache-Control': 'private, no-store' };
 
 /**
  * Encode a Uint8Array to base64url without padding.
@@ -60,7 +59,7 @@ function toBase64url(bytes) {
  * @param {Request} request
  * @returns {Response|null}
  */
-function checkCsrf(request) {
+export function checkCsrf(request) {
   if (!request.headers.has('X-WRL-CSRF')) {
     return problemResponse(403, 'X-WRL-CSRF header is required', ACCOUNT_CACHE);
   }
@@ -162,11 +161,8 @@ export async function handleAccountCreateKey(request, env, ctx, _match) {
   if (!body || !Object.prototype.hasOwnProperty.call(body, 'name')) {
     return problemResponse(400, "Field 'name' is required", ACCOUNT_CACHE);
   }
-  if (typeof body.name !== 'string') {
-    return problemResponse(400, "Field 'name' must be a string", ACCOUNT_CACHE);
-  }
-  if (!NAME_RE.test(body.name)) {
-    return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -", ACCOUNT_CACHE);
+  if (!isName(body.name)) {
+    return problemResponse(400, NAME_ERROR, ACCOUNT_CACHE);
   }
 
   // Validate scopes
@@ -246,7 +242,7 @@ export async function handleAccountCreateKey(request, env, ctx, _match) {
     tenantId,
     keyHashPrefix: keyHash.slice(0, 8),
     scopes: body.scopes,
-    name: body.name,
+    name: nameForLog(body.name),
     authMethod: 'session',
     responseStatus: 201,
   }) ?? Promise.resolve());
@@ -314,7 +310,7 @@ export async function handleAccountRevokeKey(request, env, ctx, match) {
       cip,
       tenantId,
       keyHashPrefix: keyHash.slice(0, 8),
-      keyName: record.name,
+      keyName: nameForLog(record.name),
       scopes: record.scopes,
       idempotent: true,
       authMethod: 'session',
@@ -342,7 +338,7 @@ export async function handleAccountRevokeKey(request, env, ctx, match) {
       cip,
       tenantId,
       keyHashPrefix: keyHash.slice(0, 8),
-      keyName: record.name,
+      keyName: nameForLog(record.name),
       authMethod: 'session',
       responseStatus: 409,
     }) ?? Promise.resolve());
@@ -361,7 +357,7 @@ export async function handleAccountRevokeKey(request, env, ctx, match) {
     cip,
     tenantId,
     keyHashPrefix: keyHash.slice(0, 8),
-    keyName: result.record.name,
+    keyName: nameForLog(result.record.name),
     scopes: result.record.scopes,
     idempotent: false,
     authMethod: 'session',
@@ -480,20 +476,23 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     return jsonResponse({ error: 'tenant_not_found' }, 404, ACCOUNT_CACHE);
   }
 
-  let hasPaymentMethod, billingStatus, gracePeriodEnd, quota, captureCount, storageBytes, eidasCaptureCount, period;
+  let hasPaymentMethod, hasBillingPortal, billingStatus, gracePeriodEnd, planEndsAt, quota, captureCount, storageBytes, eidasCaptureCount, period, spending;
   let invoiceCacheCents = null;
   let invoiceCacheCurrency = null;
 
   if (result.allowed) {
     // Common case: under both limits, checkQuota returns full data.
     hasPaymentMethod = result.hasPaymentMethod;
+    hasBillingPortal = result.hasBillingPortal;
     billingStatus    = result.billingStatus;
-    gracePeriodEnd   = null; // populated below for grace_period status
+    gracePeriodEnd   = result.gracePeriodEnd;
+    planEndsAt       = result.planEndsAt;
     quota            = result.quota;
     captureCount     = result.captureCount;
     storageBytes     = result.storageBytes;
     eidasCaptureCount = result.eidasCaptureCount;
     period           = result.period;
+    spending         = result;
 
     // Read invoice cache for paid tenants
     if (hasPaymentMethod) {
@@ -508,8 +507,9 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     // Read the tenant + usage rows directly to build a complete response.
     const usage = await readTenantUsage(env.DB, tenantId, result.period);
     if (!usage) return jsonResponse({ error: 'tenant_not_found' }, 404, ACCOUNT_CACHE);
-    ({ hasPaymentMethod, billingStatus, gracePeriodEnd, invoiceCacheCents, invoiceCacheCurrency,
+    ({ hasPaymentMethod, hasBillingPortal, billingStatus, gracePeriodEnd, planEndsAt, invoiceCacheCents, invoiceCacheCurrency,
       quota, captureCount, storageBytes, eidasCaptureCount, period } = usage);
+    spending = monthlySpending(usage);
   }
 
   // Derive the public-facing billingStatus.
@@ -547,6 +547,12 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
       currency: 'EUR',
       met:      chargeAmount >= INVOICE_THRESHOLD_EUR,
     },
+    monthlyLimit: spending.monthlyLimit === null ? null : {
+      amount:   spending.monthlyLimit,
+      currency: 'EUR',
+      used:     spending.cost,
+      reached:  spending.affordable < 1,
+    },
   };
 
   ctx.waitUntil(log(env, 3, 'oauth', {
@@ -559,10 +565,13 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
 
   return jsonResponse({
     tenantId,
+    keyScopes: env._session.keyScopes ?? null,
     period,
     billingStatus:    publicBillingStatus,
     hasPaymentMethod: Boolean(hasPaymentMethod),
+    hasBillingPortal,
     gracePeriodEnd:   billingStatus === 'grace_period' ? gracePeriodEnd : null,
+    planEndsAt,
     captures: {
       used:      captureCount,
       limit:     captureLimit,
@@ -590,8 +599,20 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
 // GET /v1/account/settings
 // ---------------------------------------------------------------------------
 
+async function readSettings(db, tenantId) {
+  const row = await db.prepare(
+    'SELECT eidas_qualified, monthly_limit_cents, updated_at FROM tenants WHERE id = ?',
+  ).bind(tenantId).first();
+  const cents = row?.monthly_limit_cents ?? null;
+  return {
+    qualifiedTimestamps: Boolean(row?.eidas_qualified),
+    monthlyLimit: cents === null ? null : cents / 100,
+    updatedAt: row?.updated_at ?? null,
+  };
+}
+
 /**
- * Return eIDAS/qualified timestamp settings for the authenticated tenant.
+ * Return the settings of the authenticated tenant: qualified timestamps and the monthly limit.
  *
  * @param {Request} request
  * @param {object} env  env._session is set by the router (verified session)
@@ -600,28 +621,26 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
  * @returns {Promise<Response>}
  */
 export async function handleGetSettings(request, env, _ctx, _match) {
-  const { tenantId } = env._session;
-
-  const row = await env.DB.prepare(
-    'SELECT eidas_qualified, updated_at FROM tenants WHERE id = ?',
-  ).bind(tenantId).first();
-
-  const qualifiedTimestamps = Boolean(row?.eidas_qualified);
-  const updatedAt = row?.updated_at ?? null;
-
-  return jsonResponse({ qualifiedTimestamps, updatedAt }, 200, ACCOUNT_CACHE);
+  return jsonResponse(await readSettings(env.DB, env._session.tenantId), 200, ACCOUNT_CACHE);
 }
 
 // ---------------------------------------------------------------------------
 // PATCH /v1/account/settings
 // ---------------------------------------------------------------------------
 
+// In EUR. More than any account spends; it catches amounts typed in cents.
+const MAX_MONTHLY_LIMIT = 1000000;
+
+const isLimit = (value) => typeof value === 'number' && value >= 0 && value <= MAX_MONTHLY_LIMIT && Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+
 /**
- * Update eIDAS/qualified timestamp settings for the authenticated tenant.
+ * Update settings of the authenticated tenant.
  *
  * Allowlisted fields: qualifiedTimestamps (boolean). Every account may enable
  * them: the first 50 qualified timestamps a month are free, and billing happens
- * at capture time like regular captures.
+ * at capture time like regular captures. monthlyLimit (EUR, or null for none):
+ * the most a month may cost (phase 0365). An API key can read it with
+ * GET /v1/account/usage but not change it, so a script can't raise its own limit.
  *
  * @param {Request} request
  * @param {object} env  env._session is set by the router (verified session)
@@ -656,47 +675,36 @@ export async function handleUpdateSettings(request, env, _ctx, _match) {
     return problemResponse(400, 'Request body must not be empty', ACCOUNT_CACHE);
   }
 
-  // Field allowlist: only qualifiedTimestamps is accepted
-  const ALLOWED_FIELDS = new Set(['qualifiedTimestamps']);
+  // Field allowlist
+  const ALLOWED_FIELDS = new Set(['qualifiedTimestamps', 'monthlyLimit']);
   const unknown = Object.keys(body).filter(k => !ALLOWED_FIELDS.has(k));
   if (unknown.length > 0) {
     const field = unknown[0];
-    return problemResponse(400, `Unknown settings field: '${field}'. Allowed fields: qualifiedTimestamps`, ACCOUNT_CACHE);
+    return problemResponse(400, `Unknown settings field: '${field}'. Allowed fields: ${[...ALLOWED_FIELDS].join(', ')}`, ACCOUNT_CACHE);
   }
 
   // Type validation
-  if (typeof body.qualifiedTimestamps !== 'boolean') {
+  const { qualifiedTimestamps, monthlyLimit } = body;
+  if (qualifiedTimestamps !== undefined && typeof qualifiedTimestamps !== 'boolean') {
     return problemResponse(400, "Field 'qualifiedTimestamps' must be a boolean", ACCOUNT_CACHE);
+  }
+  if (monthlyLimit !== undefined && monthlyLimit !== null && !isLimit(monthlyLimit)) {
+    return problemResponse(400, `Field 'monthlyLimit' must be an amount in euros from 0 to ${MAX_MONTHLY_LIMIT} with at most two decimals, or null for no limit`, ACCOUNT_CACHE);
   }
 
   const { tenantId } = env._session;
+  const before = await readSettings(env.DB, tenantId);
+  const logChange = (change) => log(env, 3, 'admin', { event: 'tenant.settings_change', tenantId, cip, ...change });
 
-  const row = await env.DB.prepare(
-    'SELECT eidas_qualified FROM tenants WHERE id = ?',
-  ).bind(tenantId).first();
+  if (qualifiedTimestamps !== undefined) {
+    await setEidasQualified(env.DB, tenantId, qualifiedTimestamps);
+    await logChange({ setting: 'eidas_qualified', oldValue: before.qualifiedTimestamps, newValue: qualifiedTimestamps });
+  }
+  if (monthlyLimit !== undefined) {
+    await setMonthlyLimit(env.DB, tenantId, monthlyLimit === null ? null : Math.round(monthlyLimit * 100));
+    // Not oldValue and newValue: those are true or false, and a field with two types is dropped by the log store
+    await logChange({ setting: 'monthly_limit', oldLimitEur: before.monthlyLimit, newLimitEur: monthlyLimit });
+  }
 
-  const previousValue = Boolean(row?.eidas_qualified);
-
-  // Write the new setting
-  await setEidasQualified(env.DB, tenantId, body.qualifiedTimestamps);
-
-  // Log the change
-  await log(env, 3, 'admin', {
-    event: 'tenant.settings_change',
-    tenantId,
-    cip,
-    setting: 'eidas_qualified',
-    oldValue: previousValue,
-    newValue: body.qualifiedTimestamps,
-  });
-
-  // Read back the updated row for updatedAt timestamp
-  const updated = await env.DB.prepare(
-    'SELECT updated_at FROM tenants WHERE id = ?',
-  ).bind(tenantId).first();
-
-  return jsonResponse({
-    qualifiedTimestamps: body.qualifiedTimestamps,
-    updatedAt: updated?.updated_at ?? new Date().toISOString(),
-  }, 200, ACCOUNT_CACHE);
+  return jsonResponse(await readSettings(env.DB, tenantId), 200, ACCOUNT_CACHE);
 }

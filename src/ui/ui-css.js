@@ -1,6 +1,8 @@
 // Page-level CSS for the WRL Web UI.
 // Uses design system tokens exclusively -- no hardcoded hex values.
 
+import { CAPTURED_TEXT_CSS } from '../captured-text.js';
+
 export const UI_CSS = `
 /* ---------------------------------------------------------------------------
    Reset + base
@@ -1348,6 +1350,62 @@ input, select, textarea {
   color: var(--color-text);
 }
 
+/* Download everything, delete account, and the notice while the 30 days run */
+.leave-section p,
+.leave-what li {
+  max-width: 40rem;
+}
+
+.leave-section p {
+  margin: 0 0 var(--space-3);
+}
+
+.leave-section .btn {
+  margin: 0 var(--space-2) var(--space-2) 0;
+}
+
+.leave-section p:empty {
+  margin: 0;
+}
+
+.leave-what {
+  margin: 0 0 var(--space-4);
+  padding-left: var(--space-5);
+}
+
+.leave-what li {
+  margin-bottom: var(--space-2);
+}
+
+.leave-problem {
+  color: var(--color-error-text);
+}
+
+.leave-banner {
+  width: calc(100% - 2 * var(--space-4));
+  max-width: calc(860px - 2 * var(--space-4));
+  margin: var(--space-4) auto 0;
+  /* It gets the focus, and the sticky header (56px) would cover it */
+  scroll-margin-top: calc(56px + var(--space-4));
+}
+
+.leave-banner p {
+  margin: 0 0 var(--space-2);
+}
+
+.leave-banner p:empty {
+  margin: 0;
+}
+
+.leave-banner .btn {
+  margin-right: var(--space-4);
+}
+
+.leave-banner a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .settings-key-list {
   margin-bottom: var(--space-4);
 }
@@ -2155,6 +2213,7 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+${CAPTURED_TEXT_CSS}
 /* Artifact links */
 
 .detail-artifact-list {
@@ -2213,6 +2272,11 @@ input, select, textarea {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+}
+
+.detail-cite p {
+  margin-bottom: var(--space-3);
+  overflow-wrap: anywhere;
 }
 
 /* Compare captures picker */
@@ -2779,6 +2843,9 @@ a.compare-picker-item:focus-visible {
   color: var(--color-text-muted);
   padding: 0 var(--space-1);
 }
+
+/* Not in what is copied, like the signs */
+.diff-line .sr-only { user-select: none; }
 
 .diff-line--add .diff-prefix {
   color: var(--color-success-text);

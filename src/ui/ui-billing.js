@@ -37,6 +37,11 @@ function tierDescription(tier) {
   return ' \u2014 EUR ' + tier.unitPrice.toFixed(3).replace(/0+$/, '').replace(/\\.$/, '') + ' per capture';
 }
 
+// A day such as "January 1, 2027", in the reader's language and time zone.
+function billing_day(iso) {
+  return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+}
+
 function shouldShowCheckout(hasPaymentMethod, billingStatus) {
   return !hasPaymentMethod && (billingStatus === 'free' || !billingStatus);
 }
@@ -187,6 +192,9 @@ function buildBillingContent(usageData, settingsData) {
   // Section B: Current period summary
   view.appendChild(buildPeriodSummary(usageData));
 
+  var limitSection = billing_buildLimitSection(usageData);
+  if (limitSection) view.appendChild(limitSection);
+
   // Section C: Invoice threshold progress
   var thresholdSection = buildThresholdSection(usageData);
   if (thresholdSection) view.appendChild(thresholdSection);
@@ -220,24 +228,14 @@ function billing_buildStatusBanner(usageData) {
     banner.setAttribute('role', 'status');
     banner.classList.add('alert--warning');
 
-    var graceDateStr = '';
-    if (usageData.gracePeriodEnd) {
-      try {
-        graceDateStr = new Date(usageData.gracePeriodEnd).toLocaleDateString(undefined, {
-          year: 'numeric', month: 'long', day: 'numeric'
-        });
-      } catch (e) {
-        graceDateStr = usageData.gracePeriodEnd;
-      }
-    }
-
-    msg.textContent = 'Payment issue detected. Please update your payment method' +
-      (graceDateStr ? ' by ' + graceDateStr : '') + '.';
+    var graceDateStr = usageData.gracePeriodEnd ? billing_day(usageData.gracePeriodEnd) : '';
+    msg.textContent = 'A payment failed. Pay the bill or update your payment method' +
+      (graceDateStr ? ' by ' + graceDateStr : '') + ', or captures stop.';
 
   } else if (status === 'blocked') {
     banner.setAttribute('role', 'alert');
     banner.classList.add('alert--error');
-    msg.textContent = 'Captures paused due to payment failure. Update your payment method to resume.';
+    msg.textContent = "Captures are paused because a bill isn't paid. Pay it, and they work again.";
   }
 
   banner.appendChild(msg);
@@ -246,7 +244,7 @@ function billing_buildStatusBanner(usageData) {
   updateBtn.type = 'button';
   updateBtn.className = 'btn btn--primary btn--sm';
   updateBtn.style.marginTop = 'var(--space-2)';
-  updateBtn.textContent = 'Update payment method';
+  updateBtn.textContent = status === 'blocked' ? 'Pay the bill' : 'Update payment method';
   updateBtn.addEventListener('click', function() {
     handlePortalRedirect(updateBtn);
   });
@@ -352,6 +350,143 @@ function buildStatCell(value, label) {
   cell.appendChild(labelEl);
 
   return cell;
+}
+
+// ---------------------------------------------------------------------------
+// The monthly limit (phase 0365): the most a month may cost
+// ---------------------------------------------------------------------------
+
+function billing_smallText(text) {
+  var p = document.createElement('p');
+  p.className = 'text-muted';
+  p.style.fontSize = 'var(--text-sm)';
+  p.textContent = text;
+  return p;
+}
+
+function billing_buildLimitSection(usageData) {
+  // Without a payment method nothing is charged
+  if (!usageData.hasPaymentMethod) return null;
+  var limit = (usageData.billing || {}).monthlyLimit || null;
+
+  var section = document.createElement('section');
+  section.className = 'settings-section card';
+  section.setAttribute('aria-labelledby', 'billing-limit-heading');
+
+  var h2 = document.createElement('h2');
+  h2.id = 'billing-limit-heading';
+  h2.className = 'settings-section-heading';
+  h2.textContent = 'Monthly Limit';
+  section.appendChild(h2);
+
+  if (limit) {
+    var used = formatCurrency(limit.used) + ' of ' + formatCurrency(limit.amount);
+    var pct = limit.amount > 0 ? thresholdPercent(limit.used, limit.amount) : 100;
+
+    var metric = document.createElement('div');
+    metric.className = 'usage-metric';
+    var label = document.createElement('span');
+    label.className = 'usage-metric-label';
+    label.textContent = used;
+    metric.appendChild(label);
+
+    var bar = document.createElement('div');
+    bar.className = 'usage-bar';
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-valuenow', String(pct));
+    bar.setAttribute('aria-valuemin', '0');
+    bar.setAttribute('aria-valuemax', '100');
+    bar.setAttribute('aria-label', 'Monthly limit');
+    bar.setAttribute('aria-valuetext', used);
+    var fill = document.createElement('div');
+    fill.className = 'usage-bar-fill ' + thresholdClass(pct);
+    fill.style.width = pct + '%';
+    bar.appendChild(fill);
+    metric.appendChild(bar);
+    section.appendChild(metric);
+
+    if (limit.reached) {
+      var note = document.createElement('div');
+      note.className = 'alert alert--warning';
+      note.setAttribute('role', 'status');
+      note.style.marginBottom = 'var(--space-4)';
+      note.textContent = 'The limit is reached. WRL captures nothing more until ' + billing_day(usageData.resetsAt) +
+        ', or until you raise the limit.';
+      section.appendChild(note);
+    }
+  } else {
+    section.appendChild(billing_smallText('No limit is set, so the bill grows with every capture. Set an amount, and WRL stops for the month before it costs more.'));
+  }
+
+  var form = document.createElement('form');
+  form.style.marginTop = 'var(--space-3)';
+  var row = document.createElement('label');
+  row.className = 'changes-rule';
+  var input = document.createElement('input');
+  input.id = 'billing-limit';
+  input.type = 'number';
+  input.min = '0';
+  input.max = '1000000';
+  input.step = '0.01';
+  input.className = 'input';
+  input.value = limit ? String(limit.amount) : '';
+  input.setAttribute('aria-describedby', 'billing-limit-hint');
+  row.appendChild(document.createTextNode('Stop at EUR '));
+  row.appendChild(input);
+  row.appendChild(document.createTextNode(' a month'));
+  form.appendChild(row);
+
+  var hint = billing_smallText('Counts captures and qualified timestamps, also those in progress. Leave it empty for no limit.');
+  hint.id = 'billing-limit-hint';
+  form.appendChild(hint);
+
+  var error = document.createElement('p');
+  error.setAttribute('role', 'alert');
+  error.style.color = 'var(--color-error-text)';
+  form.appendChild(error);
+
+  var save = document.createElement('button');
+  save.type = 'submit';
+  save.className = 'btn btn--primary btn--sm';
+  save.style.marginTop = 'var(--space-2)';
+  save.textContent = limit ? 'Save' : 'Set limit';
+  form.appendChild(save);
+
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    billing_saveLimit(input.value === '' ? null : Number(input.value), save, error);
+  });
+  section.appendChild(form);
+  return section;
+}
+
+function billing_saveLimit(amount, button, error) {
+  button.disabled = true;
+  error.textContent = '';
+  var fail = function(text) {
+    button.disabled = false;
+    error.textContent = text;
+  };
+  apiFetch('/v1/account/settings', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-WRL-CSRF': '1' },
+    body: JSON.stringify({ monthlyLimit: amount }),
+  }).then(function(res) {
+    if (!res) return; // 401, handled by apiFetch
+    if (!res.ok) {
+      return res.json().catch(function() { return {}; }).then(function(data) {
+        fail(data.detail || 'Could not save the limit (HTTP ' + res.status + '). Please try again.');
+      });
+    }
+    return refreshBillingData().then(function() {
+      billingAnnounce(amount === null ? 'Monthly limit removed.' : 'Monthly limit set to ' + formatCurrency(amount) + '.');
+      // The form was built again
+      var input = document.getElementById('billing-limit');
+      if (input) input.focus();
+    });
+  }).catch(function() {
+    fail('Connection failed. Check your network and try again.');
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -661,7 +796,31 @@ function buildPaymentSection(usageData) {
     });
     section.appendChild(setupBtn);
 
+    // The last bill comes after a cancelled plan has ended
+    if (usageData.hasBillingPortal) {
+      var invoicesBtn = document.createElement('button');
+      invoicesBtn.type = 'button';
+      invoicesBtn.className = 'btn btn--ghost';
+      invoicesBtn.style.marginLeft = 'var(--space-3)';
+      invoicesBtn.textContent = 'See your invoices';
+      invoicesBtn.setAttribute('aria-describedby', 'billing-portal-desc');
+      invoicesBtn.addEventListener('click', function() {
+        handlePortalRedirect(invoicesBtn);
+      });
+      section.appendChild(invoicesBtn);
+    }
+
   } else if (status === 'active' && hasPaymentMethod) {
+    if (usageData.planEndsAt) {
+      var endNote = document.createElement('div');
+      endNote.className = 'alert alert--info';
+      endNote.setAttribute('role', 'status');
+      endNote.style.marginBottom = 'var(--space-4)';
+      endNote.textContent = 'The paid plan ends on ' + billing_day(usageData.planEndsAt) +
+        '. After that you have 200 free captures a month.';
+      section.appendChild(endNote);
+    }
+
     var activeRow = document.createElement('div');
     activeRow.style.display = 'flex';
     activeRow.style.alignItems = 'center';
@@ -706,13 +865,13 @@ function buildPaymentSection(usageData) {
     var blockedNote = document.createElement('p');
     blockedNote.style.fontSize = 'var(--text-sm)';
     blockedNote.style.marginBottom = 'var(--space-3)';
-    blockedNote.textContent = 'Captures are paused. Update your payment method to resume.';
+    blockedNote.textContent = "Captures are paused. Stripe's billing page has the open bill.";
     section.appendChild(blockedNote);
 
     var blockedBtn = document.createElement('button');
     blockedBtn.type = 'button';
     blockedBtn.className = 'btn btn--primary';
-    blockedBtn.textContent = 'Update payment method';
+    blockedBtn.textContent = 'Pay the bill';
     blockedBtn.setAttribute('aria-describedby', 'billing-portal-desc');
     blockedBtn.addEventListener('click', function() {
       handlePortalRedirect(blockedBtn);
@@ -750,6 +909,16 @@ function buildPaymentSection(usageData) {
       section.appendChild(fallbackPortalBtn);
     }
   }
+
+  var how = document.createElement('p');
+  how.style.fontSize = 'var(--text-sm)';
+  how.style.marginTop = 'var(--space-4)';
+  var howLink = document.createElement('a');
+  howLink.className = 'settings-addon-billing-link';
+  howLink.href = 'https://docs.webresourceledger.com/billing/';
+  howLink.textContent = 'When the bill comes, failed payments and how to cancel';
+  how.appendChild(howLink);
+  section.appendChild(how);
 
   return section;
 }
@@ -795,7 +964,7 @@ function refreshBillingData() {
     })
     .catch(function() { return null; });
 
-  Promise.all([usagePromise, settingsPromise])
+  return Promise.all([usagePromise, settingsPromise])
     .then(function(results) {
       var usageData = results[0];
       var settingsData = results[1];
@@ -812,7 +981,8 @@ function refreshBillingData() {
       buildBillingContent(usageData, settingsData);
 
       if (statusChanged) {
-        billingAnnounce('Billing status updated: ' + billingStatusLabel(newStatus));
+        billingAnnounce('Billing status updated: ' + billingStatusLabel(newStatus) +
+          (newStatus === 'active' && !usageData.billing.monthlyLimit ? '. You can set a monthly limit on this page.' : ''));
       }
     })
     .catch(function() {

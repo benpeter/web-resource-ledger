@@ -28,7 +28,7 @@ import { caseFile, publicCaseFile } from './case-files.js';
 import { captureFacts } from './capture-warnings.js';
 import { sameText } from './change-detection.js';
 import { caseFilePart, makeCaseReport } from './case-report.js';
-import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-export.js';
+import { bundleBytes, exportParts, writeExport, zipResponse } from './case-export.js';
 import { resolveVerifyOrigin } from './admin.js';
 import { newShareToken, shareUrl } from './shared-case.js';
 import { quoteInNote, quoteUrl } from './quote.js';
@@ -224,9 +224,10 @@ export async function checkCrawlCase(env, tenantId, caseId, pages) {
 
 /**
  * Puts the capture of a schedule into the case of the schedule, when the text of the
- * page differs from the newest capture of the same address in the case. Without a
- * text to compare it goes in too: one too many can be removed, a missing one can't
- * be noticed. Runs after detectChange(), which makes the text hash.
+ * page differs from the newest capture of the same address and window in the case.
+ * Without a text to compare it goes in too: one too many can be removed, a missing
+ * one can't be noticed. A block page or a login form stays out: it is no version of
+ * the page. Runs after detectChange(), which makes the text hash.
  *
  * @param {object} env
  * @param {string} captureId
@@ -630,7 +631,6 @@ export async function handleCaseReport(request, env, ctx, match, renderPdf = htm
  * that fits into one file will do, so a link stays good while the case grows.
  */
 export async function handleCaseExport(request, env, ctx, match) {
-  const started = Date.now();
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
   const caseId = match[1];
@@ -650,34 +650,11 @@ export async function handleCaseExport(request, env, ctx, match) {
   }
 
   const { captures, fileRecords, bytes } = parts[0];
-  const { readable, writable } = new FixedLengthStream(bytes);
-  const send = async () => {
-    const writer = writable.getWriter();
-    const fields = () => ({ caseId, from, to, captures, fileRecords, bytes, durationMs: Date.now() - started });
-    try {
-      await writeExport(writer, env.BUCKET, chosen, origin, (recordId) => getFileRecord(env.DB, recordId, auth.tenantId));
-      await writer.close();
-      logCase(env, ctx, auth, 'case.exported', { ...fields(), responseStatus: 200 });
-    } catch (error) {
-      if (error instanceof ClientGoneError) {
-        logCase(env, ctx, auth, 'case.export_stopped', fields());
-        return;
-      }
-      // The client sees fewer bytes than announced, so the file counts as broken
-      logCase(env, ctx, auth, 'case.export_fail', {
-        ...fields(), captureId: error.captureId, errorMessage: String(error.message ?? '').slice(0, 256),
-      }, 5);
-      await writer.abort(error);
-    }
-  };
-  ctx.waitUntil(send());
-  return new Response(readable, {
-    headers: {
-      'Content-Type': 'application/zip',
-      'Content-Disposition': `attachment; filename="wrl-case-${caseFilePart(record.name)}-items-${from}-to-${to}.zip"`,
-      'Content-Length': String(bytes),
-      ...PRIVATE,
-    },
+  return zipResponse(ctx, {
+    bytes,
+    fileName: `wrl-case-${caseFilePart(record.name)}-items-${from}-to-${to}.zip`,
+    write: (writer) => writeExport(writer, env.BUCKET, chosen, origin, (recordId) => getFileRecord(env.DB, recordId, auth.tenantId)),
+    told: (what, fields, severity) => logCase(env, ctx, auth, `case.${what}`, { caseId, from, to, captures, fileRecords, ...fields }, severity),
   });
 }
 

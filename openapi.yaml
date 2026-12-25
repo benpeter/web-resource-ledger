@@ -120,17 +120,17 @@ components:
         type: string
         example: '<https://webresourceledger.com/terms>; rel="terms-of-service"'
     XQuotaLimit:
-      description: Maximum captures allowed in the current billing period.
+      description: Captures allowed in the current billing period. Only for accounts with a limit.
       schema:
         type: integer
         example: 100
     XQuotaUsed:
-      description: Captures used in the current billing period.
+      description: Captures done in the current billing period. Those in progress are not in it yet.
       schema:
         type: integer
         example: 42
     XQuotaRemaining:
-      description: Captures remaining in the current billing period.
+      description: Captures left in the current billing period. Only for accounts with a limit.
       schema:
         type: integer
         example: 58
@@ -351,11 +351,11 @@ components:
     PageLoad:
       type: object
       description: >
-        Which server answered WRL's browser, taken from the page load without
-        another request to the site, and signed into the WACZ bundle. A CDN can
-        answer in place of the site's own server. Absent when WRL fetched a file
-        itself, and on captures made before late December 2026. Each part except
-        `steps` is absent when the browser did not report it.
+        By which way WRL's browser came to the page, signed into the WACZ
+        bundle. It doesn't say which server answered, because Cloudflare's
+        browser reports neither its IP address nor its certificate. Absent when
+        WRL fetched a file itself, and on captures made before late December
+        2026.
       required: [steps]
       properties:
         steps:
@@ -374,83 +374,17 @@ components:
                 type: ['string', 'null']
                 description: Address without user name, password and the part after `#`. null when it is longer than 2048 characters.
               status:
-                type: integer
-                description: HTTP status of the answer.
-        server:
-          type: object
-          description: The server the browser was connected to for the last step.
-          required: [ip, port]
-          properties:
-            ip:
-              type: string
-              description: IPv4 or IPv6 address.
-            port:
-              type: integer
-        protocol:
-          type: string
-          description: HTTP version of the last answer, for example `HTTP/2.0`.
-        tls:
-          type: object
-          description: >
-            TLS version and certificate of the server. Absent for a page over
-            http. When the page went on to another host by itself, `names`,
-            `fingerprint` and the organizations are absent, because Chromium
-            gives them only for the first page.
-          required: [version, validFrom, validTo]
-          properties:
-            version:
-              type: string
-              description: For example `TLS 1.3`.
-            subject:
-              type: string
-              description: Common name of the certificate's subject. Some certificates have none.
-            subjectOrganization:
-              type: string
-              description: Organization the certificate was issued to, when it names one.
-            issuer:
-              type: string
-              description: Common name of the issuer.
-            issuerOrganization:
-              type: string
-              description: Organization of the issuer.
-            validFrom:
-              type: string
-              format: date-time
-            validTo:
-              type: string
-              format: date-time
-            names:
-              type: array
-              maxItems: 20
-              description: Host names and IP addresses the certificate is valid for, those for the page's host first when there are more than 20.
-              items:
-                type: string
-            namesTotal:
-              type: integer
-              description: How many names the certificate has, when that is more than `names` lists.
-            fingerprint:
-              type: string
-              pattern: '^sha256:[0-9a-f]{64}$'
-              description: SHA-256 of the certificate.
+                type: ['integer', 'null']
+                description: >
+                  HTTP status of the server's answer. null when no server
+                  answered, because the browser itself went from http to https
+                  for a host that wants https only (HSTS).
       example:
         steps:
           - url: http://example.com/
             status: 301
           - url: https://www.example.com/
             status: 200
-        server:
-          ip: 93.184.216.34
-          port: 443
-        protocol: HTTP/2.0
-        tls:
-          version: TLS 1.3
-          subject: www.example.com
-          issuer: R11
-          issuerOrganization: Let's Encrypt
-          validFrom: '2026-12-01T00:00:00.000Z'
-          validTo: '2027-03-01T00:00:00.000Z'
-          names: [www.example.com, example.com]
-          fingerprint: sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
 
     ProblemDetail:
       type: object
@@ -484,8 +418,9 @@ components:
               enum: [tenant, quota, schedules]
               description: >
                 Which limit refused the request: `tenant` (the per-tenant rate
-                limit), `quota` (the monthly capture or storage quota) or
-                `schedules` (the number of schedules). Absent when the per-IP
+                limit), `quota` (the monthly capture or storage quota, or the
+                monthly limit of the account) or `schedules` (the number of
+                schedules). Absent when the per-IP
                 rate limit refused it.
             quota:
               $ref: '#/components/schemas/QuotaDetail'
@@ -563,6 +498,21 @@ components:
                 Which limit refused the request: `case_captures` (500 captures
                 per case) or `cases` (200 cases per account). Nothing was added
                 or captured.
+
+    ProblemMonthlyLimit:
+      description: >
+        A 409 problem response. With this schedule, all active schedules together
+        would cost more than the monthly limit of the account.
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetail'
+        - type: object
+          properties:
+            limitType:
+              type: string
+              const: monthly_limit
+            estimate:
+              $ref: '#/components/schemas/ScheduleEstimate'
+              description: What the schedule would cost.
 
     CaptureAccepted:
       type: object
@@ -782,7 +732,10 @@ components:
             empty when nothing is.
         error:
           type: string
-          description: Present when status is "failed". Human-readable failure reason.
+          description: >
+            Present when status is "failed". Why the capture failed, in words for people. The words
+            can change, so don't compare them in code. All messages are at
+            https://docs.webresourceledger.com/limits/#why-captures-fail
         retryable:
           type: boolean
           description: >
@@ -2343,6 +2296,9 @@ components:
           properties:
             id:
               $ref: '#/components/schemas/CaptureId'
+            title:
+              type: ['string', 'null']
+              description: The title of the page. Null when the capture has none on record, as those before December 2026, and for a quarantined one.
             status:
               type: string
             httpStatus:
@@ -2521,10 +2477,13 @@ components:
           $ref: '#/components/schemas/Viewport'
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, textHash, bundleHash, verifyUrl]
+      required: [id, title, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, textHash, bundleHash, verifyUrl]
       properties:
         id:
           type: string
+        title:
+          type: ['string', 'null']
+          description: The title the page had. Null when the capture has none on record, as those before December 2026, and for a quarantined one.
         createdAt:
           type: string
           format: date-time
@@ -2608,8 +2567,11 @@ components:
             Result of the last check: at, sitemapUrl, pagesRead, otherHosts,
             sitemapTruncated (the sitemap lists more than the check read),
             withLastmod (pages with a lastmod), newPages, changedPages (lastmod
-            later than the latest capture), allStamped (more pages changed than
-            one check takes, and more than half of them), captured, leftOut
+            later than the latest capture), stampedPages (pages to which the
+            sitemap file gives one date, so that it doesn't say which of them
+            changed; not in changedPages, and captured in turn, a thirtieth of
+            them a day), stampedAt (when a check last started such captures),
+            allStamped (stampedPages are more than half of the pages), captured, leftOut
             (with reasons, up to 100), leftOutCount, rejected,
             notInSitemap (pages with captures of any status that the sitemap
             doesn't list, up to 100) and notInSitemapCount (both null when the sitemap was cut
@@ -2970,7 +2932,10 @@ components:
           description: Present when status is "failed". ISO 8601 timestamp when capture failed.
         error:
           type: string
-          description: Present when status is "failed". Human-readable failure reason.
+          description: >
+            Present when status is "failed". Why the capture failed, in words for people. The words
+            can change, so don't compare them in code. All messages are at
+            https://docs.webresourceledger.com/limits/#why-captures-fail
         retryable:
           type: boolean
           description: >
@@ -3263,8 +3228,7 @@ components:
         name:
           type: string
           description: >
-            Human-readable label for the key. 1-128 characters using letters,
-            digits, spaces, and _ . : - characters.
+            Human-readable label for the key, 1 to 128 characters on one line.
           minLength: 1
           maxLength: 128
           examples:
@@ -3403,9 +3367,9 @@ components:
         name:
           type: string
           description: >
-            Human-readable label for this webhook. 1-128 characters using
-            letters, digits, spaces, and _ . : - characters.
-          pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
+            Human-readable label for this webhook, 1 to 128 characters on one line.
+          minLength: 1
+          maxLength: 128
           examples:
             - ci-notifier
             - slack-alerts
@@ -3524,7 +3488,9 @@ components:
             enum: [capture.complete, capture.failed, capture.quarantined, capture.changed, crawl.complete, site.check_complete]
         name:
           type: string
-          pattern: '^[a-zA-Z0-9 _.:-]{1,128}$'
+          description: New label, 1 to 128 characters on one line.
+          minLength: 1
+          maxLength: 128
         active:
           type: boolean
           description: false pauses the webhook, true resumes it.
@@ -4099,17 +4065,17 @@ components:
       description: Detail about which quota was exceeded and current usage at time of rejection.
       properties:
         limit:
-          type: integer
-          description: Maximum allowed for this resource in the current period.
+          type: number
+          description: Maximum allowed for this resource in the current period. Captures, bytes of storage, or euros for `cost`.
           example: 100
         used:
-          type: integer
-          description: Current usage count.
+          type: number
+          description: Current usage, in the unit of `limit`. For `cost`, captures in progress are included.
           example: 100
         resource:
           type: string
-          enum: [captures, storage]
-          description: Which resource quota was exceeded.
+          enum: [captures, storage, cost]
+          description: Which quota was exceeded. `cost` is the monthly limit that the account has set for its bill.
           example: captures
         resetsAt:
           type: string
@@ -4148,12 +4114,19 @@ components:
         Current-period usage and quota summary for the authenticated tenant.
         Values reflect the tenant's effective quotas (tier defaults unless an
         admin override is in effect).
-      required: [tenantId, period, billingStatus, hasPaymentMethod, gracePeriodEnd, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
+      required: [tenantId, keyScopes, period, billingStatus, hasPaymentMethod, hasBillingPortal, gracePeriodEnd, planEndsAt, captures, storageBytes, qualifiedTimestamps, resetsAt, billing]
       properties:
         tenantId:
           type: string
           description: Tenant identifier.
           example: "gh-12345"
+        keyScopes:
+          type: ['array', 'null']
+          items:
+            type: string
+            enum: [capture, read, admin]
+          description: The scopes of the API key that asked. Null for a dashboard session.
+          example: [capture]
         period:
           type: string
           pattern: '^\d{4}-\d{2}$'
@@ -4163,15 +4136,30 @@ components:
           type: string
           enum: [free, active, grace_period, blocked]
           description: >
-            `free` is an active tenant without a payment method. `active` has a payment
-            method on file. `grace_period` and `blocked` follow a failed payment.
+            `free` is an active tenant without a payment method, also after a paid plan
+            was cancelled and has ended. `active` has a payment method on file.
+            `grace_period` and `blocked` follow a failed payment, and end when the
+            bill is paid.
         hasPaymentMethod:
           type: boolean
           description: Whether a payment method is on file. Paid tenants have no capture limit.
+        hasBillingPortal:
+          type: boolean
+          description: >
+            Whether the account has a page at Stripe with its invoices, opened from the
+            Billing page of the dashboard. Stays true after a cancelled plan has ended.
         gracePeriodEnd:
           type: ['string', 'null']
           format: date-time
           description: End of the grace period when `billingStatus` is `grace_period`, otherwise null.
+        planEndsAt:
+          type: ['string', 'null']
+          format: date-time
+          description: >
+            When the paid plan ends, after somebody cancelled it on Stripe's billing
+            page. The account then has the free captures of each month again. Null
+            when no end is planned.
+          example: "2027-01-01T13:05:00.000Z"
         captures:
           $ref: '#/components/schemas/UsageMetric'
           description: Capture count usage and quota for the current period.
@@ -4211,7 +4199,7 @@ components:
         billing:
           type: object
           description: Charges so far this period under the volume pricing tiers.
-          required: [currentCharges, tier, tiers, invoiceThreshold]
+          required: [currentCharges, tier, tiers, invoiceThreshold, monthlyLimit]
           properties:
             currentCharges:
               type: object
@@ -4246,6 +4234,29 @@ components:
                 met:
                   type: boolean
                   description: Whether this period's charges reached the amount at which an invoice is sent.
+            monthlyLimit:
+              type: ['object', 'null']
+              description: >
+                The most the account wants to pay a month, set on the Billing page
+                or with `PATCH /v1/account/settings` in a signed-in session. Null
+                without a limit. It applies to accounts with a payment method.
+              required: [amount, currency, used, reached]
+              properties:
+                amount:
+                  type: number
+                  example: 20
+                currency:
+                  type: string
+                  example: EUR
+                used:
+                  type: number
+                  description: >
+                    Price of this month's captures and qualified timestamps,
+                    including captures in progress.
+                  example: 12.4
+                reached:
+                  type: boolean
+                  description: True when one more capture would cost more than `amount`.
 
     PricingTier:
       type: object
@@ -4568,7 +4579,7 @@ components:
         What a schedule captures and costs in the next 30 days. An account without
         a payment method is never charged: its schedules stop capturing when the
         free captures of the month are used up.
-      required: [days, runs, capturesPerRun, captures, atMost, minutesPerRun, cost, allSchedules, free, hasPaymentMethod, freeCapturesLastUntil, nextRuns, notes]
+      required: [days, runs, capturesPerRun, captures, atMost, minutesPerRun, cost, allSchedules, free, hasPaymentMethod, monthlyLimit, freeCapturesLastUntil, nextRuns, notes]
       properties:
         days:
           type: integer
@@ -4634,6 +4645,12 @@ components:
         hasPaymentMethod:
           type: boolean
           description: Whether the account has a payment method, so that captures beyond the free ones are charged.
+        monthlyLimit:
+          type: ['number', 'null']
+          description: >
+            The monthly limit of the account in EUR, null without one. When
+            `allSchedules.amount` is more, the schedule can't be created or changed
+            in a way that costs more.
         freeCapturesLastUntil:
           type: ['string', 'null']
           format: date-time
@@ -4664,6 +4681,7 @@ components:
         allSchedules: {captures: 5760, amount: 278.00, atMost: false}
         free: {perMonth: 200, leftThisMonth: 140}
         hasPaymentMethod: false
+        monthlyLimit: null
         freeCapturesLastUntil: '2026-12-27T02:30:00.000Z'
         nextRuns: ['2026-12-26T09:15:00.000Z', '2026-12-26T09:30:00.000Z', '2026-12-26T09:45:00.000Z']
         notes: []
@@ -4708,7 +4726,7 @@ components:
         name:
           type: string
           maxLength: 128
-          description: Human-readable label for this schedule. Maximum 128 characters.
+          description: Human-readable label for this schedule, 1 to 128 characters on one line.
         cron:
           type: string
           maxLength: 128
@@ -4724,11 +4742,12 @@ components:
             - type: 'null'
           description: >
             Put captures of this schedule into this case of your account: the first
-            finished one of each address, and then each one whose text differs from
-            the newest one of the address in the case. A case holds 500 captures
-            and file records. A full one gets no more, and the schedule goes on.
-            An unknown case answers 404, and one that is full already 409. Left
-            out or null, the captures go into no case.
+            one of each address that shows the page, and then each one whose text
+            differs from the newest one of the address in the case. A capture on
+            which the site refused WRL or showed only a login form is not added. A
+            case holds 500 captures and file records. A full one gets no more, and
+            the schedule goes on. An unknown case answers 404, and one that is full
+            already 409. Left out or null, the captures go into no case.
         changeNotifications:
           oneOf:
             - $ref: '#/components/schemas/ChangeRules'
@@ -5196,9 +5215,9 @@ components:
         name:
           type: ['string', 'null']
           maxLength: 128
-          pattern: '^[A-Za-z0-9 _.:\-]{1,128}$'
+          minLength: 1
           default: null
-          description: Your label for the crawl. Letters, digits, spaces, and `_`, `.`, `:` or `-`.
+          description: Your label for the crawl, 1 to 128 characters on one line.
 
     CrawlEstimate:
       type: object
@@ -5322,7 +5341,7 @@ components:
     CrawlPage:
       type: object
       description: One page of a crawl.
-      required: [n, url, state, reason, change, error, depth, foundOn, foundBy, captureId, httpStatus, finalUrl, duplicateOf, capturedAt, bundleHash, verifyUrl]
+      required: [n, url, state, reason, change, error, depth, foundOn, foundBy, captureId, httpStatus, title, finalUrl, duplicateOf, capturedAt, bundleHash, verifyUrl]
       properties:
         n:
           type: integer
@@ -5370,6 +5389,9 @@ components:
         httpStatus:
           type: ['integer', 'null']
           description: HTTP status the page answered with. Null without a complete capture.
+        title:
+          type: ['string', 'null']
+          description: The title of the page. Null when it has none, without a complete capture, and for a quarantined one.
         finalUrl:
           type: ['string', 'null']
           format: uri
@@ -5402,6 +5424,7 @@ components:
         foundBy: link
         captureId: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
         httpStatus: 200
+        title: Staff
         finalUrl: null
         duplicateOf: null
         capturedAt: '2026-12-28T09:16:40.000Z'
@@ -5744,10 +5767,10 @@ components:
               description: Alerts when a scheduled or API-triggered capture fails.
             approaching_limit:
               type: boolean
-              description: Warnings when the tenant is approaching its monthly free captures (160 of 200) or free storage (8 of 10 GB).
+              description: Warnings when the tenant is approaching its monthly free captures (160 of 200) or free storage (8 of 10 GB), or 80% of the monthly limit it has set.
             limit_reached:
               type: boolean
-              description: Alerts when the monthly free captures or free storage are used up, or when a batch asks for more captures than are left.
+              description: Alerts when the monthly free captures or free storage are used up or the monthly limit is reached, or when a batch asks for more free captures than are left.
             invoice_generated:
               type: boolean
               description: Notifications when a new invoice is generated.
@@ -6396,8 +6419,10 @@ components:
 
         - `limitType` absent: IP-based rate limit exceeded. Retry after `Retry-After` seconds.
         - `limitType: 'tenant'`: Per-tenant rate limit exceeded. Retry after `Retry-After` seconds.
-        - `limitType: 'quota'`: Monthly capture quota exhausted. A `quota` extension object
-          is present with `limit`, `used`, `resource`, `resetsAt`, and (for batch) `requested`.
+        - `limitType: 'quota'`: Monthly capture quota exhausted, or the monthly limit of
+          the account reached (`resource` is `cost`, the amounts are in EUR). A `quota`
+          extension object is present with `limit`, `used`, `resource`, `resetsAt`, and
+          (for batch) `requested`.
           Retrying before `resetsAt` will continue to fail.
       headers:
         Referrer-Policy:
@@ -6485,7 +6510,9 @@ components:
       description: >
         Conflict, and nothing was saved. The case in `caseId` is full, or the
         account has change notifications for 5,000 schedules, sites and pages, the
-        most it can have.
+        most it can have. Or all schedules together would cost more than the
+        monthly limit of the account. `limitType` is `monthly_limit` then, and
+        `estimate` has the cost.
       headers:
         Referrer-Policy:
           $ref: '#/components/headers/ReferrerPolicy'
@@ -6506,8 +6533,32 @@ components:
           schema:
             anyOf:
               - $ref: '#/components/schemas/ProblemCaseLimit'
+              - $ref: '#/components/schemas/ProblemMonthlyLimit'
               - $ref: '#/components/schemas/ProblemDetail'
           examples:
+            monthlyLimit:
+              summary: The schedule costs more than the monthly limit
+              value:
+                type: about:blank
+                status: 409
+                title: Conflict
+                detail: This schedule costs about EUR 140.00 a month. Your monthly limit is EUR 20.00. Capture less often or fewer pages, or raise the limit on the Billing page of the dashboard.
+                limitType: monthly_limit
+                estimate:
+                  days: 30
+                  runs: 30
+                  capturesPerRun: 100
+                  captures: 3000
+                  atMost: false
+                  minutesPerRun: 10
+                  cost: {currency: EUR, amount: 140, qualifiedTimestamps: 0}
+                  allSchedules: {captures: 3000, amount: 140, atMost: false}
+                  free: {perMonth: 200, leftThisMonth: 200}
+                  hasPaymentMethod: true
+                  monthlyLimit: 20
+                  freeCapturesLastUntil: null
+                  nextRuns: ['2026-04-01T06:00:00.000Z', '2026-04-02T06:00:00.000Z', '2026-04-03T06:00:00.000Z']
+                  notes: []
             caseFull:
               summary: The case has no room
               value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 500, and you asked to add 1. Nothing was added.", limitType: case_captures}
@@ -6989,8 +7040,8 @@ paths:
 
         Monthly quota: each accepted capture counts against the tenant's monthly capture quota.
         When the quota is exhausted the endpoint returns 429 with `limitType: 'quota'` in the
-        response body. Quota headers (`X-Quota-Limit`, `X-Quota-Used`, `X-Quota-Remaining`) are
-        present on successful 202 responses.
+        response body. Successful answers have `X-Quota-Used`, and for an account with a limit
+        also `X-Quota-Limit` and `X-Quota-Remaining`.
 
         CORS: This endpoint supports cross-origin requests from allowed origins. Preflight
         (OPTIONS) is handled automatically. Configure allowed origins via the CORS_ORIGINS
@@ -7245,10 +7296,10 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 deletionPending:
                   summary: Account scheduled for deletion
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."}
                 blocked:
                   summary: Account blocked for non-payment
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
         '404':
           $ref: '#/components/responses/CaseNotFound'
         '409':
@@ -7447,8 +7498,9 @@ paths:
         Monthly quota: each accepted URL counts against the tenant's monthly capture quota.
         The quota is checked for the whole batch before any URL is accepted: a batch that
         would go past it gets a top-level 429 with `limitType: 'quota'` and a
-        `quota.requested` field indicating how many captures were requested. Quota headers
-        (`X-Quota-Limit`, `X-Quota-Used`, `X-Quota-Remaining`) are present on 207 responses.
+        `quota.requested` field indicating how many captures were requested. A 207 answer has
+        `X-Quota-Used`, and for an account with a limit also `X-Quota-Limit` and
+        `X-Quota-Remaining`.
 
         The response is always 207 Multi-Status when the batch structure itself
         is valid (non-empty urls array, within size limits). Top-level 400, 401,
@@ -7634,10 +7686,10 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 deletionPending:
                   summary: Account scheduled for deletion
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."}
                 blocked:
                   summary: Account blocked for non-payment
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
         '404':
           $ref: '#/components/responses/CaseNotFound'
         '409':
@@ -8734,7 +8786,8 @@ paths:
         Facebook, WhatsApp, Discord, Telegram, Mastodon, Bluesky) receive the page
         too when they send `Accept: */*` or no Accept header, so a shared link
         shows a card; the page's Open Graph tags name the captured URL and the
-        capture time.
+        capture time. An address with no finished record answers 404, to a browser
+        with a page that says so.
 
         **A 200 status does NOT mean the capture is verified; check the `verified` field.**
         The endpoint returns 200 for all reachable captures, even when verification fails.
@@ -10630,9 +10683,10 @@ paths:
 
         Only allowed 30 days or more after a deletion request
         (`POST /v1/admin/tenants/{tenantId}/deletion`), and only when `confirm`
-        repeats the tenant id. Stripe is not touched: the response returns the
-        Stripe customer id so the operator can cancel it. Cached capture responses
-        stay at the edge until purged with `POST /v1/admin/cache/purge`.
+        repeats the tenant id. The hourly job does the same by itself, so this is for
+        an operator who can't wait for it. It also deletes the customer at Stripe,
+        purges the edge cache and sends the owner an email. A call deletes up to 1,000
+        captures: repeat it until `remaining` is 0, then the account is gone.
 
         ```bash
         curl -X DELETE "https://api.webresourceledger.com/v1/admin/tenants/gh-424242?confirm=gh-424242" \
@@ -10658,12 +10712,12 @@ paths:
             type: string
       responses:
         '200':
-          description: The tenant's data was removed.
+          description: The tenant's data was removed, all of it when `remaining` is 0.
           content:
             application/json:
               schema:
                 type: object
-                required: [tenantId, deleted, stripeCustomerId]
+                required: [tenantId, deleted, remaining, stripeCustomerId]
                 properties:
                   tenantId:
                     type: string
@@ -10674,9 +10728,12 @@ paths:
                         type: integer
                       r2Objects:
                         type: integer
+                  remaining:
+                    type: integer
+                    description: Captures that are left. The account goes with the last of them.
                   stripeCustomerId:
                     type: ['string', 'null']
-                    description: Stripe customer to cancel by hand, if any.
+                    description: The customer at Stripe, if there is one. It is deleted with the account.
         '400':
           description: confirm is missing or does not repeat the tenant id.
           content:
@@ -10928,7 +10985,8 @@ paths:
         Day 0 of an account deletion. From now on the tenant can't capture
         (captures answer 403) and its schedules are skipped; its captures stay
         readable so it can export them. Asking again keeps the first date.
-        30 days later `DELETE /v1/admin/tenants/{tenantId}` may remove the data.
+        30 days later the hourly job deletes the account. An owner does the same in
+        the settings of the dashboard, and can take it back there until then.
 
         ```bash
         curl -X POST https://api.webresourceledger.com/v1/admin/tenants/gh-424242/deletion \
@@ -10963,7 +11021,7 @@ paths:
                   purgeAfter:
                     type: string
                     format: date-time
-                    description: Earliest time the data may be purged, 30 days after the request.
+                    description: From when on the hourly job deletes the account, 30 days after the request.
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -11018,7 +11076,7 @@ paths:
                   purgeAfter:
                     type: string
                     format: date-time
-                    description: Earliest time the data may be purged, 30 days after the request.
+                    description: From when on the hourly job deletes the account, 30 days after the request.
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -11276,10 +11334,13 @@ paths:
                   summary: Tenant with active usage this period
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
+                    hasBillingPortal: false
                     gracePeriodEnd: null
+                    planEndsAt: null
                     captures:
                       used: 42
                       limit: 200
@@ -11299,14 +11360,18 @@ paths:
                         - { id: tier_2, name: Volume, unitPrice: 0.035, from: 10001, to: 100000 }
                         - { id: tier_3, name: High Volume, unitPrice: 0.015, from: 100001, to: null }
                       invoiceThreshold: { amount: 5, currency: EUR, met: false }
+                      monthlyLimit: null
                 atLimit:
                   summary: Tenant at capture quota limit
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
+                    hasBillingPortal: false
                     gracePeriodEnd: null
+                    planEndsAt: null
                     captures:
                       used: 200
                       limit: 200
@@ -11326,14 +11391,18 @@ paths:
                         - { id: tier_2, name: Volume, unitPrice: 0.035, from: 10001, to: 100000 }
                         - { id: tier_3, name: High Volume, unitPrice: 0.015, from: 100001, to: null }
                       invoiceThreshold: { amount: 5, currency: EUR, met: false }
+                      monthlyLimit: null
                 fresh:
                   summary: Tenant with no usage this period
                   value:
                     tenantId: gh-12345
+                    keyScopes: [read]
                     period: "2026-03"
                     billingStatus: free
                     hasPaymentMethod: false
+                    hasBillingPortal: false
                     gracePeriodEnd: null
+                    planEndsAt: null
                     captures:
                       used: 0
                       limit: 200
@@ -11353,6 +11422,7 @@ paths:
                         - { id: tier_2, name: Volume, unitPrice: 0.035, from: 10001, to: 100000 }
                         - { id: tier_3, name: High Volume, unitPrice: 0.015, from: 100001, to: null }
                       invoiceThreshold: { amount: 5, currency: EUR, met: false }
+                      monthlyLimit: null
         '401':
           $ref: '#/components/responses/Problem401'
         '403':
@@ -12347,10 +12417,10 @@ paths:
               schema:
                 type: string
             Cache-Control:
-              description: The list never changes.
+              description: Short, because the list is signed again when a capture of the crawl is deleted.
               schema:
                 type: string
-                enum: ['public, max-age=31536000, immutable']
+                enum: ['public, max-age=300']
             Access-Control-Allow-Origin:
               description: Allows cross-origin access to the list.
               schema:
@@ -12664,6 +12734,7 @@ paths:
                       allSchedules: {captures: 30, amount: 0, atMost: false}
                       free: {perMonth: 200, leftThisMonth: 200}
                       hasPaymentMethod: false
+                      monthlyLimit: null
                       freeCapturesLastUntil: null
                       nextRuns: ['2026-03-24T00:00:00.000Z', '2026-03-25T00:00:00.000Z', '2026-03-26T00:00:00.000Z']
                       notes: []
@@ -13002,7 +13073,7 @@ paths:
                   type: string
                   minLength: 1
                   maxLength: 128
-                  pattern: '^[A-Za-z0-9 _.:-]{1,128}$'
+                  description: New label, 1 to 128 characters on one line.
                 url:
                   type: string
                   format: uri
@@ -14079,7 +14150,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 blocked:
                   summary: Account blocked for non-payment
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "Account is blocked. Contact support to restore access."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."}
         '404':
           $ref: '#/components/responses/CaseNotFound'
         '409':
@@ -15222,13 +15293,21 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [data]
+                required: [data, used, limit]
                 properties:
                   data:
                     type: array
                     items:
                       $ref: '#/components/schemas/SiteListItem'
+                  used:
+                    type: integer
+                    description: How many sites are set up (those with `keptCurrent`).
+                  limit:
+                    type: integer
+                    description: How many sites the account can set up, 10 or with a payment method 100.
               example:
+                used: 1
+                limit: 10
                 data:
                   - host: example.com
                     pages: 298
@@ -15310,8 +15389,8 @@ paths:
       description: >
         Keeps a site current: where its sitemap is, whether WRL checks it once
         a day, and how many captures one check may start. Only the fields you
-        send change; a new site gets the defaults. Your account can have
-        settings for 10 sites. Turning `dailyCheck` on starts captures without
+        send change; a new site gets the defaults. Your account can set up 10
+        sites, or 100 with a payment method. Turning `dailyCheck` on starts captures without
         another call: the first check runs within a few minutes, unless the
         site was checked in the last 24 hours, and captures up to
         `maxCapturesPerCheck` pages. See [Capture on Publish](/capture-on-publish/).
@@ -15358,7 +15437,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:
@@ -15690,7 +15769,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:
@@ -15930,7 +16009,7 @@ paths:
         '403':
           $ref: '#/components/responses/Problem403'
         '409':
-          description: The account already has settings for 10 sites.
+          description: The account has as many sites set up as it can have, 10 or with a payment method 100. The detail says what to do.
           content:
             application/problem+json:
               schema:

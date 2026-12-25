@@ -138,13 +138,13 @@ With the API, `GET /v1/captures` takes `q` for the search, and `url_contains`, `
 
 ## In the dashboard
 
-**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists all websites you captured, each with the date of its last capture. With more than ten there is a box to find one. A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: whether the sitemap is checked once a day and a publish hook is set up, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
+**Sites** in the [dashboard](https://api.webresourceledger.com/ui#/sites) lists all websites you captured, each with the date of its last capture. With more than ten there is a box to find one. Above the list it says how many sites are set up, such as "7 of 10 sites are set up". A site whose sitemap a check has read shows what its page shows, such as "36 pages in the sitemap · 2 captured"; the others show the pages with a complete capture and the captures, such as "7 pages captured · 7 captures". Sites with settings come first under **Your sites**, each with a second line: whether the sitemap is checked once a day and a publish hook is set up, how many pages need attention and whether its ownership is confirmed. The rest follow under **Other websites you captured**. When at least one of them has three or more pages, the sites with one or two pages are folded into a line below the list, such as "12 other sites with 1 or 2 pages". Select it to see them.
 
-A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Once a check has read the sitemap, the totals start with the pages in the sitemap, how many pages have a complete capture and how many pages with captures the sitemap doesn't list. When the server kept only the first 100 pages a check left out, the filter says **Not captured (100+)**. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A folder with only one page under it is shown as that page, and numbers in paths sort by value, so `/page2` comes before `/page10`. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
+A site's page starts with its totals: pages, captures, how many pages need attention, the last text change and the last capture. Once a check has read the sitemap, the totals start with the pages in the sitemap, how many pages have a complete capture, how many have none ("34 not captured") and how many pages with captures the sitemap doesn't list. When the server kept only the first 100 pages a check left out, the filter says **Not captured (100+)**. Below is the tree of the site by URL path. A folder such as `blog/` adds up the pages under it. A folder with only one page under it is shown as that page, and numbers in paths sort by value, so `/page2` comes before `/page10`. A page row has the path, the state, the number of captures and versions, when the text last changed (if it ever did) and the date of the last capture. The path opens the page's history.
 
 A page that failed, answered with an HTTP error or rendered only in part has **Capture again** and a **Why?** link to the reasons; a page in the sitemap without a capture has **Capture now**. Both start one capture of that page, which counts like any other capture. The page history has **Capture again**, which does the same.
 
-**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status and verification link. Pages a check left out are in it with empty capture fields.
+**Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status, verification link and page title. Pages a check left out are in it with empty capture fields.
 
 **Add all captures to a case** puts every capture of the site into a [case](/cases/), or only those since a day.
 
@@ -178,11 +178,13 @@ curl https://api.webresourceledger.com/v1/sites \
       "lastCaptureAt": "2026-11-20T09:12:05.000Z",
       "keptCurrent": null, "attention": null, "ownership": null
     }
-  ]
+  ],
+  "used": 1,
+  "limit": 10
 }
 ```
 
-`pages` counts every URL with a capture, failed ones too, and `capturedPages` those with a complete capture. `sitemapPages` is the number of pages on the host that the last site check read in the sitemap, or `null` when there was no check or it could not read the sitemap. `keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages.
+`pages` counts every URL with a capture, failed ones too, and `capturedPages` those with a complete capture. `sitemapPages` is the number of pages on the host that the last site check read in the sitemap, or `null` when there was no check or it could not read the sitemap. `keptCurrent` says whether a site with settings has a publish hook (`onPublish`) and the daily check; it is `null` for a site without settings. `attention` counts the pages that need attention, for sites with settings only. `ownership` is the status of the [ownership verification](/site-ownership/) of the host, or `null`. A site with settings and no capture yet is listed with 0 pages. `used` is the number of sites with settings and `limit` how many your account can have: 10, or 100 with a payment method.
 
 `GET /v1/sites/{host}` gives the same `pages` and `capturedPages` for one site.
 
@@ -221,6 +223,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
       "lastChangeAt": "2026-11-27T15:02:10.000Z",
       "last": {
         "id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6",
+        "title": "Pricing",
         "status": "complete",
         "httpStatus": 200,
         "renderQuality": "full",
@@ -247,7 +250,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. The versions of captures in another window than 1,280 by 720 name it, as in "Version 1 · window 390 x 844", and are counted from 1. Captures on which the site refused WRL or showed only a login form are listed apart under "Captures without the page" (`withoutPage`), and so are captures that did not complete. Both belong to no version. First and last seen are the times WRL made the captures: it knows nothing about the page between two captures. Each capture has two times. `completedAt` is when WRL made it, the time that the dashboard, the CSV file, the verification page and the certificate give. `createdAt` is when it was requested.
 
-In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it in a window of the same size, and whether both show the same text. When a capture recorded an error answer of the site (for example a 404 page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality`, `verify_url` and `window`. `version` is empty for a capture without the page. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
+In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it in a window of the same size, and whether both show the same text. When a capture recorded an error answer of the site (for example a 404 page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality`, `verify_url`, `window` and `title`, the page's title at the time. `version` is empty for a capture without the page. "Compare with version 1" opens the two captures side by side, with the text changes and the screenshots first and a link back to the history.
 
 ```bash
 curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3A%2F%2Fexample.com%2Fpricing&at=2026-10-05" \
@@ -268,7 +271,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "textHash": "sha256:9f2c...", "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "title": "Pricing", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "textHash": "sha256:9f2c...", "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],

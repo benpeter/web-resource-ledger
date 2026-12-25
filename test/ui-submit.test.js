@@ -109,6 +109,16 @@ describe('submit_quotaMessage', () => {
     expect(msg).toContain(resetDate);
   });
 
+  it('passes on what the API says about the monthly limit', () => {
+    const detail = 'One more capture would cost more than your monthly limit of EUR 20.00 (EUR 20.00 used). Raise the limit on the Billing page of the dashboard, or wait for the new month.';
+    const msg = submit_quotaMessage({
+      limitType: 'quota',
+      detail: `${detail} Resets ${resetsAt}.`,
+      quota: { resource: 'cost', limit: 20, used: 20, resetsAt },
+    });
+    expect(msg).toBe(`${detail} It starts on ${resetDate}.`);
+  });
+
   it('points a tenant with a payment method to Settings without asking for one', () => {
     const msg = submit_quotaMessage({
       limitType: 'quota',

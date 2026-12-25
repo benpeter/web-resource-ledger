@@ -223,9 +223,9 @@ describe('dashboard', () => {
 
   it('has the window and the captures without the page in the CSV', () => {
     const rows = sites('sites_historyCsv')(both).split('\n');
-    expect(rows[0]).toBe('captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window');
-    expect(rows[2]).toBe(`${at(2)},${id(2)},${PAGE},,schedule,,sha256:c,403,full,v2,1280 x 720`);
-    expect(rows[3]).toBe(`${at(3)},${id(3)},${PAGE},1,request,sha256:t,sha256:b,200,full,v,390 x 844`);
+    expect(rows[0]).toBe('captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window,title');
+    expect(rows[2]).toBe(`${at(2)},${id(2)},${PAGE},,schedule,,sha256:c,403,full,v2,1280 x 720,`);
+    expect(rows[3]).toBe(`${at(3)},${id(3)},${PAGE},1,request,sha256:t,sha256:b,200,full,v,390 x 844,`);
   });
 
   it('offers them to compare a capture with, newest first', () => {

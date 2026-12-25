@@ -857,6 +857,53 @@ describe('the quota', () => {
     expect(Date.parse(again.waitingUntil) - Date.parse(again.createdAt)).toBe(14 * DAY);
   });
 
+  describe('and a monthly limit', () => {
+    const limit = (cents) => env.DB.prepare("UPDATE tenants SET monthly_limit_cents = ? WHERE id = 'default'").bind(cents).run();
+
+    it('makes a crawl wait at the limit, says so in the email, and it goes on after the limit was raised', async () => {
+      await env.DB.prepare(
+        "INSERT INTO notification_preferences (tenant_id, email, email_verified, email_source) VALUES ('default', 'user@example.com', 1, 'manual')",
+      ).run();
+      website('example.com', { '/': links(...page) });
+      await pay();
+      await limit(25);
+      await useCaptures('default', 195);
+      const id = await start({ url: `${HOST}/` });
+      expect((await run(0, 3)).flat()).toHaveLength(10);
+      expect(await get(id)).toMatchObject({ status: 'waiting', counts: { captured: 10, queued: 21 } });
+      expect(emails.map((m) => m.notificationType)).toEqual(['crawl_finished']);
+      expect(emails[0].text).toContain('The monthly limit of EUR 0.25 is reached, and at least 21 pages are left.');
+      expect(emails[0].text).toContain('With a higher limit the crawl goes on by itself. The 21 pages cost about EUR 1.05: ');
+
+      await limit(500);
+      expect((await run(7, 7)).flat()).toHaveLength(10);
+      expect((await get(id)).status).toBe('running');
+    });
+
+    it('is not passed by ticks that run at the same time', async () => {
+      website('example.com', { '/': links(...page) });
+      await pay();
+      await limit(20);
+      await useCaptures('default', 200);
+      await start({ url: `${HOST}/` });
+      await run(0, 0);
+      await Promise.all([tick(1), tick(1), tick(1)]);
+      expect(sent).toHaveLength(3);
+    });
+
+    it('counts the qualified timestamps that a crawl asks for', async () => {
+      website('example.com', { '/': links(...page) });
+      await pay();
+      await limit(500);
+      await seedUsageCounter(env.DB, { tenantId: 'default', period: computePeriod(), captureCount: 298, eidasCaptureCount: 50 });
+      const id = await start({ url: `${HOST}/` });
+      await env.DB.prepare('UPDATE crawls SET qualified_timestamp = 1').run();
+      await tick(0);
+      expect(sent).toEqual([]);
+      expect((await get(id)).status).toBe('waiting');
+    });
+  });
+
   it('ends a crawl when the account may not capture any more', async () => {
     website('example.com', { '/': links(...page) });
     const id = await start({ url: `${HOST}/` });
@@ -898,7 +945,7 @@ describe('POST /v1/crawls', () => {
     await useCaptures('default', 200);
     expect(await post({ url: `${HOST}/` })).toMatchObject({ status: 429, json: { limitType: 'quota', detail: expect.stringContaining('Free tier limit reached (200/200)') } });
     await env.DB.prepare("UPDATE tenants SET billing_status = 'blocked' WHERE id = 'default'").run();
-    expect(await post({ url: `${HOST}/` })).toMatchObject({ status: 403, json: { detail: 'Account is blocked. Contact support to restore access.' } });
+    expect(await post({ url: `${HOST}/` })).toMatchObject({ status: 403, json: { detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard." } });
     expect((await call(handleListCrawls)).json.data).toEqual([]);
   });
 
@@ -1066,11 +1113,11 @@ describe('GET /v1/crawls/{id}/pages', () => {
     const id = await start({ url: `${HOST}/` });
     await run(0, 1);
     const wacz = JSON.stringify({ key: 'captures/x.wacz', bundleHash: `sha256:${'a'.repeat(64)}`, size: 1 });
-    await env.DB.prepare('UPDATE captures SET wacz = ? WHERE crawl_id = ?').bind(wacz, id).run();
+    await env.DB.prepare("UPDATE captures SET wacz = ?, render = json_set(render, '$.title', 'Home') WHERE crawl_id = ?").bind(wacz, id).run();
     const [page] = (await pages(id)).data;
     expect(page).toEqual({
       n: 1, url: `${HOST}/`, state: 'captured', reason: null, change: null, error: null, depth: 0, foundOn: null, foundBy: 'start',
-      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, finalUrl: null, duplicateOf: null,
+      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, title: 'Home', finalUrl: null, duplicateOf: null,
       capturedAt: '2026-01-01T00:00:00.000Z', bundleHash: `sha256:${'a'.repeat(64)}`,
       verifyUrl: `https://api.webresourceledger.com/v1/verify/${page.captureId}`,
     });

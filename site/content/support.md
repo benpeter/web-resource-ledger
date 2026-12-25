@@ -14,7 +14,7 @@ WRL is run by one person. Support is best effort: emails usually get an answer w
 |---|---|
 | Report a bug or ask for a feature | [GitHub issues](https://github.com/benpeter/web-resource-ledger/issues). Issues are public, so leave out API keys and any URL you don't want to share. |
 | Ask about your account, billing or a refund | [hello@webresourceledger.com](mailto:hello@webresourceledger.com) |
-| Export or delete all your data | [hello@webresourceledger.com](mailto:hello@webresourceledger.com). [Data Retention](/security/data-retention/) explains what deletion removes. A single capture you can delete on its page in the dashboard. |
+| Download or delete all your data | **Settings** in the dashboard, under **Download everything** and **Delete account**. [Data Retention](/security/data-retention/) says what goes and when. A single capture you can delete on its page. |
 | Report a capture that breaks the [Content Policy](https://webresourceledger.com/content-policy) | [hello@webresourceledger.com](mailto:hello@webresourceledger.com) |
 | Report a security vulnerability | Privately through [GitHub Security Advisories](https://github.com/benpeter/web-resource-ledger/security/advisories/new), not in a public issue |
 
@@ -24,6 +24,7 @@ The docs answer the most common questions:
 
 - **Why did a capture fail?** The capture's `error` field says why, and [Why Captures Fail](/limits/#why-captures-fail) lists every message.
 - **Why was a request refused?** [Limits & Quotas](/limits/) explains rate limits and the monthly allowance.
+- **When does the bill come, and how do I cancel?** See [Billing](/billing/).
 - **How do I check a capture?** See [Verification](/verification/).
 
 If you write about a specific capture, include its ID (it starts with `cap_`). The logs can then be searched without a round of follow-up questions.
