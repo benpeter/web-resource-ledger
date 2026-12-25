@@ -280,7 +280,7 @@ The pages of a run, one row each, in the order of the list or in the order they 
 
 ### Case Tables
 
-Both came with migration 0036 (phase 0299). They are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
+`cases` and `case_items` came with migration 0036 (phase 0299), `case_records` with 0040 (phase 0333). They are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
 
 #### `cases`
 
@@ -290,7 +290,7 @@ Both came with migration 0036 (phase 0299). They are the only tables with `ON DE
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE | |
 | `name` | TEXT | NOT NULL | One line, 1 to 120 characters, checked in `src/cases.js` |
 | `description` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
-| `next_item_no` | INTEGER | NOT NULL, default `1` | Number of the next capture. Never goes down, so a number is not used twice |
+| `next_item_no` | INTEGER | NOT NULL, default `1` | Number of the next capture or file record. Never goes down, so a number is not used twice |
 | `share_token` | TEXT | nullable, unique when set | NULL: sharing is off. Used from phase 0302 on |
 | `share_notes` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Whether the shared page shows the notes |
 | `shared_at` | TEXT | nullable | ISO 8601 |
@@ -309,18 +309,30 @@ Both came with migration 0036 (phase 0299). They are the only tables with `ON DE
 
 `createCapture` writes the capture row and its case item in one `db.batch`, and `addCaseItemStatements` takes the account of the case and of the capture from the rows, so an item of another account can't be written.
 
+#### `case_records`
+
+The file records in a case (`src/case-files.js`). A table of its own, because `case_items.capture_id` is NOT NULL. `item_no` comes from `cases.next_item_no` like that of a capture, and both tables together hold at most 500 rows per case.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `case_id` | TEXT | PK part, FK → `cases(id)` ON DELETE CASCADE | |
+| `record_id` | TEXT | PK part, FK → `file_records(id)` ON DELETE CASCADE | Indexed. A record can be in several cases of its account |
+| `item_no` | INTEGER | NOT NULL, unique per case | Not used by a capture of the case either |
+| `note` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
+| `added_at` | TEXT | NOT NULL | ISO 8601 |
+
 ### File Record Tables
 
 #### `file_records`
 
-Hashes of files the account has, signed and timestamped (`src/records.js`). WRL never gets the files. Only the account reads its rows: every query has `tenant_id` in it, and no public route knows the id.
+Hashes of files the account has, signed and timestamped (`src/records.js`). WRL never gets the files. Only the account reads its rows, and every query has `tenant_id` in it. The one public place is the shared page of a case, which lists the records its owner put in, without the signature files.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | TEXT | PK | Format: `rec_` + 32 lowercase hex |
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | Indexed with `created_at` and `id` for the list |
 | `created_at` | TEXT | NOT NULL | ISO 8601, the same time as in `datapackage` |
-| `tool` | TEXT | NOT NULL | The app, as the account stated it |
+| `tool` | TEXT | NOT NULL | `webpage` or the app, as the account stated it |
 | `note` | TEXT | nullable | For the account only; not in the signed files |
 | `file_count` | INTEGER | NOT NULL | 1 to 20 |
 | `total_bytes` | INTEGER | NOT NULL | At most 524288000 |
@@ -328,7 +340,7 @@ Hashes of files the account has, signed and timestamped (`src/records.js`). WRL 
 | `key_id` | TEXT | NOT NULL | Signing key |
 | `timestamp_status` | TEXT | NOT NULL | Always `present`: without the timestamp there is no row |
 | `qualified_timestamp_status` | TEXT | NOT NULL | `present`, `failed` or `skipped` |
-| `datapackage` | TEXT | NOT NULL | datapackage.json as text, exactly as served |
+| `datapackage` | TEXT | NOT NULL | datapackage.json as text, exactly as served. For a web page, `wrlRecord.page` has the address and the time the account typed in; the API's `pageUrl` and `seenAt` are read from it |
 | `digest` | TEXT | NOT NULL | datapackage-digest.json as text, exactly as served |
 
 ### Change Notification Tables
@@ -529,6 +541,9 @@ For request/response schemas, see `openapi.yaml`.
 | POST | `/v1/cases/{caseId}/captures` | dual | — | public-api |
 | PATCH | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
 | DELETE | `/v1/cases/{caseId}/captures/{captureId}` | dual | — | public-api |
+| POST | `/v1/cases/{caseId}/records` | dual | — | public-api |
+| PATCH | `/v1/cases/{caseId}/records/{recordId}` | dual | — | public-api |
+| DELETE | `/v1/cases/{caseId}/records/{recordId}` | dual | — | public-api |
 | POST | `/v1/cases/{caseId}/report` | dual | — | public-api |
 | GET | `/v1/cases/{caseId}/export` | dual | — | public-api |
 | PUT | `/v1/cases/{caseId}/share` | dual | — | public-api |

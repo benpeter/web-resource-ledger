@@ -94,7 +94,10 @@ function readCaptureQuality(raw) {
  * @returns {string|null}  null when the archive records none or it is no web address
  */
 function readFinalUrl(raw) {
-  const value = raw?.finalUrl;
+  return readWebAddress(raw?.finalUrl);
+}
+
+function readWebAddress(value) {
   if (typeof value !== 'string' || value.length > 2048 || !URL.canParse(value)) return null;
   const url = new URL(value);
   return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
@@ -102,7 +105,8 @@ function readFinalUrl(raw) {
 
 /**
  * Reads a file record from datapackage.json: WRL's signature over the hashes
- * of files that stayed with the user, such as a chat export. Keeps only the
+ * of files that stayed with the user, such as a chat export or a web page they
+ * saved. Keeps only the
  * fields this tool knows, without control characters.
  *
  * @param {*} datapackage
@@ -117,6 +121,9 @@ function readFileRecord(datapackage, files) {
     id: /^rec_[0-9a-f]{32}$/.test(raw.id) ? raw.id : null,
     tool: /^[a-z_]{1,32}$/.test(raw.tool) ? raw.tool : null,
     toolStatedBy: raw.toolStatedBy === 'account holder' ? raw.toolStatedBy : null,
+    // A web page the account holder saved: its address and when they saw it, in their words
+    pageUrl: readWebAddress(raw.page?.url),
+    seenAt: isoTime(raw.page?.seenAt),
     statement: printable(raw.statement),
     files: resources.map(r => ({
       path: printable(r?.path),
@@ -125,6 +132,11 @@ function readFileRecord(datapackage, files) {
       supplied: Object.hasOwn(files, r?.path),
     })),
   };
+}
+
+function isoTime(value) {
+  const time = typeof value === 'string' ? new Date(value) : NaN;
+  return Number.isNaN(Number(time)) ? null : time.toISOString();
 }
 
 /** Text from an archive, without the control characters a terminal would act on. */
@@ -158,6 +170,7 @@ function readCaseReport(datapackage, files) {
       captured:    count(raw?.counts?.captured),
       notCaptured: count(raw?.counts?.notCaptured),
       withheld:    count(raw?.counts?.withheld),
+      fileRecords: count(raw?.counts?.fileRecords), // null in reports from before 2026-12-25
     },
     captures: captures.filter(c => c !== null && typeof c === 'object').map(c => ({
       itemNo:     count(c.itemNo),

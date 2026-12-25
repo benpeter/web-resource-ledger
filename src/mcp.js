@@ -65,12 +65,16 @@ import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
+import { captureWarnings } from './capture-warnings.js';
 import { viewportText, screenshotFallbackText } from './viewport.js';
+import { captureNotes } from './capture-notes.js';
+import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
-  checkCaptureCase, parseCaseFields, parseCaseCaptures, makeCase, addCaptures, publicCaseItem, logCase,
+  checkCaptureCase, parseCaseFields, parseCaseCaptures, parseCaseRecords, makeCase, addCaptures, addFileRecords, listCaseFiles, publicCaseItem, logCase,
   MAX_CASE_CAPTURES, MAX_CASE_NAME_LENGTH, MAX_CASE_TEXT_LENGTH,
 } from './cases.js';
+import { fileTitle, suppliedNotice } from './case-files.js';
 
 // Input bounds for /mcp. The SDK defaults allow 4 MiB and unlimited elements.
 // The largest real input is the URL list of a schedule: 256 KB hold about 2,500 URLs
@@ -1056,6 +1060,7 @@ function createMcpServer(env, ctx, auth, origin) {
           lines.push(`  Completed: ${r.completedAt}`);
           lines.push(`  Render quality: ${r.renderQuality ?? 'full'}`);
           if (r.render?.httpStatus) lines.push(`  HTTP status: ${r.render.httpStatus}`);
+          lines.push(...captureWarnings(r).map(warningLine));
         } else if (r.status === 'failed') {
           lines.push(`  Failed: ${r.failedAt}`);
           lines.push(`  Error: ${r.error}`);
@@ -1156,7 +1161,7 @@ function createMcpServer(env, ctx, auth, origin) {
               type: 'text',
               text: [
                 `Verification FAILED for capture ${captureId}.`,
-                `Captured: ${record.createdAt}`,
+                `Captured: ${record.completedAt}`,
                 '',
                 'Checks:',
                 '  artifactHashes: FAIL — WACZ bundle not found in storage',
@@ -1187,8 +1192,8 @@ function createMcpServer(env, ctx, auth, origin) {
         `Verification ${verdict} for capture ${captureId}.`,
         `Captured URL: ${record.url}`,
         ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
-        `Captured: ${record.createdAt}`,
-        `Completed: ${record.completedAt}`,
+        `Captured: ${record.completedAt}`,
+        `Requested: ${record.createdAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
         ...(browserLocationText(record.captureSettings?.browserLocation)
           ? [`Captured from: ${browserLocationText(record.captureSettings.browserLocation)}`]
@@ -1758,7 +1763,7 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'List captured websites',
       annotations: READS,
-      description: 'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
+      description: 'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with the daily sitemap check and the publish hook, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
       inputSchema: z.strictObject({}),
     },
     async () => {
@@ -1777,8 +1782,8 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  ${site.host}: ${site.pages} page${site.pages === 1 ? '' : 's'}, ${site.captures} capture${site.captures === 1 ? '' : 's'}, last capture ${site.lastCaptureAt ?? 'none yet'}`);
         if (site.keptCurrent) {
           // Sites with settings come first (sites PR 28).
-          const how = [site.keptCurrent.onPublish && 'on publish', site.keptCurrent.dailyCheck && 'daily check'].filter(Boolean);
-          lines.push(`    kept current: ${how.length ? how.join(' and ') : 'no'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
+          const { onPublish, dailyCheck } = site.keptCurrent;
+          lines.push(`    daily sitemap check: ${dailyCheck ? 'on' : 'off'}; publish hook: ${onPublish ? 'set up' : 'none'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
           if (site.sitemapPages != null) lines.push(`    sitemap: ${site.sitemapPages} page${site.sitemapPages === 1 ? '' : 's'}, ${site.capturedPages} captured`);
         }
       }
@@ -1875,7 +1880,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const b = out.body;
       const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
       if (b.at) {
-        const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
+        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
           if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
@@ -1886,7 +1891,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`Version ${v.number}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
         if (v.changeFromPrevious) lines.push(`  compare with version ${v.number - 1}: ${v.changeFromPrevious.diffUrl}`);
-        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.createdAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
+        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.completedAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
         if (v.captures.length > 10) lines.push(`  ... ${v.captures.length - 10} more`);
       }
       if (b.attempts.length) {
@@ -2446,9 +2451,9 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_certificate',
     {
-      title: 'Get a certificate',
+      title: 'Get the certification forms',
       annotations: READS,
-      description: 'Retrieve certificate metadata for a complete capture, summarizing the FRE 902(13) attestation details, bundle hash, Ed25519 key ID, and timestamp status. Returns formatted text, not a binary PDF; use the certificate URL to download the actual PDF. Useful for programmatic verification of signing metadata before presenting evidence.',
+      description: 'Get the links to the two forms of a certification under US Federal Rule of Evidence 902(13) for a complete capture, one for the person who ordered the capture and one for another qualified person, with what the capture shows and does not show, its hashes, key ID and timestamp status. Returns text; the forms are PDFs. Tell the user to have a lawyer read a form before it is signed.',
       inputSchema: z.strictObject({ capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).') }),
     },
     async ({ capture_id: captureId }) => {
@@ -2508,15 +2513,20 @@ function createMcpServer(env, ctx, auth, origin) {
         `Captured at:    ${record.completedAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
         '',
+        'What this capture shows:',
+        ...captureNotes(record).map((note) => `  - ${note}`),
+        '',
         'Integrity evidence:',
-        `  Bundle hash (SHA-256): ${record.wacz.bundleHash ?? '(unavailable)'}`,
+        `  Manifest hash (SHA-256, \`bundleHash\` in the API): ${record.wacz.bundleHash ?? '(unavailable)'}`,
+        ...(waczFileHash(record.wacz) ? [`  SHA-256 of the WACZ file: ${waczFileHash(record.wacz)}`] : []),
         `  Signing algorithm:     Ed25519`,
         `  Key ID:                ${record.wacz.keyId ?? signingKeys.keyId}`,
         `  RFC 3161 timestamp:    ${tsStatus}`,
         `  eIDAS qualified ts:    ${qualifiedStatus}`,
         '',
-        'Certificate URL (PDF):',
-        `  ${origin}/v1/captures/${captureId}/certificate`,
+        'Forms to sign (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.',
+        `  For the person who ordered the capture: ${origin}/v1/captures/${captureId}/certificate?form=requester`,
+        `  For another qualified person, such as an examiner: ${origin}/v1/captures/${captureId}/certificate?form=qualified-person`,
         '',
         'Verification URL:',
         `  ${origin}/v1/verify/${captureId}`,
@@ -2541,19 +2551,22 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'Record file hashes',
       annotations: ADDS,
-      description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export from Slack, Teams or WhatsApp. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
+      description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export, a screenshot, or a web page the user saved because the site refuses WRL. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from, and a saved web page is not a capture: WRL did not see the page. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
       inputSchema: z.strictObject({
-        tool: z.enum(RECORD_TOOLS).describe('The app the files come from, as the user says. WRL does not check it.'),
+        tool: z.enum(RECORD_TOOLS).describe('What the files are, as the user says: webpage for a web page the user saved (screenshot, PDF, HTML), else the app the export comes from, or other. WRL does not check it.'),
         files: z.array(z.strictObject({
           sha256: z.string().describe('SHA-256 hash of the file, 64 lower-case hex characters, e.g. from `shasum -a 256`.'),
           bytes: z.number().int().min(1).describe('Size of the file in bytes.'),
           extension: z.string().optional().describe('File extension without the dot, e.g. zip. a-z and 0-9, up to 8 characters.'),
         })).min(1).max(MAX_RECORD_FILES).describe(`The files, 1 to ${MAX_RECORD_FILES}, 500 MB together.`),
+        page_url: z.string().optional().describe('Only with webpage: the address of the page the user saved. Signed as the words of the user. WRL does not open it.'),
+        seen_at: z.string().optional().describe('Only with webpage: when the user saw the page, with a time zone, e.g. 2026-12-25T09:30:00Z. Signed as the words of the user.'),
         note: z.string().optional().describe(`A private note for the user's own list, up to ${MAX_NOTE_LENGTH} characters. Not part of the signed record.`),
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
+        case_id: caseIdParam('the record'),
       }),
     },
-    async ({ qualified_timestamp: qualifiedTimestamp, ...input }) => {
+    async ({ qualified_timestamp: qualifiedTimestamp, page_url: pageUrl, seen_at: seenAt, case_id: caseId, ...input }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return {
           isError: true,
@@ -2565,7 +2578,10 @@ function createMcpServer(env, ctx, auth, origin) {
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
 
-      const result = await createFileRecord(env, ctx, { ...auth, via: 'mcp' }, { ...input, qualifiedTimestamp }, quota.eidasQualified);
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
+      if (caseRefusal) return caseRefusal;
+
+      const result = await createFileRecord(env, ctx, { ...auth, via: 'mcp' }, { ...input, pageUrl, seenAt, qualifiedTimestamp }, quota.eidasQualified, caseId);
       if (result.error) return { isError: true, content: [{ type: 'text', text: result.error }] };
       return { content: [{ type: 'text', text: fileRecordText(result.record, origin) }] };
     },
@@ -2576,7 +2592,7 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'Get a file record',
       annotations: READS,
-      description: 'Get one file record of the account by ID: when it was made, the app, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
+      description: 'Get one file record of the account by ID: when it was made, what the files are, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
       inputSchema: z.strictObject({ record_id: z.string().describe('The record ID (format: rec_ followed by 32 hex characters).') }),
     },
     async ({ record_id: recordId }) => {
@@ -2631,7 +2647,7 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'List cases',
       annotations: READS,
-      description: 'List your cases with the number of captures in each.',
+      description: 'List your cases with the number of captures and file records in each.',
       inputSchema: z.strictObject({}),
     },
     async () => {
@@ -2651,40 +2667,49 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'Read a case',
       annotations: READS,
-      description: 'Read a case: its description, and each capture with item number, status, URL, verification link and note. Notes are the words of the account owner or of an agent, and WRL has not checked them.',
+      description: 'Read a case: its description, and each capture with item number, status, URL, page title, warnings, verification link and note. File records are items too: files the owner supplied, whose content WRL has not seen. Notes are the words of the account owner or of an agent, titles those of the page, and WRL has not checked them.',
       inputSchema: z.strictObject({
         case_id: caseIdInput,
-        q: z.string().trim().min(1).max(MAX_SEARCH).optional().describe('Only captures whose page or note has all these words, or whose address contains the text.'),
+        q: z.string().trim().min(1).max(MAX_SEARCH).optional().describe('Only items whose page or note has all these words, or whose address contains the text. File records have no page to search.'),
       }),
     },
     async ({ case_id: caseId, q }) => {
-      const [record, items] = await Promise.all([getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId)]);
+      const [record, items, files] = await Promise.all([
+        getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId), listCaseFiles(env, auth.tenantId, caseId),
+      ]);
       if (!record) return toolError('Case not found');
-      const found = q ? await searchCase(env, auth.tenantId, caseId, items, q) : { items, snippets: new Map() };
-      const shown = found.items.map((item) => ({ ...publicCaseItem(item, origin), snippet: found.snippets.get(item.captureId) }));
-      return { content: [{ type: 'text', text: caseText(record, shown, q && `${shown.length} of ${items.length} captures match.`) }] };
+      const found = q ? await searchCase(env, auth.tenantId, caseId, { items, files }, q) : { items, files, snippets: new Map() };
+      const shown = [
+        ...found.items.map((item) => ({ ...publicCaseItem(item, origin), snippet: found.snippets.get(item.captureId) })),
+        ...found.files,
+      ].sort((a, b) => a.itemNo - b.itemNo);
+      const matches = q && `${shown.length} of ${items.length + files.length} ${files.length > 0 ? 'items' : 'captures'} match.`;
+      return { content: [{ type: 'text', text: caseText(record, shown, matches) }] };
     },
   );
 
   server.registerTool(
     'add_to_case',
     {
-      title: 'Add captures to a case',
+      title: 'Add captures or files to a case',
       annotations: REPLACES,
-      description: 'Add captures you already made to a case. With one capture ID you can set a note. The note replaces the present one.',
+      description: 'Add captures or file records you already made to a case. Give capture_ids or record_ids. With one ID you can set a note. The note replaces the present one.',
       inputSchema: z.strictObject({
         case_id: caseIdInput,
-        capture_ids: caseCaptureIds.describe(`The captures, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order. A capture that is in the case already keeps its number.`),
-        note: z.string().optional().describe(`What the capture shows, up to ${MAX_CASE_TEXT_LENGTH} characters. Only with one capture ID.`),
+        capture_ids: caseCaptureIds.optional().describe(`The captures, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order. A capture that is in the case already keeps its number.`),
+        record_ids: z.array(z.string().regex(/^rec_[a-f0-9]{32}$/, 'must be a file record ID (rec_ and 32 hex characters)')).min(1).max(MAX_CASE_CAPTURES).optional()
+          .describe(`File records, 1 to ${MAX_CASE_CAPTURES}, in place of capture_ids. In the case they are marked as supplied by the owner.`),
+        note: z.string().optional().describe(`What the capture or file shows, up to ${MAX_CASE_TEXT_LENGTH} characters. Only with one ID.`),
       }),
     },
-    async ({ case_id: caseId, capture_ids: captureIds, note }) => {
+    async ({ case_id: caseId, capture_ids: captureIds, record_ids: recordIds, note }) => {
       if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
-      const what = parseCaseCaptures({ captureIds, note });
+      if (Boolean(captureIds) === Boolean(recordIds)) return toolError("Give either 'capture_ids' or 'record_ids'");
+      const what = recordIds ? parseCaseRecords({ recordIds, note }) : parseCaseCaptures({ captureIds, note });
       if (what.error) return toolError(what.error);
-      const { result, detail } = await addCaptures(env, auth.tenantId, caseId, what);
+      const { result, detail } = await (recordIds ? addFileRecords : addCaptures)(env, auth.tenantId, caseId, what);
       if (!result) return toolError(detail);
-      logCase(env, ctx, auth, 'case.captures_added', { caseId, count: result.added, via: 'mcp' });
+      logCase(env, ctx, auth, recordIds ? 'case.file_records_added' : 'case.captures_added', { caseId, count: result.added, via: 'mcp' });
       const lines = [
         `Added: ${result.added}`,
         ...(result.alreadyInCase ? [`Already in the case: ${result.alreadyInCase}`] : []),
@@ -2838,10 +2863,10 @@ const toolError = (text) => ({ isError: true, content: [{ type: 'text', text }] 
 const notFoundLine = ({ notFound }) => (notFound.length > 0 ? [`Not found: ${notFound.join(', ')}`] : []);
 
 /** 34 captures: 31 complete, 3 failed */
-function caseCountsText({ captures, complete, pending, failed, quarantined }) {
+function caseCountsText({ captures, complete, pending, failed, quarantined, fileRecords }) {
   const states = Object.entries({ complete, 'still running': pending, failed, withheld: quarantined })
     .filter(([, count]) => count > 0).map(([state, count]) => `${count} ${state}`).join(', ');
-  return `${captures} ${captures === 1 ? 'capture' : 'captures'}${states ? `: ${states}` : ''}`;
+  return `${captures} ${captures === 1 ? 'capture' : 'captures'}${states ? `: ${states}` : ''}${fileRecords ? ` and ${fileRecords} file record${fileRecords === 1 ? '' : 's'}` : ''}`;
 }
 
 const MAX_CASE_TEXT_ITEMS = 100;
@@ -2849,7 +2874,20 @@ const MAX_CASE_TEXT_ITEMS = 100;
 /** Somebody's words, with every line indented so that none passes for the text around it. */
 const quoted = (words) => words.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `    ${line}`);
 
-// A case as text. The items are as the API shows them (publicCaseItem).
+const warningLine = ({ label, text }) => `  Warning: ${label}. ${text}`;
+
+/** A file record as an item of a case (listCaseFiles). */
+const caseFileText = (item) => [
+  '',
+  `${item.itemNo}. ${fileTitle(item)}`,
+  `  File record ID: ${item.recordId}`,
+  `  ${suppliedNotice(item.files)}`,
+  ...(item.seenAt ? [`  Seen: ${item.seenAt} (as stated by the owner)`] : []),
+  `  Recorded: ${item.createdAt}`,
+  ...(item.note ? ['  Note:', ...quoted(item.note)] : []),
+];
+
+// A case as text. The captures are as the API shows them (publicCaseItem).
 function caseText(record, items, matches) {
   const state = (item) => ({
     complete: `complete, ${item.completedAt}`,
@@ -2863,16 +2901,19 @@ function caseText(record, items, matches) {
     caseCountsText(record.counts),
     ...(matches ? [matches] : []),
     ...(record.description ? ['Description:', ...quoted(record.description)] : []),
-    ...items.slice(0, MAX_CASE_TEXT_ITEMS).flatMap((item) => [
+    ...items.slice(0, MAX_CASE_TEXT_ITEMS).flatMap((item) => (item.recordId ? caseFileText(item) : [
       '',
       `${item.itemNo}. ${item.url}`,
       `  Capture ID: ${item.id}`,
       `  Status: ${state(item)}`,
+      ...(item.title ? [`  Page title: ${JSON.stringify(item.title)}`] : []),
+      ...(item.capturedFrom ? [`  Captured from: ${item.capturedFrom}`] : []),
+      ...(item.warnings ?? []).map(warningLine),
       ...(item.verifyUrl ? [`  Verification: ${item.verifyUrl}`] : []),
       ...(item.snippet ? [`  ${snippetLine(item.snippet)}`] : []),
       ...(item.note ? ['  Note:', ...quoted(item.note)] : []),
       ...(item.quoteUrl ? [`  Check the quote in the note: ${item.quoteUrl}`] : []),
-    ]),
+    ])),
     ...(items.length > MAX_CASE_TEXT_ITEMS ? ['', `… and ${items.length - MAX_CASE_TEXT_ITEMS} more. Use GET /v1/cases/${record.id} for all of them.`] : []),
     '',
     `Report: POST /v1/cases/${record.id}/report. Share link: in the dashboard.`,
@@ -2886,17 +2927,21 @@ function fileRecordText(record, origin) {
   return [
     `File record ${record.id}`,
     `Created: ${record.createdAt}`,
-    `App: ${record.tool} (as stated by the account holder)`,
+    `${record.tool === 'webpage' ? 'Kind' : 'App'}: ${record.tool} (as stated by the account holder)`,
+    ...(record.pageUrl ? [`Page: ${record.pageUrl} (as stated by the account holder)`] : []),
+    ...(record.seenAt ? [`Seen: ${record.seenAt} (as stated by the account holder)`] : []),
     ...(record.note ? [`Note: ${record.note}`] : []),
+    ...record.cases.map(({ id, name, itemNo }) => `Case: ${name} (${id}), item ${itemNo}`),
     '',
     'Files:',
     ...record.files.map((file) => `  ${file.path}  ${file.sha256}  ${file.bytes} bytes`),
     '',
     `RFC 3161 timestamp:    ${record.timestamps.standard ? 'present' : 'none'}`,
     `eIDAS qualified ts:    ${record.qualifiedTimestampStatus}`,
-    `Bundle hash (SHA-256): ${record.bundleHash}`,
+    `Manifest hash (SHA-256): ${record.bundleHash}`,
     `Key ID:                ${record.keyId}`,
     '',
+    ...(record.tool === 'webpage' ? ['This is not a capture: WRL did not open the page, which could have been changed before it was saved.'] : []),
     'WRL did not receive the files and has no copy. Keep them unchanged.',
     '',
     'Build the ZIP on the machine that has the files:',

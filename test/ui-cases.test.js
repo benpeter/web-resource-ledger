@@ -41,6 +41,7 @@ const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, si
 const EXPOSED = [
   'renderCases', 'mountCases', 'renderNewCase', 'mountNewCase', 'renderCase', 'mountCase', 'renderCaptures', 'mountCaptures',
   'cases_countLine', 'cases_rowLine', 'cases_noteLeft', 'cases_captureCases', 'submit_captureBody', 'bulk_batchBody', 'submit_maybeShowScheduleNudge',
+  'buildCaptureItem', 'buildMetadataSection',
 ];
 
 /**
@@ -134,6 +135,9 @@ describe('the counts', () => {
     expect(ui.cases_countLine(counts({ captures: 34, complete: 31, failed: 3 }))).toBe('34 captures: 31 complete, 3 failed.');
     expect(ui.cases_countLine(counts({ captures: 5, complete: 1, pending: 2, failed: 1, quarantined: 1 })))
       .toBe('5 captures: 1 complete, 2 still running, 1 failed, 1 withheld.');
+    const items = [item(1, { warnings: [{}, {}] }), item(2, { warnings: [] }), item(3, { status: 'failed' }), item(4, { warnings: [{}] })];
+    expect(ui.cases_countLine(counts({ captures: 4, complete: 3, failed: 1 }), items)).toBe('4 captures: 3 complete, 1 failed. 2 captures have a warning.');
+    expect(ui.cases_countLine(counts({ captures: 2, complete: 2 }), items.slice(0, 2))).toBe('2 captures: 2 complete. 1 capture has a warning.');
   });
 
   it('of the list name the failed ones', () => {
@@ -302,6 +306,23 @@ describe('#/cases/{caseId}', () => {
     expect(page.view.querySelectorAll('a').filter((a) => a.textContent === 'Capture into this case' && !a.hidden)).toHaveLength(1);
   });
 
+  it('says what is wrong with a capture, what the page is called and where it was captured from', async () => {
+    const url = 'https://ru.example/%D0%9B%D0%B5%D0%B4';
+    const page = await openCase(caseOf({ counts: counts({ captures: 2, complete: 2 }) }), [item(1), item(2, {
+      url, title: 'Pardon <b>our</b> interruption', capturedFrom: 'DFW, US (Cloudflare data center)',
+      warnings: [{ code: 'http_error', label: 'HTTP 403', text: 'The site answered with HTTP 403.' }, { code: 'login', label: 'Login asked for', text: 'The page is a login form.' }],
+    })]);
+    const [second, first] = page.view.querySelectorAll('li');
+    expect(page.text()).toContain('2 captures: 2 complete. 1 capture has a warning.');
+    expect(second.querySelectorAll('.badge').map((b) => b.textContent)).toEqual(['Complete', 'HTTP 403', 'Login asked for']);
+    expect(second.textContent).toContain('The site answered with HTTP 403. The page is a login form.');
+    expect(second.textContent).toContain('Pardon <b>our</b> interruption');
+    expect(second.textContent).toContain('from DFW, US (Cloudflare data center)');
+    const link = second.querySelector('.sites-host');
+    expect([link.textContent, link.title, link.href]).toEqual(['https://ru.example/Лед', url, `#/captures/${cap(2)}`]);
+    expect(first.querySelectorAll('.badge').map((b) => b.textContent)).toEqual(['Complete']);
+  });
+
   it('keeps an open note editor while captures finish, and stops asking then', async () => {
     const running = item(2, { status: 'pending', completedAt: undefined });
     const record = (c) => caseOf({ counts: counts({ captures: 2, ...c }) });
@@ -420,27 +441,27 @@ describe('#/cases/{caseId}', () => {
     it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
       const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
       expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
-        .toEqual(['Make report', 'Download bundles', 'Share', 'Edit', 'Delete']);
+        .toEqual(['Make report', 'Make exhibits', 'Download bundles', 'Share', 'Edit', 'Delete']);
       page.button('Make report').click();
       const panel = page.document.getElementById('case-panel');
       expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');
       const notes = page.byLabel('Include my description and notes');
-      expect(notes.checked).toBe(true);
+      expect(notes.checked).toBe(false);
       expect(page.document.activeElement).toBe(notes);
       const make = panel.querySelector('.btn--primary');
       expect(make.textContent).toBe('Make report');
       make.click();
       expect([make.textContent, make.disabled]).toEqual(['Making the report...', true]);
       await page.settle();
-      expect(page.sent.at(-1)).toEqual(['POST', `/v1/cases/${CASE}/report`, { notes: true }]);
+      expect(page.sent.at(-1)).toEqual(['POST', `/v1/cases/${CASE}/report`, { notes: false }]);
       expect(page.saved).toEqual([[NAME, 'the ZIP']]);
       expect(panel.textContent).toContain(`Saved as ${NAME}. Keep the ZIP: the PDF cannot be checked without it.`);
       expect([make.textContent, make.disabled]).toEqual(['Make report', false]);
 
-      notes.checked = false;
+      notes.checked = true;
       make.click();
       await page.settle();
-      expect(page.sent.at(-1)[2]).toEqual({ notes: false });
+      expect(page.sent.at(-1)[2]).toEqual({ notes: true });
     });
 
     it('says why there is no report', async () => {
@@ -693,6 +714,98 @@ describe('capturing into a case', () => {
     expect(page.document.getElementById('capture-case').value).toBe('');
   });
 
+  describe('a list', () => {
+    const batch = (path, body) => [207, { items: body.urls.map(({ url }, i) => ({ status: 202, id: cap(i + 1), url })) }, { 'X-RateLimit-Limit': '10', 'X-RateLimit-Remaining': '5' }];
+    const paste = (page, text) => {
+      const box = page.document.getElementById('bulk-urls');
+      box.value = text;
+      box.dispatch('input');
+    };
+    const posted = (page) => page.sent.filter(([, path]) => path === '/v1/captures/batch').flatMap(([, , body]) => body.urls.map((u) => u.url));
+
+    it('puts the other cells of a row into the note of its capture', async () => {
+      const saved = `PATCH /v1/cases/${CASE}/captures/`;
+      const page = await show([caseOf()], `#/captures?case=${CASE}`, {
+        'POST /v1/captures/batch': batch, [saved + cap(1)]: [200, {}], [saved + cap(3)]: [400, { detail: "Field 'note' can have up to 2000 characters" }],
+      });
+      paste(page, 'https://example.com/a\tAbout page\ten\nhttps://example.com/b\nhttps://example.com/c\tlong');
+      expect(page.text()).toContain('The other cells of a row go into the note of its capture');
+      page.button('Capture all').click();
+      for (let i = 0; i < 5; i++) await page.settle();
+      expect(posted(page)).toEqual(['https://example.com/a', 'https://example.com/b', 'https://example.com/c']);
+      expect(page.sent.filter(([method]) => method === 'PATCH')).toEqual([
+        ['PATCH', `/v1/cases/${CASE}/captures/${cap(1)}`, { note: 'About page\nen' }],
+        ['PATCH', `/v1/cases/${CASE}/captures/${cap(3)}`, { note: 'long' }],
+      ]);
+      expect(page.text()).toContain('Done: 3 of 3 submitted.');
+      expect(page.text()).toContain("https://example.com/c: The capture runs, but its note was not saved. Field 'note' can have up to 2000 characters");
+    });
+
+    it('writes no notes without a case and says so before it starts', async () => {
+      const page = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      paste(page, 'https://example.com/a\tAbout page');
+      expect(page.text()).toContain('Only the addresses are used. To keep the other cells as notes, capture the list into a case.');
+      page.button('Capture all').click();
+      await page.settle();
+      expect(posted(page)).toEqual(['https://example.com/a']);
+      expect(page.sent.some(([method]) => method === 'PATCH')).toBe(false);
+    });
+
+    it('asks before it captures an address with a space in it', async () => {
+      const page = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      const list = 'https://example.com/a\nhttps://example.com/about/ About page';
+      paste(page, list);
+      page.button('Capture all').click();
+      await page.settle();
+      expect(posted(page)).toEqual([]);
+      expect(page.text()).toContain('This address has a space in it: https://example.com/about/ About page. Is the space part of the address?');
+      page.button('No, leave it out').click();
+      await page.settle();
+      expect(posted(page)).toEqual(['https://example.com/a']);
+      expect(page.text()).toContain('Left out, has a space in it: https://example.com/about/ About page');
+
+      const other = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      paste(other, list);
+      other.button('Capture all').click();
+      other.button('Yes, capture it').click();
+      await other.settle();
+      expect(posted(other)).toEqual(['https://example.com/a', 'https://example.com/about/%20About%20page']);
+    });
+
+    it('says before it starts which lines a site will refuse, and offers the address that works', async () => {
+      const page = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      paste(page, 'https://x.com/a\nhttps://example.com/\nhttps://x.com/b\nhttps://www.instagram.com/c/\nhttps://t.me/durov/1\tpost');
+      const check = page.document.getElementById('bulk-check').textContent;
+      expect(check).toContain("X refuses WRL's browser, so this capture will probably fail.");
+      expect(check.match(/X refuses/g)).toHaveLength(1);
+      expect(check).toContain('https://x.com/a');
+      expect(check).toContain('https://x.com/b');
+      expect(check).toContain('Instagram shows WRL its login page');
+      expect(check).not.toContain('https://example.com/');
+      page.button('Use the other address').click();
+      expect(page.document.getElementById('bulk-urls').value).toContain('https://t.me/durov/1?embed=1&mode=tme\tpost');
+      expect(page.document.getElementById('bulk-check').textContent).not.toContain('Telegram');
+    });
+
+    it('takes the address out of a row pasted into the field for one address', async () => {
+      const page = await show([]);
+      expect(await page.capture('https://example.com/a\tAbout page\ten')).toEqual(['POST', '/v1/captures', { url: 'https://example.com/a' }]);
+      const spaced = await show([]);
+      expect(await spaced.capture('https://example.com/about/ About page')).toBeUndefined();
+      expect(spaced.text()).toContain('There is a space in this address. Take it out, or write %20 if it belongs there.');
+    });
+
+    it('offers the address that shows a Telegram post for the one that was typed', async () => {
+      const page = await show([]);
+      const input = page.document.getElementById('capture-url-input');
+      input.value = 'https://t.me/s/durov/1';
+      input.dispatch('input');
+      page.button('Use this address').click();
+      expect(input.value).toBe('https://t.me/durov/1?embed=1&mode=tme');
+      expect(page.document.getElementById('capture-site-note').textContent).toBe('');
+    });
+  });
+
   it('names the case that is full', async () => {
     const page = await show([caseOf()], `#/captures?case=${CASE}`, { 'POST /v1/captures': [409, { limitType: 'case_captures', detail: 'A case can hold 500 captures.' }] });
     await page.capture('example.com');
@@ -781,5 +894,34 @@ describe('the row on a capture\'s page', () => {
 
   it('is in the details of a capture', () => {
     expect(detail.DETAIL_VIEW_JS).toContain("addDataRow(grid, 'Cases', cases_captureCases(data.id))");
+  });
+});
+
+describe('the warnings of a capture outside a case', () => {
+  const warnings = [{ code: 'http_error', label: 'HTTP 403', text: 'The site answered with HTTP 403.' }, { code: 'covered', label: 'Page covered', text: 'A popup covered it.' }];
+  const badges = (el) => el.querySelectorAll('.badge').map((b) => b.textContent);
+
+  it('stand next to Complete in the captures list, and only there', () => {
+    const { ui } = open({});
+    const capture = { id: cap(1), url: 'https://ru.example/%D0%9B%D0%B5%D0%B4', createdAt: '2026-12-24T10:00:00.000Z' };
+    const row = ui.buildCaptureItem({ ...capture, status: 'complete', warnings });
+    expect(badges(row)).toEqual(['Complete', 'HTTP 403', 'Page covered']);
+    expect(row.querySelector('.capture-url').textContent).toBe('https://ru.example/Лед');
+    expect(row.querySelector('.capture-url').title).toBe(capture.url);
+    expect(badges(ui.buildCaptureItem({ ...capture, status: 'complete' }))).toEqual(['Complete']);
+    expect(badges(ui.buildCaptureItem({ ...capture, status: 'failed' }))).toEqual(['Failed']);
+  });
+
+  it('are written out on the page of the capture, with the title', () => {
+    const { ui } = open({});
+    const url = 'https://ru.example/%D0%9B%D0%B5%D0%B4';
+    const shown = ui.buildMetadataSection({
+      id: cap(1), status: 'complete', url, warnings, renderQuality: 'full', render: { httpStatus: 403, title: 'Pardon <b>our</b> interruption' },
+    });
+    expect(shown.textContent).toContain('HTTP 403 The site answered with HTTP 403.');
+    expect(shown.textContent).toContain('Page covered A popup covered it.');
+    expect(shown.textContent).toContain('Pardon <b>our</b> interruption');
+    const link = shown.querySelector('.detail-url-link');
+    expect([link.textContent, link.href]).toEqual(['https://ru.example/Лед', url]);
   });
 });

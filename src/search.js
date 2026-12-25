@@ -155,20 +155,26 @@ export async function snippets(env, records, q) {
 }
 
 /**
- * The captures of a case that a search finds: by address, page text or note. A
- * withheld one is found by its note only.
+ * The items of a case that a search finds: captures by address, page text or
+ * note, and the owner's own files by address or note, as WRL does not have
+ * their content. A withheld capture is found by its note only.
  *
- * @param {object[]} items  From listCaseItems
- * @returns {Promise<{ items: object[], snippets: Map<string, object> }>}
+ * @param {{ items: object[], files: object[] }} all  From listCaseItems and listCaseFiles
+ * @returns {Promise<{ items: object[], files: object[], snippets: Map<string, object> }>}
  */
-export async function searchCase(env, tenantId, caseId, items, q) {
+export async function searchCase(env, tenantId, caseId, { items, files }, q) {
   const { sql, params } = searchCondition(tenantId, q);
   const { results } = await env.DB.prepare(
     `SELECT id FROM captures WHERE tenant_id = ? AND id IN (SELECT capture_id FROM case_items WHERE case_id = ?) AND ${sql}`,
   ).bind(tenantId, caseId, ...params).all();
   const ids = new Set(results.map((row) => row.id));
   const found = items.filter((item) => ids.has(item.captureId) || hasAllWords(item.note, q));
-  return { items: found, snippets: await snippets(env, found.filter((item) => ids.has(item.captureId)), q) };
+  const address = q.trim().toLowerCase();
+  return {
+    items: found,
+    files: files.filter(({ note, pageUrl }) => hasAllWords(note, q) || (pageUrl ?? '').toLowerCase().includes(address)),
+    snippets: await snippets(env, found.filter((item) => ids.has(item.captureId)), q),
+  };
 }
 
 const BACKFILL_CURSOR_KEY = 'backfill:search-text';

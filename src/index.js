@@ -15,10 +15,12 @@ import { createCapture, getCapture, failCapture, failCaptureAfterRetries, record
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
+import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
+  handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
 import { sharedCaseResponse } from './shared-case.js';
@@ -45,6 +47,7 @@ import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
 import { siteNote } from './site-note.js';
+import { captureWarnings } from './capture-warnings.js';
 import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
@@ -70,7 +73,7 @@ import { handleResendWebhook } from './resend-webhook.js';
 import { verifySession, readSignedSessionId } from './session.js';
 import { handleScheduledTick } from './scheduler.js';
 import { reportPendingMeterEvents } from './meter-reporter.js';
-import { generateCertificate } from './certificate.js';
+import { CERTIFICATE_FORMS, generateCertificate } from './certificate.js';
 import { trackCaptureEvent } from './analytics.js';
 import { MINUTE_CRON, WEEKLY_CRON } from './crons.js';
 import { sendOperatorReport } from './operator-report.js';
@@ -184,6 +187,10 @@ const routes = [
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures$/, handleAddCaseCaptures],
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
+  // The account's own files in a case (phase 0333)
+  ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/records$/, handleAddCaseRecords],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleUpdateCaseRecord],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleRemoveCaseRecord],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
   ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/export$/, handleCaseExport],
   ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
@@ -941,7 +948,7 @@ export default {
     response.headers.set('X-Frame-Options', 'DENY');
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     // URL is coupled to the GitHub repository path -- update if the repo is renamed.
-    response.headers.set('Link', '<https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md>; rel="terms-of-service"');
+    response.headers.set('Link', '<https://webresourceledger.com/terms>; rel="terms-of-service"');
     if (typeof BUILD_VERSION !== 'undefined') {
       response.headers.set('WRL-API-Version', BUILD_VERSION);
     }
@@ -979,8 +986,8 @@ function handleHealth() {
   const body = {
     status: 'ok',
     legal: {
-      terms: 'https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md',
-      policy: 'https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md',
+      terms: 'https://webresourceledger.com/terms',
+      policy: 'https://webresourceledger.com/content-policy',
     },
   };
 
@@ -1435,7 +1442,10 @@ async function handleCreateFileRecord(request, env, ctx) {
     return problemResponse(400, 'Request body must be valid JSON', rlHeaders);
   }
 
-  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false);
+  const caseCheck = await checkCaptureCase(env, auth.tenantId, body?.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+
+  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false, caseCheck.caseId);
   if (result.error) return problemResponse(result.status, result.error, rlHeaders);
   return jsonResponse(result.record, 201, { 'Cache-Control': 'private, no-store', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
@@ -1864,18 +1874,15 @@ async function handleListCaptures(request, env, ctx) {
     return problemResponse(400, "Query parameter 'status' must be 'pending', 'complete', or 'failed'.");
   }
 
-  // url: optional prefix filter, min 4 chars, max 200, no % or _ wildcards
+  // url: optional prefix filter, min 4 chars, max 2048 like a captured URL
   let urlParam;
   const urlRaw = params.get('url');
   if (urlRaw !== null) {
     if (urlRaw.length < 4) {
       return problemResponse(400, "Query parameter 'url' must be at least 4 characters.");
     }
-    if (urlRaw.length > 200) {
-      return problemResponse(400, "Query parameter 'url' must be 200 characters or fewer.");
-    }
-    if (urlRaw.indexOf('%') !== -1 || urlRaw.indexOf('_') !== -1) {
-      return problemResponse(400, "Query parameter 'url' must not contain '%' or '_' characters.");
+    if (urlRaw.length > 2048) {
+      return problemResponse(400, "Query parameter 'url' must be 2048 characters or fewer.");
     }
     urlParam = urlRaw;
   }
@@ -1986,6 +1993,7 @@ async function handleListCaptures(request, env, ctx) {
       summary.completedAt = r.completedAt;
       summary.renderQuality = r.renderQuality ?? 'full';
       if (r.render?.httpStatus) summary.httpStatus = r.render.httpStatus;
+      summary.warnings = captureWarnings(r);
       if (r.scheduleId) summary.scheduleId = r.scheduleId;
       if (r.wacz) {
         summary.timestamps = {
@@ -2148,6 +2156,7 @@ async function handleGetCapture(request, env, ctx, match) {
     createdAt: record.createdAt,
     completedAt: record.completedAt,
     renderQuality: record.renderQuality ?? 'full',
+    warnings: captureWarnings(record),
     artifacts,
   };
 
@@ -2171,6 +2180,7 @@ async function handleGetCapture(request, env, ctx, match) {
       url: `${artifactBase}/wacz`,
       size: record.wacz.size,
       bundleHash: record.wacz.bundleHash,
+      ...(waczFileHash(record.wacz) ? { sha256: waczFileHash(record.wacz) } : {}),
     };
     body.verifyUrl = `${base}/v1/verify/${captureId}`;
     body.certificateUrl = `${base}/v1/captures/${captureId}/certificate`;
@@ -2363,9 +2373,25 @@ async function handleSharedCase(request, env, ctx, match) {
   return await limitPublicCaptureRequest(request, env, ctx, null, 'shared_case') ?? sharedCaseResponse(request, env, match[1]);
 }
 
+// The times and authorities of a capture's timestamps are only in its bundle. A
+// form without them says where they are, so a bundle that can't be read stops nothing.
+async function bundleTimestamps(env, ctx, captureId) {
+  let problem;
+  try {
+    const check = await performVerification({ DB: env.DB, BUCKET: env.BUCKET, SIGNING_KEY: env.SIGNING_KEY }, captureId);
+    if (check.ok && check.result.verified) return check.result.capture;
+    problem = check.ok ? 'not_verified' : check.reason;
+  } catch (err) {
+    problem = String(err?.message ?? '').slice(0, 128);
+  }
+  ctx.waitUntil(log(env, 4, 'verify', { event: 'certificate.no_timestamps', captureId, problem }) ?? Promise.resolve());
+  return {};
+}
+
 // Public endpoint -- no authentication required (#169).
 // Rate-limited per IP using the verify limiter (same as artifact endpoint).
-// Returns a deterministic, signed PDF certificate for FRE 902(13) use.
+// Returns a deterministic, signed PDF for a certification under FRE 902(13), in
+// the form `form` names (phase 0326).
 async function handleGetCertificate(request, env, ctx, match) {
   const captureId  = match[1];
   const captureAuth = env._captureAuth;
@@ -2373,6 +2399,11 @@ async function handleGetCertificate(request, env, ctx, match) {
   // Rate-limit unauthenticated requests per IP.
   const limited = await limitPublicCaptureRequest(request, env, ctx, captureAuth, 'certificate_public');
   if (limited) return limited;
+
+  const form = new URL(request.url).searchParams.get('form') ?? 'requester';
+  if (!CERTIFICATE_FORMS.includes(form)) {
+    return problemResponse(400, "Query parameter 'form' must be 'requester' or 'qualified-person'.", { 'Cache-Control': 'no-store' });
+  }
 
   const record = await getCapture(env.DB, captureId);
 
@@ -2411,15 +2442,17 @@ async function handleGetCertificate(request, env, ctx, match) {
   }
 
   const origin = new URL(request.url).origin;
-  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin);
+  const timestamps = await bundleTimestamps(env, ctx, captureId);
+  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin, { form, timestamps });
 
   return new Response(pdfBytes, {
     status: 200,
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="certificate-${captureId}.pdf"`,
+      'Content-Disposition': `attachment; filename="certificate-${captureId}${form === 'requester' ? '' : `-${form}`}.pdf"`,
       'Content-Length': String(pdfBytes.length),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      // Same bytes for the same capture and version of WRL; the text can change with a release
+      'Cache-Control': 'public, max-age=3600',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Expose-Headers': 'X-Signature-Ed25519, X-Signature-Key-Id',
       'X-Signature-Ed25519': signature,
@@ -2637,11 +2670,13 @@ async function handleDiffCaptures(request, env, ctx, match) {
       id: base.captureId,
       url: base.url,
       createdAt: base.createdAt,
+      completedAt: base.completedAt,
     },
     target: {
       id: target.captureId,
       url: target.url,
       createdAt: target.createdAt,
+      completedAt: target.completedAt,
     },
     summary: {
       changed: changeSummary.changed,
@@ -3017,9 +3052,12 @@ async function handleCaptureStatus(request, env, ctx, match) {
   }
 
   const headers = { 'Cache-Control': 'no-store' };
+  // A capture that is not complete has no public record, so only its owner
+  // gets the address back (phase 0332)
+  const asked = captureAuth ? { url: record.url, createdAt: record.createdAt } : {};
 
   if (record.status === 'pending') {
-    return jsonResponse({ id: captureId, status: 'pending' }, 200, {
+    return jsonResponse({ id: captureId, status: 'pending', ...asked }, 200, {
       ...headers,
       'Retry-After': '10',
     });
@@ -3037,7 +3075,7 @@ async function handleCaptureStatus(request, env, ctx, match) {
   if (record.status === 'complete') {
     const captureUrl = new URL(`/v1/captures/${captureId}`, request.url).href;
     const httpStatus = record.render?.httpStatus;
-    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}) }, 200, headers);
+    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}), warnings: captureWarnings(record) }, 200, headers);
   }
 
   // failed
@@ -3046,6 +3084,8 @@ async function handleCaptureStatus(request, env, ctx, match) {
     status: 'failed',
     error: record.error,
     retryable: record.retryable,
+    ...asked,
+    ...(captureAuth ? { failedAt: record.failedAt } : {}),
   }, 200, headers);
 }
 

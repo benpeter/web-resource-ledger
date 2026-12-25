@@ -146,18 +146,18 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `update_schedule` | Rename, retarget, reschedule, pause or resume a schedule | `capture` |
 | `delete_schedule` | Delete a capture schedule | `capture` |
 | `set_change_notifications` | Turn emails about page changes on or off for a schedule, a site or a page | `capture` |
-| `get_certificate` | Get evidence certificate metadata | `read` |
+| `get_certificate` | Get the certification forms of a capture | `read` |
 | `list_sites` | List the websites you have captures of | `read` |
 | `list_site_pages` | List the pages of one site, with versions and state | `read` |
 | `get_page_history` | The versions of one page, and what it said on a date | `read` |
 | `list_site_changes` | The recent text changes across a site, with comparison links | `read` |
 | `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
-| `create_file_record` | Sign and timestamp the hashes of files you have, such as a chat export | `capture` |
+| `create_file_record` | Sign and timestamp the hashes of files you have, such as a screenshot or a chat export | `capture` |
 | `get_file_record` | Get one file record | `read` |
 | `create_case` | Make a case, a named group of captures about one subject | `capture` |
 | `list_cases` | List your cases | `read` |
 | `get_case` | Read a case with its captures and notes | `read` |
-| `add_to_case` | Add captures to a case, or set a note | `capture` |
+| `add_to_case` | Add captures or file records to a case, or set a note | `capture` |
 
 Each tool has a title and hints that say whether it only reads, whether it replaces or ends something, and whether it opens web pages. Clients use them to decide when to ask you.
 
@@ -399,7 +399,7 @@ Found 2 capture(s) (57 total):
 Next page: pass offset=2 to list_captures for the next page.
 ```
 
-A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`.
+A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`. A complete one has a `Warning:` line for each thing that is wrong with it, for example "HTTP 403. The site answered with HTTP 403, so the capture can show an error page or a block page."
 
 ---
 
@@ -540,7 +540,7 @@ A site is the captures your account has of one host. See [Sites](/sites/).
 
 #### `list_sites`
 
-List the hosts your account has captures of. Sites with settings come first, with how they are kept current, how many pages need attention, the ownership status and, after a check, how many pages the sitemap lists and how many of them are captured; then the others, most pages first.
+List the hosts your account has captures of. Sites with settings come first, with the daily sitemap check and the publish hook, how many pages need attention, the ownership status and, after a check, how many pages the sitemap lists and how many of them are captured; then the others, most pages first.
 
 **Requires:** `read` scope
 
@@ -551,7 +551,7 @@ No parameters.
 ```
 2 site(s):
   example.com: 298 pages, 1204 captures, last capture 2026-11-29T06:00:41.000Z
-    kept current: on publish and daily check; 2 need attention; ownership confirmed
+    daily sitemap check: on; publish hook: set up; 2 need attention; ownership confirmed
     sitemap: 312 pages, 297 captured
   docs.example.com: 41 pages, 41 captures, last capture 2026-10-12T08:14:11.000Z
 ```
@@ -600,7 +600,7 @@ The versions of one page, newest first: when each was first and last seen, its c
 
 ```
 https://example.com/pricing: 14 capture(s), 4 version(s).
-At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:12.000Z (version 3), first after cap_9a... at 2026-10-08T06:00:09.000Z (version 3).
+At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:55.000Z (version 3), first after cap_9a... at 2026-10-08T06:01:02.000Z (version 3).
 Both show the same text, so the page most likely said this in between.
 
 Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.000Z, 3 capture(s), text sha256:9f2c...
@@ -679,8 +679,8 @@ Verify the cryptographic integrity of a capture. Checks artifact hashes, WACZ bu
 ```
 Verification PASSED for capture cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.
 Captured URL: https://example.com
-Captured: 2026-03-22T10:30:00.000Z
-Completed: 2026-03-22T10:30:12.481Z
+Captured: 2026-03-22T10:30:12.481Z
+Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
 HTTP status: 200
@@ -752,7 +752,7 @@ The text section compares what a reader sees: markup, scripts and styles are lef
 
 #### `get_certificate`
 
-Retrieve certificate metadata for a complete capture, summarizing FRE 902(13) attestation details, bundle hash, Ed25519 key ID, and timestamp status. Returns formatted text, not a binary PDF. Use the certificate URL in the response to download the actual PDF.
+Get the links to the two [certification forms](/legal-evidence/#rule-902-13-certified-records) of a complete capture (FRE 902(13)), with what the capture shows and does not show, its hashes, the key ID and the timestamp status. Returns text; the forms are PDFs. Have a lawyer read a form before it is signed.
 
 **Requires:** `read` scope
 
@@ -769,15 +769,21 @@ Captured URL:   https://example.com
 Captured at:    2026-03-22T10:30:12.481Z
 Render quality: full
 
+What this capture shows:
+  - The screenshot shows the top 8,000 px of a 20,694 px page. The HTML in the file has the whole page.
+  - WRL declined a cookie banner (Onetrust). The screenshot shows the page after that.
+
 Integrity evidence:
-  Bundle hash (SHA-256): sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  Manifest hash (SHA-256, `bundleHash` in the API): sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+  SHA-256 of the WACZ file: sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae
   Signing algorithm:     Ed25519
   Key ID:                ab487612
   RFC 3161 timestamp:    present
   eIDAS qualified ts:    skipped
 
-Certificate URL (PDF):
-  https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate
+Forms to sign (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.
+  For the person who ordered the capture: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=requester
+  For another qualified person, such as an examiner: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=qualified-person
 
 Verification URL:
   https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
@@ -791,7 +797,7 @@ The two timestamp lines read `present`, `skipped` or `error`. The eIDAS line rea
 
 ### File records
 
-A file record is WRL's signature and timestamp over the SHA-256 hashes of files you already have, such as a chat export. The MCP server can't see your files, so the agent needs a shell, or another way to work out the hashes, on the machine that has them. [Record a Chat Export](/chat-exports/) says what a record shows and what it doesn't.
+A file record is WRL's signature and timestamp over the SHA-256 hashes of files you already have, such as a chat export or a web page the user saved because the site refuses WRL. The MCP server can't see your files, so the agent needs a shell, or another way to work out the hashes, on the machine that has them. [Record Your Own Files](/chat-exports/) says what a record shows and what it doesn't.
 
 #### `create_file_record`
 
@@ -801,10 +807,13 @@ Record up to 20 files. Send hashes and sizes only: the tool refuses any other fi
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tool` | string | yes | The app the files come from: `slack`, `teams`, `google_chat`, `zoom`, `discord`, `whatsapp`, `telegram`, `sms`, `email` or `other`. WRL doesn't check it |
+| `tool` | string | yes | What the files are: `webpage` for a web page the user saved (screenshot, PDF, HTML), else the app the export comes from: `slack`, `teams`, `google_chat`, `zoom`, `discord`, `whatsapp`, `telegram`, `sms`, `email` or `other`. WRL doesn't check it |
 | `files` | array of objects | yes | 1 to 20 files, 500 MB together, each with `sha256` (64 lower-case hex characters), `bytes` (size) and, if you like, `extension` (`zip`) |
+| `page_url` | string | no | Only with `webpage`: the address of the page. Signed as the user's statement. WRL doesn't open it |
+| `seen_at` | string | no | Only with `webpage`: when the user saw the page, with a time zone, such as `2026-12-25T09:30:00Z`. Signed as the user's statement |
 | `note` | string | no | A private note for your own list, up to 200 characters. It is not part of the signed record |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
+| `case_id` | string | no | Put the record in this case (`case_` and 32 hex characters) |
 
 **Example output:**
 
@@ -850,7 +859,7 @@ Get one file record of your account by ID, with the output of `create_file_recor
 
 ### Cases
 
-A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url` and `batch_capture`, or add captures you already made.
+A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url` and `batch_capture`, or add captures you already made. A file record can be in a case too. It is marked as a file the owner supplied, whose content WRL has not seen.
 
 #### `create_case`
 
@@ -884,7 +893,7 @@ List your cases, last changed first, with the case ID and the number of captures
 
 #### `get_case`
 
-Read a case: the description, and each capture with its item number, ID, state, verification link and note. Lists up to 100 captures and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
+Read a case: the description, each capture with its item number, ID, state, page title, place, warnings, verification link and note, and each file record with its item number, ID and note. Lists up to 100 items and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
 
 **Requires:** `read` scope
 
@@ -898,13 +907,16 @@ Read a case: the description, and each capture with its item number, ID, state, 
 ```
 Case: Northwind Ltd
 Case ID: case_5f0c2a9be1d34c7f8a6b0d1e2f3a4b5c
-2 captures: 1 complete, 1 failed
+2 captures: 1 complete, 1 failed and 1 file record
 Description:
     Website and job ads before the relaunch.
 
 1. https://example.com/
   Capture ID: cap_86fc003e357f41f8960cc88f6b444814
   Status: complete, 2026-12-24T10:00:48.000Z
+  Page title: "Northwind Ltd - Offices"
+  Captured from: DFW, US (Cloudflare data center)
+  Warning: Page partly covered. A popup or another fixed element covered 45% of the window in the screenshot.
   Verification: https://api.webresourceledger.com/v1/verify/cap_86fc003e357f41f8960cc88f6b444814
   Note:
     Lists the Leeds office, which the company denies having.
@@ -912,6 +924,12 @@ Description:
 2. https://example.org/news
   Capture ID: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
   Status: failed (The site refused the connection.)
+
+3. Saved web page: https://example.org/news
+  File record ID: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+  File supplied by the owner of the case. WRL has not seen its content.
+  Seen: 2026-12-24T09:30:00Z (as stated by the owner)
+  Recorded: 2026-12-24T10:12:07.000Z
 
 Report: POST /v1/cases/case_5f0c2a9be1d34c7f8a6b0d1e2f3a4b5c/report. Share link: in the dashboard.
 ```
@@ -922,15 +940,16 @@ Notes are your words or an agent's, and WRL has not checked them. A note can hol
 
 #### `add_to_case`
 
-Add captures you already made. A capture that is in the case already keeps its number. With one capture ID you can set a note, which replaces the present one.
+Add captures or file records you already made: give `capture_ids` or `record_ids`, one of the two. What is in the case already keeps its number. With one ID you can set a note, which replaces the present one.
 
 **Requires:** `capture` scope
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `case_id` | string | yes | The case ID (`case_` and 32 hex characters) |
-| `capture_ids` | array of strings | yes | The captures, 1 to 500 |
-| `note` | string | no | What the capture shows, up to 2,000 characters. Only with one capture ID |
+| `capture_ids` | array of strings | one of the two | The captures, 1 to 500 |
+| `record_ids` | array of strings | one of the two | The file records, 1 to 500 |
+| `note` | string | no | What the capture or file shows, up to 2,000 characters. Only with one ID |
 
 **Example output:**
 
@@ -1139,7 +1158,7 @@ Not every WRL API endpoint is exposed as an MCP tool. The following are delibera
 - **Notification and unsubscribe UI endpoints**: Browser-rendered HTML flows, not API operations.
 - **Sharing and deleting cases, and taking captures out**: Making a case public and deleting notes are decisions of a person. Both are in the dashboard under Cases and in the REST API.
 - **The report of a case and the download of its bundles**: Binary files. `get_case` names the endpoint for the report, and `GET /v1/cases/{caseId}` lists the download links.
-- **Listing and deleting file records**: In the dashboard under Chat exports, or with `GET` and `DELETE` on `/v1/records`.
+- **Listing and deleting file records**: In the dashboard under Your files, or with `GET` and `DELETE` on `/v1/records`.
 - **Status endpoint**: Redundant with `get_capture`, which returns the same information in a richer format.
 
 ---

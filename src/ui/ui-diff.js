@@ -27,8 +27,8 @@ function diffFormatDatetime(isoStr) {
 
 // Column names by time: the API compares in the order of the URL.
 function diff_labels(base, target) {
-  var b = base && base.createdAt;
-  var t = target && target.createdAt;
+  var b = base && base.completedAt;
+  var t = target && target.completedAt;
   if (b && t && b <= t) return ['Earlier capture', 'Later capture'];
   return ['First capture', 'Second capture'];
 }
@@ -76,8 +76,8 @@ function diff_summaryParts(normalised, text) {
 // Normalise API response into a flat shape for rendering
 //
 // API response shape (from GET /v1/captures/:id1/diff/:id2):
-//   data.base     = { id, url, createdAt }
-//   data.target   = { id, url, createdAt }
+//   data.base     = { id, url, createdAt, completedAt }
+//   data.target   = { id, url, createdAt, completedAt }
 //   data.summary  = { changed, sections: { html, screenshot, headers } }
 //   data.html     = { changed, truncated, stats: { additions, deletions }, hunks }
 //                   hunks[].lines[].type = 'addition' | 'deletion' | 'context'
@@ -611,7 +611,7 @@ function buildCaptureDetailsSection(base, target) {
     if (data) {
       addRow('ID', data.id || '');
       addRow('URL', data.url || '');
-      addRow('Captured', diffFormatDatetime(data.completedAt || data.createdAt));
+      addRow('Captured', diffFormatDatetime(data.completedAt));
     } else {
       addRow('Status', 'Not available');
     }
@@ -634,6 +634,57 @@ function diff_skipLabel(chars) {
   return ' [\\u2026 ' + chars.toLocaleString('en-US') + ' unchanged character' + (chars === 1 ? '' : 's') + ' \\u2026] ';
 }
 
+// Whether most of the text is different, so that marked words would alternate one by
+// one (phase 0321). Counted in characters of both captures. Text that was only added
+// or only removed can be read with marks.
+function diff_mostText(text) {
+  if (!text || !text.changed) return false;
+  var n = { equal: 0, insert: 0, delete: 0 };
+  text.segments.forEach(function(seg) {
+    if (seg.op === 'skip') n.equal += seg.chars;
+    else n[seg.op] += seg.text.length;
+  });
+  return n.insert > 0 && n.delete > 0 && n.insert + n.delete > 2 * n.equal;
+}
+
+// An unchanged stretch shorter than this, about ten words, is part of the passage
+// around it. In characters, because Chinese and Japanese have few spaces.
+var DIFF_STRETCH_CHARS = 60;
+
+// The changes of a text as whole passages: { op: 'change', before, after }, between
+// them the unchanged stretches and { op: 'skip', chars } as they came.
+function diff_passages(segments) {
+  var parts = [];
+  var open = null;
+  segments.forEach(function(seg, i) {
+    var changed = seg.op === 'insert' || seg.op === 'delete';
+    // At the start or the end there is a change on one side only
+    var inside = open && i < segments.length - 1 && seg.op === 'equal' && seg.text.length < DIFF_STRETCH_CHARS;
+    if (!changed && !inside) { parts.push(seg); open = null; return; }
+    if (!open) { open = { op: 'change', before: '', after: '' }; parts.push(open); }
+    if (seg.op !== 'insert') open.before += seg.text;
+    if (seg.op !== 'delete') open.after += seg.text;
+  });
+  return parts;
+}
+
+// The sections of a comparison after the details of the two captures, in order
+function diff_sections(text) {
+  if (!text) return ['screenshots'];
+  return diff_mostText(text) ? ['screenshots', 'text'] : ['text', 'screenshots'];
+}
+
+function diff_passageEl(tag, label, text) {
+  var el = document.createElement(tag);
+  el.className = 'diff-passage';
+  var name = document.createElement('span');
+  name.className = 'diff-passage__label';
+  name.textContent = label;
+  el.appendChild(name);
+  el.appendChild(document.createTextNode(text.trim() || 'No text here.'));
+  return el;
+}
+
 function buildTextDiffSection(text) {
   var section = document.createElement('section');
   section.className = 'section detail-section';
@@ -641,6 +692,7 @@ function buildTextDiffSection(text) {
   h2.textContent = 'Text Changes';
   section.appendChild(h2);
 
+  var whole = diff_mostText(text);
   var intro = document.createElement('p');
   intro.className = 'diff-text-intro';
   if (!text.changed) {
@@ -649,7 +701,9 @@ function buildTextDiffSection(text) {
     return section;
   }
   intro.textContent = text.stats.removedWords.toLocaleString('en-US') + ' words removed, ' +
-    text.stats.addedWords.toLocaleString('en-US') + ' added. Removed text is struck through, added text is underlined; markup, scripts and styles are left out.';
+    text.stats.addedWords.toLocaleString('en-US') + ' added. ' + (whole
+    ? 'Most of the text is different, so the old and new passages are shown whole. Markup, scripts and styles are left out.'
+    : 'Removed text is struck through, added text is underlined; markup, scripts and styles are left out.');
   section.appendChild(intro);
 
   if (text.segments.length === 0) {
@@ -666,8 +720,16 @@ function buildTextDiffSection(text) {
   box.setAttribute('role', 'region');
   box.setAttribute('aria-label', 'Text changes');
   box.tabIndex = 0;
-  text.segments.forEach(function(seg) {
+  (whole ? diff_passages(text.segments) : text.segments).forEach(function(seg) {
     var el;
+    if (seg.op === 'change') {
+      el = document.createElement('div');
+      el.className = 'diff-passages';
+      el.appendChild(diff_passageEl('del', _diffLabels[0], seg.before));
+      el.appendChild(diff_passageEl('ins', _diffLabels[1], seg.after));
+      box.appendChild(el);
+      return;
+    }
     // Screen readers rarely announce ins and del: a hidden prefix says it, and a
     // thin space keeps a removed and an added word apart ("4:36 4:37").
     if (seg.op === 'insert' || seg.op === 'delete') {
@@ -1068,8 +1130,9 @@ function mountDiff(id1, id2) {
       c.textContent = '';
 
       c.appendChild(buildCaptureDetailsSection(normalised.base, normalised.target));
-      if (data.text) c.appendChild(buildTextDiffSection(data.text));
-      c.appendChild(buildScreenshotSection(id1, id2, normalised));
+      diff_sections(data.text).forEach(function(name) {
+        c.appendChild(name === 'text' ? buildTextDiffSection(data.text) : buildScreenshotSection(id1, id2, normalised));
+      });
       c.appendChild(diff_htmlPlaceholder());
       c.appendChild(buildHeaderDiffSection(normalised.headerChanges, normalised.unchangedHeaderCount));
       diff_loadHtml(id1, id2, normalised, data.text || null);
