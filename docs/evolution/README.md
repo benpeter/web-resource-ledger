@@ -349,3 +349,4 @@ software development.
 | [0344-verify-page-limits](0344-verify-page-limits/) | The verification page says first since when a record is unchanged and what it can't show, and compares a file somebody was given |
 | [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
 | [0346-header-and-focus](0346-header-and-focus/) | The dashboard's header fits on a phone with a long email address, the focus is never behind it, long IDs wrap, and borders and small texts have enough contrast |
+| [0347-said-once](0347-said-once/) | The dashboard says each piece of news once, keeps the keyboard focus after an action, names captures, buttons and email sections, and a wrong verification link opens a page |

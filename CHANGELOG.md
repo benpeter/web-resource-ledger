@@ -114,6 +114,12 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 - On a phone and at 400% zoom the dashboard's header fits, also with a long email address: the name is cut with "..." where "Sign out" covered **Captures** and **Crawls** before. Long capture IDs and addresses wrap on the page of a capture and in a comparison.
 - Going back with Shift+Tab no longer hides the button or link you are on behind the header. The borders of fields and buttons and three small texts in the dashboard have enough contrast.
+- A screen reader is told once that a capture runs and once that it is complete or failed. Until now it was told each second, and nothing at the end. In a comparison of the HTML the added and removed lines are named.
+- After you revoke a key, add a capture to a case, capture a list, make a report, or create or delete a schedule, the keyboard focus stays on the button or goes to the list. It used to be lost.
+- The page of a capture has the captured page's title, or its address, as its heading and in the browser tab. It was the capture ID before.
+- **New case** on the page of a capture puts that capture into the new case. The case used to be empty.
+- WRL's emails have headings, one for each page in a list of changes, and the **Compare** links name the page.
+- A verification link that is wrong or cut off opens a page that says so in a browser. It used to show JSON. Programs still get JSON.
 - A popup over a page no longer leaves the rest of the screenshot blank. On some shops everything below the first screen was missing, and the capture still said "full". The screenshot now shows the popup where a visitor sees it and the whole page below it.
 - A capture says when a part of its screenshot is blank although the page has text there: it is partial, and `render.screenshotBlank` has the stretches, signed into the bundle. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so.
 - The screenshot after a cookie banner was declined no longer shows a banner that stays open for some seconds to confirm the choice. WRL waits up to 4 seconds more until it is gone.

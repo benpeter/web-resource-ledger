@@ -8203,7 +8203,8 @@ paths:
         Facebook, WhatsApp, Discord, Telegram, Mastodon, Bluesky) receive the page
         too when they send `Accept: */*` or no Accept header, so a shared link
         shows a card; the page's Open Graph tags name the captured URL and the
-        capture time.
+        capture time. An address with no finished record answers 404, to a browser
+        with a page that says so.
 
         **A 200 status does NOT mean the capture is verified; check the `verified` field.**
         The endpoint returns 200 for all reachable captures, even when verification fails.
