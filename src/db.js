@@ -181,6 +181,9 @@ export async function completeCapture(db, captureId, artifacts, wacz = null, ren
   if (result.meta.changes === 0) return; // Capture not found -- nothing to update
 }
 
+/** The reason of a capture that the queue did not take. */
+export const NOT_STARTED = 'WRL could not start this capture, because of a fault at WRL';
+
 /**
  * Update a capture to failed status.
  * Returns early (no-op) if the capture does not exist.

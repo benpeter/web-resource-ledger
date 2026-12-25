@@ -120,6 +120,11 @@ export async function setup({ provide }) {
       res.end('<!DOCTYPE html><html><head><title>Huge Loaded Test</title><script src="/huge.js"></script></head><body><h1 id="huge-loaded-marker">Huge but loaded</h1></body></html>');
       return;
     }
+    if (url.pathname === '/huge-blank.html') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!DOCTYPE html><html><head><title></title><script src="/huge.js"></script></head><body></body></html>');
+      return;
+    }
     // A small page whose script writes 16 million characters into the
     // document, hidden so the browser doesn't lay them out: the rendered HTML
     // is too large to hold in the Worker (backlog #99)

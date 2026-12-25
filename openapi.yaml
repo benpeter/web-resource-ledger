@@ -732,7 +732,10 @@ components:
             empty when nothing is.
         error:
           type: string
-          description: Present when status is "failed". Human-readable failure reason.
+          description: >
+            Present when status is "failed". Why the capture failed, in words for people. The words
+            can change, so don't compare them in code. All messages are at
+            https://docs.webresourceledger.com/limits/#why-captures-fail
         retryable:
           type: boolean
           description: >
@@ -2923,7 +2926,10 @@ components:
           description: Present when status is "failed". ISO 8601 timestamp when capture failed.
         error:
           type: string
-          description: Present when status is "failed". Human-readable failure reason.
+          description: >
+            Present when status is "failed". Why the capture failed, in words for people. The words
+            can change, so don't compare them in code. All messages are at
+            https://docs.webresourceledger.com/limits/#why-captures-fail
         retryable:
           type: boolean
           description: >

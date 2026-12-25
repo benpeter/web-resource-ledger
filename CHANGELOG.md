@@ -111,6 +111,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- A failed capture says in plain words why, in the dashboard, the API, webhooks, emails and MCP. "The browser tab crashed on this page" replaces "Capture could not be completed" where that is what happened. When a page's files add up to more than 50 MB, the message says how large it is. A site that closes the connection and a fault at WRL have a message of their own. [All messages](https://docs.webresourceledger.com/limits/#why-captures-fail). If your code compares `error` with a text, check it.
+- MCP `get_capture` says what to do after a failed capture: try again when that can help, or sign a file the user saved.
 - The bundle of a new capture names the page by its title, or by its address when it has none, so ReplayWeb.page lists the pages by name. It said "WRL capture" for each. Bundles made before stay as they are.
 - All times on the verification page are in UTC. They were in the time zone of the reader.
 - The CSV files you save in the dashboard start with the mark that makes Excel read other alphabets. A script that reads them may have to skip it (`utf-8-sig` in Python).

@@ -499,7 +499,7 @@ describe('when things go wrong', () => {
     await seedDue(TEST_SCHEDULE_ID, { urls: urlsOn('example.com', 2), cron: '0 * * * *' });
     await tick(0);
     expect(hooks.length).toBe(2);
-    expect((await captures()).map((c) => [c.status, c.error])).toEqual([['failed', 'Queue dispatch failed'], ['failed', 'Queue dispatch failed']]);
+    expect((await captures()).map((c) => [c.status, c.error])).toEqual(Array(2).fill(['failed', 'WRL could not start this capture, because of a fault at WRL']));
     await tick(1);
     expect(await crawls()).toMatchObject([{ status: 'complete' }]);
     expect(await states()).toEqual({ failed: 2 });

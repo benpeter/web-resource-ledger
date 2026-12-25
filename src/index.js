@@ -11,7 +11,7 @@ import { runDueOwnershipRechecks } from './ownership.js';
 import { compareNext, detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
 import { reportChange } from './change-notifications.js';
 import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
-import { createCapture, getCapture, getDeletedCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck } from './db.js';
+import { createCapture, getCapture, getDeletedCapture, NOT_STARTED, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport, moreScreenshots } from './viewport.js';
@@ -1257,7 +1257,7 @@ async function handleCreateCapture(request, env, ctx) {
       ...(body.viewport !== undefined ? { viewport: viewportCheck.viewport } : {}),
     });
   } catch (err) {
-    await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
+    await failCapture(env.DB, captureId, NOT_STARTED, true);
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.enqueue_fail', captureId, tenantId, cip,
       errorMessage: String(err?.message ?? '').slice(0, 256),
@@ -1693,7 +1693,7 @@ async function handleBatchCapture(request, env, ctx) {
       await env.CAPTURE_QUEUE.sendBatch(queueMessages);
     } catch (err) {
       for (const qm of queueMessages) {
-        await failCapture(env.DB, qm.body.captureId, 'Queue dispatch failed', true);
+        await failCapture(env.DB, qm.body.captureId, NOT_STARTED, true);
       }
       ctx.waitUntil(log(env, 5, 'capture', {
         event: 'capture.batch_enqueue_fail', tenantId, cip,

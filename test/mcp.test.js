@@ -629,6 +629,33 @@ describe('tool: get_capture -- pending capture', () => {
   });
 });
 
+describe('tool: get_capture -- failed capture', () => {
+  const FAILED_ID = 'cap_' + 'f0'.repeat(16);
+  const PAGE = 'https://example.com/rates';
+  const failedText = async (error, retryable = false) => {
+    const { createCapture: create, failCapture } = await import('../src/db.js');
+    await create(env.DB, FAILED_ID, PAGE, '93.184.216.34', 'default');
+    await failCapture(env.DB, FAILED_ID, error, retryable);
+    return (await (await mcpPost(toolCall('get_capture', { capture_id: FAILED_ID }))).json()).result.content[0].text;
+  };
+
+  afterEach(cleanupCaptures);
+
+  it('has the address, the reason and the way on when the site refused', async () => {
+    const text = await failedText("The site refused WRL's browser (HTTP 403)");
+    expect(text).toContain(`URL: ${PAGE}`);
+    expect(text).toContain("Error: The site refused WRL's browser (HTTP 403)");
+    expect(text).toContain('If the page opens in the browser of the user, they can save it as a screenshot or PDF, and create_file_record signs that file.');
+    expect(text).not.toContain('capture_url');
+  });
+
+  it('suggests another try when that can help', async () => {
+    const text = await failedText('Page did not finish loading within 20 seconds. WRL tried 4 times.');
+    expect(text).toContain('The page may load on another attempt: call capture_url again.');
+    expect(text).toContain('create_file_record');
+  });
+});
+
 describe('tool: get_capture -- complete capture', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');

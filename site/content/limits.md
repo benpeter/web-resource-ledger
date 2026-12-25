@@ -371,7 +371,7 @@ A failed capture has an `error` that says why, in the API status response, the c
 | The browser showed an error page instead of the site | The browser couldn't open the page and showed its own error page. | No |
 | The URL redirects to an address WRL does not capture | The redirect ended at a private address, or at one on Google's list of dangerous sites (Web Risk). The message names the reason. | Only when the host name could not be looked up |
 | The browser could not take a screenshot of this page | The page loaded, but the browser couldn't capture it, the screenshot wasn't done after 90 seconds, or the page didn't answer for 30 seconds when WRL measured its height for the screenshot. A screenshot of the part in the window, which WRL tries next for 10 seconds, failed too. This happens on some pages with heavy animation or many ads. | Yes |
-| The browser tab crashed on this page, often because the page needs too much memory | The browser tab running the page crashed, usually while it took the screenshot of a page with very many ads or videos. Until November 2026 this said "Capture could not be completed". | Yes |
+| The browser tab crashed on this page, often because the page needs too much memory | The browser tab running the page crashed, usually while it took the screenshot of a page with very many ads or videos. | Yes |
 | The page stopped answering while WRL checked it | The page loaded, but it didn't answer the browser for 15 seconds when WRL checked that it is the site's page and not an error page or a bot check. Pages with very many ads do this. | Yes |
 | The page stopped answering while WRL scrolled it | The page loaded, but it didn't answer the browser while WRL scrolled it: for 30 seconds during the scroll, or for 15 seconds when WRL made lazy images load or scrolled back to the top. | Yes |
 | The file is larger than 25 MB, more than WRL fetches in one capture | The URL is a file (see above) of more than 25 MB. | No |
@@ -379,11 +379,17 @@ A failed capture has an `error` that says why, in the API status response, the c
 | The URL redirects to a file, and WRL does not follow redirects when it fetches a file | The browser followed a redirect to a file download, and WRL's own request for the file got the redirect. | No |
 | The URL starts a file download, which WRL could not fetch | The browser received the URL as a download, and WRL's own request for the file failed too. | No |
 | The page's HTML is larger than 15 MB, more than WRL can sign in one capture | The rendered HTML is longer than 15 million characters. | No |
-| Could not navigate to the target URL, or a message about the browser session | A problem on WRL's side or the network. | Yes |
+| The page stopped answering while WRL read it | The page's HTML is there, but the browser didn't hand it over in time. | Yes |
+| The site closed the connection before it sent the page | The site ended the connection. Some sites do this to automated visitors. | Yes |
+| WRL's browser could not open this address | Another network error between WRL's browser and the site. | Yes |
+| WRL's browser stopped before the capture was done, or WRL had no browser free for this capture | A problem on WRL's side. | Yes |
+| The capture was not done after 10 minutes, so WRL stopped it | The page loaded, but one of the steps after that took too long. | Yes |
+| A fault at WRL, not at the site, stopped this capture | WRL had the page and couldn't store or sign it. | Yes |
+| The capture failed, and WRL does not know why | An error WRL has no words for yet. | Yes |
 | WRL lost track of this capture before it finished | A problem on WRL's side: the capture was still pending 24 hours after it was submitted. When an attempt had already failed, the message is that attempt's reason followed by "WRL then lost track of the capture." Submit it again. | No |
-| Queue dispatch failed | A problem on WRL's side: WRL accepted the capture but couldn't put it in its capture queue. The request that submitted it got a 500 (MCP: "Could not dispatch capture"). Submit it again. | No |
+| WRL could not start this capture, because of a fault at WRL | A problem on WRL's side: WRL accepted the capture but couldn't put it in its capture queue. The request that submitted it got a 500 (MCP: "Could not dispatch capture"). Submit it again. | No |
 
-After repeated attempts the message ends with "WRL tried 4 times." Failed captures don't count against your monthly quota.
+When the files of the page add up to more than 50 MB, the message says how large the page is, for example "The files of this page add up to 272 MB". After repeated attempts it ends with "WRL tried 4 times." Failed captures don't count against your monthly quota.
 
 A page that times out after its HTML has loaded doesn't fail, and neither does a page that makes more than 2000 requests. WRL captures it as it stands and marks it `"renderQuality": "partial"`; it is signed, timestamped and counted like any other capture. A page that answers with an error status and has content (a 404 page, a block page) doesn't fail either: the capture shows that answer and `render.httpStatus` has the status (see [Captures of an error answer](/verification/#captures-of-an-error-answer)). See [Partial captures](/verification/#partial-captures).
 

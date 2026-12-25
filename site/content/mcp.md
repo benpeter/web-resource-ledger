@@ -396,7 +396,7 @@ Found 2 capture(s) (57 total):
   Status: failed
   Created: 2026-03-22T09:15:00.000Z
   Failed: 2026-03-22T09:18:41.077Z
-  Error: Capture permanently failed after all retry attempts
+  Error: Page did not finish loading within 20 seconds. WRL tried 4 times.
 
 Next page: pass offset=2 to list_captures for the next page.
 ```
@@ -1212,7 +1212,7 @@ Input: { "capture_id": "cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "wait_seconds": 5
 
 The answer comes as soon as the capture has finished. If it says `is pending`, call it again. `capture_url` takes `wait_seconds` too, so for one page you can leave out this step. When the capture completes, the response includes all artifact URLs and a verification link.
 
-WRL retries failed attempts, so a capture can stay pending for a few minutes. Once it fails, `get_capture` shows the reason; resubmit with a new `capture_url` call if the error is retryable.
+WRL retries failed attempts, so a capture can stay pending for a few minutes. Once it fails, `get_capture` has the address, the reason and what to do next: call `capture_url` again when another attempt can help, or sign a file the user saved with `create_file_record`.
 
 ### Step 3: Verify cryptographic integrity
 

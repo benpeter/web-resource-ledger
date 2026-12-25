@@ -1370,6 +1370,18 @@ describe('integration: page over the size cap', () => {
     expect(record.render?.timedOut).toBe(false);
   });
 
+  // Phase 0371: a crash can't be made to happen here, a blank page can
+  it('says how large the page is when the capture fails', async () => {
+    const port = inject('testServerPort');
+    const url = `http://127.0.0.1:${port}/huge-blank.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('failed');
+    expect(record.error).toBe('The page loaded but showed nothing (blank page). The files of this page add up to 60 MB');
+  });
+
   it('records that a fast page stayed under the cap', async () => {
     const port = inject('testServerPort');
     const url = `http://127.0.0.1:${port}/fast.html`;
