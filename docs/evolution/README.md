@@ -341,4 +341,5 @@ software development.
 | [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |
 | [0338-search-text](0338-search-text/) | Captures are found by the words on their page, in the API, MCP, the dashboard and inside a case, with an FTS5 index in D1 that holds no copy of the text |
 | [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
+| [0355-delete-a-capture](0355-delete-a-capture/) | An owner deletes a single capture, with a question before it. The ID, the times and the hashes stay, and a link to it answers "deleted by its owner" with HTTP 410 |
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |
