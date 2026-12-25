@@ -2865,7 +2865,19 @@ async function handleVerifyCapture(request, env, ctx, match) {
 
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
-    const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
+    // An authority's time is there only when its timestamp passed the check
+    const { signedAt, timestamp, qualifiedTimestamp } = result.capture ?? {};
+    const confirmedTime = (timestamp ?? qualifiedTimestamp)?.genTime;
+    const card = {
+      url: record.url,
+      completedAt: record.completedAt,
+      verified: result.verified,
+      since: confirmedTime ?? signedAt ?? record.completedAt,
+      timeConfirmed: Boolean(confirmedTime),
+      httpStatus: record.render?.httpStatus,
+      fileHash: waczFileHash(record.wacz),
+      keyId: record.wacz.keyId,
+    };
     const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });

@@ -57,6 +57,11 @@ describe('the first lines of the verification page', () => {
     expect(html).not.toContain('unchanged since');
   });
 
+  it('have the address without a script, escaped', async () => {
+    const html = await staticPart({ url: 'https://example.com/"><script>alert(1)</script>' });
+    expect(html).toContain('Address: https://example.com/&quot;&gt;&lt;script&gt;alert(1)');
+  });
+
   it('turn to failed when the data the page loads says so', async () => {
     const script = (await pageOf()).split('<script>')[1];
     expect(script).toMatch(/if \(!verifyData\.verified\)/);
