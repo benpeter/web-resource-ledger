@@ -71,7 +71,7 @@ export function open(lists, hash = '#/captures', { sites = [], stored = null, te
   const ui = new Function('document', 'location', 'window', 'fetch', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'localStorage', `${SOURCE}
     _authMethod = 'session';
     _wrlUser = ${JSON.stringify(tenant && { tenantId: tenant })};
-    return { renderCaptures, mountCaptures, submit_keepList, submit_filterFrom, submit_filterQuery, renderSites, mountSites, buildBackLink, buildCompareSection };`)(
+    return { renderCaptures, mountCaptures, submit_keepList, submit_filterFrom, submit_filterQuery, renderSites, mountSites, buildBackLink, updateCaptureItem, buildCompareSection };`)(
     document, location, window, request,
     (fn, ms) => { timers.set(++lastTimer, { fn, ms }); return lastTimer; }, () => 0, (n) => timers.delete(n), () => {}, localStorage,
   );

@@ -36,9 +36,9 @@ describe('recordVerdict', () => {
 
   it('no timestamp', () => {
     assert.strictEqual(verdict(['pass', 'pass', 'pass', 'skip']),
-      `All 3 checks passed. These files have not changed since WRL signed their hashes on 2026-12-24. The record has no independent timestamp. ${LIMITS}`);
+      `All 3 checks passed. These files have not changed since WRL signed their hashes on 2026-12-24. The record has no independent timestamp, so the date rests on WRL's statement alone. ${LIMITS}`);
     assert.strictEqual(verdict(['skip', 'pass', 'pass', 'skip'], [false]),
-      `The signature is valid. The files were not checked. The record has no independent timestamp. ${LIMITS}`);
+      `The signature is valid. The files were not checked. The record has no independent timestamp, so the date rests on WRL's statement alone. ${LIMITS}`);
   });
 
   it('a failed check', () => {

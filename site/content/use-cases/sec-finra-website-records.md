@@ -37,7 +37,7 @@ A screenshot taken by a staff member, or a crawl by your archive, shows what you
 
 - WRL loads the public page in a real browser and records the screenshot, the rendered HTML and the server's response headers.
 - It hashes each file, signs the hashes with Ed25519 and gets an RFC 3161 timestamp from DigiCert for the time of capture.
-- Anyone with the verification link can check the capture without an account, and `npx @w-r-l/verify` checks the downloaded bundle offline.
+- Anyone with the verification link can check the capture without an account, and `npx @w-r-l/verify` checks the downloaded bundle on their own machine, also [without WRL](/verification/#check-without-wrl).
 
 That helps with the dates Rule 2210 asks for. A daily capture of a page shows when its text changed, so the first and last use of a version can be read from the captures instead of from memory. When an examiner or a client disputes what a page said, the capture is evidence your firm couldn't have edited afterwards.
 

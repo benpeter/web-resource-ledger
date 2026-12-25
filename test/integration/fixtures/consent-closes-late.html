@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>WRL Integration Test - Banner that closes late</title>
+</head>
+<body>
+  <h1 id="content-marker">Page with a Consentmo banner</h1>
+  <!-- Consentmo keeps its banner open for 4 seconds after "Reject", with a line that says
+       the choice was saved (deathwishcoffee.com, allbirds.com). autoconsent reports the
+       refusal as done right after the click. -->
+  <csm-cookie-consent></csm-cookie-consent>
+  <script>
+    var root = document.querySelector('csm-cookie-consent').attachShadow({ mode: 'open' });
+    root.innerHTML = '<div class="csm-wrapper" style="position:fixed;left:0;right:0;bottom:0;padding:40px;background:rgb(0,0,255);color:#fff">'
+      + '<p>We use cookies to run this site.</p><p id="saved"></p>'
+      + '<button data-csm-button-type="reject">Reject</button> <button data-csm-button-type="accept">Accept</button></div>';
+    root.querySelector('[data-csm-button-type="reject"]').addEventListener('click', function () {
+      root.getElementById('saved').textContent = 'Opt-out preference has been honored';
+      setTimeout(function () { root.querySelector('.csm-wrapper').remove(); }, 4000);
+    });
+  </script>
+</body>
+</html>

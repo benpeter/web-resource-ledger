@@ -91,7 +91,7 @@ The categories of personal data that may be processed under this DPA include:
 - **URLs submitted for capture**, which may contain personal data embedded in path segments or query parameters (for example, a URL containing a name, email address, or account identifier)
 - **Captured page content**, including rendered HTML, screenshots, and HTTP response headers, which may contain personal data present on the captured web page
 - **Cases**: names, descriptions and notes the Customer writes to group captures, which may contain personal data
-- **File records**: hashes, sizes and types of files the Customer records, and the Customer's note
+- **File records**: hashes, sizes and types of files the Customer records, the address of a saved web page and when it was seen if the Customer enters them, and the Customer's note
 - **Pseudonymized requestor IP address**, derived by HMAC-SHA-256 with a daily rotating key; the original IP address is not stored or transmitted
 - **GitHub identity data** (GitHub user ID, GitHub username) if Customer personnel sign in to the web dashboard with GitHub
 - **Email addresses** of Customer personnel who sign in with an emailed link, and the address that receives account notifications (by default the primary verified address GitHub returns at sign-in)

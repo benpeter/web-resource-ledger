@@ -14,17 +14,19 @@ SWGDE (Scientific Working Group on Digital Evidence) is a professional body that
 
 ## How to read this mapping
 
-SWGDE 21-F-001 was written for a human examiner manually operating tools on a forensic workstation. The document's recurring subject is "the examiner", a qualified individual making real-time judgments about configuration, scope, documentation, and preservation. WRL is a fully automated, API-driven capture service. No human examiner operates the capture pipeline; a tenant submits a URL via API and receives a signed, timestamped WACZ bundle in return.
+SWGDE 21-F-001 was written for a human examiner manually operating tools on a forensic workstation. The document's recurring subject is "the examiner", a qualified individual making real-time judgments about configuration, scope, documentation, and preservation. WRL is an automated capture service. No human examiner operates the capture pipeline; a tenant sends a URL, from the dashboard, the API or a schedule, and receives a signed, timestamped WACZ bundle in return.
 
 This architectural difference matters for how the mapping works. Where the document says "the examiner should configure the device," the equivalent in WRL is the automated pipeline design itself: a fixed, documented, deterministic configuration applied to every capture. Where SWGDE describes examiner judgment (legal authority, investigation scope, supplemental preservation decisions), no automated tool can substitute for that judgment, and WRL makes no claim to do so.
 
-Section 8.1.1 of SWGDE 21-F-001 is worth reading carefully in this context. It explicitly identifies API-based acquisition as the most inclusive acquisition method (preferred over web browser capture or screenshots) and notes that API calls can capture both visible content and critical metadata unavailable through page-level access. WRL is an API-based acquisition service; this section is where the alignment is strongest.
+WRL opens the page in a browser and takes screenshots. In the document's terms that is the method of sections 8.1.2 and 8.1.3, which it ranks below the API of the captured platform (section 8.1.1). See [Section 8.1](#section-8-1-methods-of-acquisition).
 
-Three compliance postures appear throughout the mapping below:
+These postures appear in the mapping below:
 
 - **Fully addressed**: WRL's automated pipeline directly satisfies the requirement as stated.
+- **Partly addressed**: WRL does a part of what the section asks for. The details say what is missing.
 - **Addressed differently**: WRL achieves the same evidentiary goal through a different mechanism than a manual examiner would use; the underlying intent is met.
 - **Tenant/examiner responsibility**: the requirement involves judgment, legal authority, or scope decisions that fall outside an automated capture tool's proper role.
+- **Not applicable**: the section is about something WRL doesn't do.
 
 ---
 
@@ -32,15 +34,17 @@ Three compliance postures appear throughout the mapping below:
 
 | SWGDE Section | Title | Alignment | Details |
 |---|---|---|---|
-| 3.1 | Principles of Digital Evidence | Fully addressed | Relevance, reliability, sufficiency; auditable and repeatable pipeline |
+| 3.1 | Principles of Digital Evidence | Partly addressed | Auditable and repeatable pipeline; relevance and sufficiency are the examiner's judgment |
 | 3.4 | Evidence Contamination | Fully addressed | Fresh ephemeral browser per capture; no plugins, cache, or history |
 | 4.1 | Configuration | Addressed differently | Fixed deterministic config; no configurable geolocation or user agent |
 | 4.2 | Content Volatility | Addressed differently | Scheduled captures and batch API enable multiple acquisitions |
 | 4.3 | Tool Validation | Addressed differently | Source-available verifier; CI test suite; documented pipeline |
-| 7.2 | Format | Fully addressed | WACZ (open-standard ZIP/WARC); native content and metadata preserved |
+| 7.2 | Format | Partly addressed | WACZ (open-standard ZIP/WARC) with the rendered HTML, the response headers and the screenshots; the page's images, style sheets and scripts are not in it as files |
 | 7.3 | Hashing | Fully addressed | SHA-256 (NIST-approved) per artifact and bundle |
-| 7.5 | Collection Documentation | Fully addressed | URL, timestamp, access metadata, and process description in every capture |
-| 8.1.1 | Utilities / API | Fully addressed | API-based acquisition; strongest SWGDE alignment point |
+| 7.5 | Collection Documentation | Partly addressed | URL, times, place and process description in every capture; no browser version, no access IP address and no domain registration |
+| 8.1.1 | Utilities | Not applicable | About the API of the captured platform, which WRL doesn't use |
+| 8.1.2 | Web Browser / Plug-ins / Extensions | Addressed differently | WRL's own browser opens the page and keeps its HTML |
+| 8.1.3 | Screenshots | Partly addressed | A screenshot next to the HTML, down to a height limit |
 | 9 | Preservation | Addressed differently | WACZ bundle is the preservation format; not a forensic disk image |
 
 **Sections not mapped.** The following sections address requirements outside an automated web capture tool's scope:
@@ -50,10 +54,8 @@ Three compliance postures appear throughout the mapping below:
 - **3.5 Legal Authority**: the examiner retains responsibility for establishing appropriate legal authority before initiating a capture. WRL does not assess or enforce legal authority.
 - **5 Goals of Acquisition**: investigative scoping (what to capture and why) is a human judgment preceding tool use.
 - **6 Categories**: static, dynamic, and ephemeral content classification is an investigator determination; WRL captures any publicly accessible URL.
-- **7.1 Screen Captures**: WRL produces WARC-format captures, not screen recordings; screenshots are taken for display but WACZ is the evidentiary artifact.
+- **7.1 Screen Captures**: the document prefers video of the screen. WRL takes still pictures and records no video. The address and the time are not in the picture; they are in the signed file with it.
 - **7.4 Network Documentation**: packet capture and network traffic logging are examiner-side controls; WRL logs metadata about the capture request but does not instrument the network path.
-- **8.1.2 Web Browser / Plug-ins / Extensions**: browser extension-based acquisition is a different methodology; WRL is an API-driven service.
-- **8.1.3 Screenshots**: SWGDE positions screenshots as the least forensically sound method; WRL produces WACZ bundles instead.
 
 ---
 
@@ -86,13 +88,13 @@ WRL does act on the page in four ways, and each one shows in the capture:
 - **It scrolls.** Once from top to bottom, 12,000 px and 10 seconds at most, and back to the top, so that content which loads when it comes into view is there. `render.stages.scrollMs` has the time it took.
 - **It loads lazy images.** Images marked `loading="lazy"` are told to load at once. In the stored HTML those images read `loading="eager"`, and a lazy image that kept its address in `data-src` has it in `src`. WRL changes nothing else in the page's markup.
 - **It declines cookies.** After the first screenshot, WRL runs the open-source `@duckduckgo/autoconsent` library, which looks for a cookie consent banner and declines it, by the banner's "Reject" button or, where there is none, by opening its settings, unticking what is ticked and saving. A wall autoconsent has no rule for gets the same treatment from WRL itself (since 26 November 2026): its decline button, else its settings, and only when it offers neither, its accept button. When a banner was dismissed, WRL waits for the page to come to rest (a site that reloads itself on the choice is scrolled again) and takes a second screenshot, so the capture shows the page both with and without the banner, and `captureSettings` in `datapackage.json` records the outcome. Both screenshots and the settings are covered by the signature. See [Cookie banners](/verification/#cookie-banners).
-- **It makes the window higher.** For each screenshot the window gets as high as the page, 8,000 px at most, because many pages draw a section only while it is in the window. A page that changes its layout in a high window keeps the usual one. `captureQuality.windowHeight` has the height, signed. See [Screenshot Size](/limits/#screenshot-size).
+- **It makes the window higher.** For each screenshot the window gets as high as the page, 8,000 px at most, because many pages draw a section only while it is in the window. A page that changes its layout in a high window keeps the usual one. A popup over the page is held at its place and size meanwhile, and a page that the popup cut off at the height of the window gets its whole height; both are undone before the HTML is read. `captureQuality.windowHeight` has the height, signed. See [Screenshot Size](/limits/#screenshot-size).
 
 WRL accepts cookies only on a wall that offers no way to decline, and then records `"result": "accepted"` in `captureSettings.consent` and says so on the verification page. It never fills in a form or clicks anything outside the cookie banner, and does not answer a bot check: a page that shows one fails. The first screenshot is the page after the scroll and before the cookie step.
 
 WRL also holds the page back in four ways. Service workers are blocked. The page cannot take its main frame to another site. Requests past the first 2000 are blocked, in which case the capture is marked partial (see [Partial captures](/verification/#partial-captures)). And while WRL takes the screenshots, after the page has loaded, settled and been scrolled, requests the page starts then are held back, except a reload of the page itself; the cookie-banner step in between may load. On ad-heavy pages a screenshot set off hundreds of new requests, mostly ads, and waited for them; an ad slot that would only have filled then stays empty in the screenshot. The capture records how many requests were held back as `requestsHeldBack` (since November 2026).
 
-WRL captures originate from Cloudflare's network, from one of several data centers that Cloudflare picks, so far all in the United States (Los Angeles, Dallas and San Jose have been seen). Each capture records which one in `captureSettings.browserLocation`. The capture does not originate from the tenant's IP address or the examiner's workstation. This architectural separation means the examiner's own network presence is not exposed to the target site during capture. However, the capture does originate from Cloudflare infrastructure with a standard Chromium user agent; the target site may log the request with Cloudflare egress IP addresses. This should be understood and accounted for in the investigation.
+WRL captures originate from Cloudflare's network, from a data center that Cloudflare picks, usually in the United States and sometimes in another country. WRL doesn't choose the place. Each capture records it in `captureSettings.browserLocation`. The capture does not originate from the tenant's IP address or the examiner's workstation. This architectural separation means the examiner's own network presence is not exposed to the target site during capture. However, the capture does originate from Cloudflare infrastructure with a standard Chromium user agent; the target site may log the request with Cloudflare egress IP addresses. This should be understood and accounted for in the investigation.
 
 WRL does not support configuring the browser to present specific geolocation signals or custom user agent strings. For investigations where the target site serves different content based on visitor location or identity, the examiner should assess whether WRL's standard capture configuration is appropriate for that specific collection goal.
 
@@ -127,7 +129,7 @@ SWGDE 21-F-001 Section 4.2 notes that content volatility or tampering may requir
 
 WRL supports this directly. Scheduled captures ([Schedules](/schedules/)) capture a URL or a list of URLs at set times, as often as every minute. The batch API ([Batch](/batch/)) allows submitting large sets of URLs for capture in a single request, supporting efficient acquisition of many URLs at once.
 
-Each individual capture is a discrete signed, timestamped record. Comparing two captures of the same URL at different times produces two independently verifiable records that can demonstrate content change between those points in time. The SHA-256 bundle hash changes if any content changes; two captures with identical hashes confirm the content was identical at both capture times.
+Each individual capture is a discrete signed, timestamped record. Comparing two captures of the same URL at different times produces two independently verifiable records that can demonstrate content change between those points in time. The bundle hashes of two captures always differ, because the time of the capture is part of what is hashed. What you can compare is the hash of the HTML: `digest` in the first line of `indexes/index.cdxj` in each WACZ file, which is also the SHA-256 of the HTML you download. When these two are the same, the HTML was the same both times. When they differ, the visible text can still be the same, because many pages put a new number or date into their code at each visit; [comparing two captures](/mcp/#diff-captures) shows what changed.
 
 For volatile or ephemeral content, the schedules feature is the primary mechanism for documenting change over time. For one-time captures of many URLs, the batch API supports efficient acquisition without multiple individual API calls.
 
@@ -155,13 +157,15 @@ SWGDE 21-F-001 Section 7.2 requires that online content be acquired in its nativ
 
 WRL captures produce WACZ (Web Archive Collection Zipped) bundles. WACZ is an open standard maintained by the Webrecorder project, built on the established WARC (Web ARChive) format. A WACZ bundle is a ZIP archive containing:
 
-- WARC files with the raw HTTP responses: HTML, CSS, JavaScript, images, and other resources in their native file formats
+- a WARC file with the page's HTML as the browser held it after the page had loaded, a record of the HTTP response headers, and one or two screenshots (PNG)
 - CDXJ index files referencing the archived resources
-- `pages/pages.jsonl` with page-level metadata
+- `pages/pages.jsonl` with page-level metadata and the text of the page
 - `datapackage.json` manifest with SHA-256 hashes for every artifact
 - `datapackage-digest.json` with the Ed25519 signature, RFC 3161 timestamp, and signing metadata
 
-Content is captured as the browser receives it from the server, in the native encoding, language, and format served. The rendered HTML is the page after its own scripts ran and after the steps described under [Section 3.4](#section-3-4-evidence-contamination); the bundle also holds the HTTP response headers, which WRL fetches in a request of its own.
+The rendered HTML is the page after its own scripts ran and after the steps described under [Section 3.4](#section-3-4-evidence-contamination). It is not the response of the server byte for byte. The HTTP response headers are the ones the browser received with the page. Until late December 2026 WRL fetched them in a separate request, see [The response headers](/verification/#the-response-headers). The images, style sheets, scripts and fonts of the page are not in the bundle as files; the screenshot shows how the page looked with them. When the captured address is itself a file, such as a PDF or an image, the bundle has that file byte for byte.
+
+When you need the raw files of a page, take them with another tool as well, for example [ArchiveWeb.page](https://archiveweb.page), which records every response the browser gets.
 
 SWGDE Section 9 explicitly identifies zip and gzip as acceptable archive formats for preservation. WACZ is a ZIP-based format and satisfies this requirement directly.
 
@@ -210,19 +214,17 @@ For every signed capture WRL makes a certification form (`GET /v1/captures/{capt
 
 ---
 
-## Section 8.1.1: Utilities / API
+## Section 8.1: Methods of acquisition
 
-SWGDE 21-F-001 Section 8.1.1 identifies API-based acquisition as the most inclusive acquisition method, preferred over web browser capture or screenshots. The document states:
+SWGDE 21-F-001 Section 8.1 names three methods "in order of most inclusive": utilities, the web browser, and screenshots. It says acquisition "should be accomplished using a combination of the following methods".
 
-> "APIs are often the most inclusive method of acquiring online content and can be used to search, aggregate, and extract content outside of the standard GUI. A service API call can capture what is being seen on a webpage in plain view as well as critical metadata that are not available through web pages and screen captures."
+**8.1.1 Utilities: not applicable.** The section is about the interfaces of the site you want to record: "Many websites, particularly social media platforms, have Application Programming Interfaces (APIs) available for developers to communicate with the service." WRL has an API of its own for ordering captures, but it doesn't ask the captured platform's API for data. If the platform has an API that returns the post, the account or the metadata you need, the document prefers that method. Use it as well.
 
-> "As this methodology can frequently discover the most amount of evidence needed, as well as provide a reasonable amount of guarantee on reliability of evidence, this methodology is preferred over the 'Web Browser Capture' or 'Screenshot' methods."
+**8.1.2 Web browser: addressed differently.** WRL opens the page in a Chromium browser and keeps the HTML as the browser held it, with the response headers. The document describes saving a page from the examiner's browser; WRL's browser runs on a server, starts clean for each capture, and signs the result. The document's caution applies to WRL too: "Dynamic content captured via this method may be limited to the current user's view at that time". What WRL sees is the view of a visitor who isn't signed in, from a data center.
 
-WRL is an API-first web capture service. Captures are submitted via `POST /v1/captures`, status is polled via `GET /v1/captures/{id}/status`, and completed capture records (including artifact URLs, bundle hash, signature, and timestamp) are retrieved via `GET /v1/captures/{id}`. Verification runs independently via `GET /v1/verify/{id}` or the `@w-r-l/verify` CLI.
+**8.1.3 Screenshots: partly addressed.** Each capture of a page has a screenshot from its top down to a height limit, 8,000 CSS pixels in a window up to 1,280 pixels wide. The document calls screenshots "the least forensically sound manner" that "should always be used in conjunction with the methods above". In a WRL capture the screenshot comes with the HTML of the same visit, and both are covered by the same signature.
 
-The API captures both visible page content (rendered HTML, screenshots) and underlying metadata (HTTP headers, resource structure, WACZ manifest with per-artifact hashes). This aligns directly with SWGDE's characterization of API-based acquisition as more complete than browser capture or screenshots.
-
-For the full API reference, see [API Reference](/api-reference/).
+Until December 2026 this page said that WRL fulfills section 8.1.1 because it has an API. That was wrong.
 
 ---
 
@@ -232,7 +234,7 @@ SWGDE 21-F-001 Section 9 requires that all online content acquired be preserved,
 
 WRL's preservation format is the WACZ bundle. WACZ is a ZIP-based archive satisfying SWGDE's explicit acceptance of zip as an archive format. The bundle contains:
 
-- All captured content in its native format (via WARC)
+- The captured content (via WARC): the rendered HTML, the response headers and the screenshots, or the file when the address was one
 - The captured URL and the capture time in UTC (`mainPageUrl`, `mainPageDate`) and per-artifact SHA-256 hashes in `datapackage.json`, whose hash is the bundle hash
 - Ed25519 signature and RFC 3161 timestamp in `datapackage-digest.json`
 
@@ -242,7 +244,7 @@ The WACZ bundle is stored in R2 object storage. Anyone with the capture ID can d
 
 **What WRL does not produce.** SWGDE references forensic disk images (`.Lx01`, `.ad1`) as one acceptable preservation format. WRL is a web capture service, not a disk imaging tool. The WACZ bundle is the output artifact; no forensic disk image is produced. Examiners whose agency requires a forensic disk image format should account for this in their evidence handling procedures, for example by writing the downloaded WACZ bundle into a forensic container using their agency's standard imaging tools.
 
-SWGDE also recommends preserving working copies with live links disabled. WACZ bundles in this context are self-contained archives: the WARC files contain the HTTP responses captured at the time of collection, not live links that will re-fetch from the live site. Replay tools (such as the WACZ replay viewer) serve content from the archive, not the live URL.
+SWGDE also recommends preserving working copies with live links disabled. WRL doesn't disable the links in the captured HTML. [ReplayWeb.page](https://replayweb.page) shows the HTML from the bundle, without the images and style sheets that are not in it. If you take the HTML out of the bundle and open it in a browser, the browser loads those from the live site, so work without a network connection or use the screenshot.
 
 ---
 

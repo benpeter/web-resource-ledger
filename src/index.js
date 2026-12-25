@@ -8,18 +8,20 @@ import {
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
-import { detectChange, pageText, backfillTextHashes } from './change-detection.js';
+import { detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
 import { reportChange } from './change-notifications.js';
 import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
+import { parseReuseWithin, reuseCapture } from './reuse.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
+  handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
 import { sharedCaseResponse } from './shared-case.js';
@@ -28,8 +30,10 @@ import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
-import { getSigningKeys } from './signing.js';
+import { getSigningKeys, publishedKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
+import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
+import { backfillSearch, searchError, snippets } from './search.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
@@ -44,6 +48,7 @@ import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
 import { siteNote } from './site-note.js';
+import { captureWarnings } from './capture-warnings.js';
 import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
@@ -121,7 +126,7 @@ const routes = [
   ['GET',    /^\/v1\/captures$/, handleListCaptures],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/status$/, handleCaptureStatus],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleGetCapture],
-  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource)$/, handleGetCaptureArtifact],
+  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
@@ -183,6 +188,10 @@ const routes = [
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures$/, handleAddCaseCaptures],
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
+  // The account's own files in a case (phase 0333)
+  ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/records$/, handleAddCaseRecords],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleUpdateCaseRecord],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleRemoveCaseRecord],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
   ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/export$/, handleCaseExport],
   ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
@@ -260,7 +269,7 @@ const HEAD_PATHS = [
   /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
   /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
   /^\/v1\/shared-cases\/[^/]+$/,
-  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource))?$/,
+  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
 ];
@@ -635,6 +644,11 @@ export default {
       event: 'site.text_hash_backfill_error',
       errorMessage: String(err?.message ?? '').slice(0, 128),
     })));
+    // Captures from before the search (phase 0338); stops by itself when it is through
+    ctx.waitUntil(backfillSearch(env, 20).catch((err) => log(env, 5, 'capture', {
+      event: 'search.backfill_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
     // Ownership rechecks of verified sites: every 30 days, daily after a miss (sites PR 13)
     ctx.waitUntil(runDueOwnershipRechecks(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'site', {
       event: 'site.ownership_recheck_error',
@@ -707,7 +721,7 @@ export default {
         /^\/\.well-known\/security\.txt$/,
         /^\/health$/,
         /^\/favicon\.ico$/,
-        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource)$/,
+        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/,
       ];
       const allowed = VERIFY_ALLOWLIST.some(p => p.test(pathname));
       if (!allowed) {
@@ -935,7 +949,7 @@ export default {
     response.headers.set('X-Frame-Options', 'DENY');
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     // URL is coupled to the GitHub repository path -- update if the repo is renamed.
-    response.headers.set('Link', '<https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md>; rel="terms-of-service"');
+    response.headers.set('Link', '<https://webresourceledger.com/terms>; rel="terms-of-service"');
     if (typeof BUILD_VERSION !== 'undefined') {
       response.headers.set('WRL-API-Version', BUILD_VERSION);
     }
@@ -973,8 +987,8 @@ function handleHealth() {
   const body = {
     status: 'ok',
     legal: {
-      terms: 'https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md',
-      policy: 'https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md',
+      terms: 'https://webresourceledger.com/terms',
+      policy: 'https://webresourceledger.com/content-policy',
     },
   };
 
@@ -1169,6 +1183,23 @@ async function handleCreateCapture(request, env, ctx) {
   // Optional caseId (phase 0299)
   const caseCheck = await checkCaptureCase(env, tenantId, body.caseId);
   if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+  // Optional reuseWithin (phase 0339): the capture of the last hour instead of a new one
+  const reuseCheck = parseReuseWithin(body.reuseWithin);
+  if (!reuseCheck.ok) return problemResponse(400, reuseCheck.detail);
+  const recent = await reuseCapture(env, tenantId, body.url, {
+    seconds: reuseCheck.seconds, viewport: viewportCheck.viewport, qualified: qualifiedCheck.value, caseId: caseCheck.caseId,
+  });
+  if (recent) {
+    ctx.waitUntil(log(env, 3, 'capture', { event: 'capture.reused', captureId: recent.captureId, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 200, cip }) ?? Promise.resolve());
+    return jsonResponse({
+      id: recent.captureId,
+      statusUrl: new URL(`/v1/captures/${recent.captureId}/status`, request.url).href,
+      note: 'This page was captured within the time you gave, so there is no new capture.',
+      reused: true,
+      createdAt: recent.createdAt,
+      ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
+    }, 200, { ...(recent.status === 'pending' ? { 'Retry-After': '10' } : {}), ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
+  }
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1207,7 +1238,7 @@ async function handleCreateCapture(request, env, ctx) {
 
   // Step 8: Write pending record to KV (synchronously before returning 202)
   try {
-    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
+    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId, body.viewport ? viewportCheck.viewport : null);
   } catch (err) {
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.kv_create_fail',
@@ -1429,7 +1460,10 @@ async function handleCreateFileRecord(request, env, ctx) {
     return problemResponse(400, 'Request body must be valid JSON', rlHeaders);
   }
 
-  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false);
+  const caseCheck = await checkCaptureCase(env, auth.tenantId, body?.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+
+  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false, caseCheck.caseId);
   if (result.error) return problemResponse(result.status, result.error, rlHeaders);
   return jsonResponse(result.record, 201, { 'Cache-Control': 'private, no-store', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }
@@ -1877,6 +1911,10 @@ async function handleListCaptures(request, env, ctx) {
     return problemResponse(400, "Query parameter 'url_contains' must be 1 to 2048 characters.");
   }
 
+  // q: words on the page, or a part of the address (phase 0338)
+  const q = params.get('q') ?? undefined;
+  if (q !== undefined && searchError(q)) return problemResponse(400, `Query parameter 'q' ${searchError(q)}`);
+
   // created_after / created_before: ISO 8601 strings
   const createdAfter = params.get('created_after') || undefined;
   const createdBefore = params.get('created_before') || undefined;
@@ -1937,6 +1975,7 @@ async function handleListCaptures(request, env, ctx) {
 
   // Step 5: List captures
   let result;
+  let found = new Map();
   try {
     result = await listCaptures(env.DB, auth.tenantId, {
       offset,
@@ -1944,6 +1983,7 @@ async function handleListCaptures(request, env, ctx) {
       status: statusParam,
       url: urlParam,
       url_contains: urlContains,
+      q,
       created_after: createdAfter,
       created_before: createdBefore,
       sort,
@@ -1952,6 +1992,7 @@ async function handleListCaptures(request, env, ctx) {
       changed: changedParam === 'true',
       host: hostParam,
     });
+    if (q) found = await snippets(env, result.data, q);
   } catch (err) {
     const durationMs = Date.now() - start;
     ctx.waitUntil(log(env, 5, 'capture', { event: 'capture.list_fail', tenantId: auth.tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 500, errorClass: err.constructor.name, durationMs, cip }) ?? Promise.resolve());
@@ -1970,6 +2011,7 @@ async function handleListCaptures(request, env, ctx) {
       summary.completedAt = r.completedAt;
       summary.renderQuality = r.renderQuality ?? 'full';
       if (r.render?.httpStatus) summary.httpStatus = r.render.httpStatus;
+      summary.warnings = captureWarnings(r);
       if (r.scheduleId) summary.scheduleId = r.scheduleId;
       if (r.wacz) {
         summary.timestamps = {
@@ -1985,6 +2027,7 @@ async function handleListCaptures(request, env, ctx) {
       summary.quarantineReason = r.quarantineReason;
       summary.quarantinedAt = r.quarantinedAt;
     }
+    if (found.has(r.captureId)) summary.snippet = found.get(r.captureId);
     return summary;
   });
 
@@ -2116,7 +2159,7 @@ async function handleGetCapture(request, env, ctx, match) {
   // A fetch capture (backlog #58) has the fetched file and no screenshot or HTML
   const artifacts = record.artifacts?.resource
     ? { resource: `${artifactBase}/resource` }
-    : { screenshot: `${artifactBase}/screenshot`, html: `${artifactBase}/html` };
+    : { screenshot: `${artifactBase}/screenshot`, html: `${artifactBase}/html`, text: `${artifactBase}/text` };
   if (record.artifacts?.headers) {
     artifacts.headers = `${artifactBase}/headers`;
   }
@@ -2131,6 +2174,7 @@ async function handleGetCapture(request, env, ctx, match) {
     createdAt: record.createdAt,
     completedAt: record.completedAt,
     renderQuality: record.renderQuality ?? 'full',
+    warnings: captureWarnings(record),
     artifacts,
   };
 
@@ -2193,6 +2237,7 @@ function buildArtifactFilename(record, artifactName, contentType) {
     'screenshot-before': 'png',
     screenshot: 'png',
     html:       'html',
+    text:       'txt',
     headers:    'json',
     wacz:       'wacz',
     resource:   RESOURCE_EXTENSIONS[String(contentType ?? '').split(';')[0].trim().toLowerCase()] ?? 'bin',
@@ -2217,6 +2262,7 @@ function buildArtifactFilename(record, artifactName, contentType) {
       'screenshot-before': 'screenshot-before.png',
       screenshot: 'screenshot.png',
       html:       'rendered.html',
+      text:       'text.txt',
       headers:    'headers.json',
       wacz:       'bundle.wacz',
     };
@@ -2274,6 +2320,26 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
   // SECURITY ADVISORY: check status === 'complete' same as metadata endpoint
   if (record.status !== 'complete') {
     return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+  }
+
+  // The text of a capture from before phase 0335 is worked out from its HTML
+  if (artifactName === 'text') {
+    if (record.artifacts?.resource) {
+      return problemResponse(404, `This capture is a file, so it has no page text. The file is at /v1/captures/${captureId}/artifacts/resource.`, { 'Cache-Control': 'no-store' });
+    }
+    const text = await storedText(env, record.artifacts);
+    if (text === null) return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+    const bytes = new TextEncoder().encode(text);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${buildArtifactFilename(record, artifactName)}"`,
+        'Content-Length': String(bytes.byteLength),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
   }
 
   // Map kebab artifact names to camelCase KV keys
@@ -2730,9 +2796,20 @@ async function handleVerifyCapture(request, env, ctx, match) {
     }));
   }
 
+  // A quote to look for in the text of the page (phase 0336)
+  const quote = (new URL(request.url).searchParams.get('quote') ?? '').trim();
+  if (quote.length > MAX_QUOTE || (quote && isEmptyQuote(quote))) {
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 400, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withInstrumentHeaders(problemResponse(400, quote.length > MAX_QUOTE
+      ? 'A quote can have up to 1,000 characters. Check a longer one in parts.'
+      : 'The quote has nothing but white space and quotation marks.', { 'Cache-Control': 'no-store' }));
+  }
+
   // Step 1c: Cache check -- after quarantine to prevent serving cached verified
-  // responses for quarantined captures. Workers Cache API per-colo.
-  const cache = getCache(env);
+  // responses for quarantined captures. Workers Cache API per-colo. An answer
+  // with words of the page isn't cached, so it is gone when the capture is.
+  const cache = quote ? null : getCache(env);
   const cacheKey = buildCacheKey(request);
   const cached = cache ? await cache.match(cacheKey) : undefined;
   if (cached) {
@@ -2810,20 +2887,38 @@ async function handleVerifyCapture(request, env, ctx, match) {
     body.captureSettings = record.captureSettings;
   }
 
+  if (quote) {
+    const text = await storedText(env, record.artifacts);
+    const place = text === null ? null : findQuote(text, quote);
+    body.quote = { text: quote, found: text === null ? null : place !== null, ...place };
+  }
+
   // Step 8: Cache-Control -- only cache verified results
-  const cacheControl = result.verified
+  const cacheControl = result.verified && !quote
     ? 'public, max-age=86400, stale-while-revalidate=604800'
     : 'no-store';
 
-  cacheStatus = result.verified ? 'miss' : 'bypass';
+  cacheStatus = result.verified && !quote ? 'miss' : 'bypass';
   const originDurationMs = Date.now() - originStart;
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 200, durationMs, originDurationMs, verified: result.verified, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
 
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
-    const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
-    const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card), originDurationMs);
+    // An authority's time is there only when its timestamp passed the check
+    const { signedAt, timestamp, qualifiedTimestamp } = result.capture ?? {};
+    const confirmedTime = (timestamp ?? qualifiedTimestamp)?.genTime;
+    const card = {
+      url: record.url,
+      completedAt: record.completedAt,
+      verified: result.verified,
+      since: confirmedTime ?? signedAt ?? record.completedAt,
+      timeConfirmed: Boolean(confirmedTime),
+      httpStatus: record.render?.httpStatus,
+      fileHash: waczFileHash(record.wacz),
+      keyId: record.wacz.keyId,
+    };
+    const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });
       if (cache) ctx.waitUntil(cache.put(cacheKey, toCache.clone()));
@@ -2954,11 +3049,22 @@ async function handleGetSigningKeys(request, env, ctx) {
   const archived = await listArchivedSigningKeys(env.DB);
   const originDur = Date.now() - originStart;
 
+  let keys;
+  try {
+    keys = publishedKeys(archived, (await getSigningKeys(env))?.keyId, env.COMPROMISED_KEYS);
+  } catch (err) {
+    // Rather no list than one that hides a compromised key
+    ctx.waitUntil(log(env, 5, 'security', { event: 'signing.compromised_keys_invalid', errorMessage: String(err?.message ?? '').slice(0, 200), cip }) ?? Promise.resolve());
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 5, 'verify', { event: 'signing_keys.request', responseStatus: 503, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withTimingHeader(problemResponse(503, 'The list of signing keys is not configured correctly'));
+  }
+
   cacheStatus = 'miss';
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'signing_keys.request', responseStatus: 200, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
 
-  const resp = jsonResponse({ keys: archived }, 200, {
+  const resp = jsonResponse({ keys }, 200, {
     'Cache-Control': 'public, max-age=3600, stale-while-revalidate=300',
     'Access-Control-Allow-Origin': '*',
   });
@@ -2987,9 +3093,12 @@ async function handleCaptureStatus(request, env, ctx, match) {
   }
 
   const headers = { 'Cache-Control': 'no-store' };
+  // A capture that is not complete has no public record, so only its owner
+  // gets the address back (phase 0332)
+  const asked = captureAuth ? { url: record.url, createdAt: record.createdAt } : {};
 
   if (record.status === 'pending') {
-    return jsonResponse({ id: captureId, status: 'pending' }, 200, {
+    return jsonResponse({ id: captureId, status: 'pending', ...asked }, 200, {
       ...headers,
       'Retry-After': '10',
     });
@@ -3007,7 +3116,7 @@ async function handleCaptureStatus(request, env, ctx, match) {
   if (record.status === 'complete') {
     const captureUrl = new URL(`/v1/captures/${captureId}`, request.url).href;
     const httpStatus = record.render?.httpStatus;
-    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}) }, 200, headers);
+    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}), warnings: captureWarnings(record) }, 200, headers);
   }
 
   // failed
@@ -3016,6 +3125,8 @@ async function handleCaptureStatus(request, env, ctx, match) {
     status: 'failed',
     error: record.error,
     retryable: record.retryable,
+    ...asked,
+    ...(captureAuth ? { failedAt: record.failedAt } : {}),
   }, 200, headers);
 }
 

@@ -57,7 +57,7 @@ Constraints:
 
 ### `capture.complete`
 
-Fired when a capture finishes successfully with all artifacts available. For a URL that answered with a file (a PDF, JSON, an image), `artifacts` has `resource` and `headers` instead of `screenshot` and `html` (see [Files](/limits/#files-pdf-json-images)).
+Fired when a capture finishes successfully with all artifacts available. For a URL that answered with a file (a PDF, JSON, an image), `artifacts` has `resource` and `headers` instead of `screenshot`, `html` and `text` (see [Files](/limits/#files-pdf-json-images)).
 
 ```json
 {
@@ -73,6 +73,7 @@ Fired when a capture finishes successfully with all artifacts available. For a U
     "artifacts": {
       "screenshot": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot",
       "html": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html",
+      "text": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text",
       "headers": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers"
     }
   }
@@ -97,6 +98,7 @@ When your account has an earlier complete capture of the same URL, the payload i
     "artifacts": {
       "screenshot": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot",
       "html": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html",
+      "text": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text",
       "headers": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers"
     },
     "changeDetection": {
