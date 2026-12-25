@@ -837,7 +837,7 @@ describe('tool: get_capture -- where the capture was made from', () => {
       screenshot: `captures/${COMPLETE_ID}/screenshot.png`,
       html: `captures/${COMPLETE_ID}/rendered.html`,
     }, null, 'full', { waitUntilReached: 'load', timedOut: false, durationMs: 4000 },
-    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' }, browserVersion: '159.0.8154.112', pageLoad: { steps: [{ url: 'http://example.com/', status: 200 }] } });
+    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' }, browserVersion: '159.0.8154.112', pageLoad: { steps: [{ url: 'http://example.com/', status: 301 }, { url: 'https://example.com/', status: 200 }] } });
   });
 
   afterEach(cleanupCaptures);
@@ -854,10 +854,10 @@ describe('tool: get_capture -- where the capture was made from', () => {
     expect(text).toContain('Viewport: 390 x 844 CSS pixels');
   });
 
-  it('says which server answered and in which browser (phase 0343)', async () => {
+  it('says by which way the browser came and which one it was (phase 0343)', async () => {
     const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
     const text = (await res.json()).result.content[0].text;
-    expect(text).toContain('Server: The connection to example.com was not encrypted (http)');
+    expect(text).toContain('Redirects: HTTP 301 from http://example.com/, then HTTP 200 from https://example.com/');
     expect(text).toContain('Browser: Chromium 159.0.8154.112');
   });
 });
