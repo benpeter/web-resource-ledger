@@ -8,6 +8,7 @@
 export const CHANGES_JS = `
 var CHANGES_CHOICES = [
   { email: 'off', name: 'Off', label: 'Off' },
+  { email: 'weekly', name: 'Once a week', label: 'Once a week, on Monday, also when nothing changed' },
   { email: 'daily', name: 'Once a day', label: 'Once a day, all changes in one email' },
   { email: 'immediate', name: 'As it happens', label: 'As it happens, at most one email an hour' },
 ];
@@ -69,7 +70,7 @@ function changes_sentence(state) {
   var watch = own || by;
   if (!watch) return '';
   if (watch.email === 'off') return by ? 'WRL sends no emails about this page.' : '';
-  return 'Changes on this page are sent ' + (watch.email === 'daily' ? 'once a day' : 'as they happen') +
+  return 'Changes on this page are sent ' + (watch.email === 'immediate' ? 'as they happen' : changes_howOften(watch.email)) +
     (own ? '' : ', by the ' + watch.scope + ' ' + (watch.scheduleName || watch.target)) + '.';
 }
 

@@ -384,6 +384,22 @@ describe('formatHuman -- capture quality', () => {
     assert.match(stdoutOutput, /  Note      Partial capture: the page stopped answering before the last screenshot, so the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed\n/);
   });
 
+  it('says where the screenshot is blank, and that the page had loaded', () => {
+    const result = makePassResult();
+    result.capture.quality = { renderQuality: 'partial', timedOut: false, screenshotBlank: [{ from: 752, to: 6361 }, { from: 7000, to: 7400 }] };
+    formatHuman(result, { noColor: true });
+    assert.match(stdoutOutput, /  Note      Partial capture: the screenshot is blank from 752 to 6361 px and from 7000 to 7400 px, although the page has text there; the HTML has that text\n/);
+    assert.doesNotMatch(stdoutOutput, /had not finished loading/);
+  });
+
+  it('says both when the page had not finished loading either', () => {
+    const result = makePassResult();
+    result.capture.quality = { renderQuality: 'partial', timedOut: true, screenshotBlank: [{ from: 752, to: 6361 }] };
+    formatHuman(result, { noColor: true });
+    assert.match(stdoutOutput, /  Note      Partial capture: the page had not finished loading, so content that loads late may be missing\n/);
+    assert.match(stdoutOutput, /  Note      The screenshot is blank from 752 to 6361 px, although the page has text there; the HTML has that text\n/);
+  });
+
   it('says how many requests were held back while the screenshots were taken', () => {
     const result = makePassResult();
     result.capture.quality = { renderQuality: 'full', requestsHeldBack: 236 };

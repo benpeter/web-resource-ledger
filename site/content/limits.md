@@ -27,19 +27,19 @@ Each tenant is assigned a tier that determines their monthly limits.
 | Tier | Captures / month | Storage / month |
 |---|---|---|
 | Free (no payment method) | 200 | 10 GB |
-| Pay per capture (payment method on file) | No limit | No limit |
+| Pay per capture (payment method on file) | No limit, or [the amount you set](#monthly-limit) | No limit |
 
-Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there.
+Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there. When the bill comes, and what happens when a payment fails, is on the page [Billing](/billing/).
 
 ### Checking Usage
 
-Every successful capture response includes `X-Quota-*` headers so you can monitor usage without making a separate request.
+The answer to every accepted capture, batch and file record has `X-Quota-*` headers, so you can follow your usage without another request.
 
 | Header | Description |
 |---|---|
-| `X-Quota-Limit` | Maximum captures allowed in the current billing period |
-| `X-Quota-Used` | Captures consumed so far this period |
-| `X-Quota-Remaining` | Captures left before the quota is exhausted |
+| `X-Quota-Used` | Captures done so far this month. Those in progress are not in it yet. |
+| `X-Quota-Limit` | Captures allowed this month. Only for accounts with a limit. |
+| `X-Quota-Remaining` | Captures left this month. Only for accounts with a limit. |
 
 To check usage without submitting a capture, call the account usage endpoint with an API key that has the `read` scope (a `capture` key includes it). The MCP tool `get_usage` returns the same numbers.
 
@@ -86,8 +86,27 @@ Content-Type: application/json
 Key differences from rate-limit `429` responses:
 
 - `limitType` is `'quota'`, not `'tenant'` or absent
-- `quota.resource` indicates which limit was hit: `'captures'` or `'storage'`
+- `quota.resource` indicates which limit was hit: `'captures'`, `'storage'` or `'cost'` (your [monthly limit](#monthly-limit))
 - `Retry-After` is an HTTP-date string (not a seconds integer); it points to the first second of the next billing period
+
+### Monthly Limit
+
+With a payment method the [bill](/billing/) grows with every capture. To cap it, set an amount in euros under **Monthly Limit** on the [Billing page](https://api.webresourceledger.com/ui?from=docs#/billing) of the dashboard. An empty field means no limit, and nobody gets one without asking. The amount counts the captures and the qualified timestamps of a calendar month (UTC). €0 keeps the 200 free captures.
+
+When the next capture would cost more than the amount, WRL stops as it does when the free captures are used up:
+
+- A capture, a batch or a file record answers `429` with `limitType: "quota"`. `quota.resource` is `"cost"`, and `limit` and `used` are euros. A batch is refused as a whole, and the answer says how many captures still fit.
+- A crawl waits. It goes on by itself when you raise the limit or when the next month starts, and it ends after 7 days of waiting.
+- The run of a schedule ends or is skipped. The schedule goes on next month.
+- A site check or a publish hook call lists the pages it couldn't capture under `leftOut`.
+
+You get an email at 80% of the amount and one when the first capture is refused.
+
+`POST` and `PATCH /v1/schedules` answer `409` with `limitType: "monthly_limit"` when all your schedules together would cost more than the amount in 30 days. `detail` names the cost, and `estimate` has the numbers. A change that costs no more than before is always saved.
+
+In a signed-in session you can also set the amount with `PATCH /v1/account/settings` and `{"monthlyLimit": 20}`, or remove it with `null`. An API key can read it, in `billing.monthlyLimit` of `GET /v1/account/usage`, but not change it. So a script can't raise its own limit.
+
+How exact it is: captures in progress count as if they were done, so requests sent one after another don't go past the amount. Requests that arrive at the same moment can each find the same room. The month can then cost more, by the price of the captures that were in progress at that moment. Crawls and schedules check the room again before each page. When an account has captures with and without qualified timestamps in progress, WRL can't tell them apart and counts them like the new one, a difference of €0.10 for each.
 
 ### Batch Captures and Quotas
 
@@ -109,10 +128,10 @@ The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the 
 
 An account that is blocked for non-payment, or that has a pending deletion, can't capture at all. Capture requests answer `403` instead of `429`, and the MCP capture tools return the same text as a tool error:
 
-- "Account is blocked. Contact support to restore access."
-- "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."
+- "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."
+- "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."
 
-Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com). A deletion can be cancelled during the 30 days before it is carried out (see [Data Retention](/security/data-retention/)).
+Retrying doesn't help. A blocked account captures again once the bill is paid. An account that is scheduled for deletion you can [keep](/security/data-retention/#keep-the-account-after-all).
 
 ---
 
@@ -161,7 +180,7 @@ A [crawl](/crawls/) captures a website by following its links, or a list of page
 | Longest crawl | 7 days, or 14 days when it had to wait for captures |
 | Crawls on a [schedule](/schedules/#crawl-a-website) | No limit. The next run starts when the one before has ended |
 
-Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`. The run of a schedule doesn't wait. It ends when the captures run out.
+Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method or raise your [monthly limit](#monthly-limit). After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`. The run of a schedule doesn't wait. It ends when the captures run out.
 
 If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, or no answer), the crawl captures nothing more there.
 
@@ -206,7 +225,7 @@ Reports have a limit of their own, so they never use up your captures. The eleve
 | What | Limit |
 |---|---|
 | Schedules, sites and pages with [change notifications](/change-notifications/) per account | 5,000 |
-| Emails about changes | One a day for everything set to "once a day". One an hour for each schedule, site or page set to "as it happens". |
+| Emails about changes | One a week for everything set to "once a week", one a day for everything set to "once a day". One an hour for each schedule, site or page set to "as it happens". |
 | Pages listed in one email | 20, with a link to the rest |
 | CSS selectors in one setting | 10, each up to 200 characters |
 | Text of a page that is compared word by word | 500 KB. A longer page is reported without the words. |
@@ -219,7 +238,7 @@ These apply to [sites](/sites/) that WRL keeps current through the [publish hook
 
 | What | Limit |
 |---|---|
-| Sites with settings per account | 10 |
+| Sites with settings per account | 10, or 100 with a payment method |
 | Pages named in one hook call or `POST /v1/sites/{host}/check` call | 100 |
 | Body of such a call | 256 KB |
 | Hook calls per site | 60 an hour, then `429` with `Retry-After` |

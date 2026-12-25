@@ -301,3 +301,38 @@ describe('watermark snapshot', () => {
     expect(row.reported_capture_count).toBe(100);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 9. Captures of months before the payment method (phase 0364)
+// ---------------------------------------------------------------------------
+
+describe('free captures of the month before', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('are not reported when the payment method came this month', async () => {
+    vi.useFakeTimers({ now: new Date('2027-02-03T10:00:00Z'), toFake: ['Date'] });
+    await makePaid(env.DB, 'came-in-february', 'cus_feb');
+    await seedUsage(env.DB, 'came-in-february', { period: '2027-01', captureCount: 180 });
+    await seedUsage(env.DB, 'came-in-february', { period: '2027-02', captureCount: 7 });
+    const mock = stripeMock200();
+    vi.stubGlobal('fetch', mock);
+
+    await reportPendingMeterEvents(env, {});
+
+    const reported = mock.mock.calls.filter(([u]) => String(u).includes('meter_events')).map(([, opts]) => new URLSearchParams(opts.body).get('payload[value]'));
+    expect(reported).toEqual(['7']);
+  });
+
+  it('are reported when the payment method was there then', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-31T10:00:00Z'), toFake: ['Date'] });
+    await makePaid(env.DB, 'came-in-january', 'cus_jan');
+    await seedUsage(env.DB, 'came-in-january', { period: '2027-01', captureCount: 180 });
+    vi.setSystemTime(new Date('2027-02-01T00:30:00Z'));
+    const mock = stripeMock200();
+    vi.stubGlobal('fetch', mock);
+
+    await reportPendingMeterEvents(env, {});
+
+    expect(mock.mock.calls.filter(([u]) => String(u).includes('meter_events'))).toHaveLength(1);
+  });
+});

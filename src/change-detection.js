@@ -12,9 +12,15 @@
  * The rule is written out in site/content/sites.md so anyone can recompute a
  * hash from the HTML in a signed bundle. Changing it means a new hash prefix.
  *
- * Tests: test/change-detection.test.js
+ * Another hash is a change only if the text differs without the notices of consent
+ * tools too (comparedText, phase 0361). Both texts are made from the stored HTML when
+ * they are compared, so another rule for them needs no new hashes.
+ *
+ * Tests: test/change-detection.test.js, test/consent-notices.test.js
  */
 
+import { textChange } from './changed-places.js';
+import { CONSENT_BOXES, selectorRemover } from './consent-boxes.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
 import { decodeEntities } from './html-entities.js';
 import { indexText } from './search-index.js';
@@ -54,6 +60,26 @@ export async function storedText(env, artifacts) {
   if (obj) return obj.text();
   const html = artifacts?.html ? await env.BUCKET.get(artifacts.html) : null;
   return html ? pageText(await html.text()) : null;
+}
+
+// A picture or data in an attribute. HTMLRewriter gives up on a tag of about 3 MB.
+const LONG_VALUE = /="[^"]{10000,}"/g;
+
+/**
+ * The text of a stored page that counts for a change: pageText without the notices of
+ * consent tools, and without the elements a setting ignores. Null for a file capture,
+ * and when the HTML is gone.
+ *
+ * @param {object} env  Worker env with BUCKET
+ * @param {object|null} artifacts  the capture's R2 keys
+ * @param {string[]} [ignoreSelectors]
+ * @returns {Promise<string|null>}
+ */
+export async function comparedText(env, artifacts, ignoreSelectors = []) {
+  const stored = artifacts?.html ? await env.BUCKET.get(artifacts.html) : null;
+  if (!stored) return null;
+  const html = (await stored.text()).replace(LONG_VALUE, '=""');
+  return pageText(await selectorRemover([...CONSENT_BOXES, ...ignoreSelectors]).transform(new Response(html)).text());
 }
 
 async function sha256Hex(bytes) {
@@ -124,6 +150,8 @@ async function storedScreenshotDiff(env, base, target) {
   return diffScreenshot(a?.etag, b?.etag);
 }
 
+const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status";
+
 const parse = (json) => {
   try { return json ? JSON.parse(json) : null; } catch { return null; }
 };
@@ -132,7 +160,8 @@ const parse = (json) => {
  * Records the text hash of a completed capture and, when the account has an
  * earlier capture of the same URL that can be compared, its change summary against
  * that capture: `{ changed, html, screenshot, headers, text: { changed },
- * previousCaptureId }`. A previous capture without a text hash gets one.
+ * previousCaptureId }`. A previous capture without a text hash gets one. How the texts of
+ * two pages differ is stored too, unless one of them is an error answer.
  *
  * @param {object} env  Worker env with DB and BUCKET
  * @param {string} captureId
@@ -140,7 +169,7 @@ const parse = (json) => {
  */
 export async function detectChange(env, captureId) {
   const current = await env.DB.prepare(
-    `SELECT id, tenant_id, url, host, created_at, artifacts, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
+    `SELECT id, tenant_id, url, host, created_at, artifacts, ${STATUS}, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
      FROM captures WHERE id = ? AND status = 'complete'`,
   ).bind(captureId).first();
   if (!current) return null;
@@ -152,7 +181,7 @@ export async function detectChange(env, captureId) {
   }
 
   const previous = current.shows_page && await env.DB.prepare(
-    `SELECT id, artifacts, text_hash FROM captures
+    `SELECT id, artifacts, text_hash, ${STATUS} FROM captures
      WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at < ? AND id != ?
        AND ${windowSql()} = ? AND ${showsPageSql()}
      ORDER BY created_at DESC LIMIT 1`,
@@ -178,31 +207,62 @@ export async function detectChange(env, captureId) {
     storedScreenshotDiff(env, previousArtifacts, currentArtifacts),
   ]);
   const summary = computeChangeSummary(htmlDiff, headerDiff, screenshotDiff);
-  const textChanged = hash && previousHash ? hash !== previousHash : null;
+  let textChanged = hash && previousHash ? hash !== previousHash : null;
+  let places = null;
+  if (textChanged) {
+    const [before, now] = await Promise.all([previousArtifacts, currentArtifacts].map((artifacts) => comparedText(env, artifacts)));
+    if (before !== null && now !== null) {
+      const change = textChange(before, now);
+      textChanged = change !== null;
+      const isError = current.http_status >= 400 || previous.http_status >= 400;
+      if (change && !isError) places = JSON.stringify({ previousCaptureId: previous.id, ...change });
+    }
+  }
   if (textChanged !== null) summary.text = { changed: textChanged };
   summary.previousCaptureId = previous.id;
 
   await env.DB.prepare(
-    'UPDATE captures SET text_hash = ?, text_changed = ?, change_summary = ? WHERE id = ?',
-  ).bind(hash, textChanged === null ? null : textChanged ? 1 : 0, JSON.stringify(summary), captureId).run();
+    'UPDATE captures SET text_hash = ?, text_changed = ?, change_summary = ?, changed_places = ? WHERE id = ?',
+  ).bind(hash, textChanged === null ? null : textChanged ? 1 : 0, JSON.stringify(summary), places, captureId).run();
   return summary;
 }
 
 /**
- * After a capture was deleted (phase 0355): the next one of the page was compared
- * with it, so it is compared again, with the one before it, if there is any.
+ * Whether two stored captures show the same text, apart from the notices of consent
+ * tools. False when one of them has no text hash.
  *
  * @param {object} env
- * @param {{ tenant_id: string, host: string|null, url: string, created_at: string }} deleted
+ * @param {string} baseId
+ * @param {string} targetId
+ * @returns {Promise<boolean>}
+ */
+export async function sameText(env, baseId, targetId) {
+  const { results } = await env.DB.prepare('SELECT id, text_hash, artifacts FROM captures WHERE id IN (?, ?)').bind(baseId, targetId).all();
+  const [base, target] = [baseId, targetId].map((id) => results.find((row) => row.id === id));
+  if (!base?.text_hash || !target?.text_hash) return false;
+  if (base.text_hash === target.text_hash) return true;
+  const [before, now] = await Promise.all([base, target].map(({ artifacts }) => comparedText(env, parse(artifacts))));
+  return before !== null && before === now;
+}
+
+/**
+ * After a capture was deleted (phase 0355): the next one that shows the page in a
+ * window of the same size was compared with it. It is compared again, with the one
+ * before it, if there is any. Nothing was compared with a capture without the page.
+ *
+ * @param {object} env
+ * @param {{ tenant_id: string, host: string|null, url: string, created_at: string, window_size: string, shows_page: number }} deleted
  */
 export async function compareNext(env, deleted) {
+  if (!deleted.shows_page) return;
   const next = await env.DB.prepare(
     `UPDATE captures SET text_changed = NULL, change_summary = NULL WHERE id = (
        SELECT id FROM captures
        WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at > ?
+         AND ${windowSql()} = ? AND ${showsPageSql()}
        ORDER BY created_at LIMIT 1
      ) RETURNING id`,
-  ).bind(deleted.tenant_id, deleted.host, deleted.url, deleted.created_at).first();
+  ).bind(deleted.tenant_id, deleted.host, deleted.url, deleted.created_at, deleted.window_size).first();
   if (next) await detectChange(env, next.id);
 }
 

@@ -30,11 +30,13 @@ export default {
         { title: "A Month of Deploys on Record", url: "/record-each-deploy/" },
         { title: "Netlify, Vercel, Cloudflare Pages", url: "/hosting-platforms/" },
         { title: "WordPress", url: "/wordpress/" },
+        { title: "Shopify", url: "/shopify/" },
         { title: "Headless CMS", url: "/headless-cms/" },
         { title: "Zapier, Make and n8n", url: "/automation/" },
         { title: "Record Your Own Files", url: "/chat-exports/" },
         { title: "Verify Site Ownership", url: "/site-ownership/" },
         { title: "Support", url: "/support/" },
+        { title: "Accessibility", url: "/accessibility/" },
       ],
     },
     {
@@ -55,6 +57,7 @@ export default {
       children: [
         { title: "API Reference", url: "/api-reference/" },
         { title: "Limits & Quotas", url: "/limits/" },
+        { title: "Billing", url: "/billing/" },
         { title: "Webhooks", url: "/webhooks/" },
         { title: "Email Notifications", url: "/notifications/" },
         { title: "MCP Server", url: "/mcp/" },

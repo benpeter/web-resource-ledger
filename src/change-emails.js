@@ -5,10 +5,13 @@
  * Runs in the minute cron. src/change-notifications.js stores each change in
  * change_events; a row without emailed_at waits for an email. So does a run of a
  * schedule with new or gone pages (src/crawl-compare.js) without pages_notified_at.
- * Two kinds of email:
+ * Three kinds of email:
  *   immediate  one per setting (watch) when its run is finished, or 10 minutes after
  *              the first change of captures without a run; at most one an hour
  *   daily      one per account at 07:00 UTC with the changes of all its settings
+ *   weekly     the same on Mondays, and also when nothing changed (phase 0362). It is
+ *              stored as email = 'daily' with weekly = 1; last_email_at has the end of
+ *              its last week
  *
  * The rows are marked as sent before the email goes out. An error after that loses
  * the email, but no change is sent twice, also when two crons overlap. The changes
@@ -19,6 +22,7 @@
 
 import { emailBlocked, listWatches, watchesById } from './change-watches.js';
 import { compareVersions, restlessPages } from './change-notifications.js';
+import { checkedPages } from './checked-pages.js';
 import { dispatchNotification } from './email-dispatch.js';
 import { hostOf } from './host.js';
 import { windowSql, windowSize, unusualWindow, USUAL_WINDOW } from './page-version.js';
@@ -39,7 +43,7 @@ const EMAILS_PER_TICK = 20;
 
 const EVENTS = `UPDATE change_events SET emailed_at = ?1 WHERE emailed_at IS NULL`;
 const RETURNING = `RETURNING watch_id, capture_id, previous_capture_id, crawl_id, url, kind, added_words, removed_words,
-  before_text, after_text, http_status, previous_status, created_at`;
+  before_text, after_text, places, http_status, previous_status, created_at`;
 // Done, and if it crawls, compared: the new and gone pages belong into the same email
 const RUN_IS_DONE = `NOT EXISTS (SELECT 1 FROM crawls WHERE crawls.id = change_events.crawl_id
   AND (finished_at IS NULL OR finished_at > ?3 OR (compared IS NULL AND schedule_id IS NOT NULL AND scope <> 'list')))`;
@@ -61,6 +65,10 @@ export async function sendChangeEmails(env, now = new Date()) {
   const to = lastSummaryTime(now);
   for (const tenantId of await dueAccounts(env.DB, to)) {
     await attempt(env, tenantId, () => sendSummary(env, tenantId, to, now));
+  }
+  const monday = new Date(to.getTime() - ((to.getUTCDay() + 6) % 7) * DAY_MS);
+  for (const tenantId of await dueWeeklyAccounts(env.DB, monday)) {
+    await attempt(env, tenantId, () => sendWeek(env, tenantId, monday, now));
   }
 }
 
@@ -102,11 +110,17 @@ async function dueWatches(db, now) {
 async function dueAccounts(db, to) {
   const { results } = await db.prepare(
     `SELECT e.tenant_id FROM change_events e JOIN change_watches w ON w.id = e.watch_id
-     WHERE e.emailed_at IS NULL AND w.email = 'daily' AND e.created_at < ?1
+     WHERE e.emailed_at IS NULL AND w.email = 'daily' AND w.weekly = 0 AND e.created_at < ?1
      UNION
-     SELECT w.tenant_id FROM ${UNTOLD_RUNS} AND w.email = 'daily' AND json_extract(r.compared, '$.at') < ?1
+     SELECT w.tenant_id FROM ${UNTOLD_RUNS} AND w.email = 'daily' AND w.weekly = 0 AND json_extract(r.compared, '$.at') < ?1
      LIMIT ${EMAILS_PER_TICK}`,
   ).bind(to.toISOString()).all();
+  return results.map((row) => row.tenant_id);
+}
+
+async function dueWeeklyAccounts(db, to) {
+  const { results } = await db.prepare(`SELECT DISTINCT tenant_id FROM change_watches WHERE email = 'daily' AND weekly = 1 AND last_email_at < ? LIMIT ${EMAILS_PER_TICK}`)
+    .bind(to.toISOString()).all();
   return results.map((row) => row.tenant_id);
 }
 
@@ -142,21 +156,61 @@ async function runOf(db, crawlId) {
   return run && { startedAt: run.created_at, captured: run.captured };
 }
 
-async function sendSummary(env, tenantId, to, now) {
-  const daily = (column) => `SELECT ${column} FROM change_watches WHERE tenant_id = ?2 AND email = 'daily'`;
+/** The changes from before `to` that wait for a daily email, or for a weekly one. */
+async function takeChanges(env, tenantId, weekly, to, now) {
+  const watched = (column) => `SELECT ${column} FROM change_watches WHERE tenant_id = ?2 AND email = 'daily' AND weekly = ?4`;
   const [{ results: events }, { results: runs }] = await env.DB.batch([
-    env.DB.prepare(`${EVENTS} AND created_at < ?3 AND watch_id IN (${daily('id')}) ${RETURNING}`),
-    env.DB.prepare(`${RUNS} AND json_extract(compared, '$.at') < ?3 AND schedule_id IN (${daily('target')} AND scope = 'schedule') ${RUN_COLUMNS}`),
-  ].map((statement) => statement.bind(now.toISOString(), tenantId, to.toISOString())));
+    env.DB.prepare(`${EVENTS} AND created_at < ?3 AND watch_id IN (${watched('id')}) ${RETURNING}`),
+    env.DB.prepare(`${RUNS} AND json_extract(compared, '$.at') < ?3 AND schedule_id IN (${watched('target')} AND scope = 'schedule') ${RUN_COLUMNS}`),
+  ].map((statement) => statement.bind(now.toISOString(), tenantId, to.toISOString(), Number(weekly))));
+  return { events, runs };
+}
+
+const times = ({ events, runs }) => [...events.map((event) => event.created_at), ...runs.map((run) => run.compared_at)];
+const errorsOf = (events) => events.filter((event) => event.kind === 'error').map((event) => event.url);
+
+async function sendSummary(env, tenantId, to, now) {
+  const { events, runs } = await takeChanges(env, tenantId, false, to, now);
   if (events.length + runs.length === 0 || await emailBlocked(env.DB, tenantId)) return;
 
   const { sections, ...counts } = await sectionsOf(env, tenantId, events, runs);
   if (sections.length === 0) return;
   // Longer than a day when the summary before could not go out
-  const from = [ago(to, DAY_MS), ...events.map((event) => event.created_at), ...runs.map((run) => run.compared_at)].sort()[0];
+  const time = { from: [ago(to, DAY_MS), ...times({ events, runs })].sort()[0], to: to.toISOString() };
+  const { results: watches } = await env.DB.prepare(
+    "SELECT id, scope, target, ?2 AS since FROM change_watches WHERE tenant_id = ?1 AND email = 'daily' AND weekly = 0 AND muted = 0",
+  ).bind(tenantId, time.from).all();
+  const { notCompared } = await checkedPages(env.DB, tenantId, watches, time, errorsOf(events));
   await send(env, tenantId, 'account', {
-    summary: { from, to: to.toISOString() }, sections, ...counts, settingsUrl: dashboard(env, 'notifications'), moreUrl: dashboard(env, 'captures'),
+    summary: { ...time, week: null }, sections, ...counts, notCompared, ...accountLinks(env),
   });
+}
+
+/** The email of a week. Unlike the summary of a day it also goes out when nothing changed. */
+async function sendWeek(env, tenantId, to, now) {
+  const watches = await takeWeek(env.DB, tenantId, to);
+  if (!watches) return;
+  const { events, runs } = await takeChanges(env, tenantId, true, to, now);
+  if (await emailBlocked(env.DB, tenantId)) return;
+  const active = watches.filter((watch) => !watch.muted);
+  if (active.length === 0) return;
+
+  const { sections, ...counts } = await sectionsOf(env, tenantId, events, runs);
+  const time = { from: [...active.map((watch) => watch.since), ...times({ events, runs })].sort()[0], to: to.toISOString() };
+  const { notCompared, ...week } = await checkedPages(env.DB, tenantId, active, time, errorsOf(events));
+  await send(env, tenantId, 'account', {
+    summary: { ...time, week }, sections, ...counts, notCompared, ...accountLinks(env),
+  });
+}
+
+/** The weekly settings of an account, each with the start of its week, or null when another cron has them. */
+async function takeWeek(db, tenantId, to) {
+  const due = "WHERE tenant_id = ?1 AND email = 'daily' AND weekly = 1 AND last_email_at < ?2";
+  const [{ results }, { meta }] = await db.batch([
+    db.prepare(`SELECT id, scope, target, muted, last_email_at AS since FROM change_watches ${due}`),
+    db.prepare(`UPDATE change_watches SET last_email_at = ?2 ${due}`),
+  ].map((statement) => statement.bind(tenantId, to.toISOString())));
+  return meta.changes > 0 ? results : null;
 }
 
 async function send(env, tenantId, scope, data) {
@@ -166,6 +220,7 @@ async function send(env, tenantId, scope, data) {
 
 const baseUrl = (env) => (env.VERIFICATION_BASE_URL ?? 'https://api.webresourceledger.com').replace(/\/$/, '');
 const dashboard = (env, path) => `${baseUrl(env)}/ui#/${path}`;
+const accountLinks = (env) => ({ settingsUrl: dashboard(env, 'notifications'), moreUrl: dashboard(env, 'captures') });
 const historyPath = (url) => `sites/${encodeURIComponent(hostOf(url))}/history?url=${encodeURIComponent(url)}`;
 
 /** Where the dashboard shows the setting, and what it captured. */
@@ -288,10 +343,19 @@ function ofOneWindow(events, captures) {
   return usual.length > 0 ? usual : inWindow(window(events.at(-1)));
 }
 
+/** The places that differ. A change from before phase 0360 has the first one only. */
+function placesOf({ places, before_text: before, after_text: after }) {
+  if (places) {
+    const { count, shown } = JSON.parse(places);
+    return { places: shown, placeCount: count };
+  }
+  return { places: before === null || after === null ? [] : [{ before, after }], placeCount: null };
+}
+
 /** What happened to a page, from its first change to its last. */
 async function describePage(env, watch, events, captures) {
   const last = events.at(-1);
-  const change = { ...last, sameTextAs: null };
+  const change = { ...last, sameTextAs: null, ...placesOf(last) };
   if (events.length > 1 && last.kind !== 'error') {
     if (events.some((event) => event.kind === 'back')) change.kind = 'back';
     const base = events[0].previous_capture_id;
@@ -299,10 +363,10 @@ async function describePage(env, watch, events, captures) {
     if (difference) {
       Object.assign(change, {
         previous_capture_id: base, added_words: difference.addedWords, removed_words: difference.removedWords,
-        before_text: difference.before, after_text: difference.after,
+        places: difference.places, placeCount: difference.placeCount,
       });
     } else if (difference === null) {
-      Object.assign(change, { sameTextAs: captures.get(base)?.captured_at ?? null, added_words: 0, removed_words: 0, before_text: null, after_text: null });
+      Object.assign(change, { sameTextAs: captures.get(base)?.captured_at ?? null, added_words: 0, removed_words: 0, places: [], placeCount: 0 });
     }
   }
   const capture = captures.get(last.capture_id);
@@ -314,8 +378,8 @@ async function describePage(env, watch, events, captures) {
     previousStatus: last.previous_status,
     addedWords: change.added_words,
     removedWords: change.removed_words,
-    before: change.before_text,
-    after: change.after_text,
+    places: change.places,
+    placeCount: change.placeCount,
     isFile: Boolean(capture?.is_file),
     window: capture ? unusualWindow(windowSize(capture.window_size)) : '',
     sameTextAs: change.sameTextAs,

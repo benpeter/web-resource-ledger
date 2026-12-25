@@ -9,7 +9,7 @@
 import { dispatchNotification } from './email-dispatch.js';
 import { apiOrigin, describeCrawls, getCrawlRow } from './crawl-store.js';
 import { estimateCrawl } from './estimate.js';
-import { formatStorage } from './quotas.js';
+import { formatEur, formatStorage } from './quotas.js';
 import { log } from './log.js';
 
 // Someone who started a shorter crawl is still looking at it
@@ -43,11 +43,13 @@ export async function sendFinishedEmail(env, ctx, row) {
 export function sendWaitingEmail(env, ctx, crawl, quota, now) {
   return send(env, ctx, crawl, now, async ({ counts, maxPages, qualifiedTimestamp }) => {
     const storage = quota.reason === 'storage_limit';
+    const monthly = quota.reason === 'monthly_limit';
     const captures = Math.min(counts.queued, maxPages - counts.captured - counts.capturing - counts.failed);
     const { cost } = await estimateCrawl(env.DB, crawl.tenantId, { captures, atMost: false, minutes: 1, qualifiedTimestamp });
     return {
       storage,
-      limit: storage ? formatStorage(quota.limit) : quota.limit.toLocaleString('en-US'),
+      monthly,
+      limit: storage ? formatStorage(quota.limit) : monthly ? formatEur(quota.limit) : quota.limit.toLocaleString('en-US'),
       paying: quota.reason === 'capture_limit' || quota.hasPaymentMethod === true,
       resetsAt: quota.resetsAt,
       cost: cost.amount,

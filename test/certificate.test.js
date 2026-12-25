@@ -375,6 +375,13 @@ describe('certificate generation -- where the response headers come from (phase 
   it('says that the browser received them with the page', async () => {
     const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1, headersSource: 'browser' } }), await getSigningKeys(env));
     expect(pdfContains(streams, 'separate request')).toBe(false);
+    expect(pdfContains(streams, 'not recorded')).toBe(false);
+  });
+
+  it('says that they were not recorded for a capture without them', async () => {
+    const words = await pdfWords(mockCapture({ artifacts: { html: 'captures/x/rendered.html' }, captureSettings: { version: 1 } }));
+    expect(words).toContain('WRL also records the HTML of the page as the browser had it. The HTTP response headers were not recorded for this capture.');
+    expect(words).not.toContain('headers the browser received');
   });
 });
 

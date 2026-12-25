@@ -275,6 +275,15 @@ function popupStep(popup) {
   return [`A popup or something else fixed to the window covered the page. After the first screenshot and the HTML were recorded, WRL pressed the Escape key once. ${result}`];
 }
 
+/** Where the response headers come from, after the sentence about the HTML. */
+function headersNote(capture) {
+  if (!capture.artifacts?.headers) return '. The HTTP response headers were not recorded for this capture.';
+  if (headersFetchedSeparately(capture)) {
+    return '. For this capture it fetched the HTTP response headers in a separate request, which did not follow redirects, so they can differ from what the browser received.';
+  }
+  return ' and the HTTP response headers the browser received with the page.';
+}
+
 function processSteps(capture) {
   const settings = capture.captureSettings ?? {};
   const loading = settings.method === 'fetch'
@@ -287,9 +296,7 @@ function processSteps(capture) {
     : [
       `WRL opens the address in a Chromium browser on a server of Cloudflare, Inc., in a window of ${viewportText(settings.viewport) ?? '1280 x 720 CSS pixels'}. The browser follows redirects and runs the scripts of the page.`,
       'WRL scrolls the page so that its images load. If the page shows a cookie banner, WRL declines it where the banner allows that, and accepts it only when there is no way to decline. WRL clicks nothing else on the page.',
-      `WRL takes a screenshot (PNG) from the top of the page down to a fixed limit, which is 8,000 CSS pixels in a window up to 1,280 pixels wide.${furtherScreenshots(capture.render)} If a banner was answered, there is a second screenshot from before that. WRL also records the HTML of the page as the browser had it${headersFetchedSeparately(capture)
-        ? '. For this capture it fetched the HTTP response headers in a separate request, which did not follow redirects, so they can differ from what the browser received.'
-        : ' and the HTTP response headers the browser received with the page.'}`,
+      `WRL takes a screenshot (PNG) from the top of the page down to a fixed limit, which is 8,000 CSS pixels in a window up to 1,280 pixels wide.${furtherScreenshots(capture.render)} If a banner was answered, there is a second screenshot from before that. WRL also records the HTML of the page as the browser had it${headersNote(capture)}`,
       ...popupStep(capture.render?.popup),
     ];
   return [

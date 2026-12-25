@@ -449,7 +449,6 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
 
     var addonConfirmText = document.createElement('span');
     addonConfirmText.className = 'settings-confirm-text';
-    addonConfirmText.textContent = 'Enable qualified timestamps? First 50/month are free.';
     addonConfirm.appendChild(addonConfirmText);
 
     var addonConfirmBtn = document.createElement('button');
@@ -475,7 +474,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
         // Show inline confirmation before applying
         toggleInput.checked = false; // revert visually until confirmed
         addonConfirm.style.display = '';
-        addonConfirmText.textContent = 'Enable qualified timestamps? First 50/month are free.';
+        addonConfirmText.textContent = qualified_question(usageData, new Date());
         addonConfirmBtn.style.display = '';
         addonCancelBtn.style.display = '';
         addonCancelBtn.focus();
@@ -604,7 +603,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   nameInput.className = 'input';
   nameInput.placeholder = 'e.g. My App';
   nameInput.setAttribute('aria-label', 'New key name');
-  nameInput.maxLength = 64;
+  nameInput.maxLength = 128;
   nameRow.appendChild(nameInput);
 
   createForm.appendChild(nameRow);
@@ -667,6 +666,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   keysSection.appendChild(newKeyDisplay);
 
   view.appendChild(keysSection);
+  leave_settings(view);
 
   // Wire the create form
   createForm._nameInput = nameInput;

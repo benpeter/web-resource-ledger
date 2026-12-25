@@ -897,7 +897,7 @@ describe('tool: get_capture -- where the capture was made from', () => {
       screenshot: `captures/${COMPLETE_ID}/screenshot.png`,
       html: `captures/${COMPLETE_ID}/rendered.html`,
     }, null, 'full', { waitUntilReached: 'load', timedOut: false, durationMs: 4000 },
-    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' }, browserVersion: '159.0.8154.112', pageLoad: { steps: [{ url: 'http://example.com/', status: 200 }] } });
+    { version: 1, viewport: { width: 390, height: 844 }, browserLocation: { colo: 'DFW', country: 'US' }, browserVersion: '159.0.8154.112', pageLoad: { steps: [{ url: 'http://example.com/', status: 301 }, { url: 'https://example.com/', status: 200 }] } });
   });
 
   afterEach(cleanupCaptures);
@@ -914,10 +914,10 @@ describe('tool: get_capture -- where the capture was made from', () => {
     expect(text).toContain('Viewport: 390 x 844 CSS pixels');
   });
 
-  it('says which server answered and in which browser (phase 0343)', async () => {
+  it('says by which way the browser came and which one it was (phase 0343)', async () => {
     const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
     const text = (await res.json()).result.content[0].text;
-    expect(text).toContain('Server: The connection to example.com was not encrypted (http)');
+    expect(text).toContain('Redirects: HTTP 301 from http://example.com/, then HTTP 200 from https://example.com/');
     expect(text).toContain('Browser: Chromium 159.0.8154.112');
   });
 });
@@ -1428,7 +1428,14 @@ describe("tool: get_usage -- accounts that can't capture", () => {
     const text = await usageText();
     expect(text).toMatch(/Captures used: +150 \/ 200/);
     expect(text).toContain('Billing status: blocked');
-    expect(text).toContain('Account is blocked');
+    expect(text).toContain("This account is blocked because a bill isn't paid.");
+  });
+
+  it('says when the paid plan ends (phase 0364)', async () => {
+    await env.DB.prepare("UPDATE tenants SET payment_method_added_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(USAGE_TENANT).run();
+    expect(await usageText()).not.toContain('Paid plan ends');
+    await env.DB.prepare("UPDATE tenants SET plan_ends_at = '2027-01-01T13:05:00.000Z' WHERE id = ?").bind(USAGE_TENANT).run();
+    expect(await usageText()).toContain('Payment method on file: yes\nPaid plan ends: 2027-01-01T13:05:00.000Z\n');
   });
 
   it('shows the numbers and the deletion date while a deletion is pending', async () => {
@@ -1927,8 +1934,9 @@ describe('tool: set_change_notifications', () => {
     const text = await create({ change_emails: 'daily' });
     expect(text).toContain('Change emails: once a day\n\nNo emails are sent yet: the account has no email address.');
     expect(await getWatch(env.DB, 'default', 'schedule', /sch_[a-f0-9]{32}/.exec(text)[0])).toMatchObject({ email: 'daily' });
+    expect(await create({ change_emails: 'weekly' })).toContain('Change emails: once a week, on Monday, also when nothing changed');
     expect(await create({})).toContain('Change emails: off');
-    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM change_watches').first()).n).toBe(1);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM change_watches').first()).n).toBe(2);
   });
 
   it('mutes a page, and changes only what it gets', async () => {

@@ -184,6 +184,7 @@ curl -X POST https://api.webresourceledger.com/v1/schedules/estimate \
   "allSchedules": { "captures": 3000, "amount": 140, "atMost": false },
   "free": { "perMonth": 200, "leftThisMonth": 200 },
   "hasPaymentMethod": true,
+  "monthlyLimit": null,
   "freeCapturesLastUntil": null,
   "nextRuns": ["2026-04-01T06:00:00.000Z", "2026-04-02T06:00:00.000Z", "2026-04-03T06:00:00.000Z"],
   "notes": []
@@ -191,6 +192,8 @@ curl -X POST https://api.webresourceledger.com/v1/schedules/estimate \
 ```
 
 `cost.amount` is what this schedule adds to the price of your active schedules, and `allSchedules` is the price of all of them together. Captures you start yourself are not included. `freeCapturesLastUntil` is the time of the run that uses the last free capture, for an account without a payment method. To see what a change would cost, send `scheduleId` with the fields you want to change.
+
+If you have set a [monthly limit](/limits/#monthly-limit), WRL doesn't save a schedule with which your schedules together would cost more. The answer is `409` and names the amount.
 
 ---
 
@@ -211,7 +214,7 @@ The change applies from the next run. The schedule's record has the stored value
 
 ## Get an email when a page changes
 
-Each capture of a schedule is compared with the page as it was before. To get an email about the changes, choose **Once a day** or **As it happens** under **Email me when a page changes**, in the form for a new schedule or under **Edit**. With the API, send `changeNotifications` when you create or change the schedule:
+Each capture of a schedule is compared with the page as it was before. To get an email about the changes, choose **Once a week**, **Once a day** or **As it happens** under **Email me when a page changes**, in the form for a new schedule or under **Edit**. With the API, send `changeNotifications` when you create or change the schedule:
 
 ```bash
 curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4 \
@@ -220,7 +223,7 @@ curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b
   -d '{"changeNotifications": {"email": "daily", "minWords": 5}}'
 ```
 
-[Change Notifications](/change-notifications/) describes the fields and what counts as a change. `null` removes the setting. A setting for a single page goes before that of the schedule. The webhook event [`capture.changed`](/webhooks/#capture-changed) tells your own code about the same changes.
+With `weekly` the email comes every Monday, also when nothing changed. [Change Notifications](/change-notifications/) describes the fields and what counts as a change. `null` removes the setting. A setting for a single page goes before that of the schedule. The webhook event [`capture.changed`](/webhooks/#capture-changed) tells your own code about the same changes.
 
 ---
 
@@ -235,7 +238,7 @@ curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b
   -d '{"caseId": "case_0f1e2d3c4b5a69788796a5b4c3d2e1f0"}'
 ```
 
-The case gets the first capture of each page, and after that each one whose text differs from the newest capture of the page in the case. It compares the text as [Sites](/sites/#how-wrl-decides-the-text-changed) does, so the rules for change emails don't apply. A failed capture is not added.
+The case gets the first capture that shows the page, and after that each one whose text differs from the newest capture of the page in the case. WRL compares them as on [Sites](/sites/#how-wrl-decides-the-text-changed): only with captures in a window of the same size, and without the rules for change emails. A failed capture is not added. Neither is one on which the site refused WRL (HTTP 401, 403, 429 or 503) or showed only a login form. It stays in your account, and you can add it to the case yourself.
 
 A case holds 500 captures and file records. A full one gets no more, and the schedule goes on without it. A schedule can't be saved with a case that is full already. `null` takes the schedule off the case, and what is in the case stays there.
 

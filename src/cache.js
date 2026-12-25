@@ -54,3 +54,29 @@ export function getCache(env) {
     return null;
   }
 }
+
+/** Whether this environment can purge the CDN cache. */
+export const canPurge = (env) => Boolean(env.CLOUDFLARE_ZONE_ID && env.CLOUDFLARE_CACHE_PURGE_TOKEN);
+
+/**
+ * Asks Cloudflare to purge the zone's cache.
+ *
+ * @param {object} env
+ * @param {object} payload  The body of Cloudflare's purge_cache call
+ * @returns {Promise<{ ok: boolean, httpStatus: number, body: object }>}
+ */
+export async function purgeZone(env, payload) {
+  const res = await fetch(
+    `https://api.cloudflare.com/client/v4/zones/${env.CLOUDFLARE_ZONE_ID}/purge_cache`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${env.CLOUDFLARE_CACHE_PURGE_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+  const body = await res.json().catch(() => ({}));
+  return { ok: res.ok && Boolean(body.success), httpStatus: res.status, body };
+}
