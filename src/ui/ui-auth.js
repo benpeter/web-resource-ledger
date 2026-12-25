@@ -298,6 +298,10 @@ function renderAppShell() {
   nav.appendChild(navLinks);
   app.appendChild(nav);
 
+  // The account is about to be deleted, or was kept a moment ago (ui-leave.js)
+  var leaving = _authMethod === 'session' ? leave_banner() : null;
+  if (leaving) app.appendChild(leaving);
+
   // --- Main content area ---
   var main = document.createElement('main');
   main.id = 'view';

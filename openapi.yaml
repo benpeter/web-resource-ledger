@@ -7129,7 +7129,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 deletionPending:
                   summary: Account scheduled for deletion
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."}
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
@@ -7518,7 +7518,7 @@ paths:
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "API key does not grant 'capture' scope"}
                 deletionPending:
                   summary: Account scheduled for deletion
-                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."}
+                  value: {type: about:blank, status: 403, title: Forbidden, detail: "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."}
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: Account is blocked. Contact support to restore access.}
@@ -10515,9 +10515,10 @@ paths:
 
         Only allowed 30 days or more after a deletion request
         (`POST /v1/admin/tenants/{tenantId}/deletion`), and only when `confirm`
-        repeats the tenant id. Stripe is not touched: the response returns the
-        Stripe customer id so the operator can cancel it. Cached capture responses
-        stay at the edge until purged with `POST /v1/admin/cache/purge`.
+        repeats the tenant id. The hourly job does the same by itself, so this is for
+        an operator who can't wait for it. It also deletes the customer at Stripe,
+        purges the edge cache and sends the owner an email. A call deletes up to 1,000
+        captures: repeat it until `remaining` is 0, then the account is gone.
 
         ```bash
         curl -X DELETE "https://api.webresourceledger.com/v1/admin/tenants/gh-424242?confirm=gh-424242" \
@@ -10543,12 +10544,12 @@ paths:
             type: string
       responses:
         '200':
-          description: The tenant's data was removed.
+          description: The tenant's data was removed, all of it when `remaining` is 0.
           content:
             application/json:
               schema:
                 type: object
-                required: [tenantId, deleted, stripeCustomerId]
+                required: [tenantId, deleted, remaining, stripeCustomerId]
                 properties:
                   tenantId:
                     type: string
@@ -10559,9 +10560,12 @@ paths:
                         type: integer
                       r2Objects:
                         type: integer
+                  remaining:
+                    type: integer
+                    description: Captures that are left. The account goes with the last of them.
                   stripeCustomerId:
                     type: ['string', 'null']
-                    description: Stripe customer to cancel by hand, if any.
+                    description: The customer at Stripe, if there is one. It is deleted with the account.
         '400':
           description: confirm is missing or does not repeat the tenant id.
           content:
@@ -10813,7 +10817,8 @@ paths:
         Day 0 of an account deletion. From now on the tenant can't capture
         (captures answer 403) and its schedules are skipped; its captures stay
         readable so it can export them. Asking again keeps the first date.
-        30 days later `DELETE /v1/admin/tenants/{tenantId}` may remove the data.
+        30 days later the hourly job deletes the account. An owner does the same in
+        the settings of the dashboard, and can take it back there until then.
 
         ```bash
         curl -X POST https://api.webresourceledger.com/v1/admin/tenants/gh-424242/deletion \
@@ -10848,7 +10853,7 @@ paths:
                   purgeAfter:
                     type: string
                     format: date-time
-                    description: Earliest time the data may be purged, 30 days after the request.
+                    description: From when on the hourly job deletes the account, 30 days after the request.
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -10903,7 +10908,7 @@ paths:
                   purgeAfter:
                     type: string
                     format: date-time
-                    description: Earliest time the data may be purged, 30 days after the request.
+                    description: From when on the hourly job deletes the account, 30 days after the request.
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
