@@ -418,7 +418,7 @@ describe('BILLING_JS -- the monthly limit', () => {
   it('says when captures go on after the limit is reached', () => {
     const day = new Date(PAYING.resetsAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
     expect(page().ui.section(limited({ used: 20, reached: true })).querySelector('.alert').textContent)
-      .toBe(`The limit is reached, so WRL captures nothing more this month. It goes on on ${day}, or when you raise the limit.`);
+      .toBe(`The limit is reached. WRL captures nothing more until ${day}, or until you raise the limit.`);
   });
 
   it.each([

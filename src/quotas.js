@@ -5,6 +5,7 @@
 // tva
 
 import { computePeriod, setBillingStatus, DELETION_GRACE_DAYS } from './db.js';
+import { capturesWithin, priceOf } from './pricing.js';
 
 export const FREE_CAPTURE_LIMIT = 200;
 export const FREE_STORAGE_LIMIT = 10 * 1024 * 1024 * 1024; // 10 GB, 200 captures at 50 MB each
@@ -63,14 +64,16 @@ export function getEffectiveQuota(hasPaymentMethod, tenantConfig) {
  * @param {D1Database} db
  * @param {string} tenantId
  * @param {number} [count=1]  Number of captures being requested (supports batch checks)
+ * @param {boolean|null} [qualified]  Whether they get a qualified timestamp, which counts
+ *   toward the monthly limit. null follows the account setting
  * @returns {Promise<object>} Result object with allowed:boolean and contextual fields
  */
-export async function checkQuota(db, tenantId, count = 1) {
+export async function checkQuota(db, tenantId, count = 1, qualified = null) {
   const period = computePeriod();
 
   const [tenantResult, usageResult, pendingResult] = await db.batch([
     db.prepare(
-      'SELECT tier, config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, deletion_requested_at FROM tenants WHERE id = ?',
+      'SELECT tier, config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents, deletion_requested_at FROM tenants WHERE id = ?',
     ).bind(tenantId),
     db.prepare(
       'SELECT capture_count, storage_bytes, eidas_capture_count FROM usage_counters WHERE tenant_id = ? AND period = ?',
@@ -138,7 +141,7 @@ export async function checkQuota(db, tenantId, count = 1) {
     };
   }
 
-  return {
+  const allowed = {
     allowed:         true,
     quota,
     captureCount,
@@ -150,8 +153,52 @@ export async function checkQuota(db, tenantId, count = 1) {
     hasPaymentMethod,
     planEndsAt:      tenant.plan_ends_at ?? null,
     eidasQualified,
+    monthlyLimitCents: tenant.monthly_limit_cents ?? null,
     period,
   };
+  const spending = monthlySpending(allowed, qualified);
+  return count > spending.affordable ? monthlyLimitRefusal(spending, count, period) : { ...allowed, ...spending };
+}
+
+/**
+ * What an account has spent this month and how much its monthly limit leaves (phase
+ * 0365). Captures in progress count, because they will cost something too. Without a
+ * payment method nothing is charged, so the limit does nothing.
+ *
+ * @param {object} usage  Of checkQuota() or readTenantUsage()
+ * @param {boolean|null} [qualified]  As for checkQuota()
+ * @returns {{ monthlyLimit: number|null, cost: number, affordable: number }}
+ *   Amounts in EUR. affordable: captures that still fit, Infinity without a limit
+ */
+export function monthlySpending({ captureCount, pendingCount, eidasCaptureCount, eidasQualified, hasPaymentMethod, monthlyLimitCents }, qualified = null) {
+  // What the captures in progress asked for isn't stored, so they count like this one
+  const each = qualified ?? eidasQualified;
+  const used = { captures: captureCount + pendingCount, qualified: eidasCaptureCount + (each ? pendingCount : 0) };
+  const limited = hasPaymentMethod && monthlyLimitCents !== null;
+  return {
+    monthlyLimit: monthlyLimitCents === null ? null : monthlyLimitCents / 100,
+    cost: hasPaymentMethod ? priceOf(used) : 0,
+    affordable: limited ? capturesWithin(monthlyLimitCents, used, each) : Infinity,
+  };
+}
+
+function monthlyLimitRefusal({ monthlyLimit, cost, affordable }, requested, period) {
+  return {
+    allowed: false, reason: 'monthly_limit', limit: monthlyLimit, used: cost, left: affordable, requested,
+    hasPaymentMethod: true, resetsAt: computeQuotaReset(), period,
+  };
+}
+
+/**
+ * The monthly limit once more, for a capture that turned out to ask for a qualified
+ * timestamp after checkQuota() counted it without one.
+ *
+ * @param {object} quotaCheck  An allowed result of checkQuota()
+ * @returns {object|null}  A refusal, or null when it fits
+ */
+export function refuseQualified(quotaCheck) {
+  const spending = monthlySpending(quotaCheck, true);
+  return spending.affordable < 1 ? monthlyLimitRefusal(spending, 1, quotaCheck.period) : null;
 }
 
 /**
@@ -162,15 +209,16 @@ export async function checkQuota(db, tenantId, count = 1) {
  *
  * @param {D1Database} db
  * @param {string} tenantId
+ * @param {boolean|null} [qualified]  As for checkQuota()
  * @returns {Promise<{ room: number, quota: object }>} room: Infinity without a limit.
  *   quota: the result of checkQuota(), refused when there is no room
  */
-export async function quotaRoom(db, tenantId) {
-  const quota = await checkQuota(db, tenantId);
+export async function quotaRoom(db, tenantId, qualified = null) {
+  const quota = await checkQuota(db, tenantId, 1, qualified);
   if (!quota.allowed) return { room: 0, quota };
   const limit = quota.quota.capturesPerMonth;
   const used  = quota.captureCount + quota.pendingCount;
-  if (used < limit) return { room: limit - used, quota };
+  if (used < limit) return { room: Math.min(limit - used, quota.affordable), quota };
   return {
     room: 0,
     quota: {
@@ -197,7 +245,7 @@ export async function quotaRoom(db, tenantId) {
 export async function readTenantUsage(db, tenantId, period = computePeriod()) {
   const [tenantRow, usageRow, pendingRow] = await db.batch([
     db.prepare(
-      `SELECT config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified,
+      `SELECT config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents,
               stripe_invoice_amount_cents, stripe_invoice_currency
        FROM tenants WHERE id = ?`,
     ).bind(tenantId),
@@ -225,8 +273,14 @@ export async function readTenantUsage(db, tenantId, period = computePeriod()) {
     storageBytes:         usage?.storage_bytes ?? 0,
     eidasCaptureCount:    usage?.eidas_capture_count ?? 0,
     eidasQualified:       Boolean(tenant.eidas_qualified),
+    monthlyLimitCents:    tenant.monthly_limit_cents ?? null,
     period,
   };
+}
+
+/** An amount in EUR for messages, e.g. "EUR 20.00". */
+export function formatEur(amount) {
+  return `EUR ${amount.toFixed(2)}`;
 }
 
 /**
@@ -274,23 +328,38 @@ export function quotaLimitDetail(quotaCheck, batchSize) {
       ? `Batch of ${batchSize} captures would exceed monthly quota (${used}/${limit}). Resets ${resetsAt}. View usage in Settings.`
       : `Monthly capture quota reached (${used}/${limit}). Resets ${resetsAt}. View usage in Settings.`;
   }
+  if (quotaCheck.reason === 'monthly_limit') {
+    const than = `would cost more than your monthly limit of ${formatEur(limit)} (${formatEur(used)} used).`;
+    const raise = 'Raise the limit on the Billing page of the dashboard,';
+    return batchSize && quotaCheck.left > 0
+      ? `A batch of ${batchSize} captures ${than} ${quotaCheck.left} more ${quotaCheck.left === 1 ? 'capture fits' : 'captures fit'}. ${raise} or send a smaller batch.`
+      : `One more capture ${than} ${raise} or wait for the new month. Resets ${resetsAt}.`;
+  }
   return storageLimitDetail(quotaCheck);
+}
+
+/** The `quota` field of a 429 answer. requested: the size of a refused batch. */
+export function quotaField({ reason, limit, used, resetsAt }, requested) {
+  const resource = { storage_limit: 'storage', monthly_limit: 'cost' }[reason] ?? 'captures';
+  return { limit, used, ...(requested ? { requested } : {}), resource, resetsAt };
 }
 
 /**
  * Template data for the limit_reached email, or null when a refused capture
- * should not send one: paid tenants, and batches that would only exceed the
- * free captures while some are left.
+ * should not send one: paid tenants that didn't reach a monthly limit, and batches
+ * that would only exceed the free captures or the monthly limit while some are left.
  *
  * @param {object} env
  * @param {object} quotaCheck  Result of checkQuota()
  * @returns {object|null}
  */
 export function limitReachedEmailData(env, quotaCheck) {
-  if (quotaCheck.allowed || quotaCheck.hasPaymentMethod) return null;
-
   let usage;
-  if (quotaCheck.reason === 'payment_required' && quotaCheck.used >= quotaCheck.limit) {
+  if (quotaCheck.reason === 'monthly_limit' && quotaCheck.left === 0) {
+    usage = { resource: 'cost', used: formatEur(quotaCheck.used), limit: formatEur(quotaCheck.limit) };
+  } else if (quotaCheck.allowed || quotaCheck.hasPaymentMethod) {
+    return null;
+  } else if (quotaCheck.reason === 'payment_required' && quotaCheck.used >= quotaCheck.limit) {
     usage = { resource: 'captures', used: quotaCheck.used, limit: quotaCheck.limit };
   } else if (quotaCheck.reason === 'storage_limit') {
     usage = { resource: 'storage', used: formatStorage(quotaCheck.used), limit: formatStorage(quotaCheck.limit) };
@@ -349,6 +418,20 @@ export function approachingStorageEmailData(env, quotaCheck) {
     limit: formatStorage(limit),
     ...billingEmailLinks(env),
   };
+}
+
+/**
+ * Template data for the warning at 80% of the monthly limit (phase 0365), or null.
+ *
+ * @param {object} env
+ * @param {object} quotaCheck  Result of checkQuota(), also a refused one: captures in
+ *   progress can take up what is left
+ * @returns {object|null}
+ */
+export function approachingMonthlyLimitEmailData(env, quotaCheck) {
+  const [limit, cost] = quotaCheck.reason === 'monthly_limit' ? [quotaCheck.limit, quotaCheck.used] : [quotaCheck.monthlyLimit, quotaCheck.cost];
+  if (!limit || !(cost >= limit * 0.8)) return null;
+  return { resource: 'cost', used: formatEur(cost), limit: formatEur(limit), ...billingEmailLinks(env) };
 }
 
 // The billing period and the link to the Billing page the limit emails show.

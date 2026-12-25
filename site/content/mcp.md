@@ -989,13 +989,14 @@ Period: 2026-11
 Resets: 2026-12-01T00:00:00.000Z
 Billing status: free
 Payment method on file: no
+Monthly limit: none
 
 Captures used:   42 / 200
 Storage used:    0.1 GB / 10.0 GB
 Qualified ts:    12 (50 free)
 ```
 
-With a payment method on file, both limits read `unlimited`. After you cancelled the paid plan, a line `Paid plan ends` has the time. When the account is blocked or a deletion is pending, the output ends with a line saying so, and the capture tools refuse. The REST equivalent is `GET /v1/account/usage` with the same API key.
+With a payment method on file, both limits read `unlimited`, and `Monthly limit` has the [amount the account has set](/limits/#monthly-limit) and what is used of it. After you cancelled the paid plan, a line `Paid plan ends` has the time. When the account is blocked or a deletion is pending, the output ends with a line saying so, and the capture tools refuse. The REST equivalent is `GET /v1/account/usage` with the same API key.
 
 ---
 
@@ -1265,6 +1266,10 @@ A global capacity limit applies across all tenants. Retry after 10 seconds.
 ### "Free tier limit reached" or "Storage quota reached"
 
 `capture_url`, `batch_capture` and `create_file_record` check the monthly quota first, as the REST API does. Without a payment method an account gets 200 captures and 10 GB of storage a month. `batch_capture` refuses the whole batch when it would go past the limit ("Batch of 20 captures would exceed free tier limit"), even if a few captures are left; send a smaller batch. `get_usage` shows what is left and when it resets. Add a payment method in Settings to remove the limit, or wait for the reset date the message gives. See [Limits & Quotas](/limits/).
+
+### "would cost more than your monthly limit"
+
+The user has set the most a month may cost, and the next capture would go past it. No tool can change the limit. The user can raise it on the Billing page of the dashboard, or wait for the next month. `create_schedule` and `update_schedule` answer "Your monthly limit is EUR 20.00" when all schedules together would cost more than that, whatever `max_cost_eur` says. See [Monthly Limit](/limits/#monthly-limit).
 
 ### "URL flagged by content security screening"
 

@@ -39,7 +39,7 @@ log entries with consistent tenant context. Use `applicationName:wrl`
 | `capture.stale_fail` | capture | 4 (warn) | The hourly sweep failed captures still pending 24 hours after creation (`count`, `captureIds`) |
 | `capture.stale_fail_error` | capture | 5 (error) | The hourly sweep of stale pending captures threw |
 | `capture.qtsa_fail` | capture | 4 (warn) | Qualified (eIDAS) RFC 3161 timestamp request failed; capture completes with `qualifiedTimestampStatus: 'error'` |
-| `tenant.settings_change` | admin | 3 (info) | Tenant settings updated (e.g., `eidas_qualified` toggled); `changedFields` lists modified keys |
+| `tenant.settings_change` | admin | 3 (info) | One setting changed: `setting` is `eidas_qualified` with `oldValue` and `newValue`, or `monthly_limit` with `oldLimitEur` and `newLimitEur` |
 | `admin.key_create` | admin | 3 (info) | API key provisioned |
 | `admin.key_create_fail` | admin | 5 (error) | Key creation failed (hash collision) |
 | `admin.key_list` | admin | 3 (info) | Admin listed API keys |

@@ -6,7 +6,8 @@
  * notification_sent table).
  *
  * Data: { resource, used, limit, period, addPaymentUrl, unsubscribeUrl }
- * resource 'storage' (backlog #34) warns about storage instead of captures.
+ * resource 'storage' (backlog #34) warns about storage instead of captures, 'cost'
+ * (phase 0365) about the monthly limit an account has set for its bill.
  */
 
 import { escapeHtml } from '../../verify-page.js';
@@ -19,11 +20,11 @@ const { colors, fontSans } = tokens;
  * Render the approaching-limit email.
  *
  * @param {object} data
- * @param {string} [data.resource]      'captures' (default) or 'storage'
- * @param {number|string} data.used     Captures used so far, or formatted storage used
- * @param {number|string} data.limit    Free capture limit, or formatted storage limit
+ * @param {string} [data.resource]      'captures' (default), 'storage' or 'cost'
+ * @param {number|string} data.used     Captures used so far, or formatted storage or amount used
+ * @param {number|string} data.limit    Free capture limit, or formatted storage or amount
  * @param {string} data.period          Billing period string, e.g. "March 2026"
- * @param {string} data.addPaymentUrl   URL to add a payment method
+ * @param {string} data.addPaymentUrl   URL of the Billing page
  * @param {string} data.unsubscribeUrl  Unsubscribe URL for this notification type
  * @returns {{ html: string, text: string, subject: string }}
  */
@@ -34,11 +35,32 @@ export function approachingLimitEmail({ resource = 'captures', used, limit, peri
   const safePeriod = escapeHtml(period || '');
   const safeAddPaymentUrl = escapeHtml(addPaymentUrl || '');
 
-  const title = isStorage ? 'Approaching free storage limit' : 'Approaching free capture limit';
-  const subject = isStorage ? `${title} (${used} of ${limit})` : `${title} (${used}/${limit})`;
-  const preheaderText = isStorage
+  let title = isStorage ? 'Approaching free storage limit' : 'Approaching free capture limit';
+  let subject = isStorage ? `${title} (${used} of ${limit})` : `${title} (${used}/${limit})`;
+  let preheaderText = isStorage
     ? `Your captures for ${period} have used ${used} of ${limit} of free storage. Add a payment method to continue uninterrupted.`
     : `You have used ${used} of ${limit} free captures for ${period}. Add a payment method to continue uninterrupted.`;
+  let intro = `You are approaching your free ${isStorage ? 'storage' : 'capture'} limit for <strong>${safePeriod}</strong>.`;
+  let usedLabel = isStorage ? 'storage used this period' : 'captures used this period';
+  let nextStep = 'Add a payment method to continue capturing beyond the free limit. Billing is usage-based &mdash; you only pay for what you use.';
+  let button = 'Add Payment Method';
+  let lines = [
+    isStorage ? `Storage used: ${used} of ${limit}` : `Captures used: ${used} of ${limit}`,
+    '',
+    'Add a payment method to continue capturing beyond the free limit.',
+    '',
+    `Add payment method: ${addPaymentUrl || ''}`,
+  ];
+  if (resource === 'cost') {
+    title = 'Approaching your monthly limit';
+    subject = `${title} (${used} of ${limit})`;
+    preheaderText = `Your captures this month cost ${used}. You asked WRL to stop at ${limit}.`;
+    intro = escapeHtml(preheaderText);
+    usedLabel = `cost of ${safePeriod}`;
+    nextStep = 'When the limit is reached, WRL captures nothing more until the next month. You can change the limit on the Billing page.';
+    button = 'Open the Billing Page';
+    lines = [preheaderText, '', nextStep, '', `Billing page: ${addPaymentUrl || ''}`];
+  }
 
   const bodyHtml = `
     <!-- Alert banner: warning style -->
@@ -55,25 +77,25 @@ export function approachingLimitEmail({ resource = 'captures', used, limit, peri
       <tr>
         <td style="padding:24px 32px;font-family:${fontSans};font-size:14px;color:${colors.text};line-height:1.5;">
 
-          <p style="margin:0 0 20px 0;">You are approaching your free ${isStorage ? 'storage' : 'capture'} limit for <strong>${safePeriod}</strong>.</p>
+          <p style="margin:0 0 20px 0;">${intro}</p>
 
           <!-- Usage indicator -->
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;background-color:${colors.surfaceMuted};border-radius:4px;">
             <tr>
               <td style="padding:16px 20px;text-align:center;">
                 <p style="margin:0;font-family:${fontSans};font-size:32px;font-weight:700;color:${colors.warningText};">${safeUsed} / ${safeLimit}</p>
-                <p style="margin:4px 0 0 0;font-family:${fontSans};font-size:13px;color:${colors.textMuted};">${isStorage ? 'storage used this period' : 'captures used this period'}</p>
+                <p style="margin:4px 0 0 0;font-family:${fontSans};font-size:13px;color:${colors.textMuted};">${usedLabel}</p>
               </td>
             </tr>
           </table>
 
-          <p style="margin:0 0 24px 0;">Add a payment method to continue capturing beyond the free limit. Billing is usage-based &mdash; you only pay for what you use.</p>
+          <p style="margin:0 0 24px 0;">${nextStep}</p>
 
           <!-- CTA button -->
           <table role="presentation" cellspacing="0" cellpadding="0" border="0">
             <tr>
               <td style="border-radius:4px;background-color:${colors.primary};">
-                <a href="${safeAddPaymentUrl}" style="display:inline-block;padding:12px 24px;font-family:${fontSans};font-size:14px;font-weight:600;color:${colors.primaryText};text-decoration:none;border-radius:4px;">Add Payment Method</a>
+                <a href="${safeAddPaymentUrl}" style="display:inline-block;padding:12px 24px;font-family:${fontSans};font-size:14px;font-weight:600;color:${colors.primaryText};text-decoration:none;border-radius:4px;">${button}</a>
               </td>
             </tr>
           </table>
@@ -89,11 +111,7 @@ export function approachingLimitEmail({ resource = 'captures', used, limit, peri
     '='.repeat(title.length),
     '',
     `Period: ${period || '(unknown)'}`,
-    isStorage ? `Storage used: ${used} of ${limit}` : `Captures used: ${used} of ${limit}`,
-    '',
-    'Add a payment method to continue capturing beyond the free limit.',
-    '',
-    `Add payment method: ${addPaymentUrl || ''}`,
+    ...lines,
     '',
     '---',
     `Unsubscribe from approaching-limit warnings: ${unsubscribeUrl || ''}`,

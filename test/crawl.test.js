@@ -872,7 +872,7 @@ describe('the quota', () => {
       expect((await run(0, 3)).flat()).toHaveLength(10);
       expect(await get(id)).toMatchObject({ status: 'waiting', counts: { captured: 10, queued: 21 } });
       expect(emails.map((m) => m.notificationType)).toEqual(['crawl_finished']);
-      expect(emails[0].text).toContain('The monthly limit of EUR 0.25 is reached, and 21 pages are left.');
+      expect(emails[0].text).toContain('The monthly limit of EUR 0.25 is reached, and at least 21 pages are left.');
       expect(emails[0].text).toContain('With a higher limit the crawl goes on by itself. The 21 pages cost about EUR 1.05: ');
 
       await limit(500);

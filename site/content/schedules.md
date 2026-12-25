@@ -184,6 +184,7 @@ curl -X POST https://api.webresourceledger.com/v1/schedules/estimate \
   "allSchedules": { "captures": 3000, "amount": 140, "atMost": false },
   "free": { "perMonth": 200, "leftThisMonth": 200 },
   "hasPaymentMethod": true,
+  "monthlyLimit": null,
   "freeCapturesLastUntil": null,
   "nextRuns": ["2026-04-01T06:00:00.000Z", "2026-04-02T06:00:00.000Z", "2026-04-03T06:00:00.000Z"],
   "notes": []
@@ -191,6 +192,8 @@ curl -X POST https://api.webresourceledger.com/v1/schedules/estimate \
 ```
 
 `cost.amount` is what this schedule adds to the price of your active schedules, and `allSchedules` is the price of all of them together. Captures you start yourself are not included. `freeCapturesLastUntil` is the time of the run that uses the last free capture, for an account without a payment method. To see what a change would cost, send `scheduleId` with the fields you want to change.
+
+If you have set a [monthly limit](/limits/#monthly-limit), WRL doesn't save a schedule with which your schedules together would cost more. The answer is `409` and names the amount.
 
 ---
 

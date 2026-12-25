@@ -27,7 +27,7 @@ Each tenant is assigned a tier that determines their monthly limits.
 | Tier | Captures / month | Storage / month |
 |---|---|---|
 | Free (no payment method) | 200 | 10 GB |
-| Pay per capture (payment method on file) | No limit | No limit |
+| Pay per capture (payment method on file) | No limit, or [the amount you set](#monthly-limit) | No limit |
 
 Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there.
 
@@ -86,8 +86,27 @@ Content-Type: application/json
 Key differences from rate-limit `429` responses:
 
 - `limitType` is `'quota'`, not `'tenant'` or absent
-- `quota.resource` indicates which limit was hit: `'captures'` or `'storage'`
+- `quota.resource` indicates which limit was hit: `'captures'`, `'storage'` or `'cost'` (your [monthly limit](#monthly-limit))
 - `Retry-After` is an HTTP-date string (not a seconds integer); it points to the first second of the next billing period
+
+### Monthly Limit
+
+With a payment method the bill grows with every capture. To cap it, set an amount in euros under **Monthly Limit** on the [Billing page](https://api.webresourceledger.com/ui?from=docs#/billing) of the dashboard. An empty field means no limit, and nobody gets one without asking. The amount counts the captures and the qualified timestamps of a calendar month (UTC). EUR 0 keeps the 200 free captures.
+
+When the next capture would cost more than the amount, WRL stops as it does when the free captures are used up:
+
+- A capture, a batch or a file record answers `429` with `limitType: "quota"`. `quota.resource` is `"cost"`, and `limit` and `used` are euros. A batch is refused as a whole, and the answer says how many captures still fit.
+- A crawl waits. It goes on by itself when you raise the limit or when the next month starts, and it ends after 7 days of waiting.
+- The run of a schedule ends or is skipped. The schedule goes on next month.
+- A site check or a publish hook call lists the pages it couldn't capture under `leftOut`.
+
+You get an email at 80% of the amount and one when the first capture is refused.
+
+`POST` and `PATCH /v1/schedules` answer `409` with `limitType: "monthly_limit"` when all your schedules together would cost more than the amount in 30 days. `detail` names the cost, and `estimate` has the numbers. A change that costs no more than before is always saved.
+
+In a signed-in session you can also set the amount with `PATCH /v1/account/settings` and `{"monthlyLimit": 20}`, or remove it with `null`. An API key can read it, in `billing.monthlyLimit` of `GET /v1/account/usage`, but not change it. So a script can't raise its own limit.
+
+How exact it is: captures in progress count as if they were done, so requests sent one after another don't go past the amount. Requests that arrive at the same moment can each find the same room. The month can then cost more, by the price of the captures that were in progress at that moment. Crawls and schedules check the room again before each page. When an account has captures with and without qualified timestamps in progress, WRL can't tell them apart and counts them like the new one, a difference of EUR 0.10 for each.
 
 ### Batch Captures and Quotas
 
@@ -161,7 +180,7 @@ A [crawl](/crawls/) captures a website by following its links, or a list of page
 | Longest crawl | 7 days, or 14 days when it had to wait for captures |
 | Crawls on a [schedule](/schedules/#crawl-a-website) | No limit. The next run starts when the one before has ended |
 
-Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`. The run of a schedule doesn't wait. It ends when the captures run out.
+Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method or raise your [monthly limit](#monthly-limit). After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`. The run of a schedule doesn't wait. It ends when the captures run out.
 
 If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, or no answer), the crawl captures nothing more there.
 

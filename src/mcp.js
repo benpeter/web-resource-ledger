@@ -46,16 +46,16 @@ import { describeCrawls, getCrawlRow, listCrawlPages, PAGE_CHANGES, PAGE_STATES 
 import { parseScheduleCrawl, DEFAULT_CRAWL_PAGES, MAX_CRAWL_PAGES } from './crawl-settings.js';
 import { PAGE_REASON_TEXT } from './crawl-reasons.js';
 import { emailBlocked, listWatches, normalizeTarget, putWatch, saveWatch, WATCHES_FULL } from './change-watches.js';
-import { estimateSchedule, durationText } from './estimate.js';
+import { estimateSchedule, durationText, monthlyLimitRefusal } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
 import { log } from './log.js';
 import { getEffectiveLimit, RATE_LIMITS } from './rate-limits.js';
 import { readSitemap } from './sitemap.js';
 import { EIDAS_FREE_LIMIT } from './pricing.js';
-import { checkQuota, accountRefusalDetail, quotaLimitDetail, limitReachedEmailData, batchRefusedEmailData, readTenantUsage, formatStorage, computeQuotaReset } from './quotas.js';
+import { checkQuota, accountRefusalDetail, quotaLimitDetail, readTenantUsage, formatEur, formatStorage, computeQuotaReset, monthlySpending } from './quotas.js';
+import { sendLimitEmail } from './limit-emails.js';
 import { checkUrl, checkUrls } from './threat-check.js';
-import { dispatchNotification } from './email-dispatch.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { pageText, storedText } from './change-detection.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote, quoteUrl } from './quote.js';
@@ -167,10 +167,11 @@ async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
 // Returns { refusal } with a tool error result, or { refusal: null } and the
 // account's eIDAS setting when the capture may go ahead.
 // batchSize is the number of URLs for batch_capture; leave it out for capture_url.
-async function mcpQuotaCheck(env, ctx, auth, batchSize) {
+// qualified: whether the call asks for a qualified timestamp, null for the account setting.
+async function mcpQuotaCheck(env, ctx, auth, qualified, batchSize) {
   // The legacy key has no D1 tenant record, so it has no quota (as on REST)
   if (auth.authMethod === 'legacy') return { refusal: null, eidasQualified: false };
-  const quotaCheck = await checkQuota(env.DB, auth.tenantId, batchSize ?? 1);
+  const quotaCheck = await checkQuota(env.DB, auth.tenantId, batchSize ?? 1, qualified);
   if (quotaCheck.allowed) return { refusal: null, eidasQualified: Boolean(quotaCheck.eidasQualified) };
 
   const refusal = accountRefusalDetail(quotaCheck);
@@ -195,17 +196,7 @@ async function mcpQuotaCheck(env, ctx, auth, batchSize) {
     ...(batchSize ? { requested: batchSize } : {}),
     responseStatus: 429,
   }) ?? Promise.resolve());
-  const limitEmail = limitReachedEmailData(env, quotaCheck);
-  if (limitEmail) {
-    ctx.waitUntil(dispatchNotification(env, auth.tenantId, 'limit_reached', limitEmail)
-      .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId: auth.tenantId })));
-  }
-  // A batch bigger than the free captures left (backlog #35)
-  const batchEmail = batchRefusedEmailData(env, quotaCheck);
-  if (batchEmail) {
-    ctx.waitUntil(dispatchNotification(env, auth.tenantId, 'limit_reached', batchEmail, { dedupKey: 'batch_refused' })
-      .catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId: auth.tenantId })));
-  }
+  ctx.waitUntil(sendLimitEmail(env, auth.tenantId, quotaCheck));
   return { refusal: { isError: true, content: [{ type: 'text', text: quotaLimitDetail(quotaCheck, batchSize) }] } };
 }
 
@@ -722,7 +713,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const rateLimit = await mcpCaptureRateLimit(env, ctx, auth);
       if (rateLimit.refusal) return rateLimit.refusal;
       // Monthly quota and account state
-      const quota = await mcpQuotaCheck(env, ctx, auth);
+      const quota = await mcpQuotaCheck(env, ctx, auth, qualifiedTimestamp);
       if (quota.refusal) return quota.refusal;
       const recent = await reuseCapture(env, auth.tenantId, url, { seconds: reuseWithin, qualified: qualifiedTimestamp, caseId });
       if (recent) {
@@ -1333,7 +1324,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const rateLimit = await mcpCaptureRateLimit(env, ctx, auth, batchSize);
       if (rateLimit.refusal) return rateLimit.refusal;
       // Monthly quota and account state, for the whole batch
-      const quota = await mcpQuotaCheck(env, ctx, auth, batchSize);
+      const quota = await mcpQuotaCheck(env, ctx, auth, qualifiedTimestamp, batchSize);
       if (quota.refusal) return quota.refusal;
       if (env.GLOBAL_CAPTURE_LIMITER) {
         const { success } = await env.GLOBAL_CAPTURE_LIMITER.limit({ key: 'global' });
@@ -1775,6 +1766,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const period = usage.period ?? '(unknown)';
 
       const publicBillingStatus = (billingStatus === 'active' && !hasPaymentMethod) ? 'free' : billingStatus;
+      const { monthlyLimit, cost } = monthlySpending(usage);
 
       const capLimitText = (captureLimit === undefined || captureLimit === Infinity || hasPaymentMethod)
         ? 'unlimited'
@@ -1790,6 +1782,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Billing status: ${publicBillingStatus}`,
         `Payment method on file: ${hasPaymentMethod ? 'yes' : 'no'}`,
         ...(usage.planEndsAt ? [`Paid plan ends: ${usage.planEndsAt}`] : []),
+        `Monthly limit: ${monthlyLimit === null ? 'none' : `${formatEur(monthlyLimit)}${hasPaymentMethod ? ` (${formatEur(cost)} used)` : ''}`}`,
         '',
         `Captures used:   ${captureCount} / ${capLimitText}`,
         `Storage used:    ${formatStorage(storageBytes)} / ${storLimitText}`,
@@ -2220,6 +2213,9 @@ function createMcpServer(env, ctx, auth, origin) {
       const estimate = await estimateSchedule(env.DB, auth.tenantId, {
         cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedTimestamp ?? null, crawl,
       });
+      // First: no agreement of the user gets a schedule past the limit
+      const tooDear = monthlyLimitRefusal(estimate);
+      if (tooDear) return toolError(tooDear);
       const costRefusal = mcpCostRefusal('create_schedule', estimate, maxCostEur);
       if (costRefusal) return costRefusal;
 
@@ -2431,6 +2427,8 @@ function createMcpServer(env, ctx, auth, origin) {
       // pausing a schedule doesn't
       const estimate = await estimateUpdate(env.DB, auth.tenantId, existing, checked.fields);
       const before = await estimateUpdate(env.DB, auth.tenantId, existing);
+      const tooDear = monthlyLimitRefusal(estimate, before);
+      if (tooDear) return toolError(tooDear);
       if (estimate.cost.amount > before.cost.amount) {
         const costRefusal = mcpCostRefusal('update_schedule', estimate, maxCostEur);
         if (costRefusal) return costRefusal;
@@ -2646,7 +2644,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       const rateLimit = await mcpCaptureRateLimit(env, ctx, auth);
       if (rateLimit.refusal) return rateLimit.refusal;
-      const quota = await mcpQuotaCheck(env, ctx, auth);
+      const quota = await mcpQuotaCheck(env, ctx, auth, qualifiedTimestamp);
       if (quota.refusal) return quota.refusal;
 
       const caseRefusal = await mcpCaseRefusal(env, auth, caseId);

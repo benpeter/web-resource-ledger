@@ -76,6 +76,8 @@ function submit_formatDate(isoStr) {
 function submit_quotaMessage(data) {
   var quota = (data && data.quota) || {};
   var resetDate = quota.resetsAt ? submit_formatDate(quota.resetsAt) : '';
+  // The monthly limit of the account: the API says what it is and what helps
+  if (quota.resource === 'cost') return data.detail.replace(/ Resets .*$/, resetDate ? ' It starts on ' + resetDate + '.' : '');
   var needsPayment = !!(data && typeof data.detail === 'string' && data.detail.indexOf('Add a payment method') !== -1);
   return (quota.resource === 'storage' ? 'Monthly storage limit reached.' : 'Monthly capture limit reached.') +
     (resetDate ? ' Your quota resets on ' + resetDate + '.' : '') +

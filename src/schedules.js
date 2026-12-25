@@ -26,7 +26,7 @@ import { verifySession } from './session.js';
 import { checkUrlForm, checkHost } from './url-validation.js';
 import { validateCron, nextRun } from './cron.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
-import { estimateSchedule } from './estimate.js';
+import { estimateSchedule, monthlyLimitRefusal } from './estimate.js';
 import { parseScheduleCrawl, MAX_START_URLS } from './crawl-settings.js';
 import { unverifiedHost } from './crawl-store.js';
 import { checkCaptureCase, caseRefusalResponse } from './cases.js';
@@ -297,6 +297,8 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   const estimate = await estimateSchedule(env.DB, auth.tenantId, {
     cron: cronCheck.cron, urlCount: urlCheck.urls.length, qualifiedTimestamp: qualifiedCheck.value, crawl,
   });
+  const tooDear = monthlyLimitRefusal(estimate);
+  if (tooDear) return problemResponse(409, tooDear, {}, { limitType: 'monthly_limit', estimate });
 
   // Generate ID and compute first run time
   const id = 'sch_' + crypto.randomUUID().replace(/-/g, '');
@@ -651,6 +653,10 @@ export async function handleUpdateSchedule(request, env, ctx, match) {
   if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
 
   const estimate = await estimateUpdate(env.DB, auth.tenantId, existing, fields);
+  // Without a limit there is nothing to compare with
+  const before = estimate.monthlyLimit === null ? null : await estimateUpdate(env.DB, auth.tenantId, existing);
+  const tooDear = monthlyLimitRefusal(estimate, before);
+  if (tooDear) return problemResponse(409, tooDear, {}, { limitType: 'monthly_limit', estimate });
   const change = await updateChangeNotifications(env.DB, auth.tenantId, scheduleId, fields.changeNotifications);
   if (!change.ok) return problemResponse(change.status, change.detail);
   const record = await updateSchedule(env.DB, scheduleId, auth.tenantId, withNextRun(fields, existing));
