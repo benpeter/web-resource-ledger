@@ -914,6 +914,65 @@ describe('integration: lazy-load triggering', () => {
   });
 });
 
+// Phase 0331: a popup of a shop hides the product and its price
+describe('integration: a popup over the page', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c1';
+  const GREEN = [0, 128, 0];
+  const RED = [255, 0, 0];
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant = '') => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/popup-escape.html${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.render.pageHeight).toBe(9000);
+    expect(await screenshotColors(record.artifacts.screenshot, [300])).toEqual([RED]);
+    return record;
+  };
+
+  it('is gone in a second screenshot after Escape, and the first one keeps it', async () => {
+    const record = await capture();
+    expect(record.render).toMatchObject({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 } });
+    expect(await screenshotColors(record.artifacts.screenshotUncovered, [300, 7900])).toEqual([GREEN, GREEN]);
+    expect(await screenshotColors(record.artifacts.screenshot2, [500])).toEqual([GREEN]);
+    // The HTML is from before
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    expect(html).toContain('<div id="popup">');
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality.popup).toEqual(record.render.popup);
+    expect(new TextDecoder().decode(files['indexes/index.cdxj'])).toContain('urn:wrl:screenshot:uncovered:');
+    expect((await performVerification(env, captureId)).result.verified).toBe(true);
+  });
+
+  it('is on record when Escape does not close it', async () => {
+    const record = await capture('?stuck');
+    expect(record.render.popup).toEqual({ pressed: 'Escape', closed: false });
+    expect(record.artifacts.screenshotUncovered).toBeUndefined();
+    expect(record.render.moreScreenshots).toEqual([{ from: 8000, to: 9000 }]);
+  });
+
+  it('gets no screenshot of another page that Escape leads to', async () => {
+    const record = await capture('?moves');
+    expect(record.render.popup).toEqual({ pressed: 'Escape', closed: false });
+    expect(record.artifacts.screenshotUncovered).toBeUndefined();
+    expect(record.render).toMatchObject({ screenshotHeight: 8000, screenshotClipped: true });
+    expect(record.render.moreScreenshots).toBeUndefined();
+  });
+
+  it('stays when it is an offer to subscribe', async () => {
+    const record = await capture('?paywall');
+    expect(record.render.popup).toBeUndefined();
+    expect(record.artifacts.screenshotUncovered).toBeUndefined();
+  });
+});
+
 // Phase 0308: many pages draw a section only while it is in the window, so in a
 // window of 720 px everything below was blank in the screenshot. WRL makes the
 // window as high as the page for the screenshot, unless that changes the page.

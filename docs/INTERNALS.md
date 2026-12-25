@@ -126,7 +126,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `render_quality` | TEXT | nullable, CHECK IN `('full','partial')` | |
 | `artifacts` | TEXT | nullable | JSON: `{ screenshot, screenshotBefore?, html, headers? }` — R2 key paths |
 | `wacz` | TEXT | nullable | JSON: `{ key, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus }`. Null without `SIGNING_KEY`, and on partial captures made before phase 0138 |
-| `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`, since 0329 `screenshotBlank`, since 0330 `moreScreenshots`) |
+| `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`, since 0329 `screenshotBlank`, since 0330 `moreScreenshots`, since 0331 `popup`) |
 | `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser', browserVersion?, pageLoad?: { steps: [{ url, status }] } }`. `pageLoad` (since phase 0343, `src/page-load.js`) has the addresses the browser went through; `status` is null when the browser went to https by itself. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
 | `schedule_id` | TEXT | nullable, FK → `schedules(id)` | Added in 0007. NULL for on-demand captures |
 | `crawl_id` | TEXT | nullable, FK → `crawls(id)` | Added in 0031. The run that made the capture. NULL for on-demand captures, and 30 days after a run of a schedule ended |
@@ -644,6 +644,7 @@ For request/response schemas, see `openapi.yaml`.
 |---|---|---|
 | `captures/{captureId}/screenshot.png` | `image/png` | Post-interaction screenshot |
 | `captures/{captureId}/screenshot-2.png` to `screenshot-5.png` | `image/png` | Further screenshots of a page of more than 8,000 px (phase 0330) |
+| `captures/{captureId}/screenshot-uncovered.png` | `image/png` | The page after WRL pressed Escape at a popup (phase 0331) |
 | `captures/{captureId}/screenshot-before.png` | `image/png` | Pre-interaction screenshot (when cookie consent dialog dismissed) |
 | `captures/{captureId}/rendered.html` | `text/plain` | Rendered HTML source (`Content-Disposition: attachment`) |
 | `captures/{captureId}/text.txt` | `text/plain; charset=utf-8` | Text of the page (`pageText()` of the HTML). Captures from before phase 0335 have none |

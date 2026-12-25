@@ -217,14 +217,18 @@ function buildMetadataSection(data) {
   return section;
 }
 
-// The further screenshots of a page that is longer than one, and what part each shows.
+// The further screenshots of a capture and what each shows: the page without its
+// popup, and the parts of a page that is longer than one screenshot.
 function detail_moreScreenshots(id, render) {
-  return ((render && render.moreScreenshots) || []).map(function(part, i) {
+  var base = '/v1/captures/' + id + '/artifacts/screenshot-';
+  var uncovered = render && render.popup && render.popup.screenshotHeight
+    ? [{ src: base + 'uncovered', label: 'after WRL pressed Escape' }] : [];
+  return uncovered.concat(((render && render.moreScreenshots) || []).map(function(part, i) {
     return {
-      src: '/v1/captures/' + id + '/artifacts/screenshot-' + (i + 2),
+      src: base + (i + 2),
       label: Number(part.from).toLocaleString('en-US') + ' to ' + Number(part.to).toLocaleString('en-US') + ' px'
     };
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -507,13 +511,13 @@ function renderDetailComplete(view, id, data) {
       screenshotSection.appendChild(singleFigure);
     }
 
-    // A long page goes on in further screenshots (phase 0330)
+    // The page without its popup (phase 0331), and the rest of a long page (phase 0330)
     detail_moreScreenshots(id, data.render).forEach(function(more) {
       var moreFigure = document.createElement('figure');
       moreFigure.className = 'detail-screenshot-figure detail-screenshot-more';
       var moreCaption = document.createElement('figcaption');
       moreCaption.className = 'detail-screenshot-caption';
-      moreCaption.textContent = more.label;
+      moreCaption.textContent = more.label.charAt(0).toUpperCase() + more.label.slice(1);
       var moreImg = document.createElement('img');
       moreImg.loading = 'lazy';
       moreImg.src = more.src;

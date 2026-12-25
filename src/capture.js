@@ -142,6 +142,10 @@ export function screenshotHeightCap(width) {
 const MAX_SCREENSHOTS = 5;
 const MAX_SCREENSHOT_BYTES = 64 * 1024 * 1024;
 const MORE_SCREENSHOTS_MAX_MS = 30000;
+// From this share of the window on, what covers the page is a popup (phase 0331). The
+// verification page says so from the same share on.
+const POPUP_COVERAGE = 0.3;
+const POPUP_CLOSE_MAX_MS = 2000;
 // Screenshot resolution relative to CSS pixels. 4 until phase 0118 (2026-10-23);
 // 2 keeps text sharp and makes screenshots, most of a capture's size, about 4x smaller.
 export const DEVICE_SCALE_FACTOR = 2;
@@ -255,12 +259,14 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       return await performFetchCapture(env, url, captureId, tenantId, cip, attempt, qualifiedTimestamps, start);
     }
 
-    // The further screenshots of a long page go to storage one by one (phase 0330)
+    // The further screenshots go to storage one by one: those of a long page by their
+    // number (phase 0330), and 'uncovered', the one without a popup (phase 0331)
     const furtherScreenshots = [];
-    const keepScreenshot = async (bytes) => {
-      const key = `captures/${captureId}/screenshot-${furtherScreenshots.length + 2}.png`;
+    const keepScreenshot = async (bytes, name = String(furtherScreenshots.filter((kept) => kept.name !== 'uncovered').length + 2)) => {
+      const key = `captures/${captureId}/screenshot-${name}.png`;
       await env.BUCKET.put(key, bytes);
       furtherScreenshots.push({
+        name,
         key,
         byteLength: bytes.byteLength,
         digest: await sha256(bytes),
@@ -336,7 +342,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
 
     const artifacts = {
       screenshot: `${prefix}/screenshot.png`,
-      ...Object.fromEntries(furtherScreenshots.map(({ key }, i) => [`screenshot${i + 2}`, key])),
+      ...Object.fromEntries(furtherScreenshots.map(({ name, key }) => [name === 'uncovered' ? 'screenshotUncovered' : `screenshot${name}`, key])),
       ...(screenshotBefore ? { screenshotBefore: `${prefix}/screenshot-before.png` } : {}),
       html: `${prefix}/rendered.html`,
       text: `${prefix}/text.txt`,
@@ -388,6 +394,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
         screenshotClipped: render.screenshotClipped,
       } : {}),
       ...(render?.moreScreenshots !== undefined ? { moreScreenshots: render.moreScreenshots } : {}),
+      ...(render?.popup !== undefined ? { popup: render.popup } : {}),
       ...(render?.windowHeight !== undefined ? { windowHeight: render.windowHeight } : {}),
       ...(render?.screenshotFallback !== undefined ? { screenshotFallback: render.screenshotFallback } : {}),
       ...(render?.screenshotBlank !== undefined ? { screenshotBlank: render.screenshotBlank } : {}),
@@ -1022,8 +1029,9 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  * @param {object} [options]
  * @param {{ width: number, height: number }} [options.viewport]
  * @param {'css'} [options.scale] One pixel per CSS pixel in the screenshot
- * @param {(png: Uint8Array) => Promise<void>} [options.keepScreenshot] Stores a further
- *   screenshot of a long page (phase 0330). Without it there are none.
+ * @param {(png: Uint8Array, name?: 'uncovered') => Promise<void>} [options.keepScreenshot] Stores
+ *   a further screenshot of a long page (phase 0330), or the one without a popup (phase 0331).
+ *   Without it there are none.
  * @param {typeof checkMoveTarget} [options.checkMove] Decides whether the page
  *   may go to another host (injectable, because a test server has private
  *   addresses only)
@@ -1561,14 +1569,41 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const headers = await responseRecord(result.response, pageLogLine);
     const move = await mayMoveTo(pageUrl);
     if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
+    // The page without its popup (phase 0331). The HTML has been read with the popup in
+    // it. A login, an offer to subscribe and a cookie wall WRL couldn't answer stay.
+    let popup = null;
+    let popupBytes = 0;
+    let leftPage = false;
+    if (keepScreenshot && shot.fallback === null && pageCover?.overlayCoverage >= POPUP_COVERAGE && pageCover.loginWall !== 'dialog'
+      && pageCover.paywallSignals.length === 0 && !['failed', 'paywall'].includes(consentResult(consent))) {
+      const tPopup = Date.now();
+      popup = { pressed: 'Escape', closed: false };
+      page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) leftPage = true; });
+      try {
+        networkFrozen = false;
+        const gone = await closeWithEscape(page);
+        popup.closed = gone && !leftPage;
+        if (popup.closed) {
+          const uncovered = await takePageScreenshot(page, { scale: 'css', ready: () => { networkFrozen = true; }, logLine: pageLogLine });
+          if (uncovered.fallback === null && !leftPage) {
+            await keepScreenshot(uncovered.screenshot, 'uncovered');
+            popup.screenshotHeight = Math.min(uncovered.pageHeight, uncovered.heightCap);
+            popupBytes = uncovered.screenshot.byteLength;
+          }
+        }
+      } catch (err) {
+        logLine(4, { event: 'render.default.popup_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+      }
+      logLine(3, { event: 'render.default.popup', url, captureId, ...popup, leftPage, popupMs: Date.now() - tPopup, popupBytes });
+    }
     // The page below the screenshot (phase 0330). Last of all: WRL scrolls and takes away
     // what is fixed to the window, and nothing reads the page any more after that.
     let moreScreenshots = [];
     let moreScreenshotsMs = 0;
-    if (shot.capped && shot.fallback === null && keepScreenshot) {
+    if (shot.capped && shot.fallback === null && keepScreenshot && !leftPage) {
       const tMore = Date.now();
       const more = await takeMoreScreenshots(page, shot, {
-        usedBytes: screenshot.byteLength + (consentChangedPage ? screenshotBefore.byteLength : 0),
+        usedBytes: popupBytes + screenshot.byteLength + (consentChangedPage ? screenshotBefore.byteLength : 0),
         freeze: (frozen) => { networkFrozen = frozen; },
         keepScreenshot,
         logLine: (severity, data) => logLine(severity, { ...data, url, captureId }),
@@ -1600,6 +1635,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         ...(finalUrl !== null ? { finalUrl } : {}),
         durationMs: tContent - renderStart,
         ...screenshotCoverage(shot, moreScreenshots),
+        ...(popup ? { popup } : {}),
         ...(screenshotBlank.length > 0 ? { screenshotBlank } : {}),
         settleMs: settle.settleMs,
         settleReason: settle.settleReason,
@@ -1895,8 +1931,9 @@ export function watchFixedElements(grid) {
     },
     release: () => {
       for (const [el, style] of held.splice(0)) {
+        // Chromium leaves an empty attribute when it is removed right after el.style changed
+        el.setAttribute('style', style ?? '');
         if (style === null) el.removeAttribute('style');
-        else el.setAttribute('style', style);
       }
     },
   };
@@ -1983,6 +2020,27 @@ export async function takePageScreenshot(page, { scale, ready = () => {}, logLin
       });
     }
   }
+}
+
+/**
+ * Presses Escape at a popup over the page and waits until it is gone. Of eight shops with
+ * a popup it closed seven (docs/evolution/0331-second-picture-popup).
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @returns {Promise<boolean>}  Whether the popup went away in time
+ */
+async function closeWithEscape(page) {
+  const ask = (call) => answerWithin(call, PAGE_CHECK_MAX_MS, 'The page stopped answering after Escape');
+  const end = Date.now() + POPUP_CLOSE_MAX_MS;
+  await ask(page.keyboard.press('Escape'));
+  while (Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 250));
+    if ((await ask(inspectPageCover(page))).overlayCoverage < POPUP_COVERAGE) {
+      await new Promise((r) => setTimeout(r, 500)); // it can still be fading out
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -2466,8 +2524,7 @@ const COVER_GRID = 10;
 
 /**
  * What still covers the window and what says the page is behind a paywall,
- * read in the page after the screenshot (backlog #51). Metadata only: WRL
- * closes nothing.
+ * read in the page after the screenshot (backlog #51). Changes nothing.
  *
  * overlayCoverage: the share (0 to 1, two decimals) of a 10 by 10 grid of
  * points in the window whose topmost element sits in a `position: fixed`

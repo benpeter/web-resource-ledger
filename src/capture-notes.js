@@ -10,7 +10,7 @@
  */
 
 import { partialBecauseBlank } from './capture-warnings.js';
-import { screenshotBlankText, screenshotFallbackText } from './viewport.js';
+import { popupText, screenshotBlankText, screenshotFallbackText } from './viewport.js';
 
 const PAYWALL_SIGNALS = {
   isAccessibleForFree: 'schema.org isAccessibleForFree false',
@@ -39,7 +39,7 @@ export function captureNotes(capture) {
     capture.renderQuality === 'partial' && !render.screenshotFallback && !partialBecauseBlank(render) ? partialNote(render) : null,
     consentNote(capture.captureSettings?.consent, render.screenshotFallback === 'earlier'),
     render.overlayCoverage >= 0.3
-      ? `Elements fixed to the window, such as a popup, covered ${Math.round(render.overlayCoverage * 100)}% of it when the screenshot was taken. WRL did not close them.`
+      ? `Elements fixed to the window, such as a popup, covered ${Math.round(render.overlayCoverage * 100)}% of it when the screenshot was taken. ${popupText(render)}`
       : null,
     render.loginWall === 'dialog'
       ? 'A login dialog was open over the page. WRL does not sign in and did not close it, so the capture shows what a visitor without an account sees first.'
