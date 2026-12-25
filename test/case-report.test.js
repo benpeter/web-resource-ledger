@@ -239,6 +239,10 @@ describe('POST /v1/cases/{caseId}/report', () => {
     expect(readme).toContain(command);
     expect(readme).toContain('It fails when a file in this ZIP was changed or added.');
     expect(readme).toContain(`${command} --captures FOLDER`);
+    // Also when WRL is gone (phase 0327)
+    expect(readme).toContain('https://api.wrl.test/.well-known/signing-key\n');
+    expect(readme).toContain(`The ID of the key is ${(await getSigningKeys(env)).keyId}.`);
+    expect(readme).toContain(`wrl-verify ${fileName} --key-file wrl-key.txt`);
     expect(plain(pages[0].html)).toContain('add --captures FOLDER to the command.');
     expect(plain(pages[0].html)).toContain(command);
   });
