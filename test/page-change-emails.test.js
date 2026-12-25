@@ -687,7 +687,7 @@ describe('once a week, on Monday (phase 0362)', () => {
     for (const url of pages(2)) await capture(day('09:00'), 'one', { url });
     await tick(MONDAY);
     expect(textOf(sent[0])).toContain('07:00 UTC\n2 pages captured for the first time. WRL compares them from the next capture on.\n\nYou');
-    expect(sent[0].text).not.toContain('nothing changed');
+    expect(sent[0].text).not.toContain('checked');
   });
 
   it('names the settings without a capture, so that quiet is not mistaken for broken', async () => {
@@ -699,7 +699,7 @@ describe('once a week, on Monday (phase 0362)', () => {
     expect(sent[0].text).toContain('1 page checked, nothing changed\n\nNothing captured:\n  Schedule: Competitor pricing\n\nYou');
     await tick(NEXT_MONDAY);
     expect(sent[1].subject).toBe('No captures in the week to 4 Jan 2027');
-    expect(sent[1].text).toContain('From 28 Dec 2026, 07:00 UTC to 4 Jan 2027, 07:00 UTC\nNo page was captured.\n\nNothing captured:\n  Site: example.com\n  Schedule: Competitor pricing\n\nYou');
+    expect(sent[1].text).toContain('From 28 Dec 2026, 07:00 UTC to 4 Jan 2027, 07:00 UTC\nNo page was captured.\n\nNothing captured:\n  Schedule: Competitor pricing\n  Site: example.com\n\nYou');
   });
 
   it('names the pages that could not be compared, with the reason', async () => {
@@ -842,6 +842,15 @@ describe('once a week, on Monday (phase 0362)', () => {
     await verifyAddress();
     await tick('2026-12-28T07:01:00.000Z');
     expect(sent).toEqual([]);
+  });
+
+  it('stops when a Worker from before the choice turned the emails off', async () => {
+    await weekly('site', 'example.com');
+    // That one does not know the column weekly
+    await env.DB.prepare("UPDATE change_watches SET email = 'off'").run();
+    await tick(MONDAY);
+    expect(sent).toEqual([]);
+    expect((await settings()).data).toMatchObject([{ email: 'off' }]);
   });
 
   it('shows the choice in the API', async () => {

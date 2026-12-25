@@ -1,13 +1,16 @@
 // tva
 /*
  * page-changes.js -- Email template for page changes (phase 0311): one page, several
- * pages, or the summary of a day.
+ * pages, or the summary of a day or a week.
  *
  * The email is a list of blocks. The text part and the HTML part are both made from
  * it, so they say the same.
  *
  * Data (src/change-emails.js):
- *   summary   { from, to } for the summary of a day, else null
+ *   summary   { from, to, week } for the summary of a day or a week, else null
+ *     week    What WRL looked at in the week, from src/checked-pages.js: { checked, firstTime,
+ *             changed, silent }, silent as [{ scope, target, name }]. Null for a day
+ *   notCompared   For a summary: { total, pages: [{ url, reason }] }
  *   sections  [{ scope, name, run, from, to, pages, added, gone, runUrl }], for a summary one per
  *             schedule and site
  *     run     { startedAt, captured } when all changes are from one run, else null
@@ -29,6 +32,7 @@ import { tokens } from '../email-tokens.js';
 
 const { colors, fontSans } = tokens;
 const LABEL_CHARS = 80;
+const SETTINGS_LISTED = 20;
 const SCOPES = { schedule: 'Schedule', site: 'Site' };
 
 const count = (n, word) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
@@ -161,20 +165,51 @@ function severalPages(data) {
   };
 }
 
-/** Email C: the summary of a day */
-function daySummary(data) {
-  const { summary: { from, to }, settingsUrl, pageCount, sections } = data;
+const listedBlock = (head, lines, more, word) => (lines.length > 0
+  ? [{ head, lines: [...lines, ...(more > 0 ? [`And ${count(more, `more ${word}`)}`] : [])] }] : []);
+
+/** What WRL looked at in a week: '15 pages checked, nothing changed' */
+function weekLines({ summary: { week: { checked, firstTime, changed: textChanged } }, notCompared, changedCount, sections }) {
+  const sum = (kind) => sections.reduce((n, section) => n + (section[kind]?.total ?? 0), 0);
+  const kinds = [[changedCount, 'changed'], [sum('added'), 'new'], [sum('gone'), 'gone']].filter(([n]) => n > 0)
+    .map(([n, word]) => `${n.toLocaleString('en-US')} ${word}`);
+  const quiet = textChanged > 0 ? 'nothing changed that your settings report' : 'nothing changed';
+  const lines = [];
+  if (checked > 0 || kinds.length > 0) lines.push(`${count(Math.max(checked, changedCount), 'page')} checked, ${kinds.join(', ') || quiet}`);
+  if (firstTime > 0) lines.push(`${count(firstTime, 'page')} captured for the first time. WRL compares ${firstTime === 1 ? 'it' : 'them'} from the next capture on.`);
+  if (lines.length === 0 && notCompared.total === 0) lines.push('No page was captured.');
+  return lines;
+}
+
+function weekSubject({ summary: { to, week }, pageCount, notCompared }) {
+  const time = `in the week to ${dateTime(to).split(',')[0]}`;
+  if (pageCount > 0) return `Page changes ${time}: ${count(pageCount, 'page')}`;
+  if (week.checked + week.firstTime > 0) return `No page changes ${time}${notCompared.total > 0 ? `, ${count(notCompared.total, 'page')} not compared` : ''}`;
+  return `No ${notCompared.total > 0 ? 'page compared' : 'captures'} ${time}`;
+}
+
+/** Email C: the summary of a day or a week */
+function periodSummary(data) {
+  const { summary: { from, to, week }, settingsUrl, pageCount, sections, notCompared } = data;
+  const looked = week ? weekLines(data) : [];
+  const silent = (week?.silent ?? []).map(({ scope, target, name }) => `${SCOPES[scope] ?? 'Page'}: ${name ?? target}`);
+  const named = sections.flatMap(({ pages, added, gone }) => [...pages, ...(added?.pages ?? []), ...(gone?.pages ?? [])]).slice(0, 3).map(({ url }) => label(url));
   return {
-    subject: `Page changes on ${dateTime(to).split(',')[0]}: ${count(pageCount, 'page')}`,
-    preheader: sections.flatMap(({ pages, added, gone }) => [...pages, ...(added?.pages ?? []), ...(gone?.pages ?? [])]).slice(0, 3).map(({ url }) => label(url)).join(', '),
+    subject: week ? weekSubject(data) : `Page changes on ${dateTime(to).split(',')[0]}: ${count(pageCount, 'page')}`,
+    preheader: named.join(', ') || looked[0] || 'See which pages WRL could not compare, and why',
     blocks: [
       { title: 'Page changes' },
-      { lines: [`From ${dateTime(from)} to ${dateTime(to)}`] },
+      { lines: [`From ${dateTime(from)} to ${dateTime(to)}`, ...looked] },
       ...sections.flatMap((section) => [
         { heading: SCOPES[section.scope] ? `${SCOPES[section.scope]}: ${section.name}` : 'Single pages' }, ...section.pages.map(pageBlock), ...foundBlocks(section),
       ]),
       ...morePages(data),
-      { lines: ['You get this summary once a day, on days with changes.'], links: [{ text: 'Change or stop it', url: settingsUrl }] },
+      ...listedBlock('Not compared:', notCompared.pages.map(({ url, reason }) => `${url}: ${reason}`), notCompared.total - notCompared.pages.length, 'page'),
+      ...listedBlock('Nothing captured:', silent.slice(0, SETTINGS_LISTED), silent.length - SETTINGS_LISTED, 'setting'),
+      {
+        lines: [week ? 'You get this email every Monday, also when nothing changed.' : 'You get this summary once a day, on days with changes.'],
+        links: [{ text: 'Change or stop it', url: settingsUrl }],
+      },
     ],
   };
 }
@@ -217,7 +252,7 @@ function toHtml({ title, heading, head, lines = [], links = [] }) {
  * @returns {{ html: string, text: string, subject: string }}
  */
 export function pageChangesEmail(data) {
-  const { subject, preheader, blocks } = data.summary ? daySummary(data) : data.pageCount === 1 && data.changedCount === 1 ? singlePage(data) : severalPages(data);
+  const { subject, preheader, blocks } = data.summary ? periodSummary(data) : data.pageCount === 1 && data.changedCount === 1 ? singlePage(data) : severalPages(data);
 
   const bodyHtml = `
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">

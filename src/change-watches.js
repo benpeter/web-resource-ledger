@@ -24,7 +24,8 @@ const MAX_MIN_WORDS = 10_000;
 const MAX_SELECTORS = 10;
 const MAX_SELECTOR_CHARS = 200;
 const MAX_BODY_BYTES = 16 * 1024;
-const EMAIL_CHOICES = ['off', 'daily', 'immediate'];
+/** How often the emails come. 'weekly' is stored as 'daily' with weekly = 1 (migration 0046). */
+export const EMAIL_CHOICES = ['off', 'weekly', 'daily', 'immediate'];
 const FIELDS = ['email', 'minWords', 'ignoreNumbers', 'ignoreSelectors', 'muted'];
 
 function isSupported(selector) {
@@ -52,7 +53,7 @@ export function validateWatch(body, scope, prefix = '') {
     return fail(`Unknown field(s): ${unknown.map((field) => `'${prefix}${field}'`).join(', ')}. Allowed fields: ${FIELDS.join(', ')}`);
   }
   const { email, minWords, ignoreNumbers, ignoreSelectors, muted } = body;
-  if (email !== undefined && !EMAIL_CHOICES.includes(email)) return fail(`Field '${prefix}email' must be 'off', 'daily' or 'immediate'`);
+  if (email !== undefined && !EMAIL_CHOICES.includes(email)) return fail(`Field '${prefix}email' must be 'off', 'weekly', 'daily' or 'immediate'`);
   if (minWords !== undefined && !(Number.isInteger(minWords) && minWords >= 1 && minWords <= MAX_MIN_WORDS)) {
     return fail(`Field '${prefix}minWords' must be a whole number from 1 to ${MAX_MIN_WORDS}`);
   }
@@ -80,7 +81,7 @@ function rowToWatch(row) {
     scope: row.scope,
     target: row.target,
     scheduleName: row.schedule_name,
-    email: row.email,
+    email: row.email === 'daily' && row.weekly ? 'weekly' : row.email,
     minWords: row.min_words,
     ignoreNumbers: Boolean(row.ignore_numbers),
     ignoreSelectors: JSON.parse(row.ignore_selectors ?? '[]'),
@@ -120,7 +121,8 @@ export function scheduleWatch(watch, blocked) {
  * Creates a watch, or changes the given fields of the one there is. Without emails
  * from now on, the changes that wait for one are not sent any more. For a page these
  * are the ones its schedule and its site found too, because its own watch goes first.
- * For a schedule they are also the new and gone pages of its runs.
+ * For a schedule they are also the new and gone pages of its runs. The week of a weekly
+ * email starts when it is chosen.
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -131,17 +133,20 @@ export function scheduleWatch(watch, blocked) {
  * @returns {Promise<object|null>} the watch, or null when the account has MAX_WATCHES others
  */
 export async function saveWatch(db, tenantId, scope, target, fields, now = new Date()) {
-  const columns = { email: 'email', minWords: 'min_words', ignoreNumbers: 'ignore_numbers', ignoreSelectors: 'ignore_selectors', muted: 'muted' };
-  const names = Object.keys(fields).map((field) => columns[field]);
-  const values = Object.values(fields).map((value) => (Array.isArray(value) ? JSON.stringify(value) : typeof value === 'boolean' ? Number(value) : value));
+  const columns = { email: 'email', weekly: 'weekly', minWords: 'min_words', ignoreNumbers: 'ignore_numbers', ignoreSelectors: 'ignore_selectors', muted: 'muted' };
+  const weekly = fields.email === 'weekly';
+  const stored = { ...fields, ...(fields.email && { email: weekly ? 'daily' : fields.email, weekly }) };
+  const names = Object.keys(stored).map((field) => columns[field]);
+  const values = Object.values(stored).map((value) => (Array.isArray(value) ? JSON.stringify(value) : typeof value === 'boolean' ? Number(value) : value));
   const list = (items) => items.map((item) => `, ${item}`).join('');
   const [, { results }] = await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      `INSERT INTO change_watches (id, tenant_id, scope, target, created_at, updated_at${list(names)})
-       SELECT ?1, ?2, ?3, ?4, ?5, ?5${list(names.map((_, i) => `?${i + 6}`))}
+      `INSERT INTO change_watches (id, tenant_id, scope, target, created_at, updated_at, last_email_at${list(names)})
+       SELECT ?1, ?2, ?3, ?4, ?5, ?5, ${weekly ? '?5' : 'NULL'}${list(names.map((_, i) => `?${i + 6}`))}
        WHERE (SELECT COUNT(*) FROM change_watches WHERE tenant_id = ?2 AND NOT (scope = ?3 AND target = ?4)) < ${MAX_WATCHES}
-       ON CONFLICT (tenant_id, scope, target) DO UPDATE SET updated_at = excluded.updated_at${list(names.map((name) => `${name} = excluded.${name}`))}
+       ON CONFLICT (tenant_id, scope, target) DO UPDATE SET updated_at = excluded.updated_at,
+         last_email_at = IIF(excluded.weekly > change_watches.weekly, excluded.updated_at, change_watches.last_email_at)${list(names.map((name) => `${name} = excluded.${name}`))}
        RETURNING ${COLUMNS}`,
     ).bind(`wat_${crypto.randomUUID().replace(/-/g, '')}`, tenantId, scope, target, now.toISOString(), ...values),
     db.prepare(

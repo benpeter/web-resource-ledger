@@ -253,9 +253,10 @@ describe('the link of the nudge fills in the form (phases 0311 and 0362)', () =>
     expect(schedulePrefillEmail('?notify=hourly')).toBe('off');
   });
 
-  it('keeps Daily at midnight without a time, or with one the list does not have', () => {
+  it('takes a time from the list, else Daily at midnight', () => {
     expect(schedulePrefillCron('')).toBe('0 0 * * *');
-    expect(schedulePrefillCron('?cron=*%20*%20*%20*%20*')).toBe('0 0 * * *');
+    expect(schedulePrefillCron('?cron=1%201%20*%20*%20*')).toBe('0 0 * * *');
+    expect(schedulePrefillCron('?cron=0%20*%20*%20*%20*')).toBe('0 * * * *');
     expect(schedulePrefillCron('?cron=%E0%A4%A')).toBe('0 0 * * *');
   });
 

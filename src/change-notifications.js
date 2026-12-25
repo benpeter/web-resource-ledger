@@ -32,10 +32,10 @@ import { log } from './log.js';
 const EVENT = 'capture.changed';
 const NO_WATCH = { minWords: 1, ignoreNumbers: false, ignoreSelectors: [] };
 
-const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER)";
+export const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER)";
 const COLUMNS = `id, tenant_id, url, host, schedule_id, crawl_id, created_at, text_hash, changed_places, artifacts, ${STATUS} AS http_status, ${windowSql()} AS window_size`;
 // The captures that count as a version of a page. The text of a partial one may be cut off.
-const VERSIONS = "status = 'complete' AND quarantined = 0 AND render_quality IS NOT 'partial' AND json_extract(render, '$.loginWall') IS NOT 'form'";
+export const VERSIONS = "status = 'complete' AND quarantined = 0 AND render_quality IS NOT 'partial' AND json_extract(render, '$.loginWall') IS NOT 'form'";
 const OF_PAGE = `FROM captures WHERE tenant_id = ?1 AND host IS ?2 AND url = ?3 AND ${windowSql()} = ?4 AND ${VERSIONS}`;
 
 const isError = (capture) => capture.http_status >= 400;
