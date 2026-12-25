@@ -26,7 +26,7 @@ In a [case](/cases/) you can put the words in quotation marks into the note of a
 
 With the [MCP server](/mcp/) connected, three calls do it:
 
-1. `capture_url` with `wait_seconds: 50` captures the page and waits for it.
+1. `capture_url` with `wait_seconds: 50` captures the page and waits for it. With `reuse_within: 3600` you get the capture of the last hour if there is one, so citing a page twice doesn't capture it twice.
 2. `get_capture_text` gives the words of the page, so the agent quotes what is there.
 3. `check_quote` says whether the quote is in the page, and gives the link to cite as `citeUrl`.
 

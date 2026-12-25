@@ -15,6 +15,7 @@ import { createCapture, getCapture, failCapture, failCaptureAfterRetries, record
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
+import { parseReuseWithin, reuseCapture } from './reuse.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
@@ -1182,6 +1183,23 @@ async function handleCreateCapture(request, env, ctx) {
   // Optional caseId (phase 0299)
   const caseCheck = await checkCaptureCase(env, tenantId, body.caseId);
   if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+  // Optional reuseWithin (phase 0339): the capture of the last hour instead of a new one
+  const reuseCheck = parseReuseWithin(body.reuseWithin);
+  if (!reuseCheck.ok) return problemResponse(400, reuseCheck.detail);
+  const recent = await reuseCapture(env, tenantId, body.url, {
+    seconds: reuseCheck.seconds, viewport: viewportCheck.viewport, qualified: qualifiedCheck.value, caseId: caseCheck.caseId,
+  });
+  if (recent) {
+    ctx.waitUntil(log(env, 3, 'capture', { event: 'capture.reused', captureId: recent.captureId, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 200, cip }) ?? Promise.resolve());
+    return jsonResponse({
+      id: recent.captureId,
+      statusUrl: new URL(`/v1/captures/${recent.captureId}/status`, request.url).href,
+      note: 'This page was captured within the time you gave, so there is no new capture.',
+      reused: true,
+      createdAt: recent.createdAt,
+      ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
+    }, 200, { ...(recent.status === 'pending' ? { 'Retry-After': '10' } : {}), ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
+  }
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1220,7 +1238,7 @@ async function handleCreateCapture(request, env, ctx) {
 
   // Step 8: Write pending record to KV (synchronously before returning 202)
   try {
-    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
+    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId, body.viewport ? viewportCheck.viewport : null);
   } catch (err) {
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.kv_create_fail',

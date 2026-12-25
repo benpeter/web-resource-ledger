@@ -60,6 +60,7 @@ import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText }
 import { pageText, storedText } from './change-detection.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote, quoteUrl } from './quote.js';
 import { MAX_SEARCH, searchCase, snippets } from './search.js';
+import { MAX_REUSE_SECONDS, reuseCapture } from './reuse.js';
 import { validateCron, nextRun } from './cron.js';
 import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
@@ -674,10 +675,11 @@ function createMcpServer(env, ctx, auth, origin) {
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         case_id: caseIdParam('the capture'),
         wait_seconds: waitParam('the capture'),
+        reuse_within: z.number().int().min(1).max(MAX_REUSE_SECONDS).optional().describe('Return your capture of this address if it was made within this many seconds, 1 to 3600, instead of making a new one. Use 3600 to cite a page and when you repeat a call. Leave it out to get a new capture.'),
       }),
-      outputSchema: captureDetailOutput,
+      outputSchema: { ...captureDetailOutput, reused: z.boolean().optional().describe('true when reuse_within returned a capture made before. Absent for a new one.') },
     },
-    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId, wait_seconds: waitSeconds = 0 }) => {
+    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId, wait_seconds: waitSeconds = 0, reuse_within: reuseWithin }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -697,6 +699,26 @@ function createMcpServer(env, ctx, auth, origin) {
       // Monthly quota and account state
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
+      const recent = await reuseCapture(env, auth.tenantId, url, { seconds: reuseWithin, qualified: qualifiedTimestamp, caseId });
+      if (recent) {
+        const record = recent.status === 'pending' ? await waitForCapture(env.DB, recent.captureId, waitSeconds) : recent;
+        if (!record) return toolError(`Capture not found: ${recent.captureId}`); // deleted while the call waited
+        const minutes = Math.floor((Date.now() - Date.parse(record.createdAt)) / 60_000);
+        ctx.waitUntil(log(env, 3, 'capture', { event: 'capture.reused', captureId: record.captureId, tenantId: auth.tenantId, keyName: auth.keyName, keyHashPrefix: auth.keyHashPrefix, authMethod: auth.authMethod, responseStatus: 200, via: 'mcp' }) ?? Promise.resolve());
+        return {
+          content: [{
+            type: 'text',
+            text: [
+              `No new capture: this page was captured ${minutes === 0 ? 'less than a minute' : `${minutes} minute${minutes === 1 ? '' : 's'}`} ago.`,
+              `Capture ID: ${record.captureId}`,
+              ...(caseId ? [`Case: ${caseId}`] : []),
+              '',
+              captureText(record, origin),
+            ].join('\n'),
+          }],
+          structuredContent: { ...captureDetailFacts(record, origin), reused: true },
+        };
+      }
       if (env.GLOBAL_CAPTURE_LIMITER) {
         const { success } = await env.GLOBAL_CAPTURE_LIMITER.limit({ key: 'global' });
         if (!success) {
