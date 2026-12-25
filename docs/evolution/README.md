@@ -323,4 +323,5 @@ software development.
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
 | [0316-email-sign-in-origin](0316-email-sign-in-origin/) | The button of an emailed sign-in link works: the page no longer hides its origin from the server that asks for it |
 | [0322-case-warnings](0322-case-warnings/) | Lists say what is wrong with a complete capture, what its page is called and where it was captured from, and show addresses in their own letters |
+| [0323-case-exhibits](0323-case-exhibits/) | PDF exhibits of a case or a capture: the screenshots on letter or A4 pages, with address, time and exhibit number, made in the user's browser |
 | [0317-find-captures](0317-find-captures/) | The Captures page finds a capture by a part of its address, by state and by day, and Back brings the same rows and place |

@@ -114,6 +114,25 @@ Verified  wrl-case-report.zip
 Verdict: This case report has not been modified since WRL signed it. All 2 bundles match the report.
 ```
 
+## Make exhibits
+
+**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
+
+1. Type a label if you need one, such as "Exhibit A". The number after it is the item number of the case, so item 3 becomes "Exhibit A-3".
+2. Choose US letter or A4.
+3. Choose **Sharp** for files of up to 50 MB, or **Small** for files of up to 5 MB, for example for an upload form with a limit.
+4. Click **Make PDF** and leave the page open until it is done. 20 captures take about 10 seconds on a laptop.
+
+The first page of each capture says what the pictures show and what they don't: the [warnings](#look-at-the-warnings), the final address after a redirect, the place, the hashes and the link to check the capture. Your notes are not in the PDF.
+
+A new file starts after 20 captures, or earlier when the next capture would go over the size. A capture that needs more than that on its own gets a larger file.
+
+The PDF is a copy for reading, and WRL doesn't sign it. The evidence is the signed bundle of each capture. A capture of a file, such as a PDF, has only the first page.
+
+For a single capture, open it and click **Make an exhibit (PDF)**.
+
+Your browser makes the PDF, so it takes the dashboard; the API can't do it. The text on the screenshots can't be searched, and the PDF is not a PDF/A file. If your court asks for one of those, convert it first.
+
 ## Share a case
 
 Click **Share**, then **Create link**. Anyone who has the link can open the page, without an account. It shows:

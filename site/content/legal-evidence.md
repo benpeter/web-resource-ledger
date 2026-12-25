@@ -60,6 +60,8 @@ WRL generates a certification PDF for every completed capture that has a signed 
 - **API:** `GET /v1/captures/{captureId}/certificate` returns a PDF with no authentication required. The PDF is signed with the operator's Ed25519 key; the signature is delivered in the `X-Signature-Ed25519` response header alongside the `X-Signature-Key-Id` header identifying the signing key.
 - **Web UI:** Open a completed capture in the WRL dashboard and select "Download Certificate."
 
+**To attach the page itself:** **Make an exhibit (PDF)** on a capture, or **Make exhibits** on a [case](/cases/#make-exhibits), gives you the screenshot cut into letter or A4 pages with the address, the time and an exhibit number. It is a copy for reading, not a certification.
+
 **Important:** WRL generates the certification document, but a qualified person must still adopt and sign the certification statement when introducing the document as evidence. WRL's certificate is designed to support a 902(13) foundation; it does not itself satisfy the rule's requirements for a written certification from a qualified person. Consult qualified legal counsel before relying on this document in any proceeding.
 
 ### Certification document contents
