@@ -14,6 +14,7 @@ export const DESIGN_SYSTEM_CSS = `
   --color-surface-muted: #f3f2f0;
   --color-border: #dddbd8;
   --color-border-subtle: #ece9e6;
+  --color-border-control: #898580; /* 3:1 on every background */
 
   /* Brand */
   --color-primary: #2a3444;
@@ -22,7 +23,7 @@ export const DESIGN_SYSTEM_CSS = `
   --color-secondary: #5a6577;
   --color-secondary-hover: #4d5768;
   --color-secondary-text: #f8f8fa;
-  --color-accent: #3d7c9a;
+  --color-accent: #397491;
   --color-accent-hover: #336a84;
   --color-accent-text: #f8f8fa;
 
@@ -92,7 +93,7 @@ export const DESIGN_SYSTEM_CSS = `
   background: var(--color-secondary); color: var(--color-secondary-text); border-color: var(--color-secondary);
 }
 .btn--secondary:hover { background: var(--color-secondary-hover); border-color: var(--color-secondary-hover); }
-.btn--ghost { background: transparent; color: var(--color-primary); border-color: var(--color-border); }
+.btn--ghost { background: transparent; color: var(--color-primary); border-color: var(--color-border-control); }
 .btn--ghost:hover { background: var(--color-surface-muted); }
 
 /* Alerts */
@@ -175,7 +176,7 @@ export const DESIGN_SYSTEM_CSS = `
 .input {
   display: block; width: 100%; padding: var(--space-2) var(--space-3);
   font-family: var(--font-sans); font-size: var(--text-base);
-  border: 1px solid var(--color-border); border-radius: var(--radius-md);
+  border: 1px solid var(--color-border-control); border-radius: var(--radius-md);
   background: var(--color-surface); color: var(--color-text);
 }
 .input:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; border-color: var(--color-primary); }

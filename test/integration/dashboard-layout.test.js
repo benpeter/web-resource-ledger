@@ -18,7 +18,7 @@ let page;
 
 beforeAll(async () => {
   for (const id of [ID, LATER_ID]) {
-    await env.BUCKET.put(`captures/${id}/page.html`, `<p>${id}</p>`);
+    await env.BUCKET.put(`captures/${id}/page.html`, '<p>The same page</p>');
     await createCapture(env.DB, id, URL_, '1.2.3.4', 'layout');
     await completeCapture(env.DB, id, { html: `captures/${id}/page.html` });
   }
