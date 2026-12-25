@@ -3,6 +3,7 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { signBytes } from './signing.js';
 import { browserLocationText } from './browser-location.js';
+import { headersFetchedSeparately } from './page-response.js';
 import { viewportText, screenshotFallbackText } from './viewport.js';
 
 // ---------------------------------------------------------------------------
@@ -279,8 +280,11 @@ export async function generateCertificate(capture, signingKeys, origin, operator
     'Server-Side Browser Rendering: A headless browser (Chromium) is launched in an isolated server-side ' +
       'environment. The browser navigates to the target URL, executes JavaScript, and waits for the page ' +
       'to reach a stable rendered state.',
-    'Content Recording: The browser records the fully rendered HTML, a full-page screenshot (PNG), and ' +
-      'the HTTP response headers for the initial page request.',
+    'Content Recording: The browser records the fully rendered HTML, a full-page screenshot (PNG)' +
+      (headersFetchedSeparately(capture)
+        ? '. The HTTP response headers of this capture are not from the browser: the system fetched them in a ' +
+          'separate request, which does not follow redirects, so they can differ from what the browser received.'
+        : ', and the HTTP response headers it received with the page. The values of cookies are left out.'),
     'WACZ Assembly: The recorded content is assembled into a WACZ (Web Archive Collection Zipped) bundle ' +
       'conforming to the WACZ 1.1 specification. WACZ is a standardized format for web archives.',
     'Hash Computation: A SHA-256 hash of the complete WACZ bundle is computed and recorded. This hash ' +

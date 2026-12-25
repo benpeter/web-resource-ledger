@@ -69,6 +69,7 @@ function diff_summaryParts(normalised, text) {
   parts.push(normalised.screenshotChanged ? 'Screenshot changed' : 'Screenshot identical');
   var headerCount = normalised.headerChanges ? normalised.headerChanges.length : 0;
   if (headerCount > 0) parts.push(headerCount + ' header ' + (headerCount === 1 ? 'change' : 'changes'));
+  if (normalised.headersCompared === false) parts.push('Headers not compared');
   return parts;
 }
 
@@ -84,7 +85,8 @@ function diff_summaryParts(normalised, text) {
 //   data.headers  = { changed, added[{ name, targetValue }],
 //                     removed[{ name, baseValue }],
 //                     modified[{ name, baseValue, targetValue }],
-//                     unchanged (count), statusChanged }
+//                     unchanged (count), statusChanged,
+//                     compared: false when the two were recorded in different ways }
 //   data.screenshot = { changed }
 // ---------------------------------------------------------------------------
 
@@ -154,6 +156,7 @@ function normaliseApiResponse(data) {
     hunks: hunks,
     htmlTruncated: htmlTruncated,
     headerChanges: headerChanges,
+    headersCompared: !(headers && headers.compared === false),
     unchangedHeaderCount: unchangedHeaderCount,
     screenshotChanged: screenshotChanged,
     htmlChangedLines: htmlChangedLines,
@@ -789,7 +792,7 @@ function buildHtmlDiffSection(hunks, truncated) {
 // Header diff section
 // ---------------------------------------------------------------------------
 
-function buildHeaderDiffSection(headerChanges, unchangedHeaderCount) {
+function buildHeaderDiffSection(headerChanges, unchangedHeaderCount, headersCompared) {
   var section = document.createElement('section');
   section.className = 'section detail-section';
 
@@ -800,7 +803,9 @@ function buildHeaderDiffSection(headerChanges, unchangedHeaderCount) {
   if (!headerChanges || headerChanges.length === 0) {
     var noChange = document.createElement('p');
     noChange.className = 'diff-no-changes';
-    noChange.textContent = 'No header changes detected.';
+    noChange.textContent = headersCompared === false
+      ? 'WRL recorded the headers of these two captures in different ways, so it does not compare them. The newer way keeps the headers the browser received with the page. Before that, WRL fetched them in a separate request.'
+      : 'No header changes detected.';
     section.appendChild(noChange);
 
     if (unchangedHeaderCount > 0) {
@@ -1064,7 +1069,7 @@ function mountDiff(id1, id2) {
       if (data.text) c.appendChild(buildTextDiffSection(data.text));
       c.appendChild(buildScreenshotSection(id1, id2, normalised));
       c.appendChild(diff_htmlPlaceholder());
-      c.appendChild(buildHeaderDiffSection(normalised.headerChanges, normalised.unchangedHeaderCount));
+      c.appendChild(buildHeaderDiffSection(normalised.headerChanges, normalised.unchangedHeaderCount, normalised.headersCompared));
       diff_loadHtml(id1, id2, normalised, data.text || null);
 
       document.title = head.title;

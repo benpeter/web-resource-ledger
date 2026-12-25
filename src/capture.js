@@ -2,7 +2,8 @@
  * capture.js -- Browser rendering capture pipeline
  *
  * Orchestrates headless Chromium capture of a URL: dual screenshots (before
- * and after cookie consent dismissal), rendered HTML, and HTTP headers.
+ * and after cookie consent dismissal), rendered HTML, and the response headers of
+ * the page load (page-response.js).
  * Stores artifacts in R2 and updates KV status.
  *
  * Cookie consent handling:
@@ -63,7 +64,7 @@
  *     checkMoveTarget(): its own moves are checked in context.route() before
  *     they load, redirects by a server once the page is there
  *   - Service workers blocked to prevent route bypass
- *   - Header fetch uses redirect:'manual' (no unvalidated redirects)
+ *   - The Worker's own requests use redirect:'manual' (no unvalidated redirects)
  *   - Set-Cookie values redacted in captured headers
  *   - Scheme guard on captureHeaders() (defence-in-depth)
  *
@@ -89,6 +90,7 @@ import { dismissConsentWall, wallConsentSettings } from './consent-wall.js';
 import { inspectLoginWall } from './login-wall.js';
 import { softwareId } from './build-info.js';
 import { DEFAULT_VIEWPORT } from './viewport.js';
+import { mayBeFile, responseRecord, withoutCookieValues } from './page-response.js';
 import { validateUrl } from './url-validation.js';
 import { checkUrl } from './threat-check.js';
 
@@ -134,8 +136,9 @@ const SETTLE_MAX_MS = 3000;
 const SETTLE_QUIESCENCE_MS = 500;
 const HEADER_FETCH_TIMEOUT_MS = 10000;
 
-// Fetch capture of files that aren't web pages (backlog #58): the header
-// fetch gets FETCH_PROBE_MS to say what the URL is before the browser starts.
+// Fetch capture of files that aren't web pages (backlog #58): for an address
+// that ends like a file, a request of the Worker gets FETCH_PROBE_MS to say what
+// it is before the browser starts.
 // A file is held whole in Worker memory to be signed, hence the size limit.
 // Measured peak for a file of this size: see docs/evolution/0309-files-25-mb.
 const MAX_FETCH_MB = 25;
@@ -222,7 +225,7 @@ const MAX_KNOWN_SESSIONS = 50;
 /**
  * Orchestrates the full capture pipeline. Called from queue consumer.
  *
- * Runs browser rendering and header fetch concurrently. On success, stores
+ * Runs browser rendering, or fetches a file. On success, stores
  * artifacts in R2 and updates KV to complete. For non-retryable failures,
  * writes KV to failed. For retryable failures, leaves KV pending (caller
  * must ack/retry the queue message and eventually call failCapture on DLQ).
@@ -243,12 +246,13 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
   await log(env, 3, 'capture', { event: 'capture.start', captureId, tenantId, url, cip, attempt });
   try {
     // A URL that answers 2xx with a type other than HTML is a file: fetch and
-    // sign it without a browser, which shows a PDF as a blank page (backlog #58)
-    const headerPromise = captureHeaders(url);
-    const probe = await Promise.race([
-      headerPromise.catch(() => null),
+    // sign it without a browser, which shows a PDF as a blank page (backlog #58).
+    // An address that doesn't end like a file goes straight to the browser, so
+    // the site gets one request for its page and not two (phase 0342).
+    const probe = mayBeFile(url) ? await Promise.race([
+      captureHeaders(url).catch(() => null),
       new Promise((resolve) => { setTimeout(resolve, FETCH_PROBE_MS, undefined); }),
-    ]);
+    ]) : null;
     if (isFetchCapture(probe)) {
       return await performFetchCapture(env, url, captureId, tenantId, cip, attempt, qualifiedTimestamps, start);
     }
@@ -263,15 +267,12 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       }),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Render deadline exceeded')), RENDER_DEADLINE_MS)),
     ]);
-    const [renderResult, headerResult] = await Promise.allSettled([
-      renderWithDeadline,
-      headerPromise,
-    ]);
+    const [renderResult] = await Promise.allSettled([renderWithDeadline]);
 
     if (renderResult.status === 'rejected') {
-      // The browser got a file as a download: the header probe lost its race
-      // on a slow server (a 359 MB zip on 2026-11-26, backlog #15). Fetch it
-      // the way the probe would have sent it, with the fetch's own time limit.
+      // The browser got a file as a download: its address doesn't end like a
+      // file, or the probe lost its race on a slow server (a 359 MB zip on
+      // 2026-11-26, backlog #15). Fetch it with the fetch's own time limit.
       if (String(renderResult.reason?.message ?? '').includes('Download is starting')) {
         await log(env, 3, 'capture', { event: 'capture.download_fallback', captureId, tenantId, cip, attempt });
         return await performFetchCapture(env, url, captureId, tenantId, cip, attempt, qualifiedTimestamps, start);
@@ -297,9 +298,8 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       });
     }
 
-    const { screenshot, html, partial, render, consent, screenshotBefore, browserLocation } = renderResult.value;
+    const { screenshot, html, partial, render, consent, screenshotBefore, browserLocation, headers } = renderResult.value;
     const renderQuality = partial ? 'partial' : 'full';
-    const headers = headerResult.status === 'fulfilled' ? headerResult.value : null;
     if (!headers) {
       await log(env, 4, 'capture', { event: 'capture.header_fail', captureId, tenantId, cip });
     }
@@ -345,6 +345,8 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
         },
       } : {}),
       ...(browserLocation ? { browserLocation } : {}),
+      // Captures without this have headers from a request of the Worker (phase 0342)
+      ...(headers ? { headersSource: headers.source } : {}),
     };
 
     // Signed into the bundle, so a verifier can tell a partial render from a full one
@@ -374,7 +376,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       screenshotBefore: screenshotBefore || screenshot,
       screenshotAfter: screenshotBefore ? screenshot : null,
       html,
-      headers, // may be null if header fetch failed
+      headers, // null when the browser reported no response
       captureSettings,
       captureQuality,
     }, qualifiedTimestamps);
@@ -516,12 +518,7 @@ export function exceedsFetchLimit(headers) {
  * @returns {object}
  */
 function storedHeaders(resp) {
-  const headers = {};
-  for (const [key, value] of resp.headers.entries()) {
-    // SECURITY: Strip Set-Cookie values (privacy)
-    headers[key] = key.toLowerCase() === 'set-cookie' ? '[redacted]' : value;
-  }
-  return headers;
+  return withoutCookieValues(resp.headers.entries());
 }
 
 /**
@@ -605,12 +602,13 @@ async function performFetchCapture(env, url, captureId, tenantId, cip, attempt, 
  * by the browser: stores it as the resource artifact with its headers, signs
  * its bytes into the WACZ and marks the capture complete.
  *
- * @param {object} file  { status, statusText, headers, contentType, bytes, finalUrl }
+ * @param {object} file  { status, statusText, headers, contentType, bytes, finalUrl },
+ *   and source and url when the browser loaded it (responseRecord)
  * @param {object} settings  extra captureSettings, e.g. { fetchedBy: 'browser', browserLocation }
  */
 async function completeFileCapture(env, url, captureId, tenantId, cip, qualifiedTimestamps, start, file, settings) {
   const prefix = `captures/${captureId}`;
-  const headers = { status: file.status, statusText: file.statusText, headers: file.headers };
+  const headers = { source: file.source, url: file.url, status: file.status, statusText: file.statusText, headers: file.headers };
   const headersJson = JSON.stringify(headers);
   await Promise.all([
     env.BUCKET.put(`${prefix}/resource`, file.bytes, { httpMetadata: { contentType: file.contentType } }),
@@ -697,13 +695,25 @@ async function readFileInPage(page, fileUrl) {
  * or the file read again in slices when that isn't to be had. Chromium keeps no
  * body of more than about 10 MB, Cloudflare's browser sends 32 MiB at most, which
  * a file of 24 MB is as text, and for a PDF Chromium hands over its viewer page.
+ * A text file it hands over decoded, which changes the bytes unless they were
+ * UTF-8 without a byte order mark, so that one is read again first. A site can
+ * forbid the page to read it (Content-Security-Policy); then the body has to do.
  *
  * @param {import('@cloudflare/playwright').Response} response
  * @param {import('@cloudflare/playwright').Page} page
- * @param {string} fileUrl
+ * @param {string} fileUrl  where the file is, after redirects: the page may read only its own host
+ * @param {(severity: number, data: object) => void} [logLine]
  * @returns {Promise<Uint8Array>}
  */
-export async function readBrowserFile(response, page, fileUrl) {
+export async function readBrowserFile(response, page, fileUrl, logLine = () => {}) {
+  if (!/^(image\/(?!svg)|audio\/|video\/|font\/|application\/pdf)/i.test(response.headers()['content-type'] ?? '')) {
+    try {
+      return await readFileInPage(page, fileUrl);
+    } catch (err) {
+      if (err.message === FILE_TOO_LARGE) throw err;
+      logLine(4, { event: 'render.default.file_reread_fail', errorMessage: String(err?.message ?? '').slice(0, 256) });
+    }
+  }
   try {
     const bytes = await answerWithin(response.body(), PAGE_READ_MAX_MS, FILE_NOT_ARRIVED);
     if (!startsWithMarkup(bytes)) return bytes;
@@ -766,8 +776,8 @@ async function writeParts(writable, parts) {
 }
 
 /**
- * Fetches HTTP response headers for the given URL via Workers fetch.
- * Uses redirect:'manual' to avoid following redirects to unvalidated URLs.
+ * Asks an address that ends like a file for its status and headers via Workers
+ * fetch, to tell whether it is one. Uses redirect:'manual' to avoid following redirects to unvalidated URLs.
  * Redacts Set-Cookie values for privacy.
  *
  * @param {string} url
@@ -793,20 +803,10 @@ export async function captureHeaders(url) {
   // Only the headers are kept; a 359 MB zip kept streaming otherwise
   try { await resp.body?.cancel(); } catch { /* already closed */ }
 
-  const headers = {};
-  for (const [key, value] of resp.headers.entries()) {
-    // SECURITY: Strip Set-Cookie values (privacy)
-    if (key.toLowerCase() === 'set-cookie') {
-      headers[key] = '[redacted]';
-    } else {
-      headers[key] = value;
-    }
-  }
-
   return {
     status: resp.status,
     statusText: resp.statusText,
-    headers,
+    headers: storedHeaders(resp),
   };
 }
 
@@ -998,7 +998,7 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  *   may go to another host (injectable, because a test server has private
  *   addresses only)
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
- *   html: string, partial: boolean, render: object, consent: object|null }>}
+ *   html: string, headers: object|null, partial: boolean, render: object, consent: object|null }>}
  */
 export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, scale, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
@@ -1010,6 +1010,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
   const logLine = (severity, data) => {
     logLines.push(log(env, severity, 'capture', data));
   };
+  const pageLogLine = (severity, data) => logLine(severity, { ...data, url, captureId });
   const browser = await getOrCreateSession(env.BROWSER);
   const tSession = Date.now();
 
@@ -1055,9 +1056,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // On while WRL takes the screenshots (backlog #105): see holdsBackRequest()
     let networkFrozen = false;
     let requestsHeldBack = 0;
-    // Status of the page's own response as the browser got it (backlog #101).
-    // The headers artifact comes from a separate request by the Worker and can
-    // differ: a site may redirect one and block the other.
+    // Status of the page's own response as the browser got it (backlog #101)
     let httpStatus = null;
     // The main frame's last navigation response: page.goto returns none for a
     // PDF Chromium opens in its viewer, but this listener still sees it
@@ -1222,8 +1221,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       logLine(3, { event: 'render.default.partial_start', url, captureId, readyState, budgetMs: PARTIAL_BUDGET_MS });
     }
 
-    // The main response is a file, not a page (backlog #58): a site whose bot
-    // protection turned the header fetch away lets the browser through. Hand
+    // The main response is a file, not a page (backlog #58): its address doesn't
+    // end like one, or the site turned the Worker's request away. Hand
     // over the bytes instead of rendering Chromium's empty PDF viewer.
     // page.goto returned no response for a 24 MB PDF on 2026-11-26 (backlog
     // #15), so the response the listener saw counts too.
@@ -1238,7 +1237,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       if (!fileMove.ok) throw new Error(`Redirect target refused: ${fileMove.detail}`);
       let bytes = null;
       try {
-        bytes = await readBrowserFile(fileResponse, page, url);
+        bytes = await readBrowserFile(fileResponse, page, fileResponse.url(), pageLogLine);
       } catch (err) {
         if (String(err?.message).includes('File exceeded')) throw err;
         bytes = null;
@@ -1246,18 +1245,12 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       }
       if (bytes) {
         if (bytes.byteLength > MAX_FETCH_BYTES) throw new Error(FILE_TOO_LARGE);
-        const fileHeaders = {};
-        for (const [key, value] of Object.entries(fileAnswer.headers)) {
-          // SECURITY: Strip Set-Cookie values (privacy)
-          fileHeaders[key] = key === 'set-cookie' ? '[redacted]' : value;
-        }
-        logLine(3, { event: 'render.default.file', url, captureId, contentType: fileHeaders['content-type'], bytes: bytes.byteLength });
+        const contentType = fileAnswer.headers['content-type'];
+        logLine(3, { event: 'render.default.file', url, captureId, contentType, bytes: bytes.byteLength });
         return {
           file: {
-            status: fileAnswer.status,
-            statusText: fileResponse.statusText(),
-            headers: fileHeaders,
-            contentType: fileHeaders['content-type'],
+            ...await responseRecord(fileResponse, pageLogLine),
+            contentType,
             bytes,
             finalUrl: finalAddress(url, fileResponse.url()),
           },
@@ -1349,7 +1342,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       const shot = await takePageScreenshot(page, {
         scale,
         ready: () => { networkFrozen = true; },
-        logLine: (severity, data) => logLine(severity, { ...data, url, captureId }),
+        logLine: pageLogLine,
       });
       if (shot.capped) {
         logLine(3, { event: 'render.default.screenshot_capped', url, captureId, originalHeight: shot.pageHeight, cappedHeight: shot.heightCap });
@@ -1381,7 +1374,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     } catch (err) {
       logLine(3, { event: 'render.default.html_before_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
     }
-    const pageBefore = { shot: shotBefore, html: htmlBefore, pageUrl: page.url(), httpStatus };
+    const pageBefore = { shot: shotBefore, html: htmlBefore, pageUrl: page.url(), httpStatus, response: mainResponse };
     const tHtmlBefore = Date.now();
     await resetWindow();
     // The consent step may load what it needs, and a site may reload
@@ -1480,7 +1473,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         tShot = Date.now();
         const html = await readHtml();
         // Read with nothing awaited since the HTML, so it is that document's address
-        result = { shot, html, pageUrl: page.url(), httpStatus };
+        result = { shot, html, pageUrl: page.url(), httpStatus, response: mainResponse };
       } catch (err) {
         failure = err;
       }
@@ -1522,6 +1515,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
     }
+    const headers = await responseRecord(result.response, pageLogLine);
     const move = await mayMoveTo(pageUrl);
     if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
     logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength, windowHeight: shot.windowHeight, fallback: shot.fallback });
@@ -1533,6 +1527,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     return {
       screenshot,
       html,
+      headers,
       partial,
       render: {
         waitUntilReached: readyState === 'complete' ? 'load' : 'domcontentloaded',
