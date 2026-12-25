@@ -166,7 +166,7 @@ describe('bulk_parseList -- rows pasted from a spreadsheet', () => {
 
   it('prefers an address with https to a cell that only looks like a host name', () => {
     expect(parse('report.pdf\thttps://example.com/a').urls).toEqual(['https://example.com/a']);
-    expect(parse('me@example.com\tpr\u00fcfung.de/seite').urls).toEqual(['https://xn--prfung-3ya.de/seite']);
+    expect(parse('me@example.com\tpr\u00fcfung.de/seite').urls).toEqual(['https://xn--prfung-4ya.de/seite']);
   });
 
   it('reads a cell in quotes as one cell', () => {
