@@ -1,10 +1,12 @@
 // tva
 import syntaxHighlight from "@11ty/eleventy-plugin-syntaxhighlight";
 import { IdAttributePlugin } from "@11ty/eleventy";
+import markdownIt from "markdown-it";
 import { copyFileSync, mkdirSync, writeFileSync } from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 import { zipExtension } from "../packages/extension/scripts/build.js";
+import { scrollTables } from "./tables.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,6 +17,15 @@ export default function (eleventyConfig) {
   // Give headings an id so links like /limits/#why-captures-fail land on them.
   // checkDuplicates off: api-reference.njk already repeats some operation ids.
   eleventyConfig.addPlugin(IdAttributePlugin, { checkDuplicates: false });
+
+  // Descriptions in openapi.yaml are Markdown
+  const markdown = markdownIt();
+  eleventyConfig.addFilter("markdown", (text) => markdown.render(text));
+  eleventyConfig.addFilter("markdownInline", (text) => markdown.renderInline(text));
+
+  eleventyConfig.addTransform("scroll-tables", function (content) {
+    return this.page.outputPath?.endsWith(".html") ? scrollTables(content) : content;
+  });
 
   // Copy site CSS, JS, and assets
   eleventyConfig.addPassthroughCopy("css");

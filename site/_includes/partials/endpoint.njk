@@ -24,7 +24,7 @@
   {% endif %}
 
   {% if op.description %}
-  <p>{{ op.description }}</p>
+  {{ op.description | markdown | safe }}
   {% endif %}
 
   {# Parameters table #}
@@ -47,7 +47,7 @@
         <td>{{ param.in }}</td>
         <td>{% if param.required %}Yes{% else %}No{% endif %}</td>
         <td><code>{{ param.type }}</code></td>
-        <td>{{ param.description }}</td>
+        <td>{{ param.description | markdownInline | safe }}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -70,11 +70,13 @@
   {% if op.responses and op.responses.length %}
   <h4>Responses</h4>
   {% for resp in op.responses %}
+  {% set paragraphs = resp.description.split("\n\n") %}
   <details class="disclosure">
     <summary>
       <code>{{ resp.status }}</code>
-      {% if resp.description %}&mdash; {{ resp.description }}{% endif %}
+      {% if resp.description %}&mdash; {{ paragraphs[0] | markdownInline | safe }}{% endif %}
     </summary>
+    {{ paragraphs.slice(1).join("\n\n") | markdown | safe }}
     {% if resp.schema and resp.schema.length %}
     {% set rows = resp.schema %}
     {% include "partials/schema-table.njk" %}

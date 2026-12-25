@@ -145,6 +145,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- The code examples in `openapi.yaml` keep their line breaks. Commands of several lines were joined into one, for every tool that reads the file and in the [API reference](https://docs.webresourceledger.com/api-reference/).
+- The API reference shows its descriptions as text with code and lists instead of Markdown source, and uses the full width for its tables. Wide tables in the docs and in the privacy policy scroll on a phone instead of making the page wider.
 - Accounts with a payment method get `X-Quota-Used` in the answer to a capture, a batch and a file record. The docs promised it, and the header was missing. `X-Quota-Limit` and `X-Quota-Remaining` are only there for accounts with a limit, and the docs say so.
 - The refund policy said that there is no subscription and nothing to cancel. It says now what you start when you add a payment method, and how to cancel it.
 - Pages that crashed the browser at the screenshot, such as long Wikipedia articles, can be captured. WRL takes the picture of its window now and no longer asks the browser to draw beyond it, which was the cause. If a page crashes the browser anyway, WRL loads it again at once and lets the browser draw it with one pixel per CSS pixel, and after another crash it takes screenshots of 4,000 px instead of 8,000. `render.screenshotScale` says that the screenshot has one pixel per CSS pixel, signed into the bundle, and so do the verification page, the certification PDF and MCP `get_capture`.
