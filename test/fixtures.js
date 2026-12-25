@@ -366,6 +366,7 @@ export async function cleanDb(db) {
     db.prepare('DELETE FROM case_records'),
     db.prepare('DELETE FROM cases'),
     db.prepare('DELETE FROM captures'),
+    db.prepare('DELETE FROM deleted_captures'),
     // captures reference crawls, and crawls reference schedules
     db.prepare('DELETE FROM crawl_pages'),
     db.prepare('DELETE FROM crawls'),

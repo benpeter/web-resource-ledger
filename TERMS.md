@@ -63,7 +63,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 - Credentials or authentication tokens from the target site
 - Your IP address in the capture record (rate limiting uses IP transiently)
 
-**Retention:** Captures are stored indefinitely unless removed by the operator.
+**Retention:** Captures are stored until you delete them or the operator removes them.
 
 **Personal data in captures:** If the captured web page contains third-party personal data, you (the submitter) are the data controller for that data under GDPR. The operator processes it on your instruction (the capture request). You are responsible for ensuring you have a lawful basis for capturing content that includes personal data.
 

@@ -64,6 +64,7 @@ WRL is a Cloudflare-native system. All components run in Cloudflare's network. E
 | Ed25519 signature | R2 (embedded in WACZ), D1 (wacz column) | Same as WACZ bundle |
 | RFC 3161 timestamp token | R2 (embedded in WACZ), D1 | Same as WACZ bundle |
 | SHA-256 artifact hashes | D1 `captures.artifacts` (JSON), WACZ manifest | Same as WACZ bundle |
+| What stays of a deleted capture (ID, times, hashes) | D1 `deleted_captures` table | Until 30 days after account deletion |
 | File records (hashes, sizes and types of the account's own files, the app, the page address and time if entered, a note, signature and timestamps) | D1 `file_records` table; the files never reach WRL | Until the account deletes them, or 30 days after account deletion |
 | API key hash | D1 `api_keys` table | Until key deletion |
 | Structured logs | Coralogix EU2 (Stockholm) | About two days (Coralogix retention), never longer than 90 days |
@@ -302,7 +303,7 @@ WRL processes personal data as defined in GDPR Article 4(1). The following measu
 
 - **Data minimization** — IP addresses are pseudonymized and never stored in plaintext. GitHub access tokens are discarded after identity verification. Email addresses are stored as the sign-in identity of users who sign in by email, and as the notification address (by default the primary verified address GitHub returns at sign-in).
 - **Pseudonymization** — IP addresses are transformed to HMAC-SHA-256 pseudonyms with daily key rotation before appearing in any log (`src/ip-hash.js`). Website analytics hits to Pirsch carry the raw IP, which Pirsch hashes with its own daily salt and doesn't store (`src/pirsch.js`). Pseudonymization is noted in source code comments as "GDPR: The output is pseudonymized data (Art. 4(5)), not anonymous."
-- **Right to deletion** — tenants can request deletion of their capture data. The operator can delete tenant records from D1 and artifacts from R2.
+- **Right to deletion** — customers delete single captures, cases and file records themselves, in the dashboard or with the API. The operator deletes a whole account on request. [Data Retention](/security/data-retention/) says what goes and what stays.
 - **Data subject access** — the operator can export D1 records for a given `tenantId` on request.
 - **Data Processing Agreement** — a DPA is available to enterprise customers on request.
 - **Roles**: the operator is the controller for the account data of its customers (sign-in, notification address, billing, usage, logs). For personal data in captured pages, cases and file records, the customer is the controller and the operator processes it on the customer's instruction, as the [DPA](/security/dpa/) says.

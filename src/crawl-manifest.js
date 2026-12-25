@@ -12,6 +12,9 @@
  * The tick signs the list after the crawl has ended. Only then the email and the
  * webhook event go out, so the links in them work.
  *
+ * When the owner deletes a capture of the crawl (phase 0355), the list is made
+ * again: with the ID and the hashes of the capture, without the address of its page.
+ *
  * Tests: test/crawl-manifest.test.js
  */
 
@@ -39,6 +42,8 @@ const TIMESTAMP_WAIT_MS = 10 * 60 * 1000;
 const TELL_MS = 2 * 60 * 60 * 1000;
 // A tick that dies while it makes a list leaves nothing but this count
 const MAX_TRIES = 15;
+// A list that is made again has a timestamp to lose, so it waits this many ticks for one
+const TIMESTAMP_TRIES = 10;
 const PAGES_PER_READ = 2000;
 // Characters of addresses in the list. 10,000 captures and 10,000 other pages of an
 // ordinary site have about 5 million. Beyond it, pages that were left out are only counted.
@@ -77,13 +82,15 @@ export async function signCrawlList(env, ctx, now) {
   if (!row) return;
 
   const age = now.getTime() - Date.parse(row.finished_at);
-  const waited = age >= TIMESTAMP_WAIT_MS;
+  const isAgain = row.manifest_hash !== null;
+  const waited = isAgain ? row.list_tries > TIMESTAMP_TRIES : age >= TIMESTAMP_WAIT_MS;
   const say = (severity, data) => ctx.waitUntil(log(env, severity, 'crawl', { crawlId: row.id, tenantId: row.tenant_id, ...data }) ?? Promise.resolve());
   let hash = null;
+  let deleted = 0;
   try {
     if (row.list_tries > MAX_TRIES) throw new Error('Too many tries');
     const signingKeys = await getSigningKeys(env);
-    if (signingKeys) hash = await storeList(env, row, { requireTimestamp: !waited, say, keyId: signingKeys.keyId });
+    if (signingKeys) ({ hash, deleted } = await storeList(env, row, { requireTimestamp: !waited, say, keyId: signingKeys.keyId }));
     else say(5, { event: 'crawl.list_error', errorMessage: 'Signing key not configured' });
   } catch (err) {
     const again = !waited && row.list_tries <= MAX_TRIES;
@@ -91,16 +98,22 @@ export async function signCrawlList(env, ctx, now) {
     if (again) return;
   }
 
-  // Of two ticks that overlap, one gets the row and tells the account
+  // Of two ticks that overlap, one gets the row and tells the account. None does when
+  // a capture was deleted meanwhile, which this list still has: the next tick makes another.
   const { meta } = await env.DB.prepare(
-    "UPDATE crawls SET manifest_state = ?, manifest_hash = ? WHERE id = ? AND manifest_state = 'due'",
-  ).bind(hash ? 'done' : 'failed', hash, row.id).run();
-  if (meta.changes === 0 || age > TELL_MS) return;
+    `UPDATE crawls SET manifest_state = ?1, manifest_hash = ?2 WHERE id = ?3 AND manifest_state = 'due'
+       AND (?2 IS NULL OR (SELECT COUNT(*) FROM deleted_captures WHERE crawl_id = ?3) = ?4)`,
+  ).bind(hash ? 'done' : 'failed', hash, row.id, deleted).run();
+  if (meta.changes === 0 && hash) {
+    const signed = await env.DB.prepare('SELECT manifest_hash FROM crawls WHERE id = ?').bind(row.id).first('manifest_hash');
+    if (signed !== hash) await env.BUCKET.delete(listKey(row.id, hash));
+  }
+  if (meta.changes === 0 || isAgain || age > TELL_MS) return;
   await sendFinishedEmail(env, ctx, row);
   await dispatchCrawlWebhooks(env, row, { startUrls: await startUrlsOf(env.DB, row), ...listLinks(env, row.id, hash !== null) });
 }
 
-/** @returns {Promise<string>}  The hash that is signed */
+/** @returns {Promise<{ hash: string, deleted: number }>}  The hash that is signed, and how many deleted captures it names */
 async function storeList(env, row, { requireTimestamp, say, keyId }) {
   const started = Date.now();
   const startUrls = await startUrlsOf(env.DB, row);
@@ -142,7 +155,7 @@ async function storeList(env, row, { requireTimestamp, say, keyId }) {
     ...(failed.length > 0 ? { errorMessage: failed.join('; ') } : {}),
     durationMs: Date.now() - started,
   });
-  return signed.bundleHash;
+  return { hash: signed.bundleHash, deleted: record.deleted?.length ?? 0 };
 }
 
 /** crawl.json. The pages are in the order WRL found them. */
@@ -183,6 +196,10 @@ async function buildRecord(env, row) {
     if (pages.length < PAGES_PER_READ) break;
     after = pages.at(-1).n;
   }
+  const { results: deleted } = await env.DB.prepare(
+    `SELECT id AS captureId, completed_at AS capturedAt, bundle_hash AS bundleHash, wacz_sha256 AS waczSha256, deleted_at AS deletedAt
+     FROM deleted_captures WHERE crawl_id = ? ORDER BY deleted_at, id`,
+  ).bind(row.id).all();
   return {
     recordType: 'wrl-crawl',
     recordVersion: 1,
@@ -208,16 +225,17 @@ async function buildRecord(env, row) {
     captures,
     failed,
     leftOut,
+    ...(deleted.length > 0 ? { deleted } : {}),
   };
 }
 
-function readme({ crawl, counts }, { site, fileName, origin, keyId }) {
+function readme({ crawl, counts, deleted }, { site, fileName, origin, keyId }) {
   return `Signed list of a crawl by Web Resource Ledger (WRL)
 
 Website    ${site}
 Finished   ${crawl.finishedAt}
 Captured   ${counts.captured} pages
-
+${deleted ? `Deleted    ${deleted.length} ${deleted.length === 1 ? 'capture' : 'captures'}, by ${deleted.length === 1 ? 'its' : 'their'} owner after the crawl\n` : ''}
 crawl.json               The settings of the crawl, each capture with its hashes, and the
                          pages that failed or were left out.
 datapackage.json         The files above with their SHA-256 hashes.

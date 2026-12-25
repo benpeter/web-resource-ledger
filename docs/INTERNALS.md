@@ -278,9 +278,24 @@ The pages of a run, one row each, in the order of the list or in the order they 
 
 | `change` | TEXT | nullable | `new`, `changed` or `gone` since the run before, written by `compareRuns`. A gone page that no link leads to any more is a row of its own, `left_out` with the reason `not_linked`. The API shows it only with a filter, and it is not in `counts` or in the signed list |
 
+### Deleted Captures
+
+#### `deleted_captures`
+
+What stays of a capture that its owner deleted (migration 0045, phase 0355). `deleteOwnCapture` in `src/retention.js` writes the row in the transaction that deletes the capture, and the public capture routes answer 410 with it. `ON DELETE CASCADE` to the tenant, for the reason given under Case Tables. Captures that a retention job or an operator deletes leave no row.
+
+| Column | Type | Constraints | Notes |
+|---|---|---|---|
+| `id` | TEXT | PK | The ID of the capture |
+| `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` ON DELETE CASCADE | Another account gets a 404 |
+| `crawl_id` | TEXT | nullable, indexed | The signed list of the crawl names the capture under `deleted` |
+| `completed_at` | TEXT | nullable | ISO 8601. NULL for a capture that failed |
+| `bundle_hash`, `wacz_sha256` | TEXT | nullable | `sha256:` and hex. NULL without a signed bundle |
+| `deleted_at` | TEXT | NOT NULL | ISO 8601 |
+
 ### Case Tables
 
-`cases` and `case_items` came with migration 0036 (phase 0299), `case_records` with 0040 (phase 0333). They are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
+`cases` and `case_items` came with migration 0036 (phase 0299), `case_records` with 0040 (phase 0333). They and `deleted_captures` are the only tables with `ON DELETE CASCADE`: `src/retention.js` and `deleteTenantRows` delete captures and accounts, and those deletes must also work after a rollback to a Worker that doesn't know cases.
 
 #### `cases`
 
@@ -491,6 +506,7 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/captures` | dual | list | public-api |
 | GET | `/v1/captures/{captureId}/status` | none (optional dual) | — | public-api |
 | GET | `/v1/captures/{captureId}` | none (optional dual) | — | public-api |
+| DELETE | `/v1/captures/{captureId}` | dual | — | public-api |
 | GET | `/v1/captures/{captureId}/artifacts/{type}` | none (optional dual) | — | public-api |
 | GET | `/v1/captures/{captureId}/certificate` | none (optional dual) | — | public-api |
 | GET | `/v1/captures/{captureId}/diff/{baseId}` | dual | — | public-api |
@@ -722,6 +738,7 @@ Only `compareRuns` writes `crawls.compared` and `crawl_pages.change`. The API, t
 - **Order.** `idx_crawls_list` finds the crawl that was tried least often, then the one that ended first. `list_tries` is counted before the work, so a list that ends the tick each time waits behind the others and is given up after 15 tries.
 - **Timestamp.** For 10 minutes after the end of the crawl a list without a timestamp is not stored, and the next tick tries again. Then it is signed without one. Without a signing key the state is `failed` at once.
 - **Same hash.** The times in the list are those of the crawl, so a second try signs the same hash. Two ticks that overlap store the same key, and the one that sets `manifest_state` sends the email.
+- **Again.** When an owner deletes a capture of the crawl, `deleteOwnCapture` (`src/retention.js`) takes the page out of `crawl_pages`, deletes the stored list and sets `manifest_state` back to `due`. `manifest_hash` keeps the old value, which tells the tick that the account knows about the crawl. This list waits 10 tries for its timestamp, not 10 minutes after the crawl. A list that was being made during the deletion is thrown away, because it still has the address.
 - **Size.** Addresses of left out pages stop at 16 million characters in all; the rest is counted in `notListed`.
 
 `GET /v1/verify/{crawlId}` (`src/crawl-public.js`) checks the ZIP with `verifyWacz`, compares its hash with `manifest_hash` and each `bundleHash` with the captures in D1. Nothing of a list that fails is shown. Edge caching is 5 minutes, because captures can be deleted.

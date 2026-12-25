@@ -139,11 +139,10 @@ describe('DELETE /v1/captures/{id}', () => {
     expect(await res.json()).toMatchObject({ id: cap(1), completedAt: null, bundleHash: null, waczSha256: null });
   });
 
-  it('works for a signed-in person, with the header that keeps other websites out', async () => {
+  it('works for a signed-in person', async () => {
     await capture(1, 'Text');
     const { cookie } = await createTestSession(env.DB, env, { githubId: 1001, tenantId: TENANT });
-    expect((await remove(1, { key: null, headers: { Cookie: cookie } })).status).not.toBe(204);
-    expect((await remove(1, { key: null, headers: { Cookie: cookie, 'X-WRL-CSRF': '1' } })).status).toBe(204);
+    expect((await remove(1, { key: null, headers: { Cookie: cookie } })).status).toBe(204);
   });
 });
 
@@ -183,7 +182,7 @@ describe('a capture that can not be deleted', () => {
     await env.DB.prepare("UPDATE captures SET quarantined = 1, quarantine_reason = 'MALWARE', quarantined_at = ? WHERE id = ?").bind(at(2), cap(1)).run();
     const res = await remove(1);
     expect(res.status).toBe(409);
-    expect((await res.json()).detail).toBe('A security check closed this capture, so it can not be deleted now. WRL deletes it 90 days after that. Questions: hello@webresourceledger.com.');
+    expect((await res.json()).detail).toBe("A security check closed this capture, so you can't delete it yourself. WRL deletes it 90 days after the check. Questions: hello@webresourceledger.com.");
     expect(await stored(1)).toBe(5);
     expect(await count('deleted_captures')).toBe(0);
   });

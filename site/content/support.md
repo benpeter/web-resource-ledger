@@ -14,7 +14,7 @@ WRL is run by one person. Support is best effort: emails usually get an answer w
 |---|---|
 | Report a bug or ask for a feature | [GitHub issues](https://github.com/benpeter/web-resource-ledger/issues). Issues are public, so leave out API keys and any URL you don't want to share. |
 | Ask about your account, billing or a refund | [hello@webresourceledger.com](mailto:hello@webresourceledger.com) |
-| Export or delete your data | [hello@webresourceledger.com](mailto:hello@webresourceledger.com). [Data Retention](/security/data-retention/) explains what deletion removes. |
+| Export or delete all your data | [hello@webresourceledger.com](mailto:hello@webresourceledger.com). [Data Retention](/security/data-retention/) explains what deletion removes. A single capture you can delete on its page in the dashboard. |
 | Report a capture that breaks the [Content Policy](https://webresourceledger.com/content-policy) | [hello@webresourceledger.com](mailto:hello@webresourceledger.com) |
 | Report a security vulnerability | Privately through [GitHub Security Advisories](https://github.com/benpeter/web-resource-ledger/security/advisories/new), not in a public issue |
 

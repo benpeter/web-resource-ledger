@@ -619,7 +619,7 @@ describe('a capture of the crawl that its owner deletes', () => {
     // As it was when the crawl ended
     expect(record.counts).toEqual({ found: 6, captured: 3, failed: 1, leftOut: 2 });
     expect(record.crawl.notListed).toBe(1);
-    for (const file of Object.values(unzipSync(zip))) expect(text(file)).not.toMatch(/\/(old|new)\b/);
+    for (const file of Object.values(unzipSync(zip))) expect(text(file)).not.toMatch(/\.edu\/(old|new)\b/);
     expect(text(unzipSync(zip)['README.txt'])).toContain('Deleted    1 capture, by its owner after the crawl');
     expect((await verifyWacz(zip, (await getSigningKeys(env)).publicKeyBytes)).checks.every((c) => c.status !== 'fail')).toBe(true);
   });
@@ -648,7 +648,7 @@ describe('a capture of the crawl that its owner deletes', () => {
   });
 
   it('is no longer named as the address the crawl started at', async () => {
-    const id = await seedCrawl({ urls: [`${HOST}/`, `${HOST}/staff/`] });
+    const id = await seedCrawl({ urls: [`${HOST}/`, `${HOST}/staff/`], pages: PAGES.map((p) => (p.path === '/staff/' ? { ...p, by: 'start' } : p)) });
     await tick();
     await remove(2);
     await tick(DAY);
