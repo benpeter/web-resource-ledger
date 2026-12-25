@@ -3481,6 +3481,18 @@ span.sites-page-link:hover {
   border-bottom: 1px solid var(--color-border-subtle);
 }
 
+/* The account's own files, not captures (phase 0333) */
+.cases-item--file {
+  border-left: 4px solid var(--color-info);
+  padding-left: var(--space-3);
+}
+
+.badge--file {
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+  border-color: var(--color-info);
+}
+
 .cases-item__line {
   display: flex;
   gap: var(--space-3);
@@ -3573,6 +3585,24 @@ span.sites-page-link:hover {
 
 #records-page {
   margin-bottom: var(--space-4);
+}
+
+.records-cases {
+  font-size: var(--text-sm);
+}
+
+.records-cases a {
+  color: var(--color-accent-hover);
+}
+
+.records-add-case {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.records-add-case .btn[hidden] {
+  display: none;
 }
 
 .records-error {

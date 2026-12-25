@@ -10,11 +10,15 @@
  *   that leaves something out in silence would be worse than none.
  * - captures.csv has no notes, because spreadsheet programs run text that
  *   starts with '='.
+ * - The account's own files (case-files.js) have a CSV of their own, and only
+ *   WRL's signature on their hashes is in the ZIP: WRL never had the files.
  *
  * Tests: test/case-export.test.js
  */
 
 import { Zip, ZipPassThrough } from 'fflate';
+import { FILES_CSV, downloadFilesReadme, filesCsv, filesCsvRows, signatureEntry } from './case-files.js';
+import { signatureZip } from './records.js';
 
 export const MAX_PART_BYTES = 500_000_000;
 
@@ -37,6 +41,9 @@ at once. Unpack the downloads of the case into one folder and run:
 
   npx @w-r-l/verify@latest REPORT.zip --origin ${origin} --captures FOLDER
 `;
+
+/** README.txt of a download, with the part on own files when it has some. */
+const readmeOf = (origin, hasFiles) => readme(origin) + (hasFiles ? downloadFilesReadme(origin) : '');
 
 /** What an entry adds to a ZIP: two headers with its name, its bytes, its checksum. */
 const entryBytes = (name, size) => 30 + size + 16 + 46 + 2 * encoder.encode(name).length;
@@ -63,6 +70,17 @@ function csvRow(item) {
 
 const emptyBytes = (origin) => ZIP_END + entryBytes('captures.csv', CSV_HEADER.length + 2) + entryBytes('README.txt', encoder.encode(readme(origin)).length);
 
+/** What the first own file of a part adds: the list of them without a line, and a part of the README. */
+const filesBytes = (origin) => entryBytes(FILES_CSV, filesCsv([], cell).length) + encoder.encode(downloadFilesReadme(origin)).length;
+
+/** What an own file adds to its part: its lines in the list, and the ZIP of its signature files. */
+function fileItemBytes(item) {
+  const { name, size } = signatureEntry(item);
+  return filesCsvRows(item, cell).reduce((sum, line) => sum + encoder.encode(line).length + 2, 0) + entryBytes(name, size);
+}
+
+const isFile = (item) => item.recordId !== undefined;
+
 /** What an item adds to its part: a line in the list, and its bundle. */
 function itemBytes(item) {
   const bundle = bundleOf(item);
@@ -72,32 +90,38 @@ function itemBytes(item) {
 /**
  * Splits the captures of a case into ZIP files: a bundle that would take a file
  * past MAX_PART_BYTES starts the next one. Items without a bundle stay with the
- * ones before them. `captures` counts the bundles, `bytes` is the exact size.
+ * ones before them. `captures` counts the bundles, `fileRecords` the own files,
+ * `bytes` is the exact size.
  *
- * @param {object[]} items  From listCaseItems, by item number
+ * @param {object[]} items  From listCaseItems and listCaseFiles, by item number
  * @param {string} origin  Of the API, for the README
- * @returns {{ from: number, to: number, captures: number, bytes: number }[]}  None without a bundle
+ * @returns {{ from: number, to: number, captures: number, fileRecords: number, bytes: number }[]}
+ *   None without a bundle and an own file
  */
 export function exportParts(items, origin) {
-  if (!items.some(bundleOf)) return [];
+  if (!items.some((item) => isFile(item) || bundleOf(item))) return [];
   const parts = [];
   for (const item of items) {
-    const size = itemBytes(item);
-    const hasBundle = bundleOf(item) !== null;
+    const size = isFile(item) ? fileItemBytes(item) : itemBytes(item);
+    const hasBundle = !isFile(item) && bundleOf(item) !== null;
     if (!parts.length || (hasBundle && parts.at(-1).bytes + size > MAX_PART_BYTES)) {
-      parts.push({ from: item.itemNo, to: item.itemNo, captures: 0, bytes: emptyBytes(origin) });
+      parts.push({ from: item.itemNo, to: item.itemNo, captures: 0, fileRecords: 0, bytes: emptyBytes(origin) });
     }
     const part = parts.at(-1);
     part.to = item.itemNo;
     part.captures += hasBundle ? 1 : 0;
+    if (isFile(item)) {
+      if (part.fileRecords === 0) part.bytes += filesBytes(origin);
+      part.fileRecords += 1;
+    }
     part.bytes += size;
   }
   return parts;
 }
 
-/** All bundles of the case together, without the ZIP around them. */
+/** All bundles and signature files of the case together, without the ZIP around them. */
 export function bundleBytes(items) {
-  return items.reduce((sum, item) => sum + (bundleOf(item)?.size ?? 0), 0);
+  return items.reduce((sum, item) => sum + (isFile(item) ? item.signatureBytes : bundleOf(item)?.size ?? 0), 0);
 }
 
 /** A bundle that R2 does not have as D1 describes it. */
@@ -121,8 +145,9 @@ export class ClientGoneError extends Error {}
  * @param {R2Bucket} bucket
  * @param {object[]} items
  * @param {string} origin
+ * @param {(recordId: string) => Promise<object|null>} readRecord  The row of an own file
  */
-export async function writeExport(writer, bucket, items, origin) {
+export async function writeExport(writer, bucket, items, origin, readRecord) {
   let ready = [];
   const zip = new Zip((error, chunk) => { if (error) throw error; ready.push(chunk); });
   const flush = async () => {
@@ -138,10 +163,21 @@ export async function writeExport(writer, bucket, items, origin) {
   };
 
   const now = new Date();
-  add('captures.csv', now).push(encoder.encode([CSV_HEADER, ...items.map(csvRow), ''].join('\r\n')), true);
-  add('README.txt', now).push(encoder.encode(readme(origin)), true);
+  const files = items.filter(isFile);
+  const captures = items.filter((item) => !isFile(item));
+  add('captures.csv', now).push(encoder.encode([CSV_HEADER, ...captures.map(csvRow), ''].join('\r\n')), true);
+  if (files.length > 0) add(FILES_CSV, now).push(encoder.encode(filesCsv(files, cell)), true);
+  add('README.txt', now).push(encoder.encode(readmeOf(origin, files.length > 0)), true);
   await flush();
-  for (const bundle of items.map(bundleOf).filter(Boolean)) {
+  for (const { name, recordId, size, completedAt } of files.map(signatureEntry)) {
+    const row = await readRecord(recordId);
+    if (!row) throw new BundleError(recordId, 'missing');
+    const bytes = signatureZip(row);
+    if (bytes.length !== size) throw new BundleError(recordId, 'has another size');
+    add(name, new Date(completedAt)).push(bytes, true);
+    await flush();
+  }
+  for (const bundle of captures.map(bundleOf).filter(Boolean)) {
     const stored = await bucket.get(bundle.key);
     if (!stored) throw new BundleError(bundle.captureId, 'missing');
     if (stored.size !== bundle.size) {

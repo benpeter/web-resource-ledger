@@ -400,7 +400,7 @@ describe('the download', () => {
     expect(got.bytes.byteLength).toBe(parts[0].bytes);
     const files = unzipSync(got.bytes);
     const name = `files/002-${rec(1)}.zip`;
-    expect(Object.keys(files)).toEqual(['captures.csv', 'owner-files.csv', 'README.txt', `captures/001-example.com-${cap(1)}.wacz`, name]);
+    expect(Object.keys(files)).toEqual(['captures.csv', 'owner-files.csv', 'README.txt', name, `captures/001-example.com-${cap(1)}.wacz`]);
     expect(bytes).toBe(4 + files[name].byteLength);
     expect(files[name]).toEqual((await api('GET', `/v1/records/${rec(1)}/bundle`)).bytes);
     expect(text(files['captures.csv'])).not.toContain('rec_');
@@ -441,7 +441,7 @@ describe('the MCP tools', () => {
     expect((await tool('add_to_case', { case_id: id, record_ids: [rec(2)], note: 'The thread.' })).text).toContain('Note saved.');
 
     const { text: shown } = await tool('get_case', { case_id: id }, READ_KEY);
-    expect(shown).toContain(`\n1. Saved web page: ${PAGE}\n  File record ID: rec_`);
+    expect(shown).toContain(`\n1. Saved web page: ${new URL(PAGE).href}\n  File record ID: rec_`);
     expect(shown).toContain(`\n  ${NOTICE}\n`);
     expect(shown).toContain(`\n2. Slack export\n  File record ID: ${rec(2)}\n  2 files supplied by the owner of the case. WRL has not seen their content.\n  Recorded: ${MADE}\n  Note:\n    The thread.\n`);
     expect((await tool('list_cases', {})).text).toContain('0 captures and 2 file records');

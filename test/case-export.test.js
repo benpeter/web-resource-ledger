@@ -89,7 +89,7 @@ describe('the parts of a case', () => {
 
   it('counts only bundles as captures, and starts at the first number there is', () => {
     expect(exportParts([item(3), item(4, 1e6), item(9, 1e6), item(12)], ORIGIN)).toEqual([
-      { from: 3, to: 12, captures: 2, bytes: expect.any(Number) },
+      { from: 3, to: 12, captures: 2, fileRecords: 0, bytes: expect.any(Number) },
     ]);
   });
 
@@ -110,7 +110,7 @@ describe('GET /v1/cases/{caseId}/export', () => {
     const record = await (await call(`/v1/cases/${id}`)).json();
     expect(record.export).toEqual({
       bytes: 1001 + 1003,
-      parts: [{ from: 1, to: 4, captures: 2, bytes: expect.any(Number), url: `${ORIGIN}/v1/cases/${id}/export?from=1&to=4` }],
+      parts: [{ from: 1, to: 4, captures: 2, fileRecords: 0, bytes: expect.any(Number), url: `${ORIGIN}/v1/cases/${id}/export?from=1&to=4` }],
     });
 
     const res = await call(record.export.parts[0].url.slice(ORIGIN.length), { key: READ_KEY });

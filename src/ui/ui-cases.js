@@ -4,6 +4,8 @@
 // the captures. Exports a JS string constant for inline use in the HTML shell.
 // Every name starts with cases_, _cases or CASES_.
 
+import { FILE_TITLES, suppliedNotice } from '../case-files.js';
+
 export const CASES_JS = `
 var CASES_ID_RE = /^case_[a-f0-9]{32}$/;
 var CASES_MAX = 200;
@@ -16,6 +18,9 @@ var CASES_POLL_MS = 5000;
 var CASES_POLL_TRIES = 60;
 var CASES_PROMPT_CAPTURES = 5;
 var CASES_DAY_MS = 86400000;
+var CASES_FILE_TITLES = ${JSON.stringify(FILE_TITLES)};
+// The words of the shared page and the report too, from src/case-files.js
+var cases_suppliedNotice = ${suppliedNotice.toString()};
 
 var _casesLiveEl = null;
 var _casesChoices = null;       // the account's cases, once loaded for the capture forms
@@ -103,16 +108,21 @@ function cases_detailOf(result, fallback) {
 
 // '34 captures: 31 complete, 3 failed.' on the page of a case
 function cases_countLine(counts) {
-  if (!counts.captures) return 'No captures yet.';
+  if (!counts.captures) return 'No captures yet.' + cases_fileCount(counts);
   var parts = [[counts.complete, 'complete'], [counts.pending, 'still running'], [counts.failed, 'failed'], [counts.quarantined, 'withheld']];
   return sites_plural(counts.captures, 'capture') + ': ' + parts.filter(function(p) { return p[0] > 0; })
-    .map(function(p) { return p[0] + ' ' + p[1]; }).join(', ') + '.';
+    .map(function(p) { return p[0] + ' ' + p[1]; }).join(', ') + '.' + cases_fileCount(counts);
+}
+
+// ' 2 items of your own files.', '' without any
+function cases_fileCount(counts) {
+  return counts.fileRecords ? ' ' + sites_plural(counts.fileRecords, 'item') + ' of your own files.' : '';
 }
 
 // '34 captures, 3 failed.' in the list
 function cases_rowLine(counts) {
-  if (!counts.captures) return 'No captures yet.';
-  return sites_plural(counts.captures, 'capture') + (counts.failed ? ', ' + counts.failed + ' failed' : '') + '.';
+  if (!counts.captures) return 'No captures yet.' + cases_fileCount(counts);
+  return sites_plural(counts.captures, 'capture') + (counts.failed ? ', ' + counts.failed + ' failed' : '') + '.' + cases_fileCount(counts);
 }
 
 // Name and description, for New case and Edit. error() shows a text under the
@@ -356,6 +366,8 @@ function cases_buildPage(box, first) {
   box.appendChild(page.countEl);
   page.captureLink = cases_link(cases_captureHash(first.id), 'Capture into this case', 'btn btn--primary cases-capture');
   box.appendChild(page.captureLink);
+  page.fileLink = cases_link(cases_recordsHash(first.id), 'Add your own file', 'btn btn--ghost cases-capture');
+  box.appendChild(page.fileLink);
 
   var actions = cases_el('div', 'cases-actions');
   var panel = cases_el('div', 'cases-panel');
@@ -397,7 +409,8 @@ function cases_buildPage(box, first) {
   page.emptyEl = cases_el('div');
   page.emptyEl.appendChild(cases_el('h2', 'sites-group-heading', 'This case has no captures yet'));
   page.emptyEl.appendChild(cases_el('p', 'sites-intro', 'Capture a page or a list of URLs into it. To add a capture you already made, open the capture and choose this case.'));
-  page.emptyEl.appendChild(cases_link(cases_captureHash(first.id), 'Capture into this case', 'btn btn--primary'));
+  page.emptyEl.appendChild(cases_link(cases_captureHash(first.id), 'Capture into this case', 'btn btn--primary cases-capture'));
+  page.emptyEl.appendChild(cases_link(cases_recordsHash(first.id), 'Add your own file', 'btn btn--ghost cases-capture'));
   box.appendChild(page.emptyEl);
   page.list = cases_el('ul', 'sites-rows');
   box.appendChild(page.list);
@@ -412,19 +425,21 @@ function cases_buildPage(box, first) {
     page.description.textContent = record.description;
     page.description.hidden = !record.description;
     page.countEl.textContent = cases_countLine(record.counts);
-    var empty = record.captures.length === 0;
+    var items = cases_items(record);
+    var empty = items.length === 0;
     page.countEl.hidden = empty;
-    page.captureLink.hidden = empty;
+    page.captureLink.hidden = page.fileLink.hidden = empty;
+    page.listHeading.textContent = record.counts.fileRecords ? 'Captures and your files' : 'Captures';
     page.listHeading.hidden = empty;
     page.emptyEl.hidden = !empty;
     var seen = {};
-    record.captures.forEach(function(item) {
+    items.forEach(function(item) {
       seen[item.id] = true;
       if (page.rows[item.id]) {
         page.rows[item.id].setStatus(item);
       } else {
         // By item number, and the newest is on top
-        page.rows[item.id] = cases_buildRow(page, item);
+        page.rows[item.id] = item.suppliedBy ? cases_buildFileRow(page, item) : cases_buildRow(page, item);
         page.list.insertBefore(page.rows[item.id].el, page.list.firstChild);
       }
     });
@@ -521,6 +536,7 @@ function cases_buildRow(page, item) {
       });
       again.setAttribute('aria-label', 'Capture again, item ' + item.itemNo);
       statusEl.appendChild(again);
+      statusEl.appendChild(submit_ownFileLink(fresh.url, page.id));
     }
     if (fresh.status === 'quarantined') {
       statusEl.appendChild(cases_el('p', 'cases-item__reason', 'A security check flagged this page. Its files are closed' +
@@ -560,7 +576,7 @@ function cases_buildRow(page, item) {
       done: function() {
         cases_announce('Item ' + item.itemNo + ' removed from the case.');
         page.update(cases_without(page.record, item.id));
-        (page.record.captures.length ? page.listHeading : page.heading).focus();
+        (cases_items(page.record).length ? page.listHeading : page.heading).focus();
       },
       keep: function() { under.textContent = ''; buttons.hidden = false; removeButton.focus(); },
     });
@@ -573,6 +589,95 @@ function cases_buildRow(page, item) {
   setStatus(item);
   setNote(item.note);
   return { el: li, setStatus: setStatus };
+}
+
+// ---------------------------------------------------------------------------
+// The account's own files in a case (phase 0333)
+// ---------------------------------------------------------------------------
+
+function cases_recordsHash(id) {
+  return '#/records?case=' + id;
+}
+
+// Captures and own files, by item number
+function cases_items(record) {
+  return record.captures.concat(record.fileRecords || []).sort(function(a, b) { return a.itemNo - b.itemNo; });
+}
+
+// 'Saved web page: https://x.com/NASA'
+function cases_fileTitle(item) {
+  return (CASES_FILE_TITLES[item.tool] || CASES_FILE_TITLES.other) + (item.pageUrl ? ': ' + item.pageUrl : '');
+}
+
+// No link and no state of a capture: WRL has nothing to open.
+function cases_buildFileRow(page, item) {
+  var path = '/v1/cases/' + page.id + '/records/' + item.id;
+  var li = cases_el('li', 'cases-item cases-item--file');
+  var line = cases_el('div', 'cases-item__line');
+  line.appendChild(cases_el('span', 'cases-no', String(item.itemNo)));
+  line.appendChild(cases_el('span', 'cases-wrap', cases_fileTitle(item)));
+  li.appendChild(line);
+  var status = cases_el('div', 'cases-item__status sites-meta');
+  status.appendChild(document.createTextNode('Recorded ' + sites_formatDateTime(item.createdAt)));
+  status.appendChild(cases_el('span', 'badge badge--file', 'Your file'));
+  status.appendChild(cases_el('p', 'cases-item__reason', cases_suppliedNotice(item.files)));
+  if (item.seenAt) status.appendChild(cases_el('p', 'cases-item__reason', 'Seen ' + sites_formatDateTime(item.seenAt) + ', as you stated.'));
+  li.appendChild(status);
+  var noteEl = cases_el('div', 'cases-note');
+  li.appendChild(noteEl);
+  var buttons = cases_el('div', 'cases-actions');
+  li.appendChild(buttons);
+  var under = cases_el('div');
+  li.appendChild(under);
+
+  var noteButton = cases_button('', 'btn--ghost btn--sm', function() {
+    buttons.hidden = true;
+    cases_noteEditor(page, item, under, path, function(saved) {
+      buttons.hidden = false;
+      if (saved) setNote(saved.note);
+      noteButton.focus();
+    }).focus();
+  });
+  function setNote(note) {
+    item.note = note;
+    noteEl.textContent = '';
+    noteEl.hidden = !note;
+    if (note) {
+      noteEl.appendChild(cases_el('p', 'cases-note__label', 'Your note'));
+      noteEl.appendChild(cases_el('p', 'cases-text', note));
+    }
+    noteButton.textContent = note ? 'Edit note' : 'Add note';
+    noteButton.setAttribute('aria-label', noteButton.textContent + ', item ' + item.itemNo);
+  }
+  buttons.appendChild(noteButton);
+
+  var removeButton = cases_button('Remove', 'btn--ghost btn--sm', function() {
+    buttons.hidden = true;
+    var question = cases_question({
+      label: 'Remove item ' + item.itemNo,
+      text: 'Remove this file record from the case? It stays under Your files.',
+      yes: 'Remove', working: 'Removing...', yesClass: 'cases-remove-confirm',
+      send: function() { return cases_send('DELETE', path); },
+      failed: 'The file record was not removed. Try again.',
+      done: function() {
+        cases_announce('Item ' + item.itemNo + ' removed from the case.');
+        var record = page.record;
+        page.update(Object.assign({}, record, {
+          counts: Object.assign({}, record.counts, { fileRecords: record.counts.fileRecords - 1 }),
+          fileRecords: record.fileRecords.filter(function(other) { return other.id !== item.id; }),
+        }));
+        (cases_items(page.record).length ? page.listHeading : page.heading).focus();
+      },
+      keep: function() { under.textContent = ''; buttons.hidden = false; removeButton.focus(); },
+    });
+    under.appendChild(question.el);
+    question.keepButton.focus();
+  });
+  removeButton.setAttribute('aria-label', 'Remove, item ' + item.itemNo);
+  buttons.appendChild(removeButton);
+
+  setNote(item.note);
+  return { el: li, setStatus: function() {} };
 }
 
 // The case without one capture, counts included.
@@ -679,6 +784,9 @@ function cases_noteEditor(page, item, parent, path, close) {
 function cases_reportPanel(page, panel) {
   panel.appendChild(cases_el('h2', 'sites-group-heading', 'Make report'));
   panel.appendChild(cases_el('p', 'sites-intro', 'The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\\'s signature. WRL keeps no copy.'));
+  if (page.record.counts.fileRecords) {
+    panel.appendChild(cases_el('p', 'sites-hint', 'Your own files are in it too, in a list apart from the captures.'));
+  }
   var row = cases_el('div', 'sites-field sites-field--check');
   var notes = document.createElement('input');
   notes.type = 'checkbox';
@@ -709,8 +817,9 @@ function cases_reportPanel(page, panel) {
 
   page.onUpdate = function() {
     var counts = page.record.counts;
-    row.hidden = make.hidden = !counts.complete;
-    state.textContent = !counts.complete ? 'This case has no finished captures, so there is nothing to report yet.'
+    var nothing = !counts.complete && !counts.fileRecords;
+    row.hidden = make.hidden = nothing;
+    state.textContent = nothing ? 'This case has no finished captures, so there is nothing to report yet.'
       : counts.pending === 1 ? '1 capture is still running. The report will list it as not captured.'
       : counts.pending ? counts.pending + ' captures are still running. The report will list them as not captured.' : '';
     state.hidden = !state.textContent;
@@ -738,6 +847,9 @@ function cases_downloadPanel(page, panel) {
     }
     box.appendChild(cases_el('p', 'sites-intro', 'The signed bundles (WACZ) of this case, ' + formatBytes(all.bytes) +
       (all.parts.length > 1 ? ' in ' + all.parts.length + ' files.' : '.')));
+    if (page.record.counts.fileRecords) {
+      box.appendChild(cases_el('p', 'sites-hint', 'WRL has no copy of your own files, so the download holds only their signature files.'));
+    }
     if (_authMethod !== 'session') {
       box.appendChild(cases_el('p', 'sites-hint', 'A browser download needs a sign-in with GitHub or email. With your API key, use:'));
       all.parts.forEach(function(part) {
@@ -794,6 +906,9 @@ function cases_sharePanel(page, panel) {
   function showOff() {
     box.textContent = '';
     box.appendChild(cases_el('p', 'sites-intro', 'Sharing is off. A link opens a read-only page with the case name and its captures. No account is needed to open it.'));
+    if (page.record.counts.fileRecords) {
+      box.appendChild(cases_el('p', 'sites-hint', 'It also lists your own files: what they are, the page address and time you entered, their size and hash. The files are not on it.'));
+    }
     var notes = notesBox();
     var create = cases_button('Create link', 'btn--primary', function() {
       create.disabled = true;
@@ -934,15 +1049,16 @@ function cases_editPanel(page, panel) {
   return fields.name;
 }
 
-function cases_deleteText(captures, shared) {
+function cases_deleteText(captures, shared, files) {
   return 'Delete this case? ' + (shared ? 'Your notes and the share link are deleted.' : 'Your notes are deleted.') + (captures === 0 ? ''
-    : captures === 1 ? ' The capture stays in your account.' : ' The ' + captures + ' captures stay in your account.');
+    : captures === 1 ? ' The capture stays in your account.' : ' The ' + captures + ' captures stay in your account.') + (!files ? ''
+    : files === 1 ? ' The file record stays in your account.' : ' The ' + files + ' file records stay in your account.');
 }
 
 function cases_deletePanel(page, panel) {
   var question = cases_question({
     label: 'Delete this case',
-    text: cases_deleteText(page.record.counts.captures, page.record.share),
+    text: cases_deleteText(page.record.counts.captures, page.record.share, page.record.counts.fileRecords),
     yes: 'Delete case', working: 'Deleting...', yesClass: '',
     send: function() { return cases_send('DELETE', '/v1/cases/' + page.id); },
     failed: 'The case was not deleted. Try again.',

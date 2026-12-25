@@ -19,6 +19,7 @@ import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
+  handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
 import { sharedCaseResponse } from './shared-case.js';
@@ -181,6 +182,10 @@ const routes = [
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures$/, handleAddCaseCaptures],
   ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleUpdateCaseCapture],
   ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/captures\/(cap_[a-f0-9]{32})$/, handleRemoveCaseCapture],
+  // The account's own files in a case (phase 0333)
+  ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/records$/, handleAddCaseRecords],
+  ['PATCH',  /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleUpdateCaseRecord],
+  ['DELETE', /^\/v1\/cases\/(case_[a-f0-9]{32})\/records\/(rec_[a-f0-9]{32})$/, handleRemoveCaseRecord],
   ['POST',   /^\/v1\/cases\/(case_[a-f0-9]{32})\/report$/, handleCaseReport],
   ['GET',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/export$/, handleCaseExport],
   ['PUT',    /^\/v1\/cases\/(case_[a-f0-9]{32})\/share$/, handleShareCase],
@@ -1410,7 +1415,10 @@ async function handleCreateFileRecord(request, env, ctx) {
     return problemResponse(400, 'Request body must be valid JSON', rlHeaders);
   }
 
-  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false);
+  const caseCheck = await checkCaptureCase(env, auth.tenantId, body?.caseId);
+  if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+
+  const result = await createFileRecord(env, ctx, auth, body, quotaCheck?.eidasQualified ?? false, caseCheck.caseId);
   if (result.error) return problemResponse(result.status, result.error, rlHeaders);
   return jsonResponse(result.record, 201, { 'Cache-Control': 'private, no-store', ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
 }

@@ -24,6 +24,8 @@ var RECORDS_EXTENSIONS = ('zip 7z rar tar gz tgz json txt md csv tsv xml html ht
 // The record whose ZIP was not downloaded yet: { account, blob, name, record }.
 // It outlives the view, so a look at another one doesn't lose it.
 var _recordsDone = null;
+// The account's cases, as a promise of a list. Empty when they could not be loaded.
+var _recordsCases = null;
 
 // ---------------------------------------------------------------------------
 // Files: hash, CRC-32 and ZIP
@@ -169,7 +171,7 @@ function records_pageFromHash(hash) {
 }
 
 // All that WRL gets. page: { url, seenAt }, each only when it was typed in.
-function records_body(app, read, note, qualified, page) {
+function records_body(app, read, note, qualified, page, caseId) {
   var body = {
     tool: app,
     files: read.map(function(one) {
@@ -182,6 +184,7 @@ function records_body(app, read, note, qualified, page) {
   if (page && page.seenAt) body.seenAt = page.seenAt;
   if (note.trim()) body.note = note.trim();
   if (qualified !== null) body.qualifiedTimestamp = qualified;
+  if (caseId) body.caseId = caseId;
   return body;
 }
 
@@ -190,7 +193,7 @@ function records_errorText(status, data) {
 }
 
 // Hashes the files, has the hashes signed and builds the ZIP.
-function records_create(app, files, note, qualified, page, onProgress) {
+function records_create(app, files, note, qualified, page, onProgress, caseId) {
   return records_readFiles(files, function(i) {
     onProgress('Reading file ' + (i + 1) + ' of ' + files.length + '\\u2026');
   }).then(function(read) {
@@ -199,7 +202,7 @@ function records_create(app, files, note, qualified, page, onProgress) {
     return apiFetch('/v1/records', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(records_body(app, read, note, qualified, page)),
+      body: JSON.stringify(records_body(app, read, note, qualified, page, caseId)),
       timeoutMs: 60000
     }).catch(function() {
       throw new Error('No answer from WRL. Look under Your records before you try again: the record can be there.');
@@ -281,6 +284,7 @@ function mountRecords() {
     _recordsDone = null;
     records_askBeforeLeaving(false);
   }
+  _recordsCases = cases_send('GET', '/v1/cases').then(function(result) { return result.ok ? result.data.data : []; });
   records_showTop();
   records_loadList('');
 }
@@ -432,7 +436,7 @@ function records_buildForm(top) {
     records_askBeforeLeaving(true);
     records_create(app.value, chosen, note.value, qualified_fromValue(qualified.value), page, function(text) {
       progress.textContent = text;
-    }).then(function(done) {
+    }, cases_chosen('records-case')).then(function(done) {
       _recordsDone = { account: account, blob: done.blob, record: done.record };
       records_showTop();
     }).catch(function(err) {
@@ -446,6 +450,23 @@ function records_buildForm(top) {
   });
 
   top.appendChild(form);
+  records_offerCases();
+}
+
+// The choice of a case, for an account that has cases. '#/records?case=...'
+// names one, which goes in at once so that a quick record goes into it too.
+function records_offerCases() {
+  var wanted = cases_fromHash();
+  if (wanted) cases_addSelect('records-case', [{ id: wanted, name: 'The case you came from' }], wanted);
+  _recordsCases.then(function(cases) {
+    if (!document.getElementById('records-qualified')) return; // another view is open, or the record is made
+    var known = cases.some(function(record) { return record.id === wanted; });
+    if (cases.length === 0 && !wanted) return;
+    cases_addSelect('records-case', cases, known ? wanted : null);
+    if (wanted && !known) {
+      document.getElementById('records-case').parentNode.appendChild(records_el('span', 'sites-hint', 'Case not found. The record goes into no case.'));
+    }
+  });
 }
 
 function records_buildDone(top) {
@@ -455,6 +476,7 @@ function records_buildDone(top) {
   heading.tabIndex = -1;
   top.appendChild(heading);
   top.appendChild(records_el('p', '', "Download the record now. It holds your files, WRL's signature and the timestamp. WRL has no copy of your files."));
+  if (done.record.cases.length > 0) top.appendChild(records_casesLine(done.record.cases));
   if (done.record.qualifiedTimestampStatus === 'failed') {
     top.appendChild(records_el('p', 'alert alert--warning', 'The record has the standard timestamp, but no qualified one (eIDAS): that service did not answer. It is not billed.'));
   }
@@ -536,12 +558,13 @@ function records_loadList(cursor) {
   if (!body) return; // another view is open
   var more = document.getElementById('records-list-more');
   more.disabled = true;
-  apiFetch('/v1/records' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')).then(function(res) {
+  Promise.all([apiFetch('/v1/records' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')).then(function(res) {
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
-  }).then(function(page) {
+  }), _recordsCases]).then(function(loaded) {
+    var page = loaded[0];
     if (!cursor) body.textContent = '';
-    page.data.forEach(function(record) { body.appendChild(records_row(record)); });
+    page.data.forEach(function(record) { body.appendChild(records_row(record, loaded[1])); });
     more.dataset.next = page.next || '';
     more.hidden = !page.next;
     more.disabled = false;
@@ -558,7 +581,71 @@ function records_showCount(text) {
   records_listStatus((text + (empty ? ' No records yet.' : '')).trim());
 }
 
-function records_row(record) {
+// 'In the case NASA on X, item 2', with a link to each case
+function records_casesLine(cases) {
+  var line = records_el('div', 'records-cases', cases.length === 1 ? 'In the case ' : 'In the cases ');
+  cases.forEach(function(held, i) {
+    if (i) line.appendChild(document.createTextNode('; '));
+    line.appendChild(cases_link(cases_hash(held.id), held.name, 'cases-wrap'));
+    line.appendChild(document.createTextNode(', item ' + held.itemNo));
+  });
+  return line;
+}
+
+// What a deletion does to the cases of a record, '' when it is in none.
+function records_leavesCases(cases) {
+  if (cases.length === 0) return '';
+  return 'It is ' + cases.map(function(held) { return 'item ' + held.itemNo + ' of the case \u201c' + held.name + '\u201d'; }).join(' and ') +
+    (cases.length === 1 ? ' and leaves the case too, with its note there. ' : ' and leaves the cases too, with its notes there. ');
+}
+
+// 'Add to case' in the row of a record. replace() gets the record as it is then.
+function records_addToCase(record, cases, which, replace) {
+  var others = cases.filter(function(one) { return !record.cases.some(function(held) { return held.id === one.id; }); });
+  if (others.length === 0) return null;
+  var box = records_el('div', 'records-add-case');
+  var open = records_button('Add to case', 'btn--ghost btn--sm');
+  open.setAttribute('aria-label', 'Add to case' + which);
+  box.appendChild(open);
+  open.addEventListener('click', function() {
+    open.hidden = true;
+    var select = records_el('select', 'input cases-select');
+    select.setAttribute('aria-label', 'Case for the record' + which);
+    others.forEach(function(one) { select.appendChild(new Option(one.name, one.id)); });
+    select.value = others[0].id;
+    var add = records_button('Add', 'btn--primary btn--sm');
+    var cancel = records_button('Cancel', 'btn--ghost btn--sm');
+    var parts = [select, add, cancel];
+    parts.forEach(function(part) { box.appendChild(part); });
+    select.focus();
+    function close() {
+      parts.forEach(function(part) { part.remove(); });
+      open.hidden = false;
+      open.focus();
+    }
+    cancel.addEventListener('click', close);
+    add.addEventListener('click', function() {
+      add.disabled = cancel.disabled = true;
+      records_listStatus('');
+      cases_send('POST', '/v1/cases/' + select.value + '/records', { recordIds: [record.id] }).then(function(result) {
+        if (!result.ok || result.data.notFound.length > 0) {
+          records_listStatus(result.ok ? 'This record is gone. Reload the page.' : cases_detailOf(result, 'The record was not added. Try again.'));
+          close();
+          return;
+        }
+        // The item number is in the record
+        cases_send('GET', '/v1/records/' + record.id).then(function(fresh) {
+          replace(fresh.ok ? fresh.data : record);
+          records_listStatus('Record added to the case.');
+          document.getElementById('records-list-heading').focus();
+        });
+      });
+    });
+  });
+  return box;
+}
+
+function records_row(record, cases) {
   var row = document.createElement('tr');
   var created = record.createdAt.slice(0, 16).replace('T', ' ');
   var bytes = record.files.reduce(function(sum, file) { return sum + file.bytes; }, 0);
@@ -569,6 +656,7 @@ function records_row(record) {
     td.textContent = cell[1];
   });
   if (record.pageUrl) row.cells[1].appendChild(records_el('div', 'records-page-url', record.pageUrl));
+  if (record.cases.length > 0) row.cells[1].appendChild(records_casesLine(record.cases));
   var which = ', ' + app + ', ' + created;
 
   var cell = row.insertCell();
@@ -593,13 +681,15 @@ function records_row(record) {
   });
   var remove = records_button('Delete', 'btn--ghost btn--sm');
   remove.setAttribute('aria-label', 'Delete' + which);
+  var addToCase = records_addToCase(record, cases, which, function(fresh) { row.replaceWith(records_row(fresh, cases)); });
+  if (addToCase) cell.appendChild(addToCase);
   cell.appendChild(signature);
   cell.appendChild(remove);
 
   var ask = records_el('div', 'records-confirm');
   ask.setAttribute('role', 'group');
   ask.setAttribute('aria-label', 'Delete record' + which);
-  var question = records_el('p', '', 'Delete this record? WRL deletes its copy. A record you have already downloaded can still be checked.');
+  var question = records_el('p', '', 'Delete this record? ' + records_leavesCases(record.cases) + 'WRL deletes its copy. A record you have already downloaded can still be checked.');
   question.id = 'records-question-' + record.id;
   ask.appendChild(question);
   var confirmBtn = records_button('Delete record', 'btn--primary btn--sm');
@@ -613,6 +703,7 @@ function records_row(record) {
   function asking(on) {
     ask.hidden = !on;
     signature.hidden = remove.hidden = on;
+    if (addToCase) addToCase.hidden = on;
     (on ? cancel : remove).focus();
   }
   remove.addEventListener('click', function() { asking(true); });

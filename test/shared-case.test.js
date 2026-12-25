@@ -117,7 +117,8 @@ describe('the shared page', () => {
     const path = pathOf(await share(id));
     expect(await json(path)).toEqual({
       name: 'Northwind Ltd',
-      counts: { captures: 2, withheld: 1, notListed: 2 },
+      counts: { captures: 2, withheld: 1, notListed: 2, fileRecords: 0 },
+      fileRecords: [],
       captures: [
         {
           itemNo: 1, id: cap(1), url: 'https://example.com/1', completedAt: '2026-12-23T09:01:38.544Z', timestamps: { standard: true, qualified: true },

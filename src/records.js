@@ -82,8 +82,8 @@ function seenAtOf(value) {
 export function parseFileRecord(body, env) {
   const fail = (error, status = 400) => ({ error, status });
   if (!isObject(body)) return fail('Request body must be a JSON object');
-  if (!hasOnly(body, ['tool', 'files', 'note', 'pageUrl', 'seenAt', 'qualifiedTimestamp'])) {
-    return fail("Unknown field. Allowed are 'tool', 'files', 'note', 'pageUrl', 'seenAt' and 'qualifiedTimestamp'.");
+  if (!hasOnly(body, ['tool', 'files', 'note', 'pageUrl', 'seenAt', 'qualifiedTimestamp', 'caseId'])) {
+    return fail("Unknown field. Allowed are 'tool', 'files', 'note', 'pageUrl', 'seenAt', 'qualifiedTimestamp' and 'caseId'.");
   }
   const { tool, files, note = null, pageUrl = null, seenAt = null } = body;
   if (!RECORD_TOOLS.includes(tool)) return fail(`Field 'tool' must be one of ${RECORD_TOOLS.join(', ')}`);
@@ -144,7 +144,7 @@ export function parseFileRecord(body, env) {
  * @param {boolean} accountQualified  The account setting for qualified timestamps
  * @returns {Promise<{ record: object } | { error: string, status: number }>}
  */
-export async function createFileRecord(env, ctx, account, body, accountQualified) {
+export async function createFileRecord(env, ctx, account, body, accountQualified, caseId = null) {
   const input = parseFileRecord(body, env);
   if (input.error) return input;
   if (!env.TSA_URL) return { status: 503, error: 'Timestamps are not configured' };
@@ -196,7 +196,7 @@ export async function createFileRecord(env, ctx, account, body, accountQualified
   try {
     // The published list of keys, where the verifier looks up who signed
     await archiveSigningKey(env.DB, signed.keyId, signed.publicKeyBase64);
-    await insertFileRecord(env.DB, row);
+    await insertFileRecord(env.DB, row, caseId);
   } catch (err) {
     // D1 names tables and columns in its messages, not values
     await log(env, 5, 'record', { event: 'record.store_fail', ...logFields, errorMessage: String(err?.message ?? '').slice(0, 128) });
@@ -211,7 +211,8 @@ export async function createFileRecord(env, ctx, account, body, accountQualified
     qualifiedTimestampStatus: row.qualified_timestamp_status,
   }) ?? Promise.resolve());
 
-  return { record: withSignatureFiles(row) };
+  // Read again for the item number the case gave it
+  return { record: withSignatureFiles(caseId ? await getFileRecord(env.DB, id, tenantId) ?? row : row) };
 }
 
 function signedPage({ pageUrl, seenAt }) {
@@ -259,6 +260,7 @@ export function publicRecord(row) {
     },
     qualifiedTimestampStatus: row.qualified_timestamp_status,
     bundleUrl: `/v1/records/${row.id}/bundle`,
+    cases: JSON.parse(row.cases ?? '[]').sort((a, b) => (a.name < b.name ? -1 : 1)),
   };
 }
 
@@ -316,16 +318,20 @@ export async function handleGetFileRecord(request, env, _ctx, match) {
   return jsonResponse(withSignatureFiles(row), 200, PRIVATE);
 }
 
+/** The two signed files of a record as a ZIP, without the files of the account. */
+export function signatureZip(row) {
+  return zipSync({
+    'datapackage.json': enc.encode(row.datapackage),
+    'datapackage-digest.json': enc.encode(row.digest),
+  }, { level: 0, mtime: new Date(row.created_at) });
+}
+
 export async function handleGetFileRecordBundle(request, env, _ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
   const row = await getFileRecord(env.DB, match[1], auth.tenantId);
   if (!row) return problemResponse(404, RECORD_NOT_FOUND);
-  const zip = zipSync({
-    'datapackage.json': enc.encode(row.datapackage),
-    'datapackage-digest.json': enc.encode(row.digest),
-  }, { level: 0, mtime: new Date(row.created_at) });
-  return new Response(zip, {
+  return new Response(signatureZip(row), {
     headers: {
       'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="wrl-record-${row.id}.zip"`,
