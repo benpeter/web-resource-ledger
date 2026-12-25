@@ -1,7 +1,8 @@
 // tva
 /*
- * case-export.js -- the download of a case (phase 0303): the original bundles
- * in ZIP files of up to 500 MB, streamed from R2.
+ * case-export.js -- the download of a case (phase 0303) and of a whole account
+ * (phase 0356, account-export.js): the original bundles in ZIP files of up to
+ * 500 MB, streamed from R2.
  *
  * - The sizes are in D1, so the exact length of a ZIP is known before the first
  *   byte is read. The files are stored, not compressed.
@@ -13,7 +14,7 @@
  * - The account's own files (case-files.js) have a CSV of their own, and only
  *   WRL's signature on their hashes is in the ZIP: WRL never had the files.
  *
- * Tests: test/case-export.test.js
+ * Tests: test/case-export.test.js, test/account-export.test.js
  */
 
 import { Zip, ZipPassThrough } from 'fflate';
@@ -28,16 +29,18 @@ const encoder = new TextEncoder();
 const CSV_HEADER = 'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file,title,final_url,http_status,warnings,captured_from,verify_url';
 const ZIP_END = 22;
 
-const readme = (origin) => `The bundles of a case in Web Resource Ledger (WRL)
-
-These are the original bundles WRL signed. Open one at https://replayweb.page.
+const bundlesReadme = (origin) => `These are the original bundles WRL signed. Open one at https://replayweb.page.
 Check one with:
 
   npx @w-r-l/verify@latest FILE.wacz --origin ${origin}
 
 captures.csv lists the captures of this part. One without a file failed, was
 still running, was withheld after a security check, or has no bundle.
+`;
 
+const caseReadme = (origin) => `The bundles of a case in Web Resource Ledger (WRL)
+
+${bundlesReadme(origin)}
 For a signed list of the case, make a report. With it you can check all bundles
 at once. Unpack the downloads of the case into one folder and run:
 
@@ -45,14 +48,17 @@ at once. Unpack the downloads of the case into one folder and run:
 
 ${offlineCheckText('FILE.wacz', origin)}`;
 
-/** README.txt of a download, with the part on own files when it has some. */
-const readmeOf = (origin, hasFiles) => readme(origin) + (hasFiles ? downloadFilesReadme(origin) : '');
+/** README.txt of a part of an account. */
+export const accountReadme = (origin) => `The signed files of an account in Web Resource Ledger (WRL)
+
+${bundlesReadme(origin)}
+${offlineCheckText('FILE.wacz', origin)}`;
 
 /** What an entry adds to a ZIP: two headers with its name, its bytes, its checksum. */
 const entryBytes = (name, size) => 30 + size + 16 + 46 + 2 * encoder.encode(name).length;
 
-const cell = (value) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
-const inert = (words) => (/^[=+\-@]/.test(words) ? `'${words}` : words);
+export const cell = (value) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+export const inert = (words) => (/^[=+\-@]/.test(words) ? `'${words}` : words);
 
 /** The bundle of a finished capture and its name in the ZIP, or null. */
 function bundleOf(item) {
@@ -75,7 +81,7 @@ function csvRow(item, origin) {
   ].map(cell).join(',');
 }
 
-const emptyBytes = (origin) => ZIP_END + entryBytes('captures.csv', CSV_HEADER.length + 2) + entryBytes('README.txt', encoder.encode(readme(origin)).length);
+const emptyBytes = (origin, readme) => ZIP_END + entryBytes('captures.csv', CSV_HEADER.length + 2) + entryBytes('README.txt', encoder.encode(readme(origin)).length);
 
 /** What the first own file of a part adds: the list of them without a line, and a part of the README. */
 const filesBytes = (origin) => entryBytes(FILES_CSV, filesCsv([], cell).length) + encoder.encode(downloadFilesReadme(origin)).length;
@@ -95,34 +101,49 @@ function itemBytes(item, origin) {
 }
 
 /**
- * Splits the captures of a case into ZIP files: a bundle that would take a file
- * past MAX_PART_BYTES starts the next one. Items without a bundle stay with the
- * ones before them. `captures` counts the bundles, `fileRecords` the own files,
- * `bytes` is the exact size.
+ * Puts one more item into the last ZIP file of a download, or into a new one: a
+ * bundle that would take a file past MAX_PART_BYTES starts the next. Items without
+ * a bundle stay with the ones before them. `captures` counts the bundles,
+ * `fileRecords` the own files, `bytes` is the exact size.
+ *
+ * @param {object[]} parts  Changed in place
+ * @param {object} item
+ * @param {string} origin  Of the API, for the README
+ * @param {(origin: string) => string} readme
+ * @param {number} [maxItems]  Item numbers a file has at most
+ * @returns {object}  The part with the item
+ */
+export function addToParts(parts, item, origin, readme, maxItems = Infinity) {
+  const size = isFile(item) ? fileItemBytes(item) : itemBytes(item, origin);
+  const hasBundle = !isFile(item) && bundleOf(item) !== null;
+  const last = parts.at(-1);
+  if (!last || (hasBundle && last.bytes + size > MAX_PART_BYTES) || (!isFile(item) && item.itemNo - last.from >= maxItems)) {
+    parts.push({ from: item.itemNo, to: item.itemNo, captures: 0, fileRecords: 0, bytes: emptyBytes(origin, readme) });
+  }
+  const part = parts.at(-1);
+  part.to = item.itemNo;
+  part.captures += hasBundle ? 1 : 0;
+  if (isFile(item)) {
+    if (part.fileRecords === 0) part.bytes += filesBytes(origin);
+    part.fileRecords += 1;
+  }
+  part.bytes += size;
+  return part;
+}
+
+/**
+ * Splits the items of a download into ZIP files, see addToParts.
  *
  * @param {object[]} items  From listCaseItems and listCaseFiles, by item number
  * @param {string} origin  Of the API, for the README
+ * @param {(origin: string) => string} [readme]
  * @returns {{ from: number, to: number, captures: number, fileRecords: number, bytes: number }[]}
  *   None without a bundle and an own file
  */
-export function exportParts(items, origin) {
+export function exportParts(items, origin, readme = caseReadme) {
   if (!items.some((item) => isFile(item) || bundleOf(item))) return [];
   const parts = [];
-  for (const item of items) {
-    const size = isFile(item) ? fileItemBytes(item) : itemBytes(item, origin);
-    const hasBundle = !isFile(item) && bundleOf(item) !== null;
-    if (!parts.length || (hasBundle && parts.at(-1).bytes + size > MAX_PART_BYTES)) {
-      parts.push({ from: item.itemNo, to: item.itemNo, captures: 0, fileRecords: 0, bytes: emptyBytes(origin) });
-    }
-    const part = parts.at(-1);
-    part.to = item.itemNo;
-    part.captures += hasBundle ? 1 : 0;
-    if (isFile(item)) {
-      if (part.fileRecords === 0) part.bytes += filesBytes(origin);
-      part.fileRecords += 1;
-    }
-    part.bytes += size;
-  }
+  for (const item of items) addToParts(parts, item, origin, readme);
   return parts;
 }
 
@@ -153,8 +174,9 @@ export class ClientGoneError extends Error {}
  * @param {object[]} items
  * @param {string} origin
  * @param {(recordId: string) => Promise<object|null>} readRecord  The row of an own file
+ * @param {(origin: string) => string} [readme]
  */
-export async function writeExport(writer, bucket, items, origin, readRecord) {
+export async function writeExport(writer, bucket, items, origin, readRecord, readme = caseReadme) {
   let ready = [];
   const zip = new Zip((error, chunk) => { if (error) throw error; ready.push(chunk); });
   const flush = async () => {
@@ -174,7 +196,7 @@ export async function writeExport(writer, bucket, items, origin, readRecord) {
   const captures = items.filter((item) => !isFile(item));
   add('captures.csv', now).push(encoder.encode([CSV_HEADER, ...captures.map((item) => csvRow(item, origin)), ''].join('\r\n')), true);
   if (files.length > 0) add(FILES_CSV, now).push(encoder.encode(filesCsv(files, cell)), true);
-  add('README.txt', now).push(encoder.encode(readmeOf(origin, files.length > 0)), true);
+  add('README.txt', now).push(encoder.encode(readme(origin) + (files.length > 0 ? downloadFilesReadme(origin) : '')), true);
   await flush();
   for (const { name, recordId, size, completedAt } of files.map(signatureEntry)) {
     const row = await readRecord(recordId);
@@ -201,4 +223,46 @@ export async function writeExport(writer, bucket, items, origin, readRecord) {
   }
   zip.end();
   await flush();
+}
+
+/**
+ * Answers with a ZIP that is written while the client reads it.
+ *
+ * @param {ExecutionContext} ctx
+ * @param {object} zip
+ * @param {number} zip.bytes  The exact size, from exportParts
+ * @param {string} zip.fileName
+ * @param {(writer: WritableStreamDefaultWriter) => Promise<void>} zip.write  With writeExport
+ * @param {(what: string, fields: object, severity?: number) => void} zip.told  Logs how it ended: 'exported', 'export_stopped' or 'export_fail'
+ * @returns {Response}
+ */
+export function zipResponse(ctx, { bytes, fileName, write, told }) {
+  const started = Date.now();
+  const { readable, writable } = new FixedLengthStream(bytes);
+  const send = async () => {
+    const writer = writable.getWriter();
+    const fields = () => ({ bytes, durationMs: Date.now() - started });
+    try {
+      await write(writer);
+      await writer.close();
+      told('exported', { ...fields(), responseStatus: 200 });
+    } catch (error) {
+      if (error instanceof ClientGoneError) {
+        told('export_stopped', fields());
+        return;
+      }
+      // The client sees fewer bytes than announced, so the file counts as broken
+      told('export_fail', { ...fields(), captureId: error.captureId, errorMessage: String(error.message ?? '').slice(0, 256) }, 5);
+      await writer.abort(error);
+    }
+  };
+  ctx.waitUntil(send());
+  return new Response(readable, {
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Content-Length': String(bytes),
+      'Cache-Control': 'private, no-store',
+    },
+  });
 }

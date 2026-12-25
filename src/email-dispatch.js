@@ -363,11 +363,13 @@ export async function handleEmailMessage(msg, env, ctx) {
         subject,
         html,
         text,
-        headers: {
-          // RFC 8058 one-click unsubscribe headers
-          'List-Unsubscribe': `<${unsubscribeUrl}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-        },
+        // RFC 8058 one-click unsubscribe headers. A transactional email has nothing to unsubscribe from.
+        ...(unsubscribeUrl ? {
+          headers: {
+            'List-Unsubscribe': `<${unsubscribeUrl}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          },
+        } : {}),
       }),
       signal: AbortSignal.timeout(15000),
     });

@@ -107,7 +107,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `stripe_invoice_amount_cents` | INTEGER | nullable | Cached Stripe upcoming invoice `amount_due` in cents. Updated hourly by meter reporter |
 | `stripe_invoice_currency` | TEXT | nullable | Cached Stripe invoice currency (e.g. `eur`). Updated with `stripe_invoice_amount_cents` |
 | `stripe_invoice_cached_at` | TEXT | nullable | ISO 8601. When the invoice cache was last refreshed |
-| `deletion_requested_at` | TEXT | nullable | ISO 8601. Pending account deletion: no captures, schedules skipped; the data may be purged 30 days later |
+| `deletion_requested_at` | TEXT | nullable | ISO 8601. Pending account deletion, asked for by the owner in Settings or by the operator: no captures, schedules skipped; the hourly job deletes the account 30 days later (`purgeDueAccounts`) |
 
 #### `captures`
 
@@ -608,6 +608,11 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/account/usage` | dual | auth / session | account |
 | GET | `/v1/account/settings` | session | auth / session | account |
 | PATCH | `/v1/account/settings` | session | auth | account |
+| GET | `/v1/account/export` | session | auth / session | account |
+| GET | `/v1/account/export/list.{format}` | session | auth / session | account |
+| GET | `/v1/account/export/bundles` | session | auth / session | account |
+| POST | `/v1/account/deletion` | session | auth | account |
+| DELETE | `/v1/account/deletion` | session | auth | account |
 | GET | `/v1/account/notifications` | session | auth / session | notification |
 | PUT | `/v1/account/notifications` | session | auth | notification |
 | POST | `/v1/account/notifications/resend-verification` | session | auth | notification |
@@ -687,7 +692,7 @@ Webhook and email deliveries work differently: they retry on a fixed schedule of
 
 | Expression | Handler | Purpose |
 |---|---|---|
-| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls`, `sendChangeEmails` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)), and send the emails about page changes that are due (see [Change emails](#change-emails)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), and delete expired sessions and sign-in links a day past their expiry |
+| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls`, `sendChangeEmails` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns`, `purgeDueAccounts` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)), and send the emails about page changes that are due (see [Change emails](#change-emails)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), delete expired sessions and sign-in links a day past their expiry, and delete the accounts whose owner asked for it 30 days ago (`src/account-deletion.js`), up to 1,000 captures an hour |
 | `0 3 * * *` | `handleRescanTick` | Nightly re-scan of complete non-quarantined captures for threat changes: each URL not checked in the last 12 hours, up to 500 a run (a 24-hour cutoff skipped most URLs every second night until phase 0170). Captures an operator released from quarantine (a `threat_checks` row with `source = 'operator'`) are neither checked nor quarantined again (phase 0206) |
 | `0 9 * * MON` | `handleWeeklyDigest`, `runRetentionJobs`, `sendOperatorReport` | Weekly email digest, retention jobs and the operator report (Monday 09:00 UTC). Cloudflare numbers weekdays from 1 = Sunday, so the day is named; until 2026-10-23 this was `0 9 * * 1` and ran on Sundays |
 

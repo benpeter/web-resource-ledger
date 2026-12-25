@@ -110,9 +110,9 @@ The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the 
 An account that is blocked for non-payment, or that has a pending deletion, can't capture at all. Capture requests answer `403` instead of `429`, and the MCP capture tools return the same text as a tool error:
 
 - "Account is blocked. Contact support to restore access."
-- "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."
+- "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."
 
-Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com). A deletion can be cancelled during the 30 days before it is carried out (see [Data Retention](/security/data-retention/)).
+Retrying doesn't help. For a blocked account, contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com). An account that is scheduled for deletion you can [keep](/security/data-retention/#keep-the-account-after-all).
 
 ---
 
