@@ -35,7 +35,7 @@ const enc = new TextEncoder();
  *
  * @param {string} url Captured URL
  * @param {string} captureDate ISO 8601 capture timestamp
- * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, text?: string, headers: object|null, captureSettings: object|null, moreScreenshots?: Array<object> }} artifacts
+ * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, title?: string|null, text?: string, headers: object|null, captureSettings: object|null, moreScreenshots?: Array<object> }} artifacts
  * @param {{ SIGNING_KEY?: string, TSA_URL?: string, QUALIFIED_TSA_URL?: string, QUALIFIED_TSA_AUTH?: string }} env
  * @param {{ qualifiedTimestamps?: boolean }} [options]
  * @returns {Promise<{ waczParts: import('./stored-zip.js').Part[], waczHash: string, bundleHash: string,
@@ -55,7 +55,7 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
   const { text } = artifacts;
   const pagesJsonl = [
     JSON.stringify({ format: 'json-pages-1.0', id: 'pages', title: 'All Pages', ...(text ? { hasText: true } : {}) }),
-    JSON.stringify({ url, ts: captureDate, title: 'WRL capture', ...(text ? { text } : {}) }),
+    JSON.stringify({ url, ts: captureDate, title: artifacts.title || url, ...(text ? { text } : {}) }),
   ].join('\n') + '\n';
   const pagesBytes = enc.encode(pagesJsonl);
 

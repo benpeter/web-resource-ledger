@@ -133,6 +133,14 @@ describe('GET /v1/sites/{host}/pages', () => {
     expect(history.versions.map((v) => v.captures.map((c) => c.title))).toEqual([['Example, Inc.'], [null, null]]);
   });
 
+  it('withholds the title of a capture that a security check holds back', async () => {
+    await env.DB.prepare('UPDATE captures SET quarantined = 1 WHERE id = ?').bind(id(3)).run();
+    const pages = (await (await get('/v1/sites/example.com/pages')).json()).data;
+    expect(pages.find((p) => p.path === '/').last).toMatchObject({ id: id(3), title: null });
+    const history = await (await get('/v1/sites/example.com/history?url=' + encodeURIComponent('https://example.com/'))).json();
+    expect(history.versions[0].captures[0]).toMatchObject({ id: id(3), title: null });
+  });
+
   it('says what state each page is in', async () => {
     const body = await (await get('/v1/sites/example.com/pages')).json();
     const state = Object.fromEntries(body.data.map((p) => [p.path, p.state]));

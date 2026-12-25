@@ -1,4 +1,5 @@
 // tva
+import { citation } from './citation.js';
 import { DESIGN_SYSTEM_CSS } from './design-system.js';
 import { FAVICON_SVG } from './favicon.js';
 import { PAGE_LOAD_ROWS_JS } from './page-load.js';
@@ -117,6 +118,26 @@ function fileCheckSection(fileHash) {
 }
 
 /**
+ * The record as a citation (phase 0370): the text to copy, and files for programs
+ * that keep sources. Made here, so it is there without a script.
+ *
+ * @param {string} captureId
+ * @param {string} origin
+ * @param {{ url: string, title?: string, completedAt: string, fileHash: string }} card
+ */
+function citeSection(captureId, origin, { url, title, completedAt, fileHash }) {
+  const { text, bibtex, ris } = citation({ id: captureId, title, url, completedAt, fileHash, link: `${origin}/v1/verify/${captureId}` });
+  const file = (label, type, name, data) => `<a class="btn btn--ghost" href="data:${type};charset=utf-8,${encodeURIComponent(data)}" download="${name}">${label}</a>`;
+  return `<details class="cite">
+      <summary>Cite</summary>
+      <p id="cite-text">${escapeHtml(text)}</p>
+      <button type="button" class="btn btn--ghost" id="cite-copy" hidden>Copy</button>
+      ${file('Download BibTeX', 'application/x-bibtex', `${captureId}.bib`, bibtex)}
+      ${file('Download RIS', 'application/x-research-info-systems', `${captureId}.ris`, ris)}
+    </details>`;
+}
+
+/**
  * Whether a quote is in the captured page (phase 0336), made here and not by the
  * script, so it is on the page without one.
  *
@@ -144,7 +165,7 @@ function quoteSection(quote, verified) {
  * @param {string} captureId
  * @param {string} origin
  * @param {string} cacheControl
- * @param {{ url: string, completedAt: string, verified: boolean, since: string, timeConfirmed: boolean, httpStatus?: number, fileHash?: string|null, keyId?: string }} [card]
+ * @param {{ url: string, title?: string, completedAt: string, verified: boolean, since: string, timeConfirmed: boolean, httpStatus?: number, fileHash?: string|null, keyId?: string }} [card]
  *   what the preview card and the first lines say; `since` is the time that `timeConfirmed` says an authority confirmed
  * @param {object} [quote] whether a quote is in the page, see quoteSection
  */
@@ -400,12 +421,13 @@ summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2p
 .quote blockquote { margin: var(--space-3) 0; padding-left: var(--space-4); border-left: 3px solid var(--color-border); overflow-wrap: anywhere; }
 .quote mark { background: var(--color-success-bg); color: inherit; font-weight: var(--weight-medium); }
 .quote-note { font-size: var(--text-sm); color: var(--color-text-muted); margin-top: var(--space-2); }
-.quote .btn, .quote-form .btn { margin-top: var(--space-3); }
-.quote .btn[hidden] { display: none; }
+.quote .btn, .quote-form .btn, .cite .btn { margin-top: var(--space-3); }
+.quote .btn[hidden], .cite .btn[hidden] { display: none; }
 noscript { overflow-wrap: anywhere; }
+#cite-text { margin-top: var(--space-3); font-size: var(--text-base); overflow-wrap: anywhere; }
 .quote-form label { display: block; margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
 .quote-form textarea { width: 100%; min-height: 5rem; padding: var(--space-2); font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-strong, var(--color-text-muted)); border-radius: var(--radius-md); }
-.quote-form textarea:focus-visible, .quote-form .btn:focus-visible, .quote .btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+.quote-form textarea:focus-visible, .quote-form .btn:focus-visible, .quote .btn:focus-visible, .cite .btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
 
 /* What the check shows, and a file somebody was given (phase 0344) */
 .about p + p, .file-check p, .file-check label { margin-top: var(--space-3); }
@@ -471,7 +493,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         <button type="submit" class="btn btn--ghost">Check</button>
       </form>
     </details>
-    ${card?.verified && card.fileHash ? fileCheckSection(card.fileHash) : ''}
+    ${card?.verified && card.fileHash ? `${citeSection(captureId, origin, card)}
+    ${fileCheckSection(card.fileHash)}` : ''}
 
     <noscript>
       <style>#loading { display: none; }</style>
@@ -604,7 +627,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     try {
       return new Intl.DateTimeFormat(undefined, {
         year: 'numeric', month: 'long', day: 'numeric',
-        hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+        hour: '2-digit', minute: '2-digit', timeZone: 'UTC', timeZoneName: 'short',
       }).format(new Date(iso));
     } catch (_) {
       return iso;
@@ -931,8 +954,10 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var statusEl = document.getElementById('status');
     if (!verifyData.verified) {
       if (statusEl) statusEl.innerHTML = STATUS_FAILED;
-      var fileCheckEl = document.querySelector('.file-check');
-      if (fileCheckEl) fileCheckEl.remove();
+      ['.file-check', '.cite'].forEach(function (selector) {
+        var el = document.querySelector(selector);
+        if (el) el.remove();
+      });
     }
 
     // Set h1
@@ -1286,18 +1311,22 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     });
   }
 
-  // The address of this page has the quote in it
-  var quoteCopy = document.getElementById('quote-copy');
-  if (quoteCopy && navigator.clipboard) {
-    quoteCopy.hidden = false;
-    quoteCopy.addEventListener('click', function () {
-      navigator.clipboard.writeText(location.href).then(function () {
-        quoteCopy.textContent = 'Link copied';
+  // A button that needs a script. It says what came of it.
+  function showCopyButton(id, textToCopy, done, failed) {
+    var button = document.getElementById(id);
+    if (!button || !navigator.clipboard) return;
+    button.hidden = false;
+    button.addEventListener('click', function () {
+      navigator.clipboard.writeText(textToCopy()).then(function () {
+        button.textContent = done;
       }, function () {
-        quoteCopy.textContent = 'Could not copy. Copy the address of this page.';
+        button.textContent = failed;
       });
     });
   }
+  // The address of this page has the quote in it
+  showCopyButton('quote-copy', function () { return location.href; }, 'Link copied', 'Could not copy. Copy the address of this page.');
+  showCopyButton('cite-copy', function () { return document.getElementById('cite-text').textContent; }, 'Copied', 'Could not copy. Select the text above.');
 
   var verifyUrl    = origin + '/v1/verify/'   + captureId;
   var retrievalUrl = origin + '/v1/captures/' + captureId;

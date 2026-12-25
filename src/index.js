@@ -2963,6 +2963,7 @@ async function handleVerifyCapture(request, env, ctx, match) {
     const confirmedTime = (timestamp ?? qualifiedTimestamp)?.genTime;
     const card = {
       url: record.url,
+      title: record.render?.title,
       completedAt: record.completedAt,
       verified: result.verified,
       since: confirmedTime ?? signedAt ?? record.completedAt,

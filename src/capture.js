@@ -400,11 +400,15 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       ...(render?.screenshotBlank !== undefined ? { screenshotBlank: render.screenshotBlank } : {}),
     };
 
+    // For lists. Not in render itself, which is logged: a title is text of the page
+    const title = pageTitle(html);
+
     // WACZ bundling (optional -- degrades gracefully if signing key is absent)
     const waczInfo = await signIntoWacz(env, url, captureId, tenantId, cip, {
       screenshotBefore: screenshotBefore || screenshot,
       screenshotAfter: screenshotBefore ? screenshot : null,
       html,
+      title,
       text,
       headers, // null when the browser reported no response
       captureSettings,
@@ -412,8 +416,6 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       moreScreenshots: furtherScreenshots,
     }, qualifiedTimestamps);
 
-    // For lists. Not in render itself, which is logged: a title is text of the page
-    const title = pageTitle(html);
     await completeCapture(env.DB, captureId, artifacts, waczInfo, renderQuality, title ? { ...render, title } : render || null, captureSettings);
 
     if (partial) {

@@ -27,6 +27,7 @@
 
 import { hostOf } from './host.js';
 import { addressParts, searchCondition } from './search.js';
+import { titleSql } from './page-title.js';
 import { windowSql, showsPageSql } from './page-version.js';
 /** Regex for valid tenant IDs -- single source of truth, also exported from kv.js */
 export const TENANT_ID_RE = /^[a-z0-9_-]{1,64}$/;
@@ -3633,7 +3634,7 @@ export async function listSitePages(db, tenantId, host, { state, prefixes, after
   if (after) { conditions.push('url > ?'); params.push(after); }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { results } = await db.prepare(
-    `${SITE_PAGES_CTE} SELECT * FROM pages ${where} ORDER BY url LIMIT ?`,
+    `${SITE_PAGES_CTE} SELECT *, (SELECT ${titleSql()} FROM captures WHERE id = last_id) AS last_title FROM pages ${where} ORDER BY url LIMIT ?`,
   ).bind(...params, limit + 1).all();
   const rows = results ?? [];
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
@@ -3905,7 +3906,7 @@ export async function listPageCaptures(db, tenantId, url, limit = 5000) {
   const { results } = await db.prepare(
     `SELECT id, created_at, COALESCE(completed_at, created_at) AS captured_at, status, error, source, schedule_id, render_quality, quarantined,
             text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
-            json_extract(render, '$.loginWall') AS login_wall, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
+            json_extract(render, '$.loginWall') AS login_wall, ${titleSql()} AS title, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
             json_extract(wacz, '$.bundleHash') AS bundle_hash
      FROM captures WHERE tenant_id = ? AND url = ?
      ORDER BY created_at DESC, id DESC LIMIT ?`,

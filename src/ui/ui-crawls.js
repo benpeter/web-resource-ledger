@@ -196,8 +196,8 @@ function crawls_pageText(page) {
 }
 
 function crawls_csv(pages) {
-  var rows = [['url', 'state', 'reason', 'depth', 'found_on', 'capture_id', 'captured_at', 'http_status', 'bundle_hash', 'verify_url']].concat(pages.map(function(p) {
-    return [p.url, p.state, p.reason, p.depth, p.foundOn, p.captureId, p.capturedAt, p.httpStatus, p.bundleHash, p.verifyUrl];
+  var rows = [['url', 'state', 'reason', 'depth', 'found_on', 'capture_id', 'captured_at', 'http_status', 'bundle_hash', 'verify_url', 'title']].concat(pages.map(function(p) {
+    return [p.url, p.state, p.reason, p.depth, p.foundOn, p.captureId, p.capturedAt, p.httpStatus, p.bundleHash, p.verifyUrl, sites_inert(p.title)];
   }));
   return rows.map(function(row) {
     return row.map(function(value) {

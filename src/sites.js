@@ -216,6 +216,7 @@ export function publicPage(row, origin) {
     lastChangeAt: row.captures ? (row.last_change_at ?? null) : null,
     last: {
       id: row.last_id,
+      title: row.last_title ?? null,
       status: row.last_status,
       httpStatus: row.last_http_status ?? null,
       renderQuality: row.last_render_quality ?? null,
@@ -638,6 +639,7 @@ export function buildPageHistory(rows, origin, at = null) {
     }
     const capture = {
       id: row.id,
+      title: row.title ?? null,
       createdAt: row.created_at,
       completedAt: row.captured_at,
       source: captureSource(row),

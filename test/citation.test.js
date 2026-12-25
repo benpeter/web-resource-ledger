@@ -148,7 +148,7 @@ describe('Cite on the page of a capture', () => {
     const document = miniDocument();
     const copied = [];
     const navigator = { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } };
-    const request = () => Promise.resolve({ ok: true, status: 200, headers: new Headers(), json: () => Promise.resolve(capture) });
+    const request = (path) => Promise.resolve({ ok: true, status: 200, headers: new Headers(), json: () => Promise.resolve(path === `/v1/captures/${ID}` ? capture : { data: [] }) });
     // eslint-disable-next-line no-new-func
     const ui = new Function('document', 'location', 'window', 'navigator', 'request', 'setTimeout', 'setInterval', 'clearInterval', `${SOURCE}
       apiFetch = request;
