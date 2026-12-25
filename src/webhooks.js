@@ -22,10 +22,10 @@ import { verifyApiKey } from './auth.js';
 import { validateUrl } from './url-validation.js';
 import { createWebhook, getWebhook, listWebhooks, deleteWebhook, countWebhooks, updateWebhook, getCapture } from './db.js';
 import { log } from './log.js';
+import { isName, NAME_ERROR } from './names.js';
 import { signWebhookPayload, SIGNATURE_HEADER, TIMESTAMP_HEADER } from './webhook-signing.js';
 import { classifyDeliveryError, buildWebhookPayload } from './webhook-dispatch.js';
 
-const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const VALID_EVENTS = ['capture.complete', 'capture.failed', 'capture.quarantined', 'capture.changed', 'crawl.complete', 'site.check_complete'];
 const ALLOWED_CREATE_FIELDS = new Set(['url', 'events', 'name']);
 const ALLOWED_PATCH_FIELDS = new Set(['url', 'events', 'name', 'active']);
@@ -126,11 +126,8 @@ export async function handleCreateWebhook(request, env, ctx, _match) {
   if (!Object.prototype.hasOwnProperty.call(body, 'name')) {
     return problemResponse(400, "Field 'name' is required");
   }
-  if (typeof body.name !== 'string') {
-    return problemResponse(400, "Field 'name' must be a string");
-  }
-  if (!NAME_RE.test(body.name)) {
-    return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+  if (!isName(body.name)) {
+    return problemResponse(400, NAME_ERROR);
   }
 
   // Count check: max 5 webhooks per tenant
@@ -402,8 +399,8 @@ export async function handleUpdateWebhook(request, env, ctx, match) {
     changes.events = body.events;
   }
   if (Object.prototype.hasOwnProperty.call(body, 'name')) {
-    if (typeof body.name !== 'string' || !NAME_RE.test(body.name)) {
-      return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+    if (!isName(body.name)) {
+      return problemResponse(400, NAME_ERROR);
     }
     changes.name = body.name;
   }

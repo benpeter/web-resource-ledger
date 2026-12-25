@@ -131,7 +131,7 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 | `cancelled` | You cancelled it |
 | `stopped` | WRL ended it early. `endReason` says why |
 
-`GET /v1/captures?crawl_id=...` lists the captures of a crawl. The dashboard also saves the list of pages as a CSV file, with the address, the result, the time, the bundle hash and the verification link of each page.
+`GET /v1/captures?crawl_id=...` lists the captures of a crawl. The dashboard also saves the list of pages as a CSV file, with the address, the title, the result, the time, the bundle hash and the verification link of each page.
 
 To stop a crawl, choose **Cancel crawl** or call `POST /v1/crawls/{crawlId}/cancel`. Captures in progress finish, and everything captured so far stays.
 
@@ -186,6 +186,8 @@ If the timestamp authority doesn't answer, WRL tries for 10 minutes and then sig
 ## When the free captures run out
 
 Each page uses one capture. With 200 free captures and no payment method, a crawl of 500 pages captures 200 and then waits. WRL emails you when that happens. The crawl goes on by itself when you add a payment method or when the next month starts. After 7 days of waiting it ends, and the pages that are left are listed with the reason `quota`.
+
+An account with a payment method and a [monthly limit](/limits/#monthly-limit) waits in the same way when the limit is reached, until you raise it or the next month starts.
 
 A crawl costs what its captures cost: €0.05 for each one after the free ones, less at volume (see [pricing](https://webresourceledger.com/#pricing)).
 

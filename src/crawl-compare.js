@@ -14,6 +14,7 @@
  * Tests: test/crawl-schedules.test.js
  */
 
+import { wholeTextSql } from './page-version.js';
 import { log } from './log.js';
 
 // The signed list makes one a tick too, and each takes a few queries
@@ -23,7 +24,6 @@ const GIVE_UP_MS = 60 * 60 * 1000;
 const GONE = '(404, 410)';
 const statusOf = (alias) => `CAST(json_extract(${alias}.render, '$.httpStatus') AS INTEGER)`;
 const answersWell = (alias) => `COALESCE(${alias}.http_status, 200) < 400`;
-const wholeText = (alias) => `${alias}.render_quality IS NOT 'partial'`;
 
 /** The runs that wait. One tick after the end, because the text of the last capture is compared after the capture. */
 const WAITING = `SELECT * FROM crawls INDEXED BY idx_crawls_compare
@@ -90,7 +90,7 @@ async function compare(db, run, previous, now) {
              WHERE e.tenant_id = ?5 AND e.host = p.host AND e.url = p.url AND e.created_at < ?6 AND e.crawl_id IS NOT ?1 AND e.schedule_id = ?3 AND e.status = 'complete'
                AND COALESCE(${statusOf('e')}, 200) < 400), 'new', NULL)
            WHEN q.reason = 'not_linked' OR q.http_status IN ${GONE} THEN 'new'
-           WHEN cap.text_changed = 1 AND ${wholeText('cap')} AND ${wholeText('old')} AND q.state IN ('captured', 'failed') AND ${answersWell('q')} THEN 'changed'
+           WHEN cap.text_changed = 1 AND ${wholeTextSql('cap')} AND ${wholeTextSql('old')} AND q.state IN ('captured', 'failed') AND ${answersWell('q')} THEN 'changed'
          END AS change
          FROM crawl_pages p INDEXED BY idx_crawl_pages_state
          LEFT JOIN crawl_pages q ON q.crawl_id = ?2 AND q.url_key = p.url_key
@@ -122,7 +122,7 @@ async function compare(db, run, previous, now) {
 function unreadPages(crawlId) {
   return `SELECT 1 FROM crawl_pages u LEFT JOIN captures uc ON uc.id = u.capture_id
     WHERE u.crawl_id = ${crawlId} AND u.state IN ('captured', 'failed')
-      AND (u.state = 'failed' OR (u.http_status >= 400 AND u.http_status NOT IN ${GONE}) OR uc.render_quality = 'partial')`;
+      AND (u.state = 'failed' OR (u.http_status >= 400 AND u.http_status NOT IN ${GONE}) OR NOT ${wholeTextSql('uc')})`;
 }
 
 /** Whether a run could read each sitemap completely that the other one could read. */
@@ -142,7 +142,7 @@ async function unlinkedPages(db, run, previous) {
   const status = statusOf('cap');
   const { results } = await db.prepare(
     `SELECT p.n, p.found_by, p.found_on,
-            (SELECT ${status} IN ${GONE} OR (cap.status = 'complete' AND cap.quarantined = 0 AND ${wholeText('cap')} AND COALESCE(${status}, 200) < 400
+            (SELECT ${status} IN ${GONE} OR (cap.status = 'complete' AND cap.quarantined = 0 AND ${wholeTextSql('cap')} AND COALESCE(${status}, 200) < 400
                                              AND (?3 IS NULL OR here.depth < ?3))
              FROM crawl_pages parent
              JOIN crawl_pages here ON here.crawl_id = ?1 AND here.url_key = parent.url_key

@@ -43,6 +43,8 @@ import {
   createApiKeyRecord,
   getNotificationPreferences,
   upsertNotificationPreferences,
+  getTenantDeletion,
+  deletionDate,
 } from './db.js';
 import { trackEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
@@ -610,10 +612,12 @@ export async function handleAuthSession(request, env, ctx) {
 
   // Fresh lookup to get tosVersion (verifySession JOIN only returns tosAcceptedAt)
   let user;
+  let deletion;
   try {
-    user = auth.githubId != null
-      ? await findGitHubUser(env.DB, auth.githubId)
-      : await findEmailUser(env.DB, auth.email);
+    [user, deletion] = await Promise.all([
+      auth.githubId != null ? findGitHubUser(env.DB, auth.githubId) : findEmailUser(env.DB, auth.email),
+      getTenantDeletion(env.DB, auth.tenantId),
+    ]);
   } catch (err) {
     log(env, 5, 'oauth', { event: 'oauth.session_user_lookup_error', errorMessage: String(err?.message ?? '').slice(0, 128) });
     return problemResponse(500, 'Session service error');
@@ -634,6 +638,8 @@ export async function handleAuthSession(request, env, ctx) {
       tenantId: auth.tenantId,
       tosAcceptedAt: user.tosAcceptedAt,
       tosVersion: user.tosVersion,
+      // The dashboard shows it on every page, with the way back (phase 0356)
+      ...(deletion?.deletionRequestedAt ? { deletesAt: deletionDate(deletion.deletionRequestedAt) } : {}),
     },
   });
 }

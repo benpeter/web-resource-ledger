@@ -27,6 +27,7 @@
 
 import { hostOf } from './host.js';
 import { addressParts, searchCondition } from './search.js';
+import { titleSql } from './page-title.js';
 import { windowSql, showsPageSql } from './page-version.js';
 /** Regex for valid tenant IDs -- single source of truth, also exported from kv.js */
 export const TENANT_ID_RE = /^[a-z0-9_-]{1,64}$/;
@@ -179,6 +180,9 @@ export async function completeCapture(db, captureId, artifacts, wacz = null, ren
 
   if (result.meta.changes === 0) return; // Capture not found -- nothing to update
 }
+
+/** The reason of a capture that the queue did not take. */
+export const NOT_STARTED = 'WRL could not start this capture, because of a fault at WRL';
 
 /**
  * Update a capture to failed status.
@@ -732,8 +736,8 @@ export async function listCaseSources(db, tenantId, caseId) {
 
 /**
  * The case that a capture of a schedule may go into, or null when it has none or
- * the capture didn't finish. newestId: the newest finished capture of the address in
- * the case.
+ * the capture doesn't show the page. newestId: the newest capture in the case that can
+ * be compared with it (src/page-version.js).
  *
  * @returns {Promise<{ tenantId: string, caseId: string, items: number, newestId: string|null } | null>}
  */
@@ -742,10 +746,10 @@ export async function findWatchedCase(db, captureId) {
     `SELECT cap.tenant_id, r.case_id,
             (SELECT COUNT(*) FROM case_items WHERE case_id = r.case_id) + (SELECT COUNT(*) FROM case_records WHERE case_id = r.case_id) AS items,
             (SELECT old.id FROM case_items i JOIN captures old ON old.id = i.capture_id
-             WHERE i.case_id = r.case_id AND old.url = cap.url AND old.status = 'complete'
+             WHERE i.case_id = r.case_id AND old.url = cap.url AND ${showsPageSql('old')} AND ${windowSql('old')} = ${windowSql('cap')}
              ORDER BY old.created_at DESC, i.item_no DESC LIMIT 1) AS newest_id
      FROM captures cap JOIN crawls r ON r.id = cap.crawl_id
-     WHERE cap.id = ? AND cap.status = 'complete' AND r.schedule_id IS NOT NULL AND r.case_id IS NOT NULL`,
+     WHERE cap.id = ? AND ${showsPageSql('cap')} AND r.schedule_id IS NOT NULL AND r.case_id IS NOT NULL`,
   ).bind(captureId).first();
   return row && { tenantId: row.tenant_id, caseId: row.case_id, items: row.items, newestId: row.newest_id };
 }
@@ -1859,7 +1863,7 @@ export async function setBillingStatus(db, tenantId, status, gracePeriodEnd = nu
 
 /**
  * Record that a tenant has added a payment method. Idempotent -- the WHERE
- * clause ensures payment_method_added_at is set only once, never overwritten.
+ * clause ensures payment_method_added_at is never overwritten. endPaidPlan() clears it.
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -1872,6 +1876,43 @@ export async function setPaymentMethodAdded(db, tenantId) {
      SET payment_method_added_at = ?, updated_at = ?
      WHERE id = ? AND payment_method_added_at IS NULL`,
   ).bind(now, now, tenantId).run();
+}
+
+/**
+ * Save when the paid plan ends, or that it goes on. A free account has no end date:
+ * Stripe can deliver this event after the one that ended the plan.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string|null} planEndsAt  ISO 8601
+ * @returns {Promise<void>}
+ */
+export async function setPlanEndsAt(db, tenantId, planEndsAt) {
+  await db.prepare(
+    `UPDATE tenants SET plan_ends_at = ?, updated_at = ?
+     WHERE id = ? AND payment_method_added_at IS NOT NULL`,
+  ).bind(planEndsAt, new Date().toISOString(), tenantId).run();
+}
+
+/**
+ * The subscription is over: the account is on the free plan and can subscribe again.
+ * An unpaid bill blocks it until that is paid. In a grace period it keeps the rest of
+ * it to pay.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ unpaid: boolean }} options  unpaid: the subscription ended for non-payment
+ * @returns {Promise<void>}
+ */
+export async function endPaidPlan(db, tenantId, { unpaid }) {
+  await db.prepare(
+    `UPDATE tenants
+     SET payment_method_added_at = NULL, plan_ends_at = NULL,
+         billing_status = CASE WHEN ? THEN 'blocked' ELSE billing_status END,
+         stripe_invoice_amount_cents = NULL, stripe_invoice_currency = NULL,
+         stripe_invoice_cached_at = NULL, updated_at = ?
+     WHERE id = ?`,
+  ).bind(unpaid ? 1 : 0, new Date().toISOString(), tenantId).run();
 }
 
 /**
@@ -1921,7 +1962,7 @@ export async function cacheStripeInvoice(db, tenantId, amountCents, currency) {
 
 /**
  * Clear the cached Stripe invoice data for a tenant.
- * Used when a subscription is deleted or Stripe returns 404 (no subscription).
+ * Used when Stripe returns 404 (no subscription).
  *
  * @param {D1Database} db
  * @param {string} tenantId
@@ -1956,6 +1997,18 @@ export async function setEidasQualified(db, tenantId, enabled) {
        eidas_qualified = excluded.eidas_qualified,
        updated_at = excluded.updated_at`,
   ).bind(tenantId, enabled ? 1 : 0, updatedAt).run();
+}
+
+/**
+ * Set the most an account wants to pay a month (phase 0365).
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {number|null} cents  null for no limit
+ */
+export async function setMonthlyLimit(db, tenantId, cents) {
+  await db.prepare('UPDATE tenants SET monthly_limit_cents = ?, updated_at = ? WHERE id = ?')
+    .bind(cents, new Date().toISOString(), tenantId).run();
 }
 
 /**
@@ -3265,8 +3318,20 @@ export async function getOverviewStats(db, period) {
 // Account deletion (phase 0152)
 // ---------------------------------------------------------------------------
 
-/** Days between a deletion request and the earliest purge (data-retention page). */
+/** Days between a deletion request and the purge (data-retention page). */
 export const DELETION_GRACE_DAYS = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When an account is deleted for which this was asked at `deletionRequestedAt`. */
+export function deletionDate(deletionRequestedAt) {
+  return new Date(Date.parse(deletionRequestedAt) + DELETION_GRACE_DAYS * DAY_MS).toISOString();
+}
+
+/** Requests from this time or earlier are due at `now`. */
+export function dueBefore(now) {
+  return new Date(now.getTime() - DELETION_GRACE_DAYS * DAY_MS).toISOString();
+}
 
 /**
  * Record a deletion request. A pending request keeps its first date.
@@ -3288,13 +3353,44 @@ export async function requestTenantDeletion(db, tenantId) {
  *
  * @param {D1Database} db
  * @param {string} tenantId
- * @returns {Promise<boolean>} false for an unknown tenant
+ * @param {string|null} [madeAfter]  Not one made at this time or before
+ * @returns {Promise<boolean>} false for an unknown tenant, and for a request made before
  */
-export async function cancelTenantDeletion(db, tenantId) {
+export async function cancelTenantDeletion(db, tenantId, madeAfter = null) {
   const row = await db.prepare(
-    'UPDATE tenants SET deletion_requested_at = NULL WHERE id = ? RETURNING id',
-  ).bind(tenantId).first();
+    `UPDATE tenants SET deletion_requested_at = NULL
+     WHERE id = ?1 AND (?2 IS NULL OR deletion_requested_at IS NULL OR deletion_requested_at > ?2) RETURNING id`,
+  ).bind(tenantId, madeAfter).first();
   return row !== null;
+}
+
+/**
+ * The accounts to delete, the oldest request first.
+ *
+ * @param {D1Database} db
+ * @param {string} before  From dueBefore()
+ * @returns {Promise<string[]>} Tenant ids
+ */
+export async function listDueDeletions(db, before) {
+  const { results } = await db.prepare(
+    'SELECT id FROM tenants WHERE deletion_requested_at <= ? ORDER BY deletion_requested_at',
+  ).bind(before).all();
+  return results.map((row) => row.id);
+}
+
+/**
+ * Where to write to the owner of an account: the address of the email sign-in,
+ * else the verified one for notifications.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<string|null>}
+ */
+export function ownerAddress(db, tenantId) {
+  return db.prepare(
+    `SELECT COALESCE((SELECT email FROM email_users WHERE tenant_id = ?1 LIMIT 1),
+                     (SELECT email FROM notification_preferences WHERE tenant_id = ?1 AND email_verified = 1)) AS email`,
+  ).bind(tenantId).first('email');
 }
 
 /**
@@ -3373,6 +3469,52 @@ export async function deleteTenantRows(db, tenantId) {
     db.prepare('DELETE FROM email_users WHERE tenant_id = ?').bind(tenantId),
     db.prepare('DELETE FROM tenants WHERE id = ?').bind(tenantId),
   ]);
+}
+
+// ---------------------------------------------------------------------------
+// Everything of an account, for its owner to download (phase 0356)
+// ---------------------------------------------------------------------------
+
+/**
+ * Captures of a tenant, oldest first, each with the tenant's cases it is in.
+ * Captures of the same millisecond are in id order.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {{ after?: object|null, from?: string, to?: string, limit: number }} range
+ *   after: go on after this capture, which may be gone by now. from, to: ids of the
+ *   first and the last one; no rows when the tenant doesn't have one of them
+ * @returns {Promise<object[]>}  As from getCapture, with `cases`
+ */
+export async function listCapturesForExport(db, tenantId, { after = null, from, to, limit }) {
+  const position = '(SELECT created_at, id FROM captures WHERE id = ? AND tenant_id = ?)';
+  const ends = [
+    ...(after ? [['> (?, ?)', after.createdAt, after.captureId]] : []),
+    ...(from ? [[`>= ${position}`, from, tenantId]] : []),
+    ...(to ? [[`<= ${position}`, to, tenantId]] : []),
+  ];
+  const { results } = await db.prepare(
+    `SELECT cap.id, cap.tenant_id, cap.url, cap.status, cap.created_at, cap.completed_at, cap.failed_at, cap.error, cap.retryable,
+            cap.render_quality, cap.render, cap.wacz, cap.artifacts, cap.capture_settings, cap.quarantined, cap.quarantined_at,
+            (SELECT json_group_array(json_object('id', c.id, 'name', c.name, 'itemNo', i.item_no, 'note', i.note))
+             FROM case_items i JOIN cases c ON c.id = i.case_id AND c.tenant_id = cap.tenant_id WHERE i.capture_id = cap.id) AS cases
+     FROM captures cap
+     WHERE cap.tenant_id = ? ${ends.map(([end]) => `AND (cap.created_at, cap.id) ${end}`).join(' ')}
+     ORDER BY cap.created_at, cap.id LIMIT ?`,
+  ).bind(tenantId, ...ends.flatMap(([, ...values]) => values), limit).all();
+  return results.map((row) => ({ ...rowToCapture(row), cases: JSON.parse(row.cases) }));
+}
+
+/**
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @returns {Promise<{ id: string, name: string, description: string, createdAt: string, updatedAt: string }[]>}
+ */
+export async function listCasesForExport(db, tenantId) {
+  const { results } = await db.prepare(
+    'SELECT id, name, description, created_at AS createdAt, updated_at AS updatedAt FROM cases WHERE tenant_id = ? ORDER BY created_at, id',
+  ).bind(tenantId).all();
+  return results;
 }
 
 // ---------------------------------------------------------------------------
@@ -3562,9 +3704,13 @@ export async function listSites(db, tenantId) {
       ownership: ownership.get(r.host) ?? null,
     };
   });
-  // At most MAX_SITES_WITH_SETTINGS sites have settings, so this is a few queries.
-  for (const site of sites) {
-    if (site.keptCurrent && site.pages > 0) site.attention = (await getSiteSummary(db, tenantId, site.host))?.attention ?? 0;
+  // One query for each site that is set up (at most 100), in one round trip
+  const counted = sites.filter((site) => site.keptCurrent && site.pages > 0);
+  if (counted.length > 0) {
+    const counts = await db.batch(counted.map((site) => db.prepare(
+      `${SITE_PAGES_CTE} SELECT COUNT(*) AS n FROM pages WHERE state IN ${ATTENTION_STATES}`,
+    ).bind(tenantId, site.host)));
+    counted.forEach((site, i) => { site.attention = counts[i].results[0].n; });
   }
   return sites.sort((a, b) => (Number(Boolean(b.keptCurrent)) - Number(Boolean(a.keptCurrent)))
     || (b.pages - a.pages) || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0));
@@ -3631,7 +3777,7 @@ export async function listSitePages(db, tenantId, host, { state, prefixes, after
   if (after) { conditions.push('url > ?'); params.push(after); }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
   const { results } = await db.prepare(
-    `${SITE_PAGES_CTE} SELECT * FROM pages ${where} ORDER BY url LIMIT ?`,
+    `${SITE_PAGES_CTE} SELECT *, (SELECT ${titleSql()} FROM captures WHERE id = last_id) AS last_title FROM pages ${where} ORDER BY url LIMIT ?`,
   ).bind(...params, limit + 1).all();
   const rows = results ?? [];
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
@@ -3672,9 +3818,13 @@ export async function getSiteSettings(db, tenantId, host) {
   return rowToSite(await db.prepare('SELECT * FROM sites WHERE tenant_id = ? AND host = ?').bind(tenantId, host).first());
 }
 
+/** How many sites an account has set up, and whether it has a payment method. */
 export async function countSiteSettings(db, tenantId) {
-  const r = await db.prepare('SELECT COUNT(*) AS n FROM sites WHERE tenant_id = ?').bind(tenantId).first();
-  return r?.n ?? 0;
+  const row = await db.prepare(
+    `SELECT (SELECT COUNT(*) FROM sites WHERE tenant_id = ?1) AS used,
+            (SELECT payment_method_added_at FROM tenants WHERE id = ?1) IS NOT NULL AS paying`,
+  ).bind(tenantId).first();
+  return { used: row.used, hasPaymentMethod: row.paying === 1 };
 }
 
 /**
@@ -3758,19 +3908,22 @@ export async function requestSiteCheck(db, tenantId, host, at, maxCaptures = nul
 /**
  * Sites with a check due at `now`: a check was requested after the last one
  * and the last one is at least 5 minutes old, or the daily check is on and the
- * last check is at least 24 hours old.
+ * last check is at least 24 hours old. Up to `limit` of each kind, so that 100
+ * daily checks of one account don't hold up a check somebody asked for, or the
+ * other way round (phase 0353). First those that waited longest.
  */
 export async function listSitesDueForCheck(db, now, limit = 5) {
   const fiveMinAgo = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
   const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const { results } = await db.prepare(
-    `SELECT * FROM sites
-     WHERE (check_requested_at IS NOT NULL
-            AND (last_check_at IS NULL OR (check_requested_at > last_check_at AND last_check_at <= ?)))
-        OR (daily_check = 1 AND (last_check_at IS NULL OR last_check_at <= ?))
-     ORDER BY COALESCE(last_check_at, '') ASC LIMIT ?`,
-  ).bind(fiveMinAgo, dayAgo, limit).all();
-  return (results ?? []).map(rowToSite);
+  const requested = `check_requested_at IS NOT NULL
+    AND (last_check_at IS NULL OR (check_requested_at > last_check_at AND last_check_at <= ?1))`;
+  const daily = `daily_check = 1 AND (last_check_at IS NULL OR last_check_at <= ?2)
+    AND NOT COALESCE((${requested}), 0)`;
+  const kinds = await db.batch([
+    db.prepare(`SELECT * FROM sites WHERE ${requested} ORDER BY COALESCE(last_check_at, '') ASC LIMIT ?2`).bind(fiveMinAgo, limit),
+    db.prepare(`SELECT * FROM sites WHERE ${daily} ORDER BY COALESCE(last_check_at, '') ASC LIMIT ?3`).bind(fiveMinAgo, dayAgo, limit),
+  ]);
+  return kinds.flatMap(({ results }) => (results ?? []).map(rowToSite));
 }
 
 /**
@@ -3839,12 +3992,16 @@ export async function listLatestCaptureTimes(db, tenantId, host) {
   return new Map((results ?? []).map((r) => [r.url, r.at]));
 }
 
-/** Every URL of a host with a capture of any status (sites PR 37). */
-export async function listSiteUrls(db, tenantId, host) {
+/**
+ * Every URL of a host with a capture of any status (sites PR 37), and when the
+ * last one was started.
+ * @returns {Promise<Map<string, string>>}
+ */
+export async function listLastTries(db, tenantId, host) {
   const { results } = await db.prepare(
-    'SELECT DISTINCT url FROM captures WHERE tenant_id = ? AND host = ?',
+    'SELECT url, MAX(created_at) AS at FROM captures WHERE tenant_id = ? AND host = ? GROUP BY url',
   ).bind(tenantId, host).all();
-  return (results ?? []).map((r) => r.url);
+  return new Map((results ?? []).map((r) => [r.url, r.at]));
 }
 
 /** Of `urls`, the ones with a pending capture or one created since `sinceIso`. */
@@ -3904,7 +4061,7 @@ export async function listPageCaptures(db, tenantId, url, limit = 5000) {
   const { results } = await db.prepare(
     `SELECT id, created_at, COALESCE(completed_at, created_at) AS captured_at, status, error, source, schedule_id, render_quality, quarantined,
             text_hash, text_changed, CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
-            json_extract(render, '$.loginWall') AS login_wall, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
+            json_extract(render, '$.loginWall') AS login_wall, ${titleSql()} AS title, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page,
             json_extract(wacz, '$.bundleHash') AS bundle_hash
      FROM captures WHERE tenant_id = ? AND url = ?
      ORDER BY created_at DESC, id DESC LIMIT ?`,

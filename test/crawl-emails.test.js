@@ -283,6 +283,15 @@ describe('the email about a crawl that waits', () => {
         .toContain('The crawl goes on when a new month starts on 15 Jan 2027.');
     });
 
+    it('a monthly limit that is reached', () => {
+      const mine = { limit: 'EUR 20.00', monthly: true, paying: true };
+      expect(text(mine)).toContain('The monthly limit of EUR 20.00 is reached, and at least 112 pages are left.');
+      expect(text(mine)).toContain('With a higher limit the crawl goes on by itself. The 112 pages cost about EUR 5.60: https://x.test/billing');
+      expect(text(mine)).toContain('Without one, it waits until 19 Jan 2027 and then ends.');
+      expect(text(mine)).not.toContain('payment method');
+      expect(text({ ...mine, resetsAt: '2027-01-15T00:00:00.000Z' })).toContain('Without one, it goes on when a new month starts on 15 Jan 2027.');
+    });
+
     it('free storage that is used up', () => {
       const storage = text({ storage: true, limit: '10.0 GB', resetsAt: '2027-01-15T00:00:00.000Z' });
       expect(storage).toContain('The 10.0 GB of free storage of this month are used up, and at least 112 pages are left.');

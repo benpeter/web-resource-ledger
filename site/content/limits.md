@@ -27,19 +27,19 @@ Each tenant is assigned a tier that determines their monthly limits.
 | Tier | Captures / month | Storage / month |
 |---|---|---|
 | Free (no payment method) | 200 | 10 GB |
-| Pay per capture (payment method on file) | No limit | No limit |
+| Pay per capture (payment method on file) | No limit, or [the amount you set](#monthly-limit) | No limit |
 
-Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there.
+Both count what is new in a month. When the next month starts they begin at 0 again. That deletes nothing: the captures of the months before are still there. When the bill comes, and what happens when a payment fails, is on the page [Billing](/billing/).
 
 ### Checking Usage
 
-Every successful capture response includes `X-Quota-*` headers so you can monitor usage without making a separate request.
+The answer to every accepted capture, batch and file record has `X-Quota-*` headers, so you can follow your usage without another request.
 
 | Header | Description |
 |---|---|
-| `X-Quota-Limit` | Maximum captures allowed in the current billing period |
-| `X-Quota-Used` | Captures consumed so far this period |
-| `X-Quota-Remaining` | Captures left before the quota is exhausted |
+| `X-Quota-Used` | Captures done so far this month. Those in progress are not in it yet. |
+| `X-Quota-Limit` | Captures allowed this month. Only for accounts with a limit. |
+| `X-Quota-Remaining` | Captures left this month. Only for accounts with a limit. |
 
 To check usage without submitting a capture, call the account usage endpoint with an API key that has the `read` scope (a `capture` key includes it). The MCP tool `get_usage` returns the same numbers.
 
@@ -86,8 +86,27 @@ Content-Type: application/json
 Key differences from rate-limit `429` responses:
 
 - `limitType` is `'quota'`, not `'tenant'` or absent
-- `quota.resource` indicates which limit was hit: `'captures'` or `'storage'`
+- `quota.resource` indicates which limit was hit: `'captures'`, `'storage'` or `'cost'` (your [monthly limit](#monthly-limit))
 - `Retry-After` is an HTTP-date string (not a seconds integer); it points to the first second of the next billing period
+
+### Monthly Limit
+
+With a payment method the [bill](/billing/) grows with every capture. To cap it, set an amount in euros under **Monthly Limit** on the [Billing page](https://api.webresourceledger.com/ui?from=docs#/billing) of the dashboard. An empty field means no limit, and nobody gets one without asking. The amount counts the captures and the qualified timestamps of a calendar month (UTC). €0 keeps the 200 free captures.
+
+When the next capture would cost more than the amount, WRL stops as it does when the free captures are used up:
+
+- A capture, a batch or a file record answers `429` with `limitType: "quota"`. `quota.resource` is `"cost"`, and `limit` and `used` are euros. A batch is refused as a whole, and the answer says how many captures still fit.
+- A crawl waits. It goes on by itself when you raise the limit or when the next month starts, and it ends after 7 days of waiting.
+- The run of a schedule ends or is skipped. The schedule goes on next month.
+- A site check or a publish hook call lists the pages it couldn't capture under `leftOut`.
+
+You get an email at 80% of the amount and one when the first capture is refused.
+
+`POST` and `PATCH /v1/schedules` answer `409` with `limitType: "monthly_limit"` when all your schedules together would cost more than the amount in 30 days. `detail` names the cost, and `estimate` has the numbers. A change that costs no more than before is always saved.
+
+In a signed-in session you can also set the amount with `PATCH /v1/account/settings` and `{"monthlyLimit": 20}`, or remove it with `null`. An API key can read it, in `billing.monthlyLimit` of `GET /v1/account/usage`, but not change it. So a script can't raise its own limit.
+
+How exact it is: captures in progress count as if they were done, so requests sent one after another don't go past the amount. Requests that arrive at the same moment can each find the same room. The month can then cost more, by the price of the captures that were in progress at that moment. Crawls and schedules check the room again before each page. When an account has captures with and without qualified timestamps in progress, WRL can't tell them apart and counts them like the new one, a difference of €0.10 for each.
 
 ### Batch Captures and Quotas
 
@@ -109,10 +128,10 @@ The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the 
 
 An account that is blocked for non-payment, or that has a pending deletion, can't capture at all. Capture requests answer `403` instead of `429`, and the MCP capture tools return the same text as a tool error:
 
-- "Account is blocked. Contact support to restore access."
-- "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."
+- "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."
+- "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."
 
-Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webresourceledger.com). A deletion can be cancelled during the 30 days before it is carried out (see [Data Retention](/security/data-retention/)).
+Retrying doesn't help. A blocked account captures again once the bill is paid. An account that is scheduled for deletion you can [keep](/security/data-retention/#keep-the-account-after-all).
 
 ---
 
@@ -161,7 +180,7 @@ A [crawl](/crawls/) captures a website by following its links, or a list of page
 | Longest crawl | 7 days, or 14 days when it had to wait for captures |
 | Crawls on a [schedule](/schedules/#crawl-a-website) | No limit. The next run starts when the one before has ended |
 
-Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method. After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`. The run of a schedule doesn't wait. It ends when the captures run out.
+Each captured page uses one capture from the monthly quota. If no captures are left when you start a crawl, the answer is `429` with `limitType: "quota"`. If they run out later, the crawl gets the status `waiting` and goes on when there are captures again: at the start of the next month, or after you add a payment method or raise your [monthly limit](#monthly-limit). After 7 days of waiting it ends, and the pages that were not captured are listed with the reason `quota`. The run of a schedule doesn't wait. It ends when the captures run out.
 
 If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, or no answer), the crawl captures nothing more there.
 
@@ -219,7 +238,7 @@ These apply to [sites](/sites/) that WRL keeps current through the [publish hook
 
 | What | Limit |
 |---|---|
-| Sites with settings per account | 10 |
+| Sites with settings per account | 10, or 100 with a payment method |
 | Pages named in one hook call or `POST /v1/sites/{host}/check` call | 100 |
 | Body of such a call | 256 KB |
 | Hook calls per site | 60 an hour, then `429` with `Retry-After` |
@@ -352,7 +371,7 @@ A failed capture has an `error` that says why, in the API status response, the c
 | The browser showed an error page instead of the site | The browser couldn't open the page and showed its own error page. | No |
 | The URL redirects to an address WRL does not capture | The redirect ended at a private address, or at one on Google's list of dangerous sites (Web Risk). The message names the reason. | Only when the host name could not be looked up |
 | The browser could not take a screenshot of this page | The page loaded, but the browser couldn't capture it, the screenshot wasn't done after 90 seconds, or the page didn't answer for 30 seconds when WRL measured its height for the screenshot. A screenshot of the part in the window, which WRL tries next for 10 seconds, failed too. This happens on some pages with heavy animation or many ads. | Yes |
-| The browser tab crashed on this page, often because the page needs too much memory | The browser tab running the page crashed, usually while it took the screenshot of a page with very many ads or videos. Until November 2026 this said "Capture could not be completed". | Yes |
+| The browser tab crashed on this page, often because the page needs too much memory | The browser tab running the page crashed, usually while it took the screenshot of a page with very many ads or videos. | Yes |
 | The page stopped answering while WRL checked it | The page loaded, but it didn't answer the browser for 15 seconds when WRL checked that it is the site's page and not an error page or a bot check. Pages with very many ads do this. | Yes |
 | The page stopped answering while WRL scrolled it | The page loaded, but it didn't answer the browser while WRL scrolled it: for 30 seconds during the scroll, or for 15 seconds when WRL made lazy images load or scrolled back to the top. | Yes |
 | The file is larger than 25 MB, more than WRL fetches in one capture | The URL is a file (see above) of more than 25 MB. | No |
@@ -360,11 +379,17 @@ A failed capture has an `error` that says why, in the API status response, the c
 | The URL redirects to a file, and WRL does not follow redirects when it fetches a file | The browser followed a redirect to a file download, and WRL's own request for the file got the redirect. | No |
 | The URL starts a file download, which WRL could not fetch | The browser received the URL as a download, and WRL's own request for the file failed too. | No |
 | The page's HTML is larger than 15 MB, more than WRL can sign in one capture | The rendered HTML is longer than 15 million characters. | No |
-| Could not navigate to the target URL, or a message about the browser session | A problem on WRL's side or the network. | Yes |
+| The page stopped answering while WRL read it | The page's HTML is there, but the browser didn't hand it over in time. | Yes |
+| The site closed the connection before it sent the page | The site ended the connection. Some sites do this to automated visitors. | Yes |
+| WRL's browser could not open this address | Another network error between WRL's browser and the site. | Yes |
+| WRL's browser stopped before the capture was done, or WRL had no browser free for this capture | A problem on WRL's side. | Yes |
+| The capture was not done after 10 minutes, so WRL stopped it | The page loaded, but one of the steps after that took too long. | Yes |
+| A fault at WRL, not at the site, stopped this capture | WRL had the page and couldn't store or sign it. | Yes |
+| The capture failed, and WRL does not know why | An error WRL has no words for yet. | Yes |
 | WRL lost track of this capture before it finished | A problem on WRL's side: the capture was still pending 24 hours after it was submitted. When an attempt had already failed, the message is that attempt's reason followed by "WRL then lost track of the capture." Submit it again. | No |
-| Queue dispatch failed | A problem on WRL's side: WRL accepted the capture but couldn't put it in its capture queue. The request that submitted it got a 500 (MCP: "Could not dispatch capture"). Submit it again. | No |
+| WRL could not start this capture, because of a fault at WRL | A problem on WRL's side: WRL accepted the capture but couldn't put it in its capture queue. The request that submitted it got a 500 (MCP: "Could not dispatch capture"). Submit it again. | No |
 
-After repeated attempts the message ends with "WRL tried 4 times." Failed captures don't count against your monthly quota.
+When the files of the page add up to more than 50 MB, the message says how large the page is, for example "The files of this page add up to 272 MB". After repeated attempts it ends with "WRL tried 4 times." Failed captures don't count against your monthly quota.
 
 A page that times out after its HTML has loaded doesn't fail, and neither does a page that makes more than 2000 requests. WRL captures it as it stands and marks it `"renderQuality": "partial"`; it is signed, timestamped and counted like any other capture. A page that answers with an error status and has content (a 404 page, a block page) doesn't fail either: the capture shows that answer and `render.httpStatus` has the status (see [Captures of an error answer](/verification/#captures-of-an-error-answer)). See [Partial captures](/verification/#partial-captures).
 

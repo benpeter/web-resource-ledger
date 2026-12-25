@@ -6,6 +6,7 @@
  * per period.
  *
  * Data: { resource, used, limit, requested, period, addPaymentUrl, resetsAt, unsubscribeUrl }
+ * resource 'cost' (phase 0365) is the monthly limit an account has set for its bill.
  * With requested (backlog #35) it tells a free tenant that a batch asked for
  * more captures than are left; smaller batches still go through.
  */
@@ -20,11 +21,11 @@ const { colors, fontSans } = tokens;
  * Render the limit-reached email.
  *
  * @param {object} data
- * @param {string} [data.resource]      'captures' (default) or 'storage'
- * @param {number|string} data.used     Captures used, or formatted storage used
- * @param {number|string} data.limit    Free capture limit, or formatted storage limit
+ * @param {string} [data.resource]      'captures' (default), 'storage' or 'cost'
+ * @param {number|string} data.used     Captures used, or formatted storage or amount used
+ * @param {number|string} data.limit    Free capture limit, or formatted storage or amount
  * @param {string} data.period          Billing period string, e.g. "March 2026"
- * @param {string} data.addPaymentUrl   URL to add a payment method
+ * @param {string} data.addPaymentUrl   URL of the Billing page
  * @param {number} [data.requested]     Size of a refused batch, when captures are still left
  * @param {string} [data.resetsAt]      ISO timestamp when the free allowance resets
  * @param {string} data.unsubscribeUrl  Unsubscribe URL for this notification type
@@ -47,7 +48,25 @@ export function limitReachedEmail({ resource = 'captures', used, limit, requeste
   let preheaderText;
   let intro;
   let nextStep;
-  if (isBatch) {
+  let offer = isBatch ? 'Add a payment method to pay for captures beyond the free ones.' : 'Add a payment method to immediately resume capturing.';
+  offer += ' Billing is usage-based &mdash; you only pay for what you use above the free tier.';
+  let button = 'Add Payment Method';
+  let lines = [
+    isStorage ? `Storage used: ${used} of ${limit}` : `Captures used: ${used} of ${limit}`,
+    '',
+    ...(isBatch ? [`Captures requested: ${requested}`, `Free captures left: ${left}`, ''] : []),
+  ];
+  let after = ['Billing is usage-based -- you only pay for what you use above the free tier.', '', `Add payment method: ${addPaymentUrl || ''}`];
+  if (resource === 'cost') {
+    subject = `Monthly limit of ${limit} reached`;
+    nextStep = `One more capture would cost more than your monthly limit of ${limit} (${used} used). New captures are paused until ${resetDate}, or until you raise the limit.`;
+    preheaderText = nextStep;
+    intro = escapeHtml(nextStep);
+    offer = 'You can change the limit on the Billing page.';
+    button = 'Open the Billing Page';
+    lines = [];
+    after = ['', `Billing page: ${addPaymentUrl || ''}`];
+  } else if (isBatch) {
     subject = `Batch refused: ${requested} captures requested, ${left} free ${left === 1 ? 'capture' : 'captures'} left`;
     preheaderText = `Your batch of ${requested} captures was refused because ${left} free ${left === 1 ? 'capture is' : 'captures are'} left for ${period}. Send a smaller batch, or add a payment method.`;
     nextStep = `Send a batch of up to ${left} URLs, or add a payment method to pay for captures beyond the free ones.`;
@@ -68,7 +87,7 @@ export function limitReachedEmail({ resource = 'captures', used, limit, requeste
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="background-color:${colors.errorBg};border-left:4px solid ${colors.error};padding:20px 32px;">
-          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.errorText};line-height:1.2;">${subject}</p>
+          <h1 style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.errorText};line-height:1.2;">${subject}</h1>
         </td>
       </tr>
     </table>
@@ -90,13 +109,13 @@ export function limitReachedEmail({ resource = 'captures', used, limit, requeste
             </tr>
           </table>
 
-          <p style="margin:0 0 24px 0;">${isBatch ? 'Add a payment method to pay for captures beyond the free ones.' : 'Add a payment method to immediately resume capturing.'} Billing is usage-based &mdash; you only pay for what you use above the free tier.</p>
+          <p style="margin:0 0 24px 0;">${offer}</p>
 
           <!-- CTA button -->
           <table role="presentation" cellspacing="0" cellpadding="0" border="0">
             <tr>
               <td style="border-radius:4px;background-color:${colors.error};">
-                <a href="${safeAddPaymentUrl}" style="display:inline-block;padding:12px 24px;font-family:${fontSans};font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:4px;">Add Payment Method</a>
+                <a href="${safeAddPaymentUrl}" style="display:inline-block;padding:12px 24px;font-family:${fontSans};font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:4px;">${button}</a>
               </td>
             </tr>
           </table>
@@ -112,13 +131,9 @@ export function limitReachedEmail({ resource = 'captures', used, limit, requeste
     '='.repeat(subject.length),
     '',
     `Period: ${period || '(unknown)'}`,
-    isStorage ? `Storage used: ${used} of ${limit}` : `Captures used: ${used} of ${limit}`,
-    '',
-    ...(isBatch ? [`Captures requested: ${requested}`, `Free captures left: ${left}`, ''] : []),
-    `${nextStep}${resetSentence}`,
-    'Billing is usage-based -- you only pay for what you use above the free tier.',
-    '',
-    `Add payment method: ${addPaymentUrl || ''}`,
+    ...lines,
+    resource === 'cost' ? nextStep : `${nextStep}${resetSentence}`,
+    ...after,
     '',
     '---',
     `Unsubscribe from limit-reached alerts: ${unsubscribeUrl || ''}`,

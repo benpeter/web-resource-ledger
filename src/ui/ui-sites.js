@@ -250,6 +250,7 @@ function sites_dailyNote() {
 }
 
 var SITES_MAX_CAPTURES_PER_CHECK = 1000;
+var SITES_WITH_PAYMENT_METHOD = 100;
 
 // How many pages the first run of Add a site captures, and the button text.
 function sites_firstRun(total, usage) {
@@ -351,7 +352,17 @@ function sites_leftOutReason(lc) {
   return best;
 }
 
-function sites_checkSummary(lc, keptCurrent) {
+// Pages with one date in the sitemap are captured in turn, all of them within 30
+// days, or fewer a day when the site allows fewer captures per check (phase 0353).
+function sites_stampedText(lc, maxCaptures) {
+  var perDay = Math.min(Math.ceil(lc.stampedPages / 30), maxCaptures || Infinity);
+  var days = Math.round(lc.stampedPages / perDay);
+  return 'The sitemap gives ' + sites_count(lc.stampedPages, 'page') + ' the same date, so it does not say which of them changed. WRL captures ' +
+    perDay.toLocaleString('en-US') + ' of them a day, each about ' + (days >= 28 && days <= 31 ? 'once a month' : 'every ' + days + ' days') +
+    '. To record an edit at once, send its address to the publish hook.';
+}
+
+function sites_checkSummary(lc, keptCurrent, maxCaptures) {
   if (!lc) return '';
   if (lc.error) return 'The sitemap could not be read: ' + lc.error;
   if (!lc.pagesRead) {
@@ -362,8 +373,8 @@ function sites_checkSummary(lc, keptCurrent) {
   var reason = sites_leftOutReason(lc);
   var head = sites_count(lc.pagesRead || 0, 'page') + ' in the sitemap';
   var line;
-  if (!lc.newPages && !lc.changedPages) {
-    line = head + ', all of them captured before, so nothing was captured.';
+  if (!lc.newPages && !lc.changedPages && !lc.captured) {
+    line = head + (lc.stampedPages ? ', nothing to capture now.' : ', all of them captured before, so nothing was captured.');
   } else {
     line = head +
       (lc.newPages ? ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture' : '') +
@@ -372,7 +383,7 @@ function sites_checkSummary(lc, keptCurrent) {
       (lc.leftOutCount ? ', ' + lc.leftOutCount.toLocaleString('en-US') + (keptCurrent ? ' left for the next check' : ' not captured') + (reason ? ' (' + reason + ')' : '') : '') + '.';
   }
   if (lc.withLastmod === 0 && lc.pagesRead) line += ' The sitemap has no last-modified dates, so a check finds new pages but not edited ones.';
-  if (lc.allStamped) line += ' The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.';
+  if (lc.stampedPages) line += ' ' + sites_stampedText(lc, maxCaptures);
   return line;
 }
 
@@ -565,12 +576,17 @@ function sites_loadChanges(host, list, more, before) {
   });
 }
 
+// A title is text in a spreadsheet, also when it starts like a formula
+function sites_inert(text) {
+  return /^[=+\\-@]/.test(text || '') ? "'" + text : text || '';
+}
+
 // One row per capture, oldest first: the list an auditor or lawyer asks for.
 function sites_historyCsv(h) {
   var rows = [];
   var add = function(c, number, textHash, viewport) {
     rows.push([c.completedAt, c.id, h.url || '', number, c.source, textHash || '', c.bundleHash || '',
-      c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl, sites_window(viewport) || '1280 x 720']);
+      c.httpStatus == null ? '' : c.httpStatus, c.renderQuality || '', c.verifyUrl, sites_window(viewport) || '1280 x 720', sites_inert(c.title)]);
   };
   (h.versions || []).forEach(function(v) {
     (v.captures || []).forEach(function(c) { add(c, v.number, c.textHash || v.textHash, v.viewport); });
@@ -578,7 +594,7 @@ function sites_historyCsv(h) {
   (h.withoutPage || []).forEach(function(c) { add(c, '', '', c.viewport); });
   rows.sort(function(a, b) { return a[0] < b[0] ? -1 : (a[0] > b[0] ? 1 : 0); });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
+  return ['captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window,title'].concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
 // One row per page of the site, in URL order: the list for an audit of the
@@ -588,10 +604,10 @@ function sites_pagesCsv(pages) {
     var last = p.last || {};
     return [p.url, p.path || '/', p.state, p.captures || 0, p.versions || 0,
       p.firstCaptureAt || '', p.lastCaptureAt || '', p.lastChangeAt || '',
-      last.id || '', last.status || '', last.httpStatus || '', last.verifyUrl || ''];
+      last.id || '', last.status || '', last.httpStatus || '', last.verifyUrl || '', sites_inert(last.title)];
   });
   var cell = function(x) { var t = String(x); return /[",\\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-  return ['url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,latest_http_status,verify_url']
+  return ['url,path,state,captures,versions,first_capture_at,last_capture_at,last_change_at,latest_capture_id,latest_status,latest_http_status,verify_url,latest_title']
     .concat(rows.map(function(r) { return r.map(cell).join(','); })).join('\\n');
 }
 
@@ -641,10 +657,11 @@ function sites_formatDateTime(isoStr) {
   }
 }
 
-// Saves a CSV as {name}.csv. Characters that a file name can't have become '-'.
+// Saves a CSV as {name}.csv, with the mark that makes Excel read it as UTF-8.
+// Characters that a file name can't have become '-'.
 function sites_saveCsv(name, csv) {
   var link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  link.href = URL.createObjectURL(new Blob(['\\ufeff' + csv], { type: 'text/csv' }));
   link.download = name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 90) + '.csv';
   document.body.appendChild(link);
   link.click();
@@ -715,16 +732,53 @@ function renderSites(addHost) {
 
   var intro = document.createElement('p');
   intro.className = 'sites-intro';
-  intro.textContent = 'All websites you captured, page by page. Choose one to see its pages and when they changed. If one of them is your own, use Add a site: WRL then looks for new and changed pages every day or when you publish.';
+  intro.textContent = 'All websites you captured, page by page. Choose one to see its pages and when they changed.' +
+    (auth_canCapture() ? ' If one of them is your own, use Add a site: WRL then looks for new and changed pages every day or when you publish.' : '');
   view.appendChild(intro);
 
-  view.appendChild(sites_addSiteForm(addHost));
+  _sitesRoom = null;
+  if (auth_canCapture()) {
+    var room = document.createElement('p');
+    room.id = 'sites-room';
+    room.className = 'sites-hint';
+    view.appendChild(room);
+    view.appendChild(sites_addSiteForm(addHost));
+  } else {
+    view.appendChild(auth_lookOnly());
+  }
 
   var list = document.createElement('div');
   list.id = 'sites-list';
   list.setAttribute('aria-busy', 'true');
   view.appendChild(list);
   sites_message(list, 'Loading sites\\u2026');
+}
+
+// How many sites the account has set up and how many it can have, from the list,
+// with their host names; null until the list is there.
+var _sitesRoom = null;
+
+function sites_roomText() {
+  return _sitesRoom.used.toLocaleString('en-US') + ' of ' + _sitesRoom.limit.toLocaleString('en-US') + ' sites are set up.';
+}
+
+function sites_showRoom(body) {
+  _sitesRoom = { used: body.used || 0, limit: body.limit || 0, hosts: (body.data || []).filter(function(s) { return s.keptCurrent; }).map(function(s) { return s.host; }) };
+  var el = document.getElementById('sites-room');
+  if (!el || !_sitesRoom.used) return;
+  var canGrow = _sitesRoom.limit < SITES_WITH_PAYMENT_METHOD;
+  el.textContent = sites_roomText();
+  if (_sitesRoom.used < _sitesRoom.limit) {
+    if (canGrow) el.appendChild(document.createTextNode(' With a payment method you can set up ' + SITES_WITH_PAYMENT_METHOD + '.'));
+    return;
+  }
+  el.appendChild(document.createTextNode(' To add another one, '));
+  if (canGrow) {
+    el.appendChild(document.createTextNode('add a payment method under '));
+    el.appendChild(cases_link('#/billing', 'Billing'));
+    el.appendChild(document.createTextNode(' for up to ' + SITES_WITH_PAYMENT_METHOD + ' sites, or '));
+  }
+  el.appendChild(document.createTextNode('choose "Stop keeping it current" in the Settings of one you no longer need.'));
 }
 
 // From this many websites on, the list has a box to find one (phase 0317).
@@ -881,8 +935,9 @@ function mountSites() {
     list.textContent = '';
     list.removeAttribute('aria-busy');
     var sites = body.data || [];
+    sites_showRoom(body);
     if (sites.length === 0) {
-      sites_message(list, 'No sites yet. Choose Add a site and enter your website\\'s address. WRL reads its sitemap and tells you what capturing it costs.');
+      sites_message(list, auth_canCapture() ? 'No sites yet. Choose Add a site and enter your website\\'s address. WRL reads its sitemap and tells you what capturing it costs.' : 'No sites yet.');
       sites_announce('No sites yet.');
       return;
     }
@@ -1061,20 +1116,28 @@ function sites_capturedPages(pages) {
   return (pages || []).filter(function(p) { return p.captures > 0; }).length;
 }
 
-function sites_summaryCounts(site, lc, captured) {
+// captured: pages with a capture; elsewhere: those of them the sitemap doesn't list
+function sites_summaryCounts(site, lc, captured, elsewhere) {
   var attention = sites_attentionText(site.attention);
   if (lc && !lc.error && lc.pagesRead) {
     var done = typeof captured === 'number' ? captured : site.pages;
-    var outside = lc.notInSitemapCount ? lc.notInSitemapCount.toLocaleString('en-US') + ' not in the sitemap \\u00b7 ' : '';
-    return sites_count(lc.pagesRead, 'page') + ' in the sitemap \\u00b7 ' + done.toLocaleString('en-US') + ' captured \\u00b7 ' + outside + attention;
+    var outside = lc.notInSitemapCount || 0;
+    var missing = lc.pagesRead - (done - (typeof elsewhere === 'number' ? elsewhere : outside));
+    return [
+      sites_count(lc.pagesRead, 'page') + ' in the sitemap',
+      done.toLocaleString('en-US') + ' captured',
+      missing > 0 ? missing.toLocaleString('en-US') + ' not captured' : '',
+      outside ? outside.toLocaleString('en-US') + ' not in the sitemap' : '',
+      attention,
+    ].filter(Boolean).join(' \\u00b7 ');
   }
   return sites_plural(site.pages, 'page') + ' \\u00b7 ' + sites_plural(site.captures, 'capture') + ' \\u00b7 ' + attention;
 }
 
 // The live region reads the header's counts (sites PR 34), with commas in
 // place of the separators.
-function sites_announceCounts(site, lc, captured) {
-  return sites_summaryCounts(site, lc, captured).split(' \\u00b7 ').join(', ') + '.';
+function sites_announceCounts(site, lc, captured, elsewhere) {
+  return sites_summaryCounts(site, lc, captured, elsewhere).split(' \\u00b7 ').join(', ') + '.';
 }
 
 // The server keeps 100 of the pages a check left out: say when there are more.
@@ -1083,11 +1146,11 @@ function sites_notCapturedLabel(shown, lc) {
   return 'Not captured (' + shown + (more ? '+' : '') + ')';
 }
 
-function sites_renderSummary(site, lastCheck, captured) {
+function sites_renderSummary(site, lastCheck, captured, elsewhere) {
   var el = document.getElementById('site-summary');
   if (!el) return;
   el.textContent = '';
-  el.appendChild(document.createTextNode(sites_summaryCounts(site, lastCheck, captured)));
+  el.appendChild(document.createTextNode(sites_summaryCounts(site, lastCheck, captured, elsewhere)));
   if (site.lastChangeAt) {
     el.appendChild(document.createTextNode(' \\u00b7 last text change '));
     el.appendChild(sites_timeEl(site.lastChangeAt));
@@ -1376,14 +1439,18 @@ function mountSite(host, tries) {
       none.appendChild(document.createTextNode(' is another site.'));
       return;
     }
+    var lcNis = result[0].settings && result[0].settings.lastCheck;
     var capturedCount = sites_capturedPages(result[1].data || []);
-    sites_renderSummary(result[0], result[0].settings && result[0].settings.lastCheck, capturedCount);
+    // The check names 100 of the pages the sitemap doesn't list
+    var elsewhere = lcNis && lcNis.notInSitemapCount <= 100
+      ? sites_capturedPages(sites_markNotInSitemap(result[1].data || [], lcNis).filter(function(p) { return p.notInSitemap; }))
+      : undefined;
+    sites_renderSummary(result[0], lcNis, capturedCount, elsewhere);
     sites_renderCurrent(result[0].settings, result[0].ownership || null);
     sites_applyCheckControls(result[0].settings, host);
     sites_pollWhileQueued(host, result[0].settings, tries || 0, result[0].states);
     _sitesQualified = result[0].settings ? result[0].settings.qualifiedTimestamp : null;
     _sitesPages = sites_markOutOfDate(result[1].data || [], result[0].settings && result[0].settings.lastCheck);
-    var lcNis = result[0].settings && result[0].settings.lastCheck;
     _sitesPages = sites_markNotInSitemap(_sitesPages, lcNis);
     var changedBtn = document.querySelector('.sites-filter[data-filter="changed"]');
     if (changedBtn) changedBtn.textContent = sites_changedLabel(_sitesPages);
@@ -1402,7 +1469,7 @@ function mountSite(host, tries) {
     if (result[1].next) {
       sites_message(el, 'This site has more than 5,000 pages. The tree shows the first 5,000 in URL order.');
     }
-    sites_announce(sites_announceCounts(result[0], result[0].settings && result[0].settings.lastCheck, capturedCount));
+    sites_announce(sites_announceCounts(result[0], lcNis, capturedCount, elsewhere));
   }).catch(function() {
     var el = document.getElementById('site-pages');
     if (!el) return;
@@ -1504,7 +1571,7 @@ function sites_renderCurrent(settings, ownership) {
   } else if (settings && settings.lastCheckAt) {
     el.appendChild(document.createTextNode(' Last check '));
     el.appendChild(sites_timeEl(settings.lastCheckAt));
-    el.appendChild(document.createTextNode(': ' + sites_checkSummary(settings.lastCheck, sites_isKeptCurrent(settings))));
+    el.appendChild(document.createTextNode(': ' + sites_checkSummary(settings.lastCheck, sites_isKeptCurrent(settings), settings.maxCapturesPerCheck)));
   }
   if (settings && settings.dailyCheck) sites_offerSchedule(el, settings.lastCheck);
 }
@@ -1675,6 +1742,10 @@ function sites_addSiteForm(addHost) {
     plan = null;
     var host = sites_normalizeHost(hostField.input.value);
     if (!host) { status.textContent = 'Enter a website address such as example.com.'; return; }
+    if (_sitesRoom && _sitesRoom.used && _sitesRoom.used >= _sitesRoom.limit && _sitesRoom.hosts.indexOf(host) === -1) {
+      status.textContent = host + ' was not added: ' + sites_roomText();
+      return;
+    }
     var sitemapUrl = (!sitemapField.row.hidden && sitemapField.input.value.trim()) || ('https://' + host + '/sitemap.xml');
     readBtn.disabled = true;
     status.textContent = 'Reading ' + sitemapUrl + '\\u2026';
@@ -1945,7 +2016,7 @@ function sites_buildSettings(host, settings, ownership) {
   if (s.lastCheckAt) {
     last.appendChild(document.createTextNode('Last check '));
     last.appendChild(sites_timeEl(s.lastCheckAt));
-    last.appendChild(document.createTextNode(': ' + sites_checkSummary(s.lastCheck, sites_isKeptCurrent(s))));
+    last.appendChild(document.createTextNode(': ' + sites_checkSummary(s.lastCheck, sites_isKeptCurrent(s), s.maxCapturesPerCheck)));
   } else {
     last.textContent = 'No check has run yet.';
   }

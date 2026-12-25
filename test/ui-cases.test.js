@@ -243,7 +243,7 @@ describe('#/cases/new', () => {
   it('does not make a second case when only the adding failed', async () => {
     const page = await show(2, {
       'POST /v1/cases': [201, caseOf()],
-      [`POST /v1/cases/${CASE}/captures`]: [[500, {}], [200, { added: 2 }]],
+      [`POST /v1/cases/${CASE}/captures`]: [[500, {}], [200, { added: 2, alreadyInCase: 0, notFound: [] }]],
     });
     page.byLabel('Name').value = 'x';
     page.byLabel('Add my 2 captures from the last 24 hours').checked = true;
@@ -882,7 +882,7 @@ describe('the row on a capture\'s page', () => {
   it('offers a new case to an account without any', async () => {
     const page = await show([], []);
     expect(page.text()).toContain('None');
-    expect(page.link('New case').href).toBe('#/cases/new');
+    expect(page.link('New case').href).toBe(`#/cases/new?capture=${cap(1)}`);
   });
 
   it('says so when the capture is not in the account', async () => {

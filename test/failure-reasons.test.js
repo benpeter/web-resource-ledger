@@ -167,7 +167,58 @@ describe('categorizeError -- messages users can act on', () => {
 
   it('other navigation errors keep the general message', () => {
     expect(categorizeError(new Error('page.goto: net::ERR_ABORTED at https://x.example/'))).toEqual({
-      message: 'Could not navigate to the target URL',
+      message: "WRL's browser could not open this address",
+      retryable: true,
+    });
+  });
+
+  // Phase 0371: nasa.gov/image-of-the-day failed twice with "Capture could not
+  // be completed", because Playwright wrote "Page crashed" on the last attempt
+  it('says that the tab crashed, however Playwright writes it', () => {
+    for (const text of ['page.goto: Page crashed\nCall log:\n  - navigating to "https://x.example/", waiting until "load"\n', 'page.goto: Navigation failed because page crashed!', 'page.evaluate: Target crashed ']) {
+      expect(categorizeError(new Error(text))).toEqual({
+        message: 'The browser tab crashed on this page, often because the page needs too much memory',
+        retryable: true,
+      });
+    }
+  });
+
+  it('says how large the page is when that is over the limit', () => {
+    const error = Object.assign(new Error('page.evaluate: Target crashed '), { pageBytes: 285126534 });
+    expect(categorizeError(error)).toEqual({
+      message: 'The browser tab crashed on this page, often because the page needs too much memory. The files of this page add up to 272 MB',
+      retryable: true,
+    });
+  });
+
+  it('says that the site closed the connection', () => {
+    for (const code of ['ERR_CONNECTION_RESET', 'ERR_CONNECTION_CLOSED', 'ERR_EMPTY_RESPONSE', 'ERR_HTTP2_PROTOCOL_ERROR']) {
+      expect(categorizeError(new Error(`page.goto: net::${code} at https://x.example/`))).toEqual({
+        message: 'The site closed the connection before it sent the page',
+        retryable: true,
+      });
+    }
+  });
+
+  it('says that the page stopped answering when its content could not be read', () => {
+    expect(categorizeError(new Error('Content extraction timeout'))).toEqual({
+      message: 'The page stopped answering while WRL read it',
+      retryable: true,
+    });
+  });
+
+  it('says in plain words when the browser is the problem', () => {
+    const message = (text) => categorizeError(new Error(text)).message;
+    for (const text of ['Target closed', 'browser has been closed', 'Session expired', 'Protocol error (Runtime.callFunctionOn): Session not found.', 'connect ECONNREFUSED 127.0.0.1:9222']) {
+      expect(message(text)).toBe("WRL's browser stopped before the capture was done");
+    }
+    expect(message('No browser session available: session pool is at capacity')).toBe('WRL had no browser free for this capture');
+    expect(message('Render deadline exceeded')).toBe('The capture was not done after 10 minutes, so WRL stopped it');
+  });
+
+  it('admits it when WRL does not know the reason', () => {
+    expect(categorizeError(new Error('something new'))).toEqual({
+      message: 'The capture failed, and WRL does not know why',
       retryable: true,
     });
   });
@@ -299,6 +350,18 @@ describe('performCapture -- keeps the reason of a failed attempt', () => {
     expect(await rawError(id)).toEqual({ status: 'pending', error: 'The browser could not take a screenshot of this page' });
   });
 
+  it('a fault on the side of WRL is stored as such', async () => {
+    const id = capId();
+    await createCapture(env.DB, id, TEST_URL, TEST_IP, 'default');
+    const rendered = async () => ({ screenshot: new Uint8Array([1]), html: '<p>Rates</p>', partial: false, render: null, consent: null });
+    const full = { ...env, BUCKET: { put: async () => { throw new Error('storage is down'); }, get: async () => null } };
+
+    const result = await performCapture(full, TEST_URL, TEST_IP, id, 'default', undefined, rendered);
+
+    expect(result).toMatchObject({ ok: false, retryable: true });
+    expect(await rawError(id)).toEqual({ status: 'pending', error: 'A fault at WRL, not at the site, stopped this capture' });
+  });
+
   it('a pending capture does not show an error to users yet', async () => {
     const id = capId();
     await createCapture(env.DB, id, TEST_URL, TEST_IP, 'default');
@@ -328,7 +391,7 @@ describe('performCapture -- keeps the reason of a failed attempt', () => {
   it('a capture that completes after a failed attempt carries no stale error', async () => {
     const id = capId();
     await createCapture(env.DB, id, TEST_URL, TEST_IP, 'default');
-    await recordAttemptError(env.DB, id, 'Browser session expired');
+    await recordAttemptError(env.DB, id, "WRL's browser stopped before the capture was done");
     await completeCapture(env.DB, id, { screenshot: 'x', html: 'y' });
 
     expect(await rawError(id)).toEqual({ status: 'complete', error: null });

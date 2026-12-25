@@ -447,6 +447,13 @@ describe('limits of the account', () => {
     expect(await rowCount()).toBe(0);
   });
 
+  it('works in the days after a failed payment (phase 0364)', async () => {
+    stubStandard();
+    await env.DB.prepare("UPDATE tenants SET billing_status = 'grace_period', grace_period_end = ?, payment_method_added_at = '2026-01-01T00:00:00.000Z' WHERE id = ?")
+      .bind(new Date(Date.now() + 86400000).toISOString(), TENANT).run();
+    expect((await post(BODY)).status).toBe(201);
+  });
+
   it('shares the 10 a minute with captures', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.now()); // the limit counts by the minute of the clock
     stubStandard();

@@ -401,6 +401,14 @@ describe('schedules_costLines -- what a schedule costs, in words', () => {
     });
   });
 
+  it('says when all schedules together cost more than the monthly limit', () => {
+    const lines = (monthlyLimit, all = { captures: 3000, amount: 140 }) =>
+      costLines(estimateOf({ ...HUNDRED_DAILY, with: { capturesPerRun: 100, hasPaymentMethod: true, allSchedules: all, monthlyLimit } }), '0 0 * * *');
+    expect(lines(20).at(-1)).toBe('That is more than your monthly limit of \u20ac20.00. Raise the limit on the Billing page, or capture less.');
+    expect(lines(140)).toHaveLength(1);
+    expect(lines(null)).toHaveLength(1);
+  });
+
   it('says the number of runs for a cron expression that is not in the list', () => {
     expect(costLines(estimateOf({ captures: 22, with: { runs: 22 } }), '0 8 * * 1-5')[0]).toContain('(1 page, 22 runs)');
   });
@@ -464,6 +472,28 @@ describe('schedules_costBox -- nothing is saved before its cost was shown', () =
     expect(await t.costBox.ready()).toBe(false);
     expect(t.button.textContent).toBe('Create schedule, about \u20ac140.00 a month');
     expect(await t.costBox.ready()).toBe(true);
+  });
+
+  it('writes the cost and the next runs only when they say something else', async () => {
+    const values = { now: { cron: '0 0 * * *', urlCount: 1 } };
+    const free = estimateOf({ with: { hasPaymentMethod: true } });
+    const t = box([free, free, PAID], values);
+    const written = [];
+    for (const part of ['lines', 'nextRuns']) {
+      let text = '';
+      Object.defineProperty(t[part], 'textContent', { get: () => text, set: (to) => { text = to; written.push(part); } });
+    }
+    await t.costBox.load();
+    expect(written).toEqual(['lines', 'nextRuns']);
+    // Each letter of the name is a change of the form
+    for (let i = 0; i < 3; i++) t.costBox.changed();
+    expect(written).toHaveLength(2);
+    values.now = { cron: '0 0 * * *', urlCount: 1, qualifiedTimestamp: false };
+    await t.costBox.load();
+    expect(written).toHaveLength(2);
+    values.now = DAILY;
+    await t.costBox.load();
+    expect(written.slice(2)).toEqual(['lines']);
   });
 
   it('an answer for values that were changed back is not shown', async () => {

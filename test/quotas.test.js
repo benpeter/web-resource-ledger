@@ -291,7 +291,7 @@ describe('limitReachedEmailData', () => {
     expect(data.used).toBe('10.0 GB');
     expect(data.limit).toBe('10.0 GB');
     expect(data.resetsAt).toBe(resetsAt);
-    expect(data.addPaymentUrl).toBe('https://api.webresourceledger.com/v1/billing/checkout');
+    expect(data.addPaymentUrl).toBe('https://api.webresourceledger.com/ui#/billing');
     expect(typeof data.period).toBe('string');
   });
 
@@ -349,6 +349,6 @@ describe('limitReachedEmailData', () => {
       limit: FREE_CAPTURE_LIMIT,
       resetsAt,
     });
-    expect(data.addPaymentUrl).toBe('https://staging.example/v1/billing/checkout');
+    expect(data.addPaymentUrl).toBe('https://staging.example/ui#/billing');
   });
 });

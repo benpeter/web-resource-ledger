@@ -33,6 +33,7 @@ import {
 } from '../src/db.js';
 import { setStripeCustomerId, setPaymentMethodAdded, setTenantConfig } from '../src/db.js';
 import { handleWeeklyDigest } from '../src/notifications.js';
+import { handleStripeWebhook } from '../src/billing.js';
 import { FREE_CAPTURE_LIMIT, FREE_STORAGE_LIMIT, approachingStorageEmailData, batchRefusedEmailData } from '../src/quotas.js';
 import worker from '../src/index.js';
 
@@ -224,7 +225,7 @@ describe('3b: approaching free limit (80%) -- notification dispatch', () => {
       used: threshold,
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
     });
 
     expect(sent.length).toBe(1);
@@ -273,7 +274,7 @@ describe('3b: approaching free limit (80%) -- notification dispatch', () => {
       used: Math.floor(FREE_CAPTURE_LIMIT * 0.8),
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
     });
 
     // Second dispatch in same period (same period key)
@@ -281,7 +282,7 @@ describe('3b: approaching free limit (80%) -- notification dispatch', () => {
       used: Math.floor(FREE_CAPTURE_LIMIT * 0.9),
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
     });
 
     // Only one should be enqueued (dedup via notification_sent)
@@ -312,7 +313,7 @@ describe('3b: approaching free limit (80%) -- notification dispatch', () => {
       used: Math.floor(FREE_CAPTURE_LIMIT * 0.8),
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
     });
     expect(sent.length).toBe(0);
   });
@@ -338,7 +339,7 @@ describe('3b: approaching free limit (80%) -- notification dispatch', () => {
       used: Math.floor(FREE_CAPTURE_LIMIT * 0.8),
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
     });
     expect(sent.length).toBe(1);
     expect(sent[0].notificationType).toBe('approaching_limit');
@@ -365,7 +366,7 @@ describe('3c: limit reached -- notification dispatch', () => {
       used: FREE_CAPTURE_LIMIT,
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
       resetsAt: new Date().toISOString(),
     });
 
@@ -384,7 +385,7 @@ describe('3c: limit reached -- notification dispatch', () => {
       used: FREE_CAPTURE_LIMIT,
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
       resetsAt: new Date().toISOString(),
     };
 
@@ -461,7 +462,7 @@ describe('3c: approaching the free storage limit', () => {
       resource: 'storage',
       used: '8.0 GB',
       limit: '10.0 GB',
-      addPaymentUrl: expect.stringContaining('/v1/billing/checkout'),
+      addPaymentUrl: expect.stringContaining('/ui#/billing'),
     });
   });
 
@@ -482,7 +483,7 @@ describe('3c: approaching the free storage limit', () => {
       used: 160,
       limit: FREE_CAPTURE_LIMIT,
       period: 'March 2026',
-      addPaymentUrl: 'https://api.webresourceledger.com/v1/billing/checkout',
+      addPaymentUrl: 'https://api.webresourceledger.com/ui#/billing',
     });
     await dispatchNotification(mockEnv, 'default', 'approaching_limit', storageData, { dedupKey: 'approaching_storage_limit' });
     await dispatchNotification(mockEnv, 'default', 'approaching_limit', storageData, { dedupKey: 'approaching_storage_limit' });
@@ -676,11 +677,36 @@ describe('3e: invoice.payment_failed -- notification dispatch', () => {
 
     await dispatchNotification(mockEnv, 'default', 'payment_failure', {
       gracePeriodEnd: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      portalUrl: 'https://api.webresourceledger.com/ui#billing',
+      portalUrl: 'https://api.webresourceledger.com/ui#/billing',
     });
 
     expect(sent.length).toBe(1);
     expect(sent[0].notificationType).toBe('payment_failure');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The links in the billing emails open the Billing page (phase 0364)
+// ---------------------------------------------------------------------------
+
+describe('billing emails', () => {
+  it.each(['invoice.finalized', 'invoice.payment_failed'])('%s: the email links the Billing page', async (type) => {
+    await env.DB.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind('default').run();
+    await setStripeCustomerId(env.DB, 'default', 'cus_links');
+    await seedNotificationPrefs(env.DB, 'default');
+    const rawBody = JSON.stringify({ id: `evt_${randomBytes(8).toString('hex')}`, type, data: { object: { customer: 'cus_links', amount_due: 1250, currency: 'eur' } } });
+    const sent = [];
+    const ctx = createExecutionContext();
+    const res = await handleStripeWebhook(new Request('https://wrl.test/v1/stripe/webhook', {
+      method: 'POST',
+      headers: { 'Stripe-Signature': await computeStripeSignature(rawBody, env.STRIPE_WEBHOOK_SECRET) },
+      body: rawBody,
+    }), makeEmailEnv(sent), ctx);
+    await waitOnExecutionContext(ctx);
+
+    expect(res.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toMatch(/\/ui#\/billing$/m);
   });
 });
 

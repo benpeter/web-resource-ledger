@@ -23,6 +23,7 @@ import { log } from './log.js';
 import { deleteExpiredSessions, deleteExpiredLoginTokens } from './db.js';
 import { listKey } from './crawl-manifest.js';
 import { waczFileHash } from './wacz.js';
+import { showsPageSql, windowSql } from './page-version.js';
 
 export const QUARANTINE_RETENTION_DAYS = 90;
 export const USAGE_RETENTION_PERIODS = 12;
@@ -115,7 +116,8 @@ const SECURITY_CLOSED = `A security check closed this capture, so you can't dele
  */
 export async function deleteOwnCapture(env, tenantId, captureId) {
   const row = await env.DB.prepare(
-    `SELECT id, tenant_id, url, host, created_at, completed_at, status, quarantined, artifacts, wacz, crawl_id
+    `SELECT id, tenant_id, url, host, created_at, completed_at, status, quarantined, artifacts, wacz, crawl_id,
+            ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
      FROM captures WHERE id = ? AND tenant_id = ?`,
   ).bind(captureId, tenantId).first();
   if (!row) return { row: null };
