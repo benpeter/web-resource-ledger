@@ -307,10 +307,10 @@ describe('a page of a crawl', () => {
   });
 
   it('as a line of the CSV', () => {
-    expect(ui.crawls_csv([item(2, '/a"b,c'), item(3, '/x', { state: 'left_out', reason: 'robots', captureId: null, httpStatus: null, capturedAt: null, bundleHash: null, verifyUrl: null, foundOn: null })])).toBe([
-      'url,state,reason,depth,found_on,capture_id,captured_at,http_status,bundle_hash,verify_url',
-      `"https://old.example.edu/a""b,c",captured,,1,https://old.example.edu/,${CAP},2026-12-28T09:16:40.000Z,200,sha256:ab,https://api.webresourceledger.com/v1/verify/${CAP}`,
-      'https://old.example.edu/x,left_out,robots,1,,,,,,',
+    expect(ui.crawls_csv([item(2, '/a"b,c', { title: '+1 "x"' }), item(3, '/x', { state: 'left_out', reason: 'robots', captureId: null, httpStatus: null, capturedAt: null, bundleHash: null, verifyUrl: null, foundOn: null })])).toBe([
+      'url,state,reason,depth,found_on,capture_id,captured_at,http_status,bundle_hash,verify_url,title',
+      `"https://old.example.edu/a""b,c",captured,,1,https://old.example.edu/,${CAP},2026-12-28T09:16:40.000Z,200,sha256:ab,https://api.webresourceledger.com/v1/verify/${CAP},"'+1 ""x"""`,
+      'https://old.example.edu/x,left_out,robots,1,,,,,,,',
       '',
     ].join('\r\n'));
   });

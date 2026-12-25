@@ -1066,11 +1066,11 @@ describe('GET /v1/crawls/{id}/pages', () => {
     const id = await start({ url: `${HOST}/` });
     await run(0, 1);
     const wacz = JSON.stringify({ key: 'captures/x.wacz', bundleHash: `sha256:${'a'.repeat(64)}`, size: 1 });
-    await env.DB.prepare('UPDATE captures SET wacz = ? WHERE crawl_id = ?').bind(wacz, id).run();
+    await env.DB.prepare("UPDATE captures SET wacz = ?, render = json_set(render, '$.title', 'Home') WHERE crawl_id = ?").bind(wacz, id).run();
     const [page] = (await pages(id)).data;
     expect(page).toEqual({
       n: 1, url: `${HOST}/`, state: 'captured', reason: null, change: null, error: null, depth: 0, foundOn: null, foundBy: 'start',
-      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, finalUrl: null, duplicateOf: null,
+      captureId: expect.stringMatching(/^cap_/), httpStatus: 200, title: 'Home', finalUrl: null, duplicateOf: null,
       capturedAt: '2026-01-01T00:00:00.000Z', bundleHash: `sha256:${'a'.repeat(64)}`,
       verifyUrl: `https://api.webresourceledger.com/v1/verify/${page.captureId}`,
     });
