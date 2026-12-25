@@ -191,6 +191,17 @@ const PAGE_CHECK_MAX_MS = 15000;
 // KEEP_ALIVE_MS, which is what a read without a limit ran into.
 const PAGE_READ_MAX_MS = 30000;
 
+// A page can crash the browser at the screenshot (de.wikipedia.org, phase 0375), and it does
+// so again when nothing changes. So each attempt begins one step further down this list,
+// and a crash goes on with the next step in the same attempt, unless that attempt has
+// taken SAME_ATTEMPT_MAX_MS already. deviceScaleFactor 1 gives the window a quarter of the
+// pixels. A screenshot with scale 'css' is only a smaller picture of the same window.
+// pieceHeight makes the window and each screenshot lower.
+const SCREENSHOT_STEPS = [{}, { deviceScaleFactor: 1 }, { deviceScaleFactor: 1, pieceHeight: 4000 }];
+const SAME_ATTEMPT_MAX_MS = 240000;
+const TAB_CRASHED = 'The browser tab crashed on this page, often because the page needs too much memory';
+const NO_SCREENSHOT = 'The browser could not take a screenshot of this page';
+
 // The window as high as the page (phase 0308). Images that start to load then
 // get WINDOW_SETTLE_MAX_MS. The window goes back to its usual height when the page
 // grows at once by more than MAX_WINDOW_GROWTH of the screenshot, because
@@ -275,14 +286,22 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
     };
 
     const RENDER_DEADLINE_MS = 600000; // 10 min hard cap within 15-min queue consumer budget
+    const renderAtStep = async (step) => {
+      try {
+        return await renderer(env, url, captureId, {
+          viewport: { width: viewport.width, height: viewport.height },
+          keepScreenshot,
+          ...SCREENSHOT_STEPS[step],
+        });
+      } catch (err) {
+        const crashed = [TAB_CRASHED, NO_SCREENSHOT].includes(categorizeError(err).message);
+        if (!crashed || !SCREENSHOT_STEPS[step + 1] || step >= attempt || Date.now() - start > SAME_ATTEMPT_MAX_MS) throw err;
+        await log(env, 4, 'capture', { event: 'capture.lighter_screenshot', captureId, tenantId, url, cip, attempt, step: step + 1, errorMessage: String(err?.message ?? '').slice(0, 256) });
+        return renderAtStep(step + 1);
+      }
+    };
     const renderWithDeadline = Promise.race([
-      // At two pixels per CSS pixel the screenshot of a heavy page can crash the
-      // tab (merriam-webster.com), so later attempts take it at one (phase 0308)
-      renderer(env, url, captureId, {
-        viewport: { width: viewport.width, height: viewport.height },
-        keepScreenshot,
-        ...(attempt > 1 ? { scale: 'css' } : {}),
-      }),
+      renderAtStep(Math.min(attempt, SCREENSHOT_STEPS.length) - 1),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Render deadline exceeded')), RENDER_DEADLINE_MS)),
     ]);
     const [renderResult] = await Promise.allSettled([renderWithDeadline]);
@@ -396,6 +415,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       ...(render?.moreScreenshots !== undefined ? { moreScreenshots: render.moreScreenshots } : {}),
       ...(render?.popup !== undefined ? { popup: render.popup } : {}),
       ...(render?.windowHeight !== undefined ? { windowHeight: render.windowHeight } : {}),
+      ...(render?.screenshotScale !== undefined ? { screenshotScale: render.screenshotScale } : {}),
       ...(render?.screenshotFallback !== undefined ? { screenshotFallback: render.screenshotFallback } : {}),
       ...(render?.screenshotBlank !== undefined ? { screenshotBlank: render.screenshotBlank } : {}),
     };
@@ -1028,7 +1048,9 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  * @param {string} [captureId] Capture ID for log correlation
  * @param {object} [options]
  * @param {{ width: number, height: number }} [options.viewport]
- * @param {'css'} [options.scale] One pixel per CSS pixel in the screenshot
+ * @param {number} [options.deviceScaleFactor] Pixels the browser draws per CSS pixel
+ * @param {number} [options.pieceHeight] How much of the page a screenshot shows at most, in
+ *   CSS pixels, if that is less than screenshotHeightCap() (phase 0375)
  * @param {(png: Uint8Array, name?: 'uncovered') => Promise<void>} [options.keepScreenshot] Stores
  *   a further screenshot of a long page (phase 0330), or the one without a popup (phase 0331).
  *   Without it there are none.
@@ -1038,7 +1060,7 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
  *   html: string, headers: object|null, pageLoad: object|null, browserVersion: string, partial: boolean, render: object, consent: object|null }>}
  */
-export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, scale, keepScreenshot, checkMove = checkMoveTarget } = {}) {
+export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, deviceScaleFactor = DEVICE_SCALE_FACTOR, pieceHeight, keepScreenshot, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
   // A log line is a request to the log endpoint, about 200 ms. Waiting for
   // each one cost a capture two seconds with the browser session held, and
@@ -1070,7 +1092,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
   const userAgent = browserUserAgent(browser.version());
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
-    deviceScaleFactor: DEVICE_SCALE_FACTOR,
+    deviceScaleFactor,
     serviceWorkers: 'block',
     ...(userAgent ? { userAgent } : {}),
   });
@@ -1381,7 +1403,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     const takeScreenshot = async () => {
       networkFrozen = false;
       const shot = await takePageScreenshot(page, {
-        scale,
+        pieceHeight,
         ready: () => { networkFrozen = true; },
         logLine: pageLogLine,
       });
@@ -1584,7 +1606,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         const gone = await closeWithEscape(page);
         popup.closed = gone && !leftPage;
         if (popup.closed) {
-          const uncovered = await takePageScreenshot(page, { scale: 'css', ready: () => { networkFrozen = true; }, logLine: pageLogLine });
+          const uncovered = await takePageScreenshot(page, { scale: 'css', pieceHeight, ready: () => { networkFrozen = true; }, logLine: pageLogLine });
           if (uncovered.fallback === null && !leftPage) {
             await keepScreenshot(uncovered.screenshot, 'uncovered');
             popup.screenshotHeight = Math.min(uncovered.pageHeight, uncovered.heightCap);
@@ -1635,6 +1657,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         ...(finalUrl !== null ? { finalUrl } : {}),
         durationMs: tContent - renderStart,
         ...screenshotCoverage(shot, moreScreenshots),
+        ...(deviceScaleFactor === 1 || shot.scale === 'css' ? { screenshotScale: 1 } : {}),
         ...(popup ? { popup } : {}),
         ...(screenshotBlank.length > 0 ? { screenshotBlank } : {}),
         settleMs: settle.settleMs,
@@ -1821,26 +1844,27 @@ function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallb
  * @param {number} [timeout] - screenshot timeout in ms
  * @param {(severity: number, data: object) => void} [logLine]
  * @param {'css'} [scale] - one pixel per CSS pixel from the start
- * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number, capped: boolean, heightCap: number }>}
+ * @param {number} [pieceHeight] - a lower height cap
+ * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number, capped: boolean, heightCap: number, scale?: 'css' }>}
  * @throws {Error} When the page does not answer the height measurement within PAGE_READ_MAX_MS
  */
-export async function takeCappedScreenshot(page, timeout = 90000, logLine = () => {}, scale) {
+export async function takeCappedScreenshot(page, timeout = 90000, logLine = () => {}, scale, pieceHeight = Infinity) {
   const pageHeight = await readPageHeight(page);
   const width = page.viewportSize()?.width ?? 1280;
-  const heightCap = screenshotHeightCap(width);
+  const heightCap = Math.min(screenshotHeightCap(width), pieceHeight);
   const capped = pageHeight > heightCap;
   const options = { fullPage: true, type: 'png', timeout, ...(scale ? { scale } : {}) };
   if (capped) {
     options.clip = { x: 0, y: 0, width, height: heightCap };
   }
-  const shot = { pageHeight, capped, heightCap };
+  const shot = { pageHeight, capped, heightCap, ...(scale ? { scale } : {}) };
   try {
     return { screenshot: await page.screenshot(options), ...shot };
   } catch (err) {
     if (!String(err?.message).includes('exceeds 32 MiB')) throw err;
     logLine(3, { event: 'render.default.screenshot_too_large', pageHeight });
   }
-  return { screenshot: await page.screenshot({ ...options, scale: 'css' }), ...shot };
+  return { screenshot: await page.screenshot({ ...options, scale: 'css' }), ...shot, scale: 'css' };
 }
 
 /**
@@ -1954,9 +1978,10 @@ export function watchFixedElements(grid) {
  * @param {{ width: number, height: number }} usual  the window the page was loaded in
  * @param {number} pageHeight
  * @param {import('@cloudflare/playwright').JSHandle} fixed  from watchFixedElements()
+ * @param {number} [pieceHeight]  how much of the page the screenshot shows at most
  */
-async function fitWindowToPage(page, usual, pageHeight, fixed) {
-  const height = Math.min(pageHeight, screenshotHeightCap(usual.width));
+async function fitWindowToPage(page, usual, pageHeight, fixed, pieceHeight = Infinity) {
+  const height = Math.min(pageHeight, screenshotHeightCap(usual.width), pieceHeight);
   if (height <= usual.height) return;
   const ask = (question) => answerWithin(fixed.evaluate(question), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
   const covered = await ask((elements) => elements.share()) >= MAX_TALL_COVER;
@@ -1983,22 +2008,22 @@ async function fitWindowToPage(page, usual, pageHeight, fixed) {
  * usual afterwards, so that the HTML can be read as the screenshot shows it.
  *
  * @param {import('@cloudflare/playwright').Page} page
- * @param {{ scale?: 'css', ready?: () => void, logLine?: (severity: number, data: object) => void }} [options]
- *   scale 'css' takes one pixel per CSS pixel; ready is called right before a screenshot is taken
+ * @param {{ scale?: 'css', pieceHeight?: number, ready?: () => void, logLine?: (severity: number, data: object) => void }} [options]
+ *   scale 'css' takes one pixel per CSS pixel; pieceHeight is a lower height cap; ready is called right before a screenshot is taken
  * @returns {Promise<{ screenshot: Uint8Array, pageHeight: number|null, capped: boolean, heightCap: number, windowHeight: number, fallback: 'window'|null }>}
  *   pageHeight is null when the page did not say it
  * @throws {Error} Why the first screenshot failed, when the second one failed too
  */
-export async function takePageScreenshot(page, { scale, ready = () => {}, logLine = () => {} } = {}) {
+export async function takePageScreenshot(page, { scale, pieceHeight, ready = () => {}, logLine = () => {} } = {}) {
   const usual = page.viewportSize() ?? DEFAULT_VIEWPORT;
   let pageHeight = null;
   let fixed = null;
   try {
     pageHeight = await readPageHeight(page);
     fixed = await answerWithin(page.evaluateHandle(watchFixedElements, COVER_GRID), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
-    await fitWindowToPage(page, usual, pageHeight, fixed);
+    await fitWindowToPage(page, usual, pageHeight, fixed, pieceHeight);
     ready();
-    const shot = await takeCappedScreenshot(page, undefined, logLine, scale);
+    const shot = await takeCappedScreenshot(page, undefined, logLine, scale, pieceHeight);
     return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null };
   } catch (err) {
     if (isNavigating(err)) throw err;
@@ -2085,6 +2110,9 @@ export async function takeMoreScreenshots(page, { pageHeight, heightCap, windowH
         fullPage: true, type: 'png', scale: 'css', timeout: MORE_SCREENSHOTS_MAX_MS, clip: { x: 0, y: from + shift, width, height: to - from },
       });
       const stretches = await ask(findBlankStretches(page, png, from, shift));
+      // Nothing to see from top to bottom, and it stays like that further down: the page
+      // is behind a cookie wall, for example (corriere.it, phase 0375)
+      if (stretches[0]?.from === from && stretches[0].to === to) break;
       await keepScreenshot(png);
       taken.push({ from, to });
       blank.push(...stretches);
@@ -2656,14 +2684,14 @@ export function categorizeError(error) {
   }
   // Heavy pages crash the tab, often during the screenshot; a retry can pass
   if (msg.includes('Target crashed')) {
-    return { message: 'The browser tab crashed on this page, often because the page needs too much memory', retryable: true };
+    return { message: TAB_CRASHED, retryable: true };
   }
   if (
     msg.includes('Unable to capture screenshot') ||
     msg.startsWith('page.screenshot: Timeout') ||
     msg.includes('stopped answering before the screenshot')
   ) {
-    return { message: 'The browser could not take a screenshot of this page', retryable: true };
+    return { message: NO_SCREENSHOT, retryable: true };
   }
   if (msg.startsWith('Site without https')) {
     return { message: 'This site has no working https, and the browser WRL uses refuses such sites', retryable: false };

@@ -101,7 +101,7 @@ describe('takeCappedScreenshot', () => {
       return PNG;
     };
     const result = await takeCappedScreenshot(page);
-    expect(result).toEqual({ screenshot: PNG, pageHeight: 9000, capped: true, heightCap: MAX_PAGE_HEIGHT });
+    expect(result).toEqual({ screenshot: PNG, pageHeight: 9000, capped: true, heightCap: MAX_PAGE_HEIGHT, scale: 'css' });
     expect(page.calls.screenshot).toEqual([
       { fullPage: true, type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: MAX_PAGE_HEIGHT } },
       { fullPage: true, type: 'png', timeout: 90000, clip: { x: 0, y: 0, width: 1280, height: MAX_PAGE_HEIGHT }, scale: 'css' },

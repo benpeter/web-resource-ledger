@@ -91,6 +91,17 @@ export function popupText({ popup }) {
 }
 
 /**
+ * That the screenshot has half the usual resolution (phase 0375), or null.
+ *
+ * @param {{ screenshotScale?: number }|null|undefined} render
+ * @returns {string|null}
+ */
+export function screenshotScaleText(render) {
+  if (render?.screenshotScale !== 1) return null;
+  return 'The screenshot has one pixel per CSS pixel instead of two. WRL takes it like that when the larger one is too much for its browser, and when it tries a page again.';
+}
+
+/**
  * Where the screenshot shows nothing though the page has text (phase 0329), or null.
  *
  * @param {{ screenshotBlank?: Array<{ from: number, to: number }> }|null|undefined} render
