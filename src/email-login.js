@@ -64,7 +64,8 @@ const HTML_HEADERS = {
   'Content-Type': 'text/html;charset=UTF-8',
   'Cache-Control': 'no-store',
   // The token is in the URL of the confirmation page; don't leak it onward.
-  'Referrer-Policy': 'no-referrer',
+  // Not 'no-referrer': browsers then send the form with 'Origin: null'.
+  'Referrer-Policy': 'strict-origin',
   'X-Frame-Options': 'DENY',
 };
 
@@ -209,14 +210,22 @@ export async function handleEmailLoginConfirm(request, env, ctx) {
   const cip = await computeCip(env, request.headers.get('CF-Connecting-IP') || 'unknown').catch(() => null);
   const ownOrigin = new URL(request.url).origin;
 
-  // Login CSRF: only accept the form from our own page.
+  // Login CSRF: only accept the form from our own page. 'null' is what a browser
+  // sends when it keeps the origin to itself; Sec-Fetch-Site still tells.
   const origin = request.headers.get('Origin');
-  const sameOrigin = origin
+  const sameOrigin = origin && origin !== 'null'
     ? origin === ownOrigin
     : request.headers.get('Sec-Fetch-Site') === 'same-origin';
   if (!sameOrigin) {
     ctx.waitUntil(log(env, 4, 'oauth', { event: 'oauth.email_login_origin_rejected', cip }) ?? Promise.resolve());
-    return problemResponse(403, 'Sign in from the page the email link opens');
+    const body = `
+      <div class="status-banner">
+        <div>
+          <p class="status-heading">You are not signed in</p>
+          <p class="status-detail">Open the link from the email again and press the button there, or <a href="/ui">request a new one</a>.</p>
+        </div>
+      </div>`;
+    return new Response(renderPage('Sign in', body), { status: 403, headers: HTML_HEADERS });
   }
 
   let token = '';
