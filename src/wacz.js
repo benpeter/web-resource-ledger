@@ -34,7 +34,7 @@ const enc = new TextEncoder();
  *
  * @param {string} url Captured URL
  * @param {string} captureDate ISO 8601 capture timestamp
- * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, headers: object|null, captureSettings: object|null }} artifacts
+ * @param {{ screenshotBefore: Uint8Array, screenshotAfter: Uint8Array|null, html: string, text?: string, headers: object|null, captureSettings: object|null }} artifacts
  * @param {{ SIGNING_KEY?: string, TSA_URL?: string, QUALIFIED_TSA_URL?: string, QUALIFIED_TSA_AUTH?: string }} env
  * @param {{ qualifiedTimestamps?: boolean }} [options]
  * @returns {Promise<{ waczParts: Uint8Array[], waczHash: string, bundleHash: string,
@@ -50,10 +50,11 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
   const cdxjString = buildCdxj(recordMeta, 'data.warc');
   const cdxjBytes = enc.encode(cdxjString);
 
-  // Step 3: Build pages.jsonl
+  // Step 3: Build pages.jsonl. With hasText, ReplayWeb.page searches the text (phase 0335)
+  const { text } = artifacts;
   const pagesJsonl = [
-    JSON.stringify({ format: 'json-pages-1.0', id: 'pages', title: 'All Pages' }),
-    JSON.stringify({ url, ts: captureDate, title: 'WRL capture' }),
+    JSON.stringify({ format: 'json-pages-1.0', id: 'pages', title: 'All Pages', ...(text ? { hasText: true } : {}) }),
+    JSON.stringify({ url, ts: captureDate, title: 'WRL capture', ...(text ? { text } : {}) }),
   ].join('\n') + '\n';
   const pagesBytes = enc.encode(pagesJsonl);
 
@@ -108,6 +109,18 @@ export async function buildWacz(url, captureDate, artifacts, env, options = {}) 
     waczParts, waczHash, bundleHash, publicKeyBase64, keyId,
     timestampStatus, qualifiedTimestampStatus,
   };
+}
+
+/**
+ * SHA-256 of the WACZ file itself ("sha256:<hex>"): the file is stored under it
+ * and never written again, so it is the hash of what people download. Null for
+ * a record without one.
+ *
+ * @param {{ key?: string }|null|undefined} wacz  The wacz info of a capture record
+ * @returns {string|null}
+ */
+export function waczFileHash(wacz) {
+  return wacz?.key?.match(/sha256:[a-f0-9]{64}/)?.[0] ?? null;
 }
 
 function logTimestampFailure(env, event, tsaUrl, err) {

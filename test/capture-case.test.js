@@ -103,7 +103,7 @@ describe('POST /v1/captures with caseId', () => {
     await check(7, 400, BAD_ID);
     expect(await captureCount()).toBe(0);
     await fill(500);
-    await check(caseId, 409, 'A case can hold 500 captures. This one has 500, and you asked to add 1. Nothing was added.');
+    await check(caseId, 409, 'A case can hold 500 captures and file records. This one has 500, and you asked to add 1. Nothing was added.');
     expect(await captureCount()).toBe(500);
     expect(sent).toEqual([]);
     expect(await env.DB.prepare('SELECT SUM(capture_count) AS n FROM usage_counters').first('n') ?? 0).toBe(0);
@@ -146,7 +146,7 @@ describe('createCapture', () => {
     await createCapture(db, 'cap_' + '1'.repeat(32), URL_A, '1.2.3.4', TENANT);
     expect(db.statements).toEqual([
       'INSERT OR IGNORE INTO tenants (id) VALUES (?)',
-      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source, capture_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     ]);
   });
 
@@ -178,7 +178,7 @@ describe('POST /v1/captures/batch with caseId', () => {
     const res = await rest('POST', '/v1/captures/batch', { urls, caseId });
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
-      detail: 'A case can hold 500 captures. This one has 490, and you asked to add 20. Nothing was added.', limitType: 'case_captures',
+      detail: 'A case can hold 500 captures and file records. This one has 490, and you asked to add 20. Nothing was added.', limitType: 'case_captures',
     });
     expect(await captureCount()).toBe(490);
     expect(sent).toEqual([]);
@@ -208,7 +208,7 @@ describe('MCP capture tools with case_id', () => {
       expect(await text(name, 'case_1')).toBe('case_id must be a case ID (case_ and 32 hex characters)');
     }
     await fill(500);
-    expect(await text('capture_url', caseId)).toMatch(/^A case can hold 500 captures\./);
+    expect(await text('capture_url', caseId)).toMatch(/^A case can hold 500 captures and file records\./);
     expect(await captureCount()).toBe(500);
     expect(sent).toEqual([]);
   });

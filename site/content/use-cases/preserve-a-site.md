@@ -19,7 +19,7 @@ A [crawl](/crawls/) starts at one address, follows the links on the site, reads 
 3. Set the page limit. The form shows how many pages the sitemap lists. Go higher than that, because a sitemap often leaves pages out.
 4. Read the line about time and cost, then choose **Start crawl**.
 
-You can close the page. WRL captures about 10 pages a minute, so 300 pages take half an hour, and emails you when it is done.
+You can close the page. WRL captures up to 10 pages a minute, so 300 pages take half an hour or more, and emails you when it is done.
 
 If the site has other hosts, such as `blog.example.com`, choose **This website and its subdomains**.
 

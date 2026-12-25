@@ -140,7 +140,7 @@ curl -s https://api.webresourceledger.com/v1/captures/cap_8b3d5f7a9c1e4b20a6d8f0
 {"url":"https://example.com/2025/03/descaling-guide/","status":200,"finalUrl":"https://example.com/blog/descaling-guide/"}
 ```
 
-The redirect itself, with its status `301` and `location`, is in the response headers (`/artifacts/headers`), which WRL fetches in a request of its own without following redirects.
+The response headers (`/artifacts/headers`) are those of the page at the new address.
 
 `gone-captures.json` has the IDs of the 84 captures. Run this call over them, at most 60 a minute, for a list of what each old address answered on the day of the switch.
 
@@ -216,8 +216,8 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
 ```json
 {
   "requested": "2027-01-14T23:59:59.999Z",
-  "before": { "id": "cap_3a7f1c9e5b2d4086a4c7e19d0b36f582", "createdAt": "2027-01-11T10:06:31.000Z", "version": 1 },
-  "after": { "id": "cap_19d3b5f7a9c14e02b4d6f8a0c2e4b6d8", "createdAt": "2027-01-18T17:04:09.000Z", "version": 1 },
+  "before": { "id": "cap_3a7f1c9e5b2d4086a4c7e19d0b36f582", "createdAt": "2027-01-11T10:05:44.000Z", "completedAt": "2027-01-11T10:06:31.000Z", "version": 1 },
+  "after": { "id": "cap_19d3b5f7a9c14e02b4d6f8a0c2e4b6d8", "createdAt": "2027-01-18T17:03:21.000Z", "completedAt": "2027-01-18T17:04:09.000Z", "version": 1 },
   "sameText": true
 }
 ```

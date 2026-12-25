@@ -11,6 +11,8 @@ eleventyExcludeFromCollections: true
 - [Getting Started](https://docs.webresourceledger.com/): Quickstart guide — first capture in five minutes
 - [Authentication](https://docs.webresourceledger.com/authentication/): Sign-in with GitHub or an email link, API keys, scopes and rotation
 - [Verification](https://docs.webresourceledger.com/verification/): How to verify capture authenticity
+- [Cite a Web Page](https://docs.webresourceledger.com/cite-a-web-page/): For AI agents and people: capture a page, check that a quote is in it, and cite it with a link that shows the quoted words. With MCP and as a script
+- [What a Record Can't Show](https://docs.webresourceledger.com/what-a-record-cant-show/): What a verified capture leaves open, how it can mislead, and how to back it up
 - [Legal Evidence](https://docs.webresourceledger.com/legal-evidence/): FRE 901/902, eIDAS Art. 41(2) legal framework
 - [Are Screenshots Admissible in Court?](https://docs.webresourceledger.com/screenshots-in-court/): What US and EU courts ask of a screenshot of a web page, and what makes a capture harder to dispute
 - [Link Rot in Supreme Court Opinions](https://docs.webresourceledger.com/supreme-court-link-rot/): All 1,242 web addresses cited in Supreme Court opinions from 2005 to 2024, checked in November 2026, with the data
@@ -19,7 +21,7 @@ eleventyExcludeFromCollections: true
 - [Record Your Website Before a Relaunch](https://docs.webresourceledger.com/website-relaunch/): One site followed through a relaunch on the same host name: capture the old pages before the switch and the new ones after it, list the old addresses the new sitemap dropped, see what each answers now, compare old and new text, and find what a page said before the switch
 - [Chrome Extension](https://docs.webresourceledger.com/chrome-extension/): Capture the current page, a link or all tabs of a window from Chrome, how to load the extension from a ZIP file, and what it can see
 - [Batch Captures](https://docs.webresourceledger.com/batch/): Bulk capture API for multiple URLs
-- [Cases](https://docs.webresourceledger.com/cases/): Named groups of captures about one subject with a note per capture, one signed report (a ZIP with a PDF) and what it shows, a link to share, a download of all bundles, and the API calls
+- [Cases](https://docs.webresourceledger.com/cases/): Named groups of captures about one subject with a note per capture, files of your own marked as such, one signed report (a ZIP with a PDF) and what it shows, a link to share, a download of all bundles, and the API calls
 - [Crawl a Website](https://docs.webresourceledger.com/crawls/): Capture a whole website by following its links, or a list of up to 10,000 URLs, what a crawl takes and leaves out, robots.txt, the pace, the signed list of its captures, and how to keep WRL out of your site
 - [Schedules](https://docs.webresourceledger.com/schedules/): Recurring captures of a page, a list of up to 10,000 URLs or a whole website, and what is new, changed or gone since the last crawl
 - [Sites and Page History](https://docs.webresourceledger.com/sites/): Your captures of one website grouped by page, with versions of each page's text, a page's history and what it said on a date, the rule for recomputing a text hash, and the state of each page's latest capture
@@ -31,13 +33,14 @@ eleventyExcludeFromCollections: true
 - [Capture WordPress Pages on Publish](https://docs.webresourceledger.com/wordpress/): The daily sitemap check, webhook plugins, and a must-use plugin that sends a post's address when it is published or updated
 - [Capture on Publish from a Headless CMS](https://docs.webresourceledger.com/headless-cms/): Publish webhooks in Ghost, Contentful, Sanity, Strapi and Webflow, with a body that names the page for Contentful and Sanity and a sitemap check for the others
 - [Zapier, Make and n8n](https://docs.webresourceledger.com/automation/): Capture URLs from Zapier, Make or n8n with their HTTP request step and webhook trigger, no WRL app needed
-- [Record a Chat Export](https://docs.webresourceledger.com/chat-exports/): Sign and timestamp the hash of a chat export (Slack, Teams, Google Chat, Zoom, Discord, WhatsApp, Telegram, SMS, email) without sending WRL the file, what such a record shows and what it doesn't, how to export from each app, and how to check a record
+- [Record Your Own Files](https://docs.webresourceledger.com/chat-exports/): Sign and timestamp the hash of a screenshot, a web page you saved because the site refuses WRL, or a chat export (Slack, Teams, Google Chat, Zoom, Discord, WhatsApp, Telegram, SMS, email) without sending WRL the file, what such a record shows and what it doesn't, how to export from each app, and how to check a record
 - [Verify Site Ownership](https://docs.webresourceledger.com/site-ownership/): Prove that your account controls a host with a token in /.well-known/wrl-site-verification.txt or a DNS TXT record, what a check answers, and the 30-day checks
 - [Limits & Quotas](https://docs.webresourceledger.com/limits/): Rate limits and usage quotas, why captures fail, and which sites refuse WRL or ask for a login
 - [Webhooks](https://docs.webresourceledger.com/webhooks/): Signed event notifications when a capture completes, fails or is quarantined, when a page changed, and after each site check
 - [Email Notifications](https://docs.webresourceledger.com/notifications/): Which emails WRL sends, when, and how to turn them off
 - [MCP Server](https://docs.webresourceledger.com/mcp/): Model Context Protocol integration for AI agents
 - [API Reference](https://docs.webresourceledger.com/api-reference/): Full REST API specification
+- [OpenAPI file](https://docs.webresourceledger.com/openapi.yaml): The same API as one OpenAPI 3.1 file, for code generators and agents
 - [Architecture](https://docs.webresourceledger.com/architecture/): System design and data flow
 - [Compare](https://docs.webresourceledger.com/compare/): Comparison with other web archiving tools
 - [WRL vs the Wayback Machine](https://docs.webresourceledger.com/compare/wayback-machine/): Signed captures you control vs the free public archive, and when to use both
@@ -57,7 +60,8 @@ eleventyExcludeFromCollections: true
 
 - [Preserve a Website Before It Goes Offline](https://docs.webresourceledger.com/use-cases/preserve-a-site/): Capture every page of a site with one crawl, with a verification link for each page
 - [Keep a Record of Your Own Website](https://docs.webresourceledger.com/use-cases/website-record/): Record the pages of your own site once, then capture pages as you publish them, with the cost for a site of 300 pages
-- [Capture Evidence of a Seller or Listing](https://docs.webresourceledger.com/use-cases/marketplace-evidence/): Timestamped evidence of a listing, seller profile or review, optionally with an eIDAS qualified timestamp
+- [If an Online Shop Took Your Money](https://docs.webresourceledger.com/use-cases/online-shop/): For private people, how to save the shop's pages and what the police ask for
+- [Capture Evidence of a Seller or Listing](https://docs.webresourceledger.com/use-cases/marketplace-evidence/): What WRL can capture on each marketplace, what to do when a site refuses it, what platforms and the police ask for
 - [Evidence for DMCA and DSA Takedowns](https://docs.webresourceledger.com/use-cases/takedown-evidence/): What to capture before sending a DMCA or DSA takedown notice and after your own content is removed, and what each notice has to contain
 - [Document a Compliance Survey Across Many Websites](https://docs.webresourceledger.com/use-cases/compliance-survey/): The same kind of page across many organisations, each with a verifiable record
 - [Website Records for SEC and FINRA Rules](https://docs.webresourceledger.com/use-cases/sec-finra-website-records/): What Rule 17a-4, Rule 204-2 and FINRA Rule 2210 ask firms to keep of their website, and how WRL captures fit next to the archive

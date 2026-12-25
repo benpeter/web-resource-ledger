@@ -1,5 +1,6 @@
 // tva
 import { DESIGN_SYSTEM_CSS } from '../design-system.js';
+import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
 import { UI_CSS } from './ui-css.js';
 import { AUTH_JS } from './ui-auth.js';
 import { LOGIN_JS } from './ui-login.js';
@@ -103,6 +104,7 @@ ${POLL_JS}
 ${SUBMIT_VIEW_JS}
 
 // === VIEW: DETAIL ===
+${PAGE_LOAD_ROWS_JS}
 ${DETAIL_VIEW_JS}
 
 // === VIEW: DIFF ===
@@ -219,8 +221,9 @@ function route() {
     mountCrawl(crawlMatch[1]);
     return;
   }
-  // /records (phase 0297); read scope, so API-key sign-ins too
-  if (path === '/records') {
+  // /records (phase 0297); read scope, so API-key sign-ins too. ?page=... opens
+  // the form for a web page the user saved, with the address filled in
+  if (path === '/records' || path.indexOf('/records?') === 0) {
     updateNavCurrent('/records');
     renderRecords();
     mountRecords();

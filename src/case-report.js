@@ -20,14 +20,17 @@
 
 import { zipSync } from 'fflate';
 import { softwareId } from './build-info.js';
+import { reportFile, reportFilesHtml, reportFilesReadme } from './case-files.js';
 import { captureFacts } from './capture-warnings.js';
 import { archiveSigningKey } from './db.js';
+import { offlineCheckText } from './offline-check.js';
 import { NoBrowserError } from './pdf.js';
 import { readableUrl } from './readable-url.js';
 import { signDatapackage } from './sign-datapackage.js';
 import { getSigningKeys } from './signing.js';
 import { escapeHtml } from './verify-page.js';
 import { sha256 } from './warc.js';
+import { waczFileHash } from './wacz.js';
 
 const enc = new TextEncoder();
 const NOTICE = 'This text was typed by the owner of the case. WRL stores it as typed and has not checked it. The signature shows that it has not been changed since the report was made. It does not show that it is true.';
@@ -36,21 +39,22 @@ const NOTICE = 'This text was typed by the owner of the case. WRL stores it as t
  * Makes the report.
  *
  * @param {object} env
- * @param {{ caseRecord: object, items: object[], origin: string, notes: boolean }} input
- *   items: from listCaseItems, by item number
+ * @param {{ caseRecord: object, items: object[], files: object[], origin: string, notes: boolean }} input
+ *   items: from listCaseItems, files: from listCaseFiles, both by item number
  * @param {(browserBinding: unknown, html: string, footer: string) => Promise<Uint8Array>} renderPdf
  * @returns {Promise<{ zip: Uint8Array, fileName: string, record: object }
  *   | { step: 'signing'|'browser'|'pdf'|'timestamp', detail: string, error?: Error }>}
  *   step and detail when there is no report: what failed, and the text for the user
  */
-export async function makeCaseReport(env, { caseRecord, items, origin, notes }, renderPdf) {
-  if (!await getSigningKeys(env)) return { step: 'signing', detail: 'Reports are not available: signing key not configured' };
+export async function makeCaseReport(env, { caseRecord, items, files: ownFiles = [], origin, notes }, renderPdf) {
+  const signingKeys = await getSigningKeys(env);
+  if (!signingKeys) return { step: 'signing', detail: 'Reports are not available: signing key not configured' };
 
   const generatedAt = new Date().toISOString();
   const fileName = reportFileName(caseRecord.name, generatedAt);
   const timestamp = Boolean(env.TSA_URL);
-  const record = buildReportRecord(caseRecord, items, { origin, generatedAt, notes });
-  const words = notes ? buildReportNotes(caseRecord, items) : null;
+  const record = buildReportRecord(caseRecord, items, { origin, generatedAt, notes, ownFiles });
+  const words = notes ? buildReportNotes(caseRecord, items, ownFiles) : null;
 
   let pdf;
   try {
@@ -65,7 +69,7 @@ export async function makeCaseReport(env, { caseRecord, items, origin, notes }, 
     'report.pdf': pdf,
     'record.json': enc.encode(JSON.stringify(record, null, 2)),
     ...(words ? { 'notes.json': enc.encode(JSON.stringify(words, null, 2)) } : {}),
-    'README.txt': enc.encode(reportReadme({ fileName, origin, notes, timestamp })),
+    'README.txt': enc.encode(reportReadme({ fileName, origin, notes, timestamp, ownFiles: ownFiles.length, keyId: signingKeys.keyId })),
   };
   const signed = await signDatapackage({
     profile: 'data-package',
@@ -102,7 +106,7 @@ export function reportFileName(name, generatedAt) {
 }
 
 /** record.json: what WRL's records say about the captures of the case. */
-export function buildReportRecord(caseRecord, items, { origin, generatedAt, notes }) {
+export function buildReportRecord(caseRecord, items, { origin, generatedAt, notes, ownFiles = [] }) {
   const common = (item) => ({ itemNo: item.itemNo, captureId: item.captureId, url: item.url });
   const captures = items.filter((item) => item.status === 'complete').map((item) => ({
     ...common(item),
@@ -115,7 +119,7 @@ export function buildReportRecord(caseRecord, items, { origin, generatedAt, note
     renderQuality: item.renderQuality ?? 'full',
     // A capture whose bundle could not be made has none of these
     bundleHash: item.wacz?.bundleHash ?? null,
-    waczSha256: item.wacz?.key.match(/sha256:[a-f0-9]{64}/)?.[0] ?? null,
+    waczSha256: waczFileHash(item.wacz),
     waczBytes: item.wacz?.size ?? null,
     keyId: item.wacz?.keyId ?? null,
     timestamps: {
@@ -144,24 +148,28 @@ export function buildReportRecord(caseRecord, items, { origin, generatedAt, note
     issuer: { name: 'Web Resource Ledger', origin },
     case: { id: caseRecord.id, name: caseRecord.name, nameWrittenBy: 'case owner', createdAt: caseRecord.createdAt },
     notesIncluded: notes,
-    counts: { captured: captures.length, notCaptured: notCaptured.length, withheld: withheld.length },
+    counts: { captured: captures.length, notCaptured: notCaptured.length, withheld: withheld.length, fileRecords: ownFiles.length },
     captures,
     notCaptured,
     withheld,
+    fileRecords: ownFiles.map(reportFile),
   };
 }
 
 /** notes.json: what the owner typed. */
-export function buildReportNotes(caseRecord, items) {
+export function buildReportNotes(caseRecord, items, ownFiles = []) {
   return {
     writtenBy: 'case owner',
     notice: NOTICE,
     description: caseRecord.description,
-    notes: items.filter((item) => item.note).map(({ itemNo, captureId, note }) => ({ itemNo, captureId, note })),
+    notes: [
+      ...items.filter((item) => item.note).map(({ itemNo, captureId, note }) => ({ itemNo, captureId, note })),
+      ...ownFiles.filter((item) => item.note).map(({ itemNo, recordId, note }) => ({ itemNo, recordId, note })),
+    ],
   };
 }
 
-export function reportReadme({ fileName, origin, notes, timestamp }) {
+export function reportReadme({ fileName, origin, notes, timestamp, ownFiles = 0, keyId }) {
   return `Case report by Web Resource Ledger (WRL)
 
 report.pdf               The report for people.
@@ -182,7 +190,8 @@ The captures the report lists are separate files. To check them too, put their
   ${checkCommand(fileName, origin)} --captures FOLDER
 
 To check a single capture, open its verifyUrl from record.json.
-`;
+${reportFilesReadme(ownFiles, origin)}
+${offlineCheckText(fileName, origin, keyId)}`;
 }
 
 const checkCommand = (fileName, origin) => `npx @w-r-l/verify@latest ${fileName} --origin ${origin}`;
@@ -206,6 +215,7 @@ const CSS = `
   .name { font-size: 14pt; font-weight: bold; overflow-wrap: anywhere; }
   .item { margin: 0 0 12pt; break-inside: avoid; }
   .owner { border-left: 3pt solid #888; background: #f2f2f2; padding: 5pt 8pt; margin: 4pt 0 6pt; break-inside: avoid; }
+  .owner-file { border-left: 3pt solid #1565c0; padding-left: 8pt; }
   .owner p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 `;
 
@@ -242,7 +252,9 @@ function captureHtml(capture, note) {
     ...(capture.capturedFrom ? [['Captured from', capture.capturedFrom]] : []),
     ['Page answer', capture.httpStatus === null ? 'Not recorded' : `HTTP ${capture.httpStatus}`],
     ['Timestamps', timestampsText(capture.timestamps)],
-    ['Bundle hash', capture.bundleHash ? code(capture.bundleHash) : 'None. WRL could not make a signed bundle of this capture.'],
+    ...(capture.bundleHash
+      ? [...(capture.waczSha256 ? [['SHA-256 of the file', code(capture.waczSha256)]] : []), ['Manifest hash', code(capture.bundleHash)]]
+      : [['Signed file', 'None. WRL could not make a signed bundle of this capture.']]),
     ['Capture ID', code(capture.captureId)],
     ...(capture.verifyUrl ? [['Check this capture', { html: `<a href="${escapeHtml(capture.verifyUrl)}">${escapeHtml(capture.verifyUrl)}</a>` }]] : []),
   ])}${capture.warnings.map(({ label, text }) => `<p><strong>${escapeHtml(label)}.</strong> ${escapeHtml(text)}</p>`).join('')
@@ -257,7 +269,7 @@ function captureHtml(capture, note) {
  * @param {{ fileName: string, timestamp: boolean }} options
  */
 export function reportHtml(record, words, { fileName, timestamp }) {
-  const { captures, notCaptured, withheld, counts } = record;
+  const { captures, notCaptured, withheld, fileRecords, counts } = record;
   const noteOf = new Map(words?.notes.map(({ itemNo, note }) => [itemNo, note]));
   const qualified = captures.filter((c) => c.timestamps.qualified === 'present').length;
   return `<!DOCTYPE html>
@@ -272,6 +284,7 @@ ${details([
     ['Captures with a warning', captures.filter((c) => c.warnings.length > 0).length],
     ['Not captured', counts.notCaptured],
     ['Withheld', counts.withheld],
+    ...(counts.fileRecords > 0 ? [['Supplied by the case owner', counts.fileRecords]] : []),
     ['With a qualified timestamp (eIDAS)', `${qualified} of ${counts.captured}`],
     ['Description and notes', words ? 'included' : 'not included'],
   ])}
@@ -279,7 +292,8 @@ ${details([
 <p>Web Resource Ledger (WRL) made this list from its own records.</p>
 <ul>
 <li>Each capture listed here was in the case when the report was made.</li>
-<li>Each bundle hash is the one WRL signed when it captured the page. A bundle file with the same hash has not been changed since.</li>
+<li>The SHA-256 of the file is the hash of the signed file (.wacz) of a capture. A file with that SHA-256 is the one WRL made, byte for byte.</li>
+<li>The manifest hash is the hash of the list of parts inside that file. It is the hash WRL signed when it captured the page, and the timestamps are for it.</li>
 <li>The ZIP this PDF came in carries a signature by WRL${timestamp
     ? ' and an independent timestamp (RFC 3161). They cover' : '. It covers'} this PDF and the data files with it.</li>
 </ul>
@@ -287,21 +301,21 @@ ${details([
 <ul>
 <li>That a page told the truth, or who wrote it.</li>
 <li>When a page was first or last online. WRL records what it received at the time of the capture.</li>
-<li>That the case is complete. The case owner chooses the captures and can remove them. A missing item number belonged to a capture that is no longer in the case.</li>
+<li>That the case is complete. The case owner chooses the captures and can remove them. A missing item number belonged to an item that is no longer in the case.</li>
 <li>How a court or an authority will treat it. This report is not legal advice and not an expert opinion.</li>
 </ul>
 ${words && (words.description || words.notes.length > 0) ? `<h2>Text by the case owner</h2>
 <p>Boxes marked "Case owner" hold text the case owner typed. WRL stores it as typed and has not checked it.</p>
 ${words.description ? ownerBox('description', words.description) : ''}` : ''}
-<h2>Captures</h2>
-${captures.map((capture) => captureHtml(capture, noteOf.get(capture.itemNo))).join('\n')}
+${captures.length > 0 || fileRecords.length === 0 ? `<h2>Captures</h2>
+${captures.map((capture) => captureHtml(capture, noteOf.get(capture.itemNo))).join('\n')}` : ''}
 ${notCaptured.length > 0 ? `<h2>Not captured</h2>
 <p>WRL tried to capture these pages and could not, or was still working on them. This does not mean that a page did not exist.</p>
 ${notCaptured.map((item) => itemHtml(item, noteOf.get(item.itemNo))).join('\n')}` : ''}
 ${withheld.length > 0 ? `<h2>Withheld</h2>
 <p>A security check flagged these pages. WRL keeps their files closed.</p>
 ${withheld.map((item) => itemHtml({ ...item, reason: null }, noteOf.get(item.itemNo))).join('\n')}` : ''}
-<h2>How to check this report</h2>
+${reportFilesHtml(fileRecords, noteOf, { details, code, ownerBox, timestampsText, utc })}<h2>How to check this report</h2>
 <p>Keep the ZIP. This PDF cannot be checked without it.</p>
 <ol>
 <li>Install Node.js.</li>

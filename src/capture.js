@@ -2,7 +2,8 @@
  * capture.js -- Browser rendering capture pipeline
  *
  * Orchestrates headless Chromium capture of a URL: dual screenshots (before
- * and after cookie consent dismissal), rendered HTML, and HTTP headers.
+ * and after cookie consent dismissal), rendered HTML, and the response headers of
+ * the page load (page-response.js).
  * Stores artifacts in R2 and updates KV status.
  *
  * Cookie consent handling:
@@ -63,7 +64,7 @@
  *     checkMoveTarget(): its own moves are checked in context.route() before
  *     they load, redirects by a server once the page is there
  *   - Service workers blocked to prevent route bypass
- *   - Header fetch uses redirect:'manual' (no unvalidated redirects)
+ *   - The Worker's own requests use redirect:'manual' (no unvalidated redirects)
  *   - Set-Cookie values redacted in captured headers
  *   - Scheme guard on captureHeaders() (defence-in-depth)
  *
@@ -82,14 +83,19 @@
 
 import { completeCapture, failCapture, recordAttemptError, archiveSigningKey } from './db.js';
 import { buildWacz } from './wacz.js';
+import { pageText } from './change-detection.js';
 import { byteLength } from './stored-zip.js';
 import { log } from './log.js';
 import { pageTitle } from './page-title.js';
 import { dismissCookieConsent, consentResult, consentFailureReason, AUTOCONSENT_VERSION } from './consent.js';
-import { dismissConsentWall, wallConsentSettings } from './consent-wall.js';
+import { dismissConsentWall, wallConsentSettings, waitForBannerToClose } from './consent-wall.js';
 import { inspectLoginWall } from './login-wall.js';
+import { findBlankStretches } from './blank-stretches.js';
 import { softwareId } from './build-info.js';
 import { DEFAULT_VIEWPORT } from './viewport.js';
+import { answerWithin } from './answer-within.js';
+import { mayBeFile, responseRecord, withoutCookieValues } from './page-response.js';
+import { watchPageLoad } from './page-load.js';
 import { validateUrl } from './url-validation.js';
 import { checkUrl } from './threat-check.js';
 
@@ -135,8 +141,9 @@ const SETTLE_MAX_MS = 3000;
 const SETTLE_QUIESCENCE_MS = 500;
 const HEADER_FETCH_TIMEOUT_MS = 10000;
 
-// Fetch capture of files that aren't web pages (backlog #58): the header
-// fetch gets FETCH_PROBE_MS to say what the URL is before the browser starts.
+// Fetch capture of files that aren't web pages (backlog #58): for an address
+// that ends like a file, a request of the Worker gets FETCH_PROBE_MS to say what
+// it is before the browser starts.
 // A file is held whole in Worker memory to be signed, hence the size limit.
 // Measured peak for a file of this size: see docs/evolution/0309-files-25-mb.
 const MAX_FETCH_MB = 25;
@@ -171,34 +178,18 @@ const PAGE_CHECK_MAX_MS = 15000;
 // KEEP_ALIVE_MS, which is what a read without a limit ran into.
 const PAGE_READ_MAX_MS = 30000;
 
-/**
- * Waits for a call to the browser, for a limited time. A page that keeps the
- * browser busy can leave a call unanswered for minutes (backlog #102, #105).
- *
- * @template T
- * @param {Promise<T>} call
- * @param {number} maxMs
- * @param {string} message  Error message when the time is up
- * @returns {Promise<T>}
- */
-function answerWithin(call, maxMs, message) {
-  let timer;
-  return Promise.race([
-    call,
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), maxMs);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
 // The window as high as the page (phase 0308). Images that start to load then
 // get WINDOW_SETTLE_MAX_MS. The window goes back to its usual height when the page
 // grows at once by more than MAX_WINDOW_GROWTH of the screenshot, because
 // its sections are sized to the window, or when something fixed to the window
 // covers MAX_TALL_COVER of it, which would lay the backdrop of a popup over the
-// whole page.
+// whole page. A popup that covers that much of the usual window is held at its place
+// and size first (phase 0329), and MIN_HELD of what a visitor sees there has to be
+// the same in the high window.
 const WINDOW_SETTLE_MAX_MS = 2000;
 const MAX_WINDOW_GROWTH = 0.05;
 const MAX_TALL_COVER = 0.5;
+const MIN_HELD = 0.9;
 // How long the screenshot of the visible window may take, once the one of the
 // whole page has failed.
 const WINDOW_SCREENSHOT_MAX_MS = 10000;
@@ -223,7 +214,7 @@ const MAX_KNOWN_SESSIONS = 50;
 /**
  * Orchestrates the full capture pipeline. Called from queue consumer.
  *
- * Runs browser rendering and header fetch concurrently. On success, stores
+ * Runs browser rendering, or fetches a file. On success, stores
  * artifacts in R2 and updates KV to complete. For non-retryable failures,
  * writes KV to failed. For retryable failures, leaves KV pending (caller
  * must ack/retry the queue message and eventually call failCapture on DLQ).
@@ -244,12 +235,13 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
   await log(env, 3, 'capture', { event: 'capture.start', captureId, tenantId, url, cip, attempt });
   try {
     // A URL that answers 2xx with a type other than HTML is a file: fetch and
-    // sign it without a browser, which shows a PDF as a blank page (backlog #58)
-    const headerPromise = captureHeaders(url);
-    const probe = await Promise.race([
-      headerPromise.catch(() => null),
+    // sign it without a browser, which shows a PDF as a blank page (backlog #58).
+    // An address that doesn't end like a file goes straight to the browser, so
+    // the site gets one request for its page and not two (phase 0342).
+    const probe = mayBeFile(url) ? await Promise.race([
+      captureHeaders(url).catch(() => null),
       new Promise((resolve) => { setTimeout(resolve, FETCH_PROBE_MS, undefined); }),
-    ]);
+    ]) : null;
     if (isFetchCapture(probe)) {
       return await performFetchCapture(env, url, captureId, tenantId, cip, attempt, qualifiedTimestamps, start);
     }
@@ -264,15 +256,12 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       }),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Render deadline exceeded')), RENDER_DEADLINE_MS)),
     ]);
-    const [renderResult, headerResult] = await Promise.allSettled([
-      renderWithDeadline,
-      headerPromise,
-    ]);
+    const [renderResult] = await Promise.allSettled([renderWithDeadline]);
 
     if (renderResult.status === 'rejected') {
-      // The browser got a file as a download: the header probe lost its race
-      // on a slow server (a 359 MB zip on 2026-11-26, backlog #15). Fetch it
-      // the way the probe would have sent it, with the fetch's own time limit.
+      // The browser got a file as a download: its address doesn't end like a
+      // file, or the probe lost its race on a slow server (a 359 MB zip on
+      // 2026-11-26, backlog #15). Fetch it with the fetch's own time limit.
       if (String(renderResult.reason?.message ?? '').includes('Download is starting')) {
         await log(env, 3, 'capture', { event: 'capture.download_fallback', captureId, tenantId, cip, attempt });
         return await performFetchCapture(env, url, captureId, tenantId, cip, attempt, qualifiedTimestamps, start);
@@ -291,22 +280,24 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
     // The browser's main response was a file (a site whose bot protection
     // turned the header fetch away): sign the bytes it got (backlog #58)
     if (renderResult.value.file) {
-      const { file, browserLocation: fileLocation } = renderResult.value;
+      const { file, browserLocation: fileLocation, browserVersion, pageLoad } = renderResult.value;
       return await completeFileCapture(env, url, captureId, tenantId, cip, qualifiedTimestamps, start, file, {
         fetchedBy: 'browser',
         ...(fileLocation ? { browserLocation: fileLocation } : {}),
+        ...(browserVersion ? { browserVersion } : {}),
+        ...(pageLoad ? { pageLoad } : {}),
       });
     }
 
-    const { screenshot, html, partial, render, consent, screenshotBefore, browserLocation } = renderResult.value;
+    const { screenshot, html, partial, render, consent, screenshotBefore, browserLocation, browserVersion, headers, pageLoad } = renderResult.value;
     const renderQuality = partial ? 'partial' : 'full';
-    const headers = headerResult.status === 'fulfilled' ? headerResult.value : null;
     if (!headers) {
       await log(env, 4, 'capture', { event: 'capture.header_fail', captureId, tenantId, cip });
     }
 
     // Store artifacts in R2
     const prefix = `captures/${captureId}`;
+    const text = pageText(html);
     await Promise.all([
       env.BUCKET.put(`${prefix}/screenshot.png`, screenshot),
       screenshotBefore ? env.BUCKET.put(`${prefix}/screenshot-before.png`, screenshotBefore) : Promise.resolve(),
@@ -316,6 +307,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
           contentDisposition: 'attachment; filename="rendered.html"',
         },
       }),
+      env.BUCKET.put(`${prefix}/text.txt`, text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } }),
       headers ? env.BUCKET.put(`${prefix}/headers.json`, JSON.stringify(headers)) : Promise.resolve(),
     ]);
 
@@ -323,6 +315,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       screenshot: `${prefix}/screenshot.png`,
       ...(screenshotBefore ? { screenshotBefore: `${prefix}/screenshot-before.png` } : {}),
       html: `${prefix}/rendered.html`,
+      text: `${prefix}/text.txt`,
       ...(headers ? { headers: `${prefix}/headers.json` } : {}),
     };
 
@@ -346,6 +339,10 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
         },
       } : {}),
       ...(browserLocation ? { browserLocation } : {}),
+      // Captures without this have headers from a request of the Worker (phase 0342)
+      ...(headers ? { headersSource: headers.source } : {}),
+      ...(browserVersion ? { browserVersion } : {}),
+      ...(pageLoad ? { pageLoad } : {}),
     };
 
     // Signed into the bundle, so a verifier can tell a partial render from a full one
@@ -368,6 +365,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       } : {}),
       ...(render?.windowHeight !== undefined ? { windowHeight: render.windowHeight } : {}),
       ...(render?.screenshotFallback !== undefined ? { screenshotFallback: render.screenshotFallback } : {}),
+      ...(render?.screenshotBlank !== undefined ? { screenshotBlank: render.screenshotBlank } : {}),
     };
 
     // WACZ bundling (optional -- degrades gracefully if signing key is absent)
@@ -375,7 +373,8 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       screenshotBefore: screenshotBefore || screenshot,
       screenshotAfter: screenshotBefore ? screenshot : null,
       html,
-      headers, // may be null if header fetch failed
+      text,
+      headers, // null when the browser reported no response
       captureSettings,
       captureQuality,
     }, qualifiedTimestamps);
@@ -430,6 +429,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
     const storedBytes = screenshot.byteLength
       + (screenshotBefore ? screenshotBefore.byteLength : 0)
       + new TextEncoder().encode(html).byteLength
+      + new TextEncoder().encode(text).byteLength
       + (headers ? new TextEncoder().encode(JSON.stringify(headers)).byteLength : 0)
       + (waczInfo?.size ?? 0);
     return { ok: true, storedBytes, qualifiedTimestampStatus: waczInfo?.qualifiedTimestampStatus ?? 'skipped' };
@@ -519,12 +519,7 @@ export function exceedsFetchLimit(headers) {
  * @returns {object}
  */
 function storedHeaders(resp) {
-  const headers = {};
-  for (const [key, value] of resp.headers.entries()) {
-    // SECURITY: Strip Set-Cookie values (privacy)
-    headers[key] = key.toLowerCase() === 'set-cookie' ? '[redacted]' : value;
-  }
-  return headers;
+  return withoutCookieValues(resp.headers.entries());
 }
 
 /**
@@ -608,12 +603,13 @@ async function performFetchCapture(env, url, captureId, tenantId, cip, attempt, 
  * by the browser: stores it as the resource artifact with its headers, signs
  * its bytes into the WACZ and marks the capture complete.
  *
- * @param {object} file  { status, statusText, headers, contentType, bytes, finalUrl }
+ * @param {object} file  { status, statusText, headers, contentType, bytes, finalUrl },
+ *   and source and url when the browser loaded it (responseRecord)
  * @param {object} settings  extra captureSettings, e.g. { fetchedBy: 'browser', browserLocation }
  */
 async function completeFileCapture(env, url, captureId, tenantId, cip, qualifiedTimestamps, start, file, settings) {
   const prefix = `captures/${captureId}`;
-  const headers = { status: file.status, statusText: file.statusText, headers: file.headers };
+  const headers = { source: file.source, url: file.url, status: file.status, statusText: file.statusText, headers: file.headers };
   const headersJson = JSON.stringify(headers);
   await Promise.all([
     env.BUCKET.put(`${prefix}/resource`, file.bytes, { httpMetadata: { contentType: file.contentType } }),
@@ -700,13 +696,25 @@ async function readFileInPage(page, fileUrl) {
  * or the file read again in slices when that isn't to be had. Chromium keeps no
  * body of more than about 10 MB, Cloudflare's browser sends 32 MiB at most, which
  * a file of 24 MB is as text, and for a PDF Chromium hands over its viewer page.
+ * A text file it hands over decoded, which changes the bytes unless they were
+ * UTF-8 without a byte order mark, so that one is read again first. A site can
+ * forbid the page to read it (Content-Security-Policy); then the body has to do.
  *
  * @param {import('@cloudflare/playwright').Response} response
  * @param {import('@cloudflare/playwright').Page} page
- * @param {string} fileUrl
+ * @param {string} fileUrl  where the file is, after redirects: the page may read only its own host
+ * @param {(severity: number, data: object) => void} [logLine]
  * @returns {Promise<Uint8Array>}
  */
-export async function readBrowserFile(response, page, fileUrl) {
+export async function readBrowserFile(response, page, fileUrl, logLine = () => {}) {
+  if (!/^(image\/(?!svg)|audio\/|video\/|font\/|application\/pdf)/i.test(response.headers()['content-type'] ?? '')) {
+    try {
+      return await readFileInPage(page, fileUrl);
+    } catch (err) {
+      if (err.message === FILE_TOO_LARGE) throw err;
+      logLine(4, { event: 'render.default.file_reread_fail', errorMessage: String(err?.message ?? '').slice(0, 256) });
+    }
+  }
   try {
     const bytes = await answerWithin(response.body(), PAGE_READ_MAX_MS, FILE_NOT_ARRIVED);
     if (!startsWithMarkup(bytes)) return bytes;
@@ -769,8 +777,8 @@ async function writeParts(writable, parts) {
 }
 
 /**
- * Fetches HTTP response headers for the given URL via Workers fetch.
- * Uses redirect:'manual' to avoid following redirects to unvalidated URLs.
+ * Asks an address that ends like a file for its status and headers via Workers
+ * fetch, to tell whether it is one. Uses redirect:'manual' to avoid following redirects to unvalidated URLs.
  * Redacts Set-Cookie values for privacy.
  *
  * @param {string} url
@@ -796,20 +804,10 @@ export async function captureHeaders(url) {
   // Only the headers are kept; a 359 MB zip kept streaming otherwise
   try { await resp.body?.cancel(); } catch { /* already closed */ }
 
-  const headers = {};
-  for (const [key, value] of resp.headers.entries()) {
-    // SECURITY: Strip Set-Cookie values (privacy)
-    if (key.toLowerCase() === 'set-cookie') {
-      headers[key] = '[redacted]';
-    } else {
-      headers[key] = value;
-    }
-  }
-
   return {
     status: resp.status,
     statusText: resp.statusText,
-    headers,
+    headers: storedHeaders(resp),
   };
 }
 
@@ -1001,7 +999,7 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  *   may go to another host (injectable, because a test server has private
  *   addresses only)
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
- *   html: string, partial: boolean, render: object, consent: object|null }>}
+ *   html: string, headers: object|null, pageLoad: object|null, browserVersion: string, partial: boolean, render: object, consent: object|null }>}
  */
 export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, scale, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
@@ -1013,6 +1011,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
   const logLine = (severity, data) => {
     logLines.push(log(env, severity, 'capture', data));
   };
+  const pageLogLine = (severity, data) => logLine(severity, { ...data, url, captureId });
   const browser = await getOrCreateSession(env.BROWSER);
   const tSession = Date.now();
 
@@ -1058,9 +1057,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // On while WRL takes the screenshots (backlog #105): see holdsBackRequest()
     let networkFrozen = false;
     let requestsHeldBack = 0;
-    // Status of the page's own response as the browser got it (backlog #101).
-    // The headers artifact comes from a separate request by the Worker and can
-    // differ: a site may redirect one and block the other.
+    // Status of the page's own response as the browser got it (backlog #101)
     let httpStatus = null;
     // The main frame's last navigation response: page.goto returns none for a
     // PDF Chromium opens in its viewer, but this listener still sees it
@@ -1151,6 +1148,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     });
 
     page = await context.newPage();
+    const pageLoad = await watchPageLoad(context, page, pageLogLine);
     const tContext = Date.now();
     logLine(3, { event: 'render.default.context_ready', url, captureId, contextSetupMs: tContext - tSession });
 
@@ -1225,8 +1223,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       logLine(3, { event: 'render.default.partial_start', url, captureId, readyState, budgetMs: PARTIAL_BUDGET_MS });
     }
 
-    // The main response is a file, not a page (backlog #58): a site whose bot
-    // protection turned the header fetch away lets the browser through. Hand
+    // The main response is a file, not a page (backlog #58): its address doesn't
+    // end like one, or the site turned the Worker's request away. Hand
     // over the bytes instead of rendering Chromium's empty PDF viewer.
     // page.goto returned no response for a 24 MB PDF on 2026-11-26 (backlog
     // #15), so the response the listener saw counts too.
@@ -1241,7 +1239,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       if (!fileMove.ok) throw new Error(`Redirect target refused: ${fileMove.detail}`);
       let bytes = null;
       try {
-        bytes = await readBrowserFile(fileResponse, page, url);
+        bytes = await readBrowserFile(fileResponse, page, fileResponse.url(), pageLogLine);
       } catch (err) {
         if (String(err?.message).includes('File exceeded')) throw err;
         bytes = null;
@@ -1249,21 +1247,17 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       }
       if (bytes) {
         if (bytes.byteLength > MAX_FETCH_BYTES) throw new Error(FILE_TOO_LARGE);
-        const fileHeaders = {};
-        for (const [key, value] of Object.entries(fileAnswer.headers)) {
-          // SECURITY: Strip Set-Cookie values (privacy)
-          fileHeaders[key] = key === 'set-cookie' ? '[redacted]' : value;
-        }
-        logLine(3, { event: 'render.default.file', url, captureId, contentType: fileHeaders['content-type'], bytes: bytes.byteLength });
+        const contentType = fileAnswer.headers['content-type'];
+        logLine(3, { event: 'render.default.file', url, captureId, contentType, bytes: bytes.byteLength });
         return {
           file: {
-            status: fileAnswer.status,
-            statusText: fileResponse.statusText(),
-            headers: fileHeaders,
-            contentType: fileHeaders['content-type'],
+            ...await responseRecord(fileResponse, pageLogLine),
+            contentType,
             bytes,
             finalUrl: finalAddress(url, fileResponse.url()),
           },
+          pageLoad: await pageLoad.record(fileResponse),
+          browserVersion: browser.version(),
           browserLocation,
         };
       }
@@ -1352,7 +1346,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       const shot = await takePageScreenshot(page, {
         scale,
         ready: () => { networkFrozen = true; },
-        logLine: (severity, data) => logLine(severity, { ...data, url, captureId }),
+        logLine: pageLogLine,
       });
       if (shot.capped) {
         logLine(3, { event: 'render.default.screenshot_capped', url, captureId, originalHeight: shot.pageHeight, cappedHeight: shot.heightCap });
@@ -1384,7 +1378,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     } catch (err) {
       logLine(3, { event: 'render.default.html_before_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
     }
-    const pageBefore = { shot: shotBefore, html: htmlBefore, pageUrl: page.url(), httpStatus };
+    const pageBefore = { shot: shotBefore, html: htmlBefore, pageUrl: page.url(), httpStatus, response: mainResponse };
     const tHtmlBefore = Date.now();
     await resetWindow();
     // The consent step may load what it needs, and a site may reload
@@ -1468,7 +1462,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       try {
         const reloaded = await settleAfterConsent(page, () => pass > 1 || mainFrameNavigations > 0 || mainResponse !== documentInShot, openRequests);
         navigationsBefore = mainFrameNavigations;
-        logLine(3, { event: 'render.default.post_consent', url, captureId, postConsentMs: Date.now() - tPass, reloaded, pass });
+        const banner = consent.status === 'dismissed' ? await waitForBannerToClose(page) : null;
+        logLine(3, { event: 'render.default.post_consent', url, captureId, postConsentMs: Date.now() - tPass, reloaded, pass, ...(banner ? { bannerMs: banner.waitedMs, bannerClosed: banner.closed } : {}) });
       } catch (err) {
         // Not worth losing the capture over: the screenshot below still shows the page
         logLine(4, { event: 'render.default.post_consent_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
@@ -1483,7 +1478,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         tShot = Date.now();
         const html = await readHtml();
         // Read with nothing awaited since the HTML, so it is that document's address
-        result = { shot, html, pageUrl: page.url(), httpStatus };
+        result = { shot, html, pageUrl: page.url(), httpStatus, response: mainResponse };
       } catch (err) {
         failure = err;
       }
@@ -1514,7 +1509,16 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // phase 0307). Noted only, nothing is closed. An earlier screenshot shows
     // another moment, so there is nothing to note about it.
     let pageCover = null;
+    // Where the screenshot shows nothing though the page has text (phase 0329)
+    let screenshotBlank = [];
     if (!keptEarlier) {
+      const tBlank = Date.now();
+      try {
+        screenshotBlank = await answerWithin(findBlankStretches(page, screenshot), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot');
+        logLine(3, { event: 'render.default.blank_check', url, captureId, blankCheckMs: Date.now() - tBlank, blankPx: screenshotBlank.reduce((sum, { from, to }) => sum + to - from, 0) });
+      } catch (err) {
+        logLine(4, { event: 'render.default.blank_check_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+      }
       try {
         await resetWindow();
         const [cover, loginWall] = await answerWithin(Promise.all([inspectPageCover(page), inspectLoginWall(page)]), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot');
@@ -1525,17 +1529,21 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
     }
+    const [headers, pageLoadRecord] = await Promise.all([responseRecord(result.response, pageLogLine), pageLoad.record(result.response)]);
     const move = await mayMoveTo(pageUrl);
     if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
     logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength, windowHeight: shot.windowHeight, fallback: shot.fallback });
     const tContent = Date.now();
     logLine(3, { event: 'render.default.content_extracted', url, captureId, contentMs, htmlLength: html.length });
 
-    const partial = timedOut || subresourceLimitReached || sizeLimitReached || shot.fallback !== null;
+    const partial = timedOut || subresourceLimitReached || sizeLimitReached || shot.fallback !== null || screenshotBlank.length > 0;
     logLine(3, { event: timedOut ? 'render.default.partial_complete' : 'render.default.complete', url, captureId, durationMs: tContent - renderStart, partial, httpStatus: result.httpStatus, subresourceCount, blockedRequests, requestsHeldBack, totalBytes });
     return {
       screenshot,
       html,
+      headers,
+      pageLoad: pageLoadRecord,
+      browserVersion: browser.version(),
       partial,
       render: {
         waitUntilReached: readyState === 'complete' ? 'load' : 'domcontentloaded',
@@ -1547,6 +1555,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         ...(finalUrl !== null ? { finalUrl } : {}),
         durationMs: tContent - renderStart,
         ...screenshotCoverage(shot),
+        ...(screenshotBlank.length > 0 ? { screenshotBlank } : {}),
         settleMs: settle.settleMs,
         settleReason: settle.settleReason,
         lazyLoad: { imagesFilled, scrollCutShort },
@@ -1768,32 +1777,77 @@ function setWindowHeight(page, { width }, height) {
 }
 
 /**
- * The share of the window in which something fixed to it lies on top. Runs in
- * the page. Unlike overlayCoverage it counts everything fixed, also with a long
- * text or in a shadow root, as many cookie banners are.
+ * What is fixed to the window, and a way to hold it where it is while the window gets
+ * higher (phase 0329). Runs in the page; WRL keeps the handle.
+ *
+ * share() is the share of the window in which something fixed to it lies on top.
+ * Unlike overlayCoverage it counts everything fixed, also with a long text or in a
+ * shadow root, as many cookie banners are. A page that is fixed itself while its
+ * banner is open (theguardian.com) doesn't count.
+ *
+ * hold() gives everything fixed the place and the size in pixels that it has now, so
+ * that a popup and its backdrop stay in the first window and don't grow over the
+ * page. Some popups cut the page off at the height of the window as well
+ * (allbirds.com, brooklinen.com): a page that is cut off gets its whole height.
+ *
+ * shareInPlace() says how much of what lay on top before still does.
+ *
+ * release() takes back everything hold() did.
  *
  * @param {number} grid  points per row and column
- * @returns {number} 0 to 1
  */
-export function fixedShareOfWindow(grid) {
-  let fixed = 0;
-  for (let i = 0; i < grid * grid; i++) {
+export function watchFixedElements(grid) {
+  const layers = (height) => Array.from({ length: grid * grid }, (_, i) => {
     const x = (i % grid + 0.5) * innerWidth / grid;
-    const y = (Math.floor(i / grid) + 0.5) * innerHeight / grid;
+    const y = (Math.floor(i / grid) + 0.5) * height / grid;
     let el = document.elementFromPoint(x, y);
     while (el?.shadowRoot) {
       const inner = el.shadowRoot.elementFromPoint(x, y);
       if (!inner || inner === el) break;
       el = inner;
     }
-    for (; el; el = el.parentElement ?? el.getRootNode().host) {
-      if (getComputedStyle(el).position === 'fixed') {
-        fixed++;
-        break;
+    while (el && (el === document.body || getComputedStyle(el).position !== 'fixed')) el = el.parentElement ?? el.getRootNode().host;
+    return el ?? null;
+  });
+  const usualHeight = innerHeight;
+  const usualLayers = layers(usualHeight);
+  const held = [];
+  const setStyles = (el, styles) => {
+    held.push([el, el.getAttribute('style')]);
+    for (const [name, value] of Object.entries(styles)) el.style.setProperty(name, value, 'important');
+  };
+  const allFixed = (root) => [...root.querySelectorAll('*')].flatMap((el) => {
+    const inside = el.shadowRoot ? allFixed(el.shadowRoot) : [];
+    if (el === document.body || getComputedStyle(el).position !== 'fixed') return inside;
+    const { top, width, height } = el.getBoundingClientRect();
+    return width > 0 && height > 0 ? [{ el, top, height: el.offsetHeight }, ...inside] : inside;
+  });
+  return {
+    share: () => layers(innerHeight).filter(Boolean).length / (grid * grid),
+    shareInPlace: () => layers(usualHeight).filter((el, i) => el === usualLayers[i]).length / (grid * grid),
+    hold: () => {
+      for (const { el, top, height } of allFixed(document)) {
+        setStyles(el, {
+          transition: 'none', top: `${top}px`, bottom: 'auto', 'box-sizing': 'border-box', height: `${height}px`,
+          'min-height': '0', 'max-height': 'none', 'margin-top': '0', 'margin-bottom': '0',
+        });
+        // A transform can move it from there, e.g. up by half its height
+        el.style.setProperty('top', `${2 * top - el.getBoundingClientRect().top}px`, 'important');
       }
-    }
-  }
-  return fixed / (grid * grid);
+      // The overflow of the body cuts it off only when the html element has one too
+      const { body, documentElement } = document;
+      const cutsOff = [documentElement, body].every((el) => getComputedStyle(el).overflowY !== 'visible');
+      if (cutsOff && body.clientHeight < body.scrollHeight) {
+        setStyles(body, { bottom: 'auto', height: `${body.scrollHeight}px`, 'max-height': 'none' });
+      }
+    },
+    release: () => {
+      for (const [el, style] of held.splice(0)) {
+        if (style === null) el.removeAttribute('style');
+        else el.setAttribute('style', style);
+      }
+    },
+  };
 }
 
 /**
@@ -1810,14 +1864,21 @@ export function fixedShareOfWindow(grid) {
  * @param {import('@cloudflare/playwright').Page} page
  * @param {{ width: number, height: number }} usual  the window the page was loaded in
  * @param {number} pageHeight
+ * @param {import('@cloudflare/playwright').JSHandle} fixed  from watchFixedElements()
  */
-async function fitWindowToPage(page, usual, pageHeight) {
+async function fitWindowToPage(page, usual, pageHeight, fixed) {
   const height = Math.min(pageHeight, screenshotHeightCap(usual.width));
   if (height <= usual.height) return;
+  const ask = (question) => answerWithin(fixed.evaluate(question), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+  const covered = await ask((elements) => elements.share()) >= MAX_TALL_COVER;
+  if (covered) await ask((elements) => elements.hold());
   await setWindowHeight(page, usual, height);
   const growth = await readPageHeight(page) - pageHeight;
-  const cover = await answerWithin(page.evaluate(fixedShareOfWindow, COVER_GRID), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
-  if (growth > height * MAX_WINDOW_GROWTH || cover >= MAX_TALL_COVER) {
+  if (
+    growth > height * MAX_WINDOW_GROWTH ||
+    await ask((elements) => elements.share()) >= MAX_TALL_COVER ||
+    (covered && await ask((elements) => elements.shareInPlace()) < MIN_HELD)
+  ) {
     await setWindowHeight(page, usual, usual.height);
   }
   // For the images of the sections that are in the window now, and half a second
@@ -1842,9 +1903,11 @@ async function fitWindowToPage(page, usual, pageHeight) {
 export async function takePageScreenshot(page, { scale, ready = () => {}, logLine = () => {} } = {}) {
   const usual = page.viewportSize() ?? DEFAULT_VIEWPORT;
   let pageHeight = null;
+  let fixed = null;
   try {
     pageHeight = await readPageHeight(page);
-    await fitWindowToPage(page, usual, pageHeight);
+    fixed = await answerWithin(page.evaluateHandle(watchFixedElements, COVER_GRID), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+    await fitWindowToPage(page, usual, pageHeight, fixed);
     ready();
     const shot = await takeCappedScreenshot(page, undefined, logLine, scale);
     return { ...shot, windowHeight: (page.viewportSize() ?? usual).height, fallback: null };
@@ -1859,6 +1922,13 @@ export async function takePageScreenshot(page, { scale, ready = () => {}, logLin
     } catch (windowErr) {
       logLine(4, { event: 'render.default.window_screenshot_fail', errorMessage: String(windowErr?.message ?? '').slice(0, 256) });
       throw err;
+    }
+  } finally {
+    // The HTML is read next, and it is the page's own
+    if (fixed) {
+      await answerWithin(fixed.evaluate((elements) => elements.release()), PAGE_CHECK_MAX_MS, 'The page stopped answering after the screenshot').catch((err) => {
+        logLine(4, { event: 'render.default.release_fail', errorMessage: String(err?.message ?? '').slice(0, 256) });
+      });
     }
   }
 }

@@ -292,6 +292,11 @@ function many_bar() {
 // The page of a case: capture all again, watch, and the list
 // ---------------------------------------------------------------------------
 
+// The account's own files count towards the limit of a case too
+function many_size(counts) {
+  return counts.captures + (counts.fileRecords || 0);
+}
+
 // What puts captures into this case, under the counts
 function many_sources(el, record) {
   el.textContent = '';
@@ -303,10 +308,10 @@ function many_sources(el, record) {
   (record.crawls || []).forEach(function(crawl) {
     line(sites_plural(crawl.pagesLeft, 'page') + (crawl.pagesLeft === 1 ? ' is' : ' are') + ' still to be captured into this case.', cases_link('#/crawls/' + crawl.id, 'See the crawl'));
   });
-  var full = record.counts.captures >= CASES_MAX_CAPTURES;
+  var full = many_size(record.counts) >= CASES_MAX_CAPTURES;
   (record.schedules || []).forEach(function(schedule) {
     var name = 'The schedule \\u201c' + schedule.name + '\\u201d ';
-    line(full ? name + 'adds nothing more: this case is full (' + CASES_MAX_CAPTURES + ' captures). Make a new case and choose it in the schedule.'
+    line(full ? name + 'adds nothing more: this case is full (' + CASES_MAX_CAPTURES + ' items). Make a new case and choose it in the schedule.'
       : schedule.paused ? name + 'for this case is paused.'
         : name + 'adds a page to this case when its text has changed.', cases_link('#/schedules', 'Open schedules'));
   });
@@ -319,7 +324,7 @@ function many_againPanel(page, panel) {
   var text = cases_el('p', 'sites-intro');
   panel.appendChild(text);
   if (urls.length === 0) { text.textContent = 'This case has no pages yet.'; return null; }
-  var room = CASES_MAX_CAPTURES - page.record.counts.captures;
+  var room = CASES_MAX_CAPTURES - many_size(page.record.counts);
   if (urls.length > room) {
     text.textContent = 'This case has ' + pages + ' and room for ' + schedules_count(room, 'more capture') + ' (' + CASES_MAX_CAPTURES + ' at most). Remove some, or capture the pages into a new case.';
     return null;

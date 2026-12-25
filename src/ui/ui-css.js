@@ -11,7 +11,8 @@ export const UI_CSS = `
 /* Suppress focus ring on programmatically-focused non-interactive elements */
 [tabindex="-1"]:focus:not(:focus-visible) { outline: none; }
 
-html { font-size: 100%; }
+/* The header is 56px high: what the browser scrolls to must not end up behind it */
+html { font-size: 100%; scroll-padding-top: calc(56px + var(--space-4)); }
 
 body {
   font-family: var(--font-sans);
@@ -76,7 +77,11 @@ input, select, textarea {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.site-header__nav .btn {
+  flex-shrink: 0;
 }
 
 .site-header__nav a:not(.btn) {
@@ -103,6 +108,10 @@ input, select, textarea {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
   padding: var(--space-2) var(--space-3);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* ---------------------------------------------------------------------------
@@ -192,7 +201,7 @@ input, select, textarea {
   font-weight: var(--weight-medium);
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: rgba(248, 248, 250, 0.5);
+  color: rgba(248, 248, 250, 0.6);
   margin: 0 0 var(--space-3);
 }
 
@@ -439,6 +448,37 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+.capture-own-file {
+  font-size: var(--text-sm);
+  margin: var(--space-2) 0 0;
+}
+
+.capture-own-file .btn,
+.detail-next .btn {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--space-2);
+}
+
+.detail-next p {
+  margin: 0 0 var(--space-4);
+}
+
+.detail-next p:empty {
+  margin: 0;
+}
+
+.detail-again-error {
+  color: var(--color-error-text);
+}
+
+.bulk-capture__known {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 /* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
 .qualified-row {
   display: flex;
@@ -654,6 +694,15 @@ input, select, textarea {
   margin-bottom: var(--space-1);
 }
 
+.captures-since {
+  margin: 0 0 var(--space-4);
+}
+
+.captures-since a {
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
 /* The filters above the list (phase 0317); search and buttons use the Sites styles below */
 
 .captures-controls .sites-controls {
@@ -671,6 +720,14 @@ input, select, textarea {
 .captures-dates .input {
   width: auto;
   min-width: 0;
+}
+
+@media (max-width: 420px) {
+  .captures-dates {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+  }
 }
 
 /* What the list is doing or what went wrong, next to "Load more" */
@@ -859,6 +916,25 @@ input, select, textarea {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   margin-top: var(--space-1);
+}
+
+/* What a search found on the page (phase 0338) */
+.capture-snippet {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.capture-snippet mark {
+  background: var(--color-warning-bg);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
+.capture-fail-more {
+  display: block;
+  text-decoration: underline;
 }
 
 /* Empty state and load error */
@@ -2006,8 +2082,15 @@ input, select, textarea {
 
 /* Data grid two-column layout */
 
+/* IDs and addresses break where they have to, so that a phone shows all of them */
+.data-grid .data-value,
+.detail-back-link {
+  overflow-wrap: anywhere;
+}
+
 .detail-data-grid {
   grid-template-columns: 8rem 1fr;
+  overflow-wrap: anywhere;
 }
 
 .detail-url-link {
@@ -2078,6 +2161,13 @@ input, select, textarea {
 
 .detail-artifact-cert {
   margin-top: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.detail-artifact-cert p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .detail-artifact-cert .btn--ghost {
   font-size: var(--font-size-sm);
@@ -2646,7 +2736,6 @@ a.compare-picker-item:focus-visible {
   border-right: 1px solid var(--color-border);
   background: var(--color-surface-muted);
   padding: 0 var(--space-2);
-  opacity: 0.7;
 }
 
 .diff-gutter-num {
@@ -2849,6 +2938,32 @@ a.compare-picker-item:focus-visible {
 .diff-text del {
   background: #ffebe9;
   text-decoration: line-through;
+}
+
+/* Whole passages when most of the text is different (phase 0321) */
+
+.diff-passages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.diff-text .diff-passage {
+  padding: var(--space-3);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.diff-passage__label {
+  display: block;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .diff-passages {
+    grid-template-columns: 1fr;
+  }
 }
 
 .diff-text-skip {
@@ -3153,7 +3268,7 @@ a.compare-picker-item:focus-visible {
   gap: var(--space-2) var(--space-3);
 }
 
-/* Links inside the Sites and Chat exports views use the theme, not browser blue (UX review, P3) */
+/* Links inside the Sites and Your files views use the theme, not browser blue (UX review, P3) */
 #site-changes a,
 #site-current a,
 .sites-version a,
@@ -3535,12 +3650,24 @@ span.sites-page-link:hover {
 }
 
 .cases-capture {
-  margin-bottom: var(--space-3);
+  margin: 0 var(--space-2) var(--space-3) 0;
 }
 
 .cases-item {
   padding: var(--space-4) 0;
   border-bottom: 1px solid var(--color-border-subtle);
+}
+
+/* The account's own files, not captures (phase 0333) */
+.cases-item--file {
+  border-left: 4px solid var(--color-info);
+  padding-left: var(--space-3);
+}
+
+.badge--file {
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+  border-color: var(--color-info);
 }
 
 .cases-item__line {
@@ -3577,6 +3704,23 @@ span.sites-page-link:hover {
   overflow-wrap: anywhere;
 }
 
+.cases-find {
+  margin-bottom: var(--space-3);
+}
+
+.cases-find .sites-meta {
+  margin-top: var(--space-2);
+}
+
+.cases-item__snippet {
+  max-width: 48rem;
+  margin: 0 0 var(--space-3);
+}
+
+.cases-item__snippet:empty {
+  display: none;
+}
+
 .cases-note {
   background: var(--color-surface-muted);
   border-radius: var(--radius-md);
@@ -3597,6 +3741,7 @@ span.sites-page-link:hover {
 @media (max-width: 480px) {
   .cases-capture {
     display: flex;
+    margin-right: 0;
   }
 
   #case > .cases-actions .btn {
@@ -3606,7 +3751,7 @@ span.sites-page-link:hover {
 }
 
 /* ---------------------------------------------------------------------------
-   Chat exports (phase 0297)
+   Your files (phase 0297)
 --------------------------------------------------------------------------- */
 
 .records-intro {
@@ -3643,6 +3788,41 @@ span.sites-page-link:hover {
   min-height: 1.25rem;
 }
 
+#records-page {
+  margin-bottom: var(--space-4);
+}
+
+.records-cases {
+  font-size: var(--text-sm);
+  white-space: normal;
+  max-width: 24rem;
+}
+
+.records-cases a {
+  color: var(--color-accent-hover);
+}
+
+.records-add-case {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-width: 16rem;
+  margin-top: var(--space-1);
+}
+
+.records-add-case[hidden] {
+  display: none;
+}
+
+.records-add-case .cases-select {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.records-add-case .btn[hidden] {
+  display: none;
+}
+
 .records-error {
   margin-top: var(--space-4);
 }
@@ -3676,7 +3856,13 @@ span.sites-page-link:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.records-page-url {
+  max-width: 24rem;
+  color: var(--color-text-muted);
+}
+
 .records-table td:nth-child(5),
+.records-page-url,
 .records-confirm p {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -3725,6 +3911,9 @@ span.sites-page-link:hover {
     min-width: 7rem;
     color: var(--color-text-muted);
   }
+  .records-page-url { max-width: none; padding-left: 7rem; }
+  .records-table .records-cases,
+  .records-add-case { max-width: none; margin-left: 7rem; }
   .records-row-actions { text-align: left; }
   .records-row-actions .btn { margin: var(--space-1) var(--space-2) 0 0; }
   .records-confirm { max-width: none; }

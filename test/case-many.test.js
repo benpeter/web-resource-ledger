@@ -61,6 +61,15 @@ const fill = async (caseId, count) => {
   expect(status).toBe(200);
 };
 
+/** A file record of the account as an item of the case. */
+const addFile = (caseId) => env.DB.batch([
+  env.DB.prepare(
+    `INSERT INTO file_records (id, tenant_id, created_at, tool, note, file_count, total_bytes, bundle_hash, key_id, timestamp_status, qualified_timestamp_status, datapackage, digest)
+     VALUES (?1, ?2, ?3, 'other', '', 1, 70, 'sha256:b', 'ab487612', 'present', 'skipped', '{"resources":[]}', '{}')`,
+  ).bind('rec_' + '1'.repeat(32), TENANT, '2026-12-24T10:00:00.000Z'),
+  env.DB.prepare("INSERT INTO case_records (case_id, record_id, item_no, added_at) VALUES (?1, ?2, 900, '2026-12-24T10:00:00.000Z')").bind(caseId, 'rec_' + '1'.repeat(32)),
+]);
+
 async function consume() {
   for (const { body } of sent.splice(0)) {
     const page = site[new URL(body.url).pathname] ?? '<p>Page</p>';
@@ -126,7 +135,7 @@ describe('adding the captures of a website', () => {
     await seedMany(1, { from: 900, createdAt: '2026-12-01T10:00:00.000Z' });
     const all = await api('POST', `/v1/cases/${id}/captures`, { host: 'example.com' });
     expect(all.status).toBe(409);
-    expect(all.json).toMatchObject({ limitType: 'case_captures', detail: 'A case can hold 500 captures. This one has 0, and you asked to add 502. Nothing was added.' });
+    expect(all.json).toMatchObject({ limitType: 'case_captures', detail: 'A case can hold 500 captures and file records. This one has 0, and you asked to add 502. Nothing was added.' });
     const before = await api('POST', `/v1/cases/${id}/captures`, { host: 'example.com', createdBefore: '2026-12-02T00:00:00Z' });
     expect(before.json).toMatchObject({ added: 1 });
   });
@@ -164,7 +173,7 @@ describe('a crawl into a case', () => {
     const id = await makeCase();
     await fill(id, 499);
     const body = { scope: 'list', urls: [PAGE(1), PAGE(2)], caseId: id };
-    const detail = 'A case can hold 500 captures. This one has 499, so a crawl into it can have 1 page at most. This crawl can have 2.';
+    const detail = 'A case can hold 500 captures and file records. This one has 499, so a crawl into it can have 1 page at most. This crawl can have 2.';
     expect(await startCrawl(body)).toMatchObject({ status: 409, json: { detail, limitType: 'case_captures' } });
     expect(await crawlRoute(handleEstimateCrawl, body)).toMatchObject({ status: 409, json: { detail } });
     expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM crawls').first()).n).toBe(0);
@@ -178,6 +187,17 @@ describe('a crawl into a case', () => {
     await tick(1);
     expect((await read(id)).counts.captures).toBe(500);
     expect(sent).toHaveLength(2); // both pages are captured
+  });
+
+  it('counts the files of your own too', async () => {
+    const id = await makeCase();
+    await fill(id, 498);
+    await addFile(id);
+    const detail = 'A case can hold 500 captures and file records. This one has 499, so a crawl into it can have 1 page at most. This crawl can have 2.';
+    expect(await startCrawl({ scope: 'list', urls: [PAGE(1), PAGE(2)], caseId: id })).toMatchObject({ status: 409, json: { detail } });
+    const { json } = await schedule({ urls: [PAGE(1), PAGE(2)], caseId: id });
+    await run(json.id, 1);
+    expect((await read(id)).counts).toMatchObject({ captures: 499, fileRecords: 1 });
   });
 
   it('does not take the case of another account, or a wrong ID', async () => {

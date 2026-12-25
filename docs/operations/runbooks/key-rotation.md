@@ -70,6 +70,25 @@ op item edit "Production" --vault WRL "SIGNING_KEY=<new-key-base64>"
 2. **Old captures**: Verify an existing capture — it should still pass using the archived key
 3. **Cache headers**: Check `Server-Timing` header shows `cache;desc="MISS"` on first request after purge
 
+## If Others May Have the Key
+
+Rotate first (steps 1 to 6), so that nothing new is signed with the old key. Then tell verifiers since when it can't be trusted. Take the earliest time at which somebody could have had it.
+
+1. Set the variable `COMPROMISED_KEYS` under `[vars]` in `wrangler.toml`, for staging under `[env.staging.vars]`, and deploy:
+
+   ```toml
+   COMPROMISED_KEYS = '{"ab487612":"2027-01-02T08:00:00Z"}'
+   ```
+
+2. Purge the cache of the key list as in step 4.
+3. Check that the list has the time. It answers 503 when the ID is not in the list or the time can't be read, and logs `signing.compromised_keys_invalid`:
+
+   ```bash
+   curl -s https://api.webresourceledger.com/.well-known/signing-keys | jq '.keys[] | {keyId, compromisedSince}'
+   ```
+
+`npx @w-r-l/verify` 0.10.0 or later then fails each file signed with this key, unless a checked timestamp is from before that time. That includes genuine files without a timestamp, so tell their owners. Earlier versions and people who saved the key with `--key-file` don't see the mark. The verification page of a capture doesn't change: it checks WRL's own copy.
+
 ## Cache Behavior During Rotation
 
 - Signing key endpoints are cached with `max-age=3600, stale-while-revalidate=300`

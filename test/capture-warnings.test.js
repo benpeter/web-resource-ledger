@@ -60,6 +60,14 @@ describe('captureWarnings', () => {
       .toEqual(['The browser could not take a screenshot of the whole page, so it shows only the part that was in the window.']);
   });
 
+  it('says which part of the screenshot is blank, and nothing more when only that makes it partial', () => {
+    const screenshotBlank = [{ from: 752, to: 6361 }];
+    expect(captureWarnings({ renderQuality: 'partial', render: { screenshotBlank } })).toEqual([{
+      code: 'blank_part', label: 'Blank part', text: 'The screenshot is blank from 752 to 6,361 px, although the page has text there. The HTML has that text.',
+    }]);
+    expect(labels({ renderQuality: 'partial', render: { screenshotBlank, timedOut: true } })).toEqual(['Blank part', 'Partial']);
+  });
+
   it('lists all of them, the ones that matter most first', () => {
     expect(captureWarnings({
       renderQuality: 'partial', render: { httpStatus: 404, loginWall: 'form', overlayCoverage: 0.5, screenshotClipped: true, screenshotHeight: 8000, pageHeight: 9000 },

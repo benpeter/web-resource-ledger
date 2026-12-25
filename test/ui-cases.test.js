@@ -276,6 +276,25 @@ describe('#/cases/{caseId}', () => {
     expect(page.link('Capture into this case').href).toBe(`#/captures?case=${CASE}`);
   });
 
+  it('finds in the case, and has all captures again when the box is empty', async () => {
+    const record = caseOf({ counts: counts({ captures: 3, complete: 3 }) });
+    const all = [item(1), item(2, { note: 'about the fee' }), item(3)];
+    const page = await openCase(null, [], {
+      [`GET /v1/cases/${CASE}`]: (path) => [200, { ...record, captures: path.includes('?') ? [{ ...all[0], snippet: { before: 'The ', match: 'fee', after: ' is <i>9</i>.' } }, all[1]] : all }],
+    });
+    const shown = () => page.view.querySelectorAll('li').filter((li) => !li.hidden).map((li) => li.querySelector('.cases-no').textContent);
+    const find = async (words) => { page.byLabel('Find in this case').value = words; page.byLabel('Find in this case').dispatch('input'); page.tick(400); await page.settle(); };
+    await find(' fee&x ');
+    expect(page.sent.at(-1)).toEqual(['GET', `/v1/cases/${CASE}?q=fee%26x`]);
+    expect(shown()).toEqual(['2', '1']);
+    expect(page.view.querySelectorAll('.capture-snippet').map((el) => el.textContent)).toEqual(['The fee is <i>9</i>.']);
+    expect(page.text()).toContain('2 of 3 captures match.');
+    await find('');
+    expect(shown()).toEqual(['3', '2', '1']);
+    expect(page.view.querySelectorAll('.capture-snippet')).toHaveLength(0);
+    expect(page.text()).not.toContain('match.');
+  });
+
   it('says so for a case the account does not have', async () => {
     const page = await openCase(null, [], { [`GET /v1/cases/${CASE}`]: [404, { detail: 'Case not found' }] });
     expect(page.text()).toContain('Case not found.');
@@ -697,10 +716,102 @@ describe('capturing into a case', () => {
     expect(page.document.getElementById('capture-case').value).toBe('');
   });
 
+  describe('a list', () => {
+    const batch = (path, body) => [207, { items: body.urls.map(({ url }, i) => ({ status: 202, id: cap(i + 1), url })) }, { 'X-RateLimit-Limit': '10', 'X-RateLimit-Remaining': '5' }];
+    const paste = (page, text) => {
+      const box = page.document.getElementById('bulk-urls');
+      box.value = text;
+      box.dispatch('input');
+    };
+    const posted = (page) => page.sent.filter(([, path]) => path === '/v1/captures/batch').flatMap(([, , body]) => body.urls.map((u) => u.url));
+
+    it('puts the other cells of a row into the note of its capture', async () => {
+      const saved = `PATCH /v1/cases/${CASE}/captures/`;
+      const page = await show([caseOf()], `#/captures?case=${CASE}`, {
+        'POST /v1/captures/batch': batch, [saved + cap(1)]: [200, {}], [saved + cap(3)]: [400, { detail: "Field 'note' can have up to 2000 characters" }],
+      });
+      paste(page, 'https://example.com/a\tAbout page\ten\nhttps://example.com/b\nhttps://example.com/c\tlong');
+      expect(page.text()).toContain('The other cells of a row go into the note of its capture');
+      page.button('Capture all').click();
+      for (let i = 0; i < 5; i++) await page.settle();
+      expect(posted(page)).toEqual(['https://example.com/a', 'https://example.com/b', 'https://example.com/c']);
+      expect(page.sent.filter(([method]) => method === 'PATCH')).toEqual([
+        ['PATCH', `/v1/cases/${CASE}/captures/${cap(1)}`, { note: 'About page\nen' }],
+        ['PATCH', `/v1/cases/${CASE}/captures/${cap(3)}`, { note: 'long' }],
+      ]);
+      expect(page.text()).toContain('Done: 3 of 3 submitted.');
+      expect(page.text()).toContain("https://example.com/c: The capture runs, but its note was not saved. Field 'note' can have up to 2000 characters");
+    });
+
+    it('writes no notes without a case and says so before it starts', async () => {
+      const page = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      paste(page, 'https://example.com/a\tAbout page');
+      expect(page.text()).toContain('Only the addresses are used. To keep the other cells as notes, capture the list into a case.');
+      page.button('Capture all').click();
+      await page.settle();
+      expect(posted(page)).toEqual(['https://example.com/a']);
+      expect(page.sent.some(([method]) => method === 'PATCH')).toBe(false);
+    });
+
+    it('asks before it captures an address with a space in it', async () => {
+      const page = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      const list = 'https://example.com/a\nhttps://example.com/about/ About page';
+      paste(page, list);
+      page.button('Capture all').click();
+      await page.settle();
+      expect(posted(page)).toEqual([]);
+      expect(page.text()).toContain('This address has a space in it: https://example.com/about/ About page. Is the space part of the address?');
+      page.button('No, leave it out').click();
+      await page.settle();
+      expect(posted(page)).toEqual(['https://example.com/a']);
+      expect(page.text()).toContain('Left out, has a space in it: https://example.com/about/ About page');
+
+      const other = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      paste(other, list);
+      other.button('Capture all').click();
+      other.button('Yes, capture it').click();
+      await other.settle();
+      expect(posted(other)).toEqual(['https://example.com/a', 'https://example.com/about/%20About%20page']);
+    });
+
+    it('says before it starts which lines a site will refuse, and offers the address that works', async () => {
+      const page = await show([], '#/captures', { 'POST /v1/captures/batch': batch });
+      paste(page, 'https://x.com/a\nhttps://example.com/\nhttps://x.com/b\nhttps://www.instagram.com/c/\nhttps://t.me/durov/1\tpost');
+      const check = page.document.getElementById('bulk-check').textContent;
+      expect(check).toContain("X refuses WRL's browser, so this capture will probably fail.");
+      expect(check.match(/X refuses/g)).toHaveLength(1);
+      expect(check).toContain('https://x.com/a');
+      expect(check).toContain('https://x.com/b');
+      expect(check).toContain('Instagram shows WRL its login page');
+      expect(check).not.toContain('https://example.com/');
+      page.button('Use the other address').click();
+      expect(page.document.getElementById('bulk-urls').value).toContain('https://t.me/durov/1?embed=1&mode=tme\tpost');
+      expect(page.document.getElementById('bulk-check').textContent).not.toContain('Telegram');
+    });
+
+    it('takes the address out of a row pasted into the field for one address', async () => {
+      const page = await show([]);
+      expect(await page.capture('https://example.com/a\tAbout page\ten')).toEqual(['POST', '/v1/captures', { url: 'https://example.com/a' }]);
+      const spaced = await show([]);
+      expect(await spaced.capture('https://example.com/about/ About page')).toBeUndefined();
+      expect(spaced.text()).toContain('There is a space in this address. Take it out, or write %20 if it belongs there.');
+    });
+
+    it('offers the address that shows a Telegram post for the one that was typed', async () => {
+      const page = await show([]);
+      const input = page.document.getElementById('capture-url-input');
+      input.value = 'https://t.me/s/durov/1';
+      input.dispatch('input');
+      page.button('Use this address').click();
+      expect(input.value).toBe('https://t.me/durov/1?embed=1&mode=tme');
+      expect(page.document.getElementById('capture-site-note').textContent).toBe('');
+    });
+  });
+
   it('names the case that is full', async () => {
     const page = await show([caseOf()], `#/captures?case=${CASE}`, { 'POST /v1/captures': [409, { limitType: 'case_captures', detail: 'A case can hold 500 captures.' }] });
     await page.capture('example.com');
-    expect(page.text()).toContain('The case \u201cNorthwind Ltd\u201d is full (500 captures). Choose another case or none.');
+    expect(page.text()).toContain('The case \u201cNorthwind Ltd\u201d is full (500 items). Choose another case or none.');
   });
 
   describe('the prompt', () => {

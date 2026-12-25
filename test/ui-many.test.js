@@ -274,7 +274,7 @@ describe('Watch these pages', () => {
       'The schedule \u201cWatch\u201d adds a page to this case when its text has changed. Open schedules');
     expect((await openCase(caseOf([item(1)], { schedules: [{ ...schedules[0], paused: true }] }))).text()).toContain('for this case is paused.');
     const counts = { captures: 500, complete: 500, pending: 0, failed: 0, quarantined: 0 };
-    expect((await openCase(caseOf([item(1)], { schedules, counts }))).text()).toContain('adds nothing more: this case is full (500 captures).');
+    expect((await openCase(caseOf([item(1)], { schedules, counts }))).text()).toContain('adds nothing more: this case is full (500 items).');
   });
 
   it('can be changed on the schedule', () => {

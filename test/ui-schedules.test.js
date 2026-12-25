@@ -26,7 +26,7 @@ const SCHED = {
 };
 
 describe('scheduleUpdateBody -- only changed fields go into the PATCH body', () => {
-  const scheduleUpdateBody = evalFromSource(SCHEDULES_JS, 'scheduleUpdateBody');
+  const scheduleUpdateBody = evalFromSource(SCHEDULES_JS + SUBMIT_VIEW_JS, 'scheduleUpdateBody');
 
   it('returns an empty object when nothing changed', () => {
     expect(scheduleUpdateBody(SCHED, { name: 'Homepage', url: 'https://example.com/', cron: '0 * * * *' })).toEqual({});
@@ -52,7 +52,7 @@ describe('scheduleUpdateBody -- only changed fields go into the PATCH body', () 
 });
 
 describe('scheduleUpdateBody -- watch lists, one URL per line (#59)', () => {
-  const scheduleUpdateBody = evalFromSource(SCHEDULES_JS, 'scheduleUpdateBody');
+  const scheduleUpdateBody = evalFromSource(SCHEDULES_JS + SUBMIT_VIEW_JS, 'scheduleUpdateBody');
   const LIST = { ...SCHED, urls: ['https://example.com/', 'https://example.com/pricing'] };
 
   it('leaves an unchanged list out', () => {
@@ -76,7 +76,7 @@ describe('scheduleUpdateBody -- watch lists, one URL per line (#59)', () => {
 });
 
 describe('scheduleUpdateBody -- a schedule that crawls a website (phase 0312)', () => {
-  const scheduleUpdateBody = evalFromSource(SCHEDULES_JS, 'scheduleUpdateBody');
+  const scheduleUpdateBody = evalFromSource(SCHEDULES_JS + SUBMIT_VIEW_JS, 'scheduleUpdateBody');
   const CRAWL = { scope: 'host', pathPrefix: null, maxDepth: null, maxPages: 500, sitemap: true, robots: 'respect' };
   const same = { name: SCHED.name, url: SCHED.url, cron: SCHED.cron };
 

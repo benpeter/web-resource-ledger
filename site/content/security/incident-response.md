@@ -75,7 +75,7 @@ Depending on the nature of the incident, the operator can take the following act
 
 - **Rollback deployment**: revert to the previous Worker version if a bad release caused 5xx errors
 - **Revoke API keys**: immediately invalidate a compromised or abused tenant key via the admin API
-- **Rotate the signing key**: generate a new Ed25519 keypair and redeploy; existing signatures remain verifiable via the published key history
+- **Rotate the signing key**: generate a new Ed25519 keypair and redeploy; existing signatures remain verifiable via the published key history. If others may have the old key, the [key list](/verification/#key-rotation) says since when, and the verifier then only accepts files with an independent timestamp from before
 - **Block IPs via WAF**: add Cloudflare WAF rules to block abusive source addresses
 - **Disable a tenant**: prevent a specific tenant from submitting new captures while preserving their existing data
 - **Purge caches**: force Cloudflare to re-fetch assets if stale content is part of the incident

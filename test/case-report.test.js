@@ -141,7 +141,8 @@ describe('POST /v1/cases/{caseId}/report', () => {
       issuer: { name: 'Web Resource Ledger', origin: 'https://api.wrl.test' },
       case: { id, name: 'Northwind Ltd', nameWrittenBy: 'case owner', createdAt: expect.any(String) },
       notesIncluded: true,
-      counts: { captured: 2, notCaptured: 2, withheld: 1 },
+      counts: { captured: 2, notCaptured: 2, withheld: 1, fileRecords: 0 },
+      fileRecords: [],
       captures: [
         {
           itemNo: 1, captureId: cap(1), url: 'https://example.com/1', finalUrl: 'https://example.com/moved', title: 'Not <found>', capturedFrom: 'DFW, US (Cloudflare data center)',
@@ -172,11 +173,11 @@ describe('POST /v1/cases/{caseId}/report', () => {
     for (const shown of [
       'Captures listed: 2', 'Not captured: 2', 'Withheld: 1', 'With a qualified timestamp (eIDAS): 1 of 2', 'Description and notes: included',
       'Final address: https://example.com/moved', 'Page answer: HTTP 404', 'Captured: 23 December 2026, 09:01:38 UTC',
-      'Timestamps: Standard (RFC 3161) and qualified (eIDAS)', `Bundle hash: ${hash('b')}`, `Capture ID: ${cap(1)}`,
+      'Timestamps: Standard (RFC 3161) and qualified (eIDAS)', `Manifest hash: ${hash('b')}`, `SHA-256 of the file: ${hash('d')}`, `Capture ID: ${cap(1)}`,
       '1. https://example.com/1 Title of the page: Not <found>', 'Captured from: DFW, US (Cloudflare data center)', 'Captures with a warning: 1',
       'HTTP 404. The site answered with HTTP 404, so the capture can show an error page or a block page.',
       'Partial. The page did not finish loading in time, so content that loads late can be missing.',
-      'Page answer: Not recorded', 'Timestamps: None', 'Bundle hash: None. WRL could not make a signed bundle of this capture.',
+      'Page answer: Not recorded', 'Timestamps: None', 'Signed file: None. WRL could not make a signed bundle of this capture.',
       'Reason: The site refused the connection.', 'Reason: Still running when the report was made.',
     ]) expect(plain(html)).toContain(shown);
     expect(html).toContain(`href="https://api.wrl.test/v1/verify/${cap(1)}"`);
@@ -240,6 +241,9 @@ describe('POST /v1/cases/{caseId}/report', () => {
     const all = plain(pages[0].html) + text(files['README.txt']) + text(files['record.json']);
     expect(all).not.toMatch(/court-ready|certified|admissible|legally binding|guarantee|tamper|report is (eIDAS )?qualified/i);
     expect(all).toContain('That the case is complete.');
+    // The signed hash is that of the list of files, not of the file (phase 0326)
+    expect(all).not.toMatch(/bundle hash|bundle file with the same hash/i);
+    expect(all).toContain('A file with that SHA-256 is the one WRL made, byte for byte.');
     expect(all).toContain('This report is not legal advice and not an expert opinion.');
   });
 
@@ -252,6 +256,10 @@ describe('POST /v1/cases/{caseId}/report', () => {
     expect(readme).toContain(command);
     expect(readme).toContain('It fails when a file in this ZIP was changed or added.');
     expect(readme).toContain(`${command} --captures FOLDER`);
+    // Also when WRL is gone (phase 0327)
+    expect(readme).toContain('https://api.wrl.test/.well-known/signing-key\n');
+    expect(readme).toContain(`The ID of the key is ${(await getSigningKeys(env)).keyId}.`);
+    expect(readme).toContain(`wrl-verify ${fileName} --key-file wrl-key.txt`);
     expect(plain(pages[0].html)).toContain('add --captures FOLDER to the command.');
     expect(plain(pages[0].html)).toContain(command);
   });
