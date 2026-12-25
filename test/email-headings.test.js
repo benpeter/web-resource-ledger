@@ -23,7 +23,7 @@ const AT = '2026-12-25T09:00:00.000Z';
 const LONG = 'https://example.com/' + 'a'.repeat(100);
 
 const change = (url, over = {}) => ({
-  url, times: 1, kind: 'text', httpStatus: null, previousStatus: null, addedWords: 1, removedWords: 1, before: 'one', after: 'two', isFile: false, sameTextAs: null,
+  url, times: 1, kind: 'text', httpStatus: null, previousStatus: null, addedWords: 1, removedWords: 1, places: [{ before: 'one', after: 'two' }], placeCount: 1, isFile: false, sameTextAs: null,
   changesEachTime: false, capturedAt: AT, comparedAt: AT, compareUrl: `${URL_A}ui#/diff`, verifyUrl: URL_A, settingsUrl: URL_A, ...over,
 });
 const section = (over) => ({ scope: 'schedule', name: 'Shops', run: null, from: AT, to: AT, pages: [], added: null, gone: null, runUrl: null, ...over });
@@ -78,7 +78,7 @@ describe('a list of pages', () => {
 
   it('has the pages under the schedule or site in the summary of a day', () => {
     const email = changes([section({ pages: [change('https://example.com/p1')] }), section({ scope: 'site', name: 'example.org', pages: [change('https://example.org/')] })],
-      { summary: { from: AT, to: AT } });
+      { summary: { from: AT, to: AT }, notCompared: { total: 0, pages: [] } });
     expect(headings(email)).toEqual(['h1 Page changes', 'h2 Schedule: Shops', 'h3 https://example.com/p1', 'h2 Site: example.org', 'h3 https://example.org/']);
   });
 
