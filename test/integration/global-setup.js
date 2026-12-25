@@ -308,6 +308,7 @@ export async function setup({ provide }) {
       '/overlay-paywall.html': 'overlay-paywall.html',
       '/login-wall.html': 'login-wall.html',
       '/drawn-in-view.html': 'drawn-in-view.html',
+      '/scrolls-in-box.html': 'scrolls-in-box.html',
       '/long-page.html': 'long-page.html',
       '/popup-escape.html': 'popup-escape.html',
       '/hangs-after-agree.html': 'hangs-after-agree.html',

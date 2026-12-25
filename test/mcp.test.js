@@ -814,6 +814,18 @@ describe('tool: get_capture -- blank part of the screenshot (phase 0329)', () =>
   });
 });
 
+describe('tool: get_capture -- page that scrolls inside a box (phase 0373)', () => {
+  afterEach(cleanupCaptures);
+
+  it('says how much of the box the screenshot shows', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'x', html: 'y' }, null, 'full', { durationMs: 4000, scrollBox: { shown: 612, height: 2575 } });
+    const text = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result.content[0].text;
+    expect(text).toContain('The page has a box that scrolls, and the screenshot shows 612 of the 2,575 px in it. The HTML has the rest if the page had loaded it.');
+  });
+});
+
 describe('tool: get_capture -- page that asks for a login (phase 0307)', () => {
   afterEach(cleanupCaptures);
 

@@ -1051,6 +1051,90 @@ describe('integration: sections drawn only while they are in the window', () => 
   });
 });
 
+// Phase 0373: a page can be as high as the window and scroll inside a box (docs.stripe.com).
+// The screenshot ended with the window, and the record said that it was the whole page.
+describe('integration: page that scrolls inside a box', () => {
+  const captureId = 'cap_0000000000000000000000000000e373';
+  const GREEN = [0, 128, 0];
+  const BLUE = [0, 0, 255];
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/scrolls-in-box.html?${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('full');
+    return record;
+  };
+
+  it.each(['', 'shadow', 'slow'])('shows all of it (?%s)', async (variant) => {
+    const record = await capture(variant);
+    expect(record.render).toMatchObject({ pageHeight: 3060, screenshotHeight: 3060, windowHeight: 3060, screenshotClipped: false });
+    expect(record.render.scrollBox).toBeUndefined();
+    expect(await screenshotColors(record.artifacts.screenshot, [30, 200, 900, 3000])).toEqual([BLUE, GREEN, GREEN, GREEN]);
+    // The signed HTML is the page's own
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    if (variant === '') expect(html).toContain('<main id="main"><section');
+  });
+
+  it('does not mind more empty space below the end of the page', async () => {
+    const record = await capture('space');
+    // 216 px of it in the usual window, which stay in the screenshot
+    expect(record.render).toMatchObject({ pageHeight: 3277, windowHeight: 3277 });
+    expect(record.render.scrollBox).toBeUndefined();
+    expect(await screenshotColors(record.artifacts.screenshot, [900, 3000])).toEqual([GREEN, GREEN]);
+  });
+
+  it('leaves a popup where it is and shows all of the page below it', async () => {
+    const record = await capture('backdrop');
+    const [first, below] = await screenshotColors(record.artifacts.screenshot, [600, 2900]);
+    expect(first[1]).toBeLessThan(60);
+    expect(below).toEqual(GREEN);
+    expect(record.render.scrollBox).toBeUndefined();
+  });
+
+  it('shows what a list in the box adds', async () => {
+    const record = await capture('list');
+    expect(record.render).toMatchObject({ pageHeight: 2160, windowHeight: 2160 });
+    expect(record.render.scrollBox).toBeUndefined();
+    expect(await screenshotColors(record.artifacts.screenshot, [900, 2100])).toEqual([GREEN, GREEN]);
+  });
+
+  it('says how much of the box a screenshot of 8,000 px shows', async () => {
+    const record = await capture('long');
+    expect(record.render).toMatchObject({ windowHeight: 8000, screenshotHeight: 8000, scrollBox: { shown: 7940, height: 9000 } });
+    expect(await screenshotColors(record.artifacts.screenshot, [7900])).toEqual([GREEN]);
+  });
+
+  it('keeps the usual window when the box stays as it is in a higher one, and says what is missing', async () => {
+    const record = await capture('fixed');
+    expect(record.render).toMatchObject({ windowHeight: 720, scrollBox: { shown: 600, height: 3000 } });
+  });
+
+  it('keeps the usual window when the sections grow with it', async () => {
+    const record = await capture('window');
+    expect(record.render).toMatchObject({ windowHeight: 720, scrollBox: { shown: 660, height: 7200 } });
+  });
+
+  it('says nothing about a menu that scrolls beside the page', async () => {
+    const record = await capture('plain');
+    expect(record.render.windowHeight).toBe(3060);
+    expect(record.render.scrollBox).toBeUndefined();
+  });
+
+  it('names a large box on a page that scrolls itself', async () => {
+    const record = await capture('terms');
+    expect(record.render).toMatchObject({ windowHeight: 3360, scrollBox: { shown: 300, height: 2500 } });
+  });
+});
+
 // Phase 0330: a picture has 8,000 px at most, and the page goes on in further ones
 describe('integration: page longer than one picture', () => {
   const captureId = 'cap_0000000000000000000000000000e5c0';

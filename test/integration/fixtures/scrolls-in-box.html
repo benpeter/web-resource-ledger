@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html><head><title>WRL Integration Test - Page That Scrolls In A Box</title>
+<style>
+  body { margin: 0; }
+  header { height: 60px; background: rgb(0, 0, 255); }
+  section { height: 300px; opacity: 0; background: rgb(0, 128, 0); }
+  section.in, .window section { opacity: 1; }
+  nav { width: 240px; background: #ddd; }
+  nav p { height: 100px; margin: 0; }
+  #menu { position: fixed; inset: 0; overflow-y: auto; opacity: 0; pointer-events: none; }
+  #menu div { height: 9000px; }
+  #chat { position: fixed; right: 20px; bottom: 20px; width: 60px; height: 60px; border-radius: 50%; background: rgb(255, 0, 0); }
+  #backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.8); }
+
+  /* The page is as high as the window, and its middle scrolls */
+  .app #page { display: flex; flex-direction: column; height: 100vh; }
+  .app #middle { display: flex; flex: 1; min-height: 0; }
+  .app #main { flex: 1; overflow-y: auto; }
+  .app nav { overflow-y: auto; }
+  .app.fixed #main { flex: none; width: 1000px; height: 600px; }
+  .app.window section { height: 100vh; }
+  .app.slow #page { transition: height 250ms; }
+  #space { padding-bottom: 30vh; }
+  #end { display: block; width: 1px; height: 1px; }
+
+  /* The page scrolls as most do, with a menu beside it that scrolls too */
+  .plain #middle { display: flex; align-items: flex-start; }
+  .plain #main { flex: 1; }
+  .plain nav { position: sticky; top: 0; height: 100vh; overflow-y: auto; }
+  .plain #terms { height: 300px; overflow-y: auto; }
+  .plain #terms div { height: 2500px; }
+</style>
+</head>
+<body>
+<!--
+  A page with a header of 60 px and ten green sections of 300 px, each drawn only while it
+  is in the window. They scroll inside <main>, as on docs.stripe.com, and the page itself is
+  as high as the window. Beside them a narrow menu that scrolls, a round chat button fixed to
+  the window, and a closed menu over the whole window that would scroll.
+  ?          as described
+  ?shadow    the same, with <main> in a shadow root
+  ?slow      the same, but the page takes a quarter of a second to follow the window
+  ?space     the same, with 30% of the window empty below the last section and a marker of
+             1 px after that, as on Notion
+  ?backdrop  the same, with a popup and its backdrop over the window
+  ?list      four sections to begin with; three more come 300 ms after the last one is in
+             the window, once
+  ?long      30 sections, 9000 px
+  ?fixed     <main> has 600 px in any window
+  ?window    each section is as high as the window
+  ?plain     no box: the page scrolls itself, with the menu beside it
+  ?terms     the same, with a box of 300 px in it that has 2500 px of terms
+-->
+<div id="page">
+  <header></header>
+  <div id="middle"><main id="main"></main><nav id="nav"></nav></div>
+</div>
+<div id="menu"><div></div></div>
+<div id="chat"></div>
+<script>
+  const variant = location.search.slice(1);
+  document.body.className = ['plain', 'terms'].includes(variant) ? 'plain' : `app ${variant}`;
+  document.getElementById('nav').innerHTML = '<p>Chapter</p>'.repeat(20);
+  let main = document.getElementById('main');
+  if (variant === 'shadow') {
+    const host = document.createElement('div');
+    host.style.cssText = 'flex: 1; min-height: 0';
+    main.replaceWith(host);
+    host.attachShadow({ mode: 'open' }).innerHTML = `${document.querySelector('style').outerHTML}<main style="height: 100%; overflow-y: auto"></main>`;
+    main = host.shadowRoot.querySelector('main');
+  }
+  let loaded = false;
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      entry.target.classList.toggle('in', entry.isIntersecting);
+      if (variant === 'list' && entry.isIntersecting && entry.target === main.lastElementChild && !loaded) {
+        loaded = true;
+        setTimeout(() => add(3), 300);
+      }
+    }
+  });
+  const add = (count) => {
+    for (let i = 0; i < count; i++) {
+      const section = document.createElement('section');
+      section.textContent = `Section ${main.children.length + 1} has a few words about what a page keeps in a box that scrolls.`;
+      main.append(section);
+      observer.observe(section);
+    }
+  };
+  if (variant === 'terms') main.innerHTML = '<div id="terms"><div>The terms of this shop, all of them.</div></div>';
+  add({ list: 4, long: 30 }[variant] ?? 10);
+  if (variant === 'space') main.insertAdjacentHTML('beforeend', '<div id="space"><b></b></div><span id="end"></span>');
+  if (variant === 'backdrop') document.body.insertAdjacentHTML('beforeend', '<div id="backdrop"></div>');
+</script>
+</body></html>
