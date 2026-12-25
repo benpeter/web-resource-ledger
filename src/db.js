@@ -280,6 +280,23 @@ export async function getCapture(db, captureId) {
 }
 
 /**
+ * What a part of an address looks like in a stored URL: lower case, without the
+ * scheme, and with umlauts and the like encoded, as punycode in the host and as
+ * UTF-8 in the path. Which of the two it is can't be known, so there can be two.
+ *
+ * @param {string} text  What the user typed or pasted
+ * @returns {string[]}
+ */
+function addressParts(text) {
+  const part = text.trim().replace(/^https?:\/\//i, '');
+  const parts = [part.replace(/[^\0-\x7f]+/g, encodeURIComponent)];
+  if (parts[0] !== part && URL.canParse(`https://${part}`)) {
+    parts.push(new URL(`https://${part}`).href.slice('https://'.length).replace(/\/$/, ''));
+  }
+  return parts.map((p) => p.toLowerCase());
+}
+
+/**
  * List captures for a tenant with optional filtering, sorting, and offset pagination.
  *
  * @param {D1Database} db
@@ -289,6 +306,7 @@ export async function getCapture(db, captureId) {
  *   limit?: number,
  *   status?: string,
  *   url?: string,
+ *   url_contains?: string,
  *   created_after?: string,
  *   created_before?: string,
  *   sort?: string,
@@ -304,6 +322,7 @@ export async function listCaptures(db, tenantId, {
   limit = 20,
   status,
   url,
+  url_contains,
   created_after,
   created_before,
   sort = '-created_at',
@@ -337,6 +356,15 @@ export async function listCaptures(db, tenantId, {
     const escaped = url.replace(/_/g, '\\_');
     conditions.push("url LIKE ? || '%' ESCAPE '\\'");
     params.push(escaped);
+  }
+
+  if (url_contains) {
+    // The subquery needs only idx_captures_tenant_host_url. Reading the rows of an
+    // account with 100,000 captures instead takes several times as long.
+    const parts = addressParts(url_contains);
+    const matches = parts.map(() => "instr(lower(substr(url, instr(url, '://') + 3)), ?) > 0").join(' OR ');
+    conditions.push(`rowid IN (SELECT rowid FROM captures WHERE tenant_id = ? AND (${matches}))`);
+    params.push(tenantId, ...parts);
   }
 
   if (created_after) {

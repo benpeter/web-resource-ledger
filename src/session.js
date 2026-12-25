@@ -111,6 +111,43 @@ export function clearSessionCookie() {
 }
 
 /**
+ * Read the session ID from the cookie and check WRL's signature on it. Needs no
+ * database, so it can run before a rate limit. A session that has ended or
+ * expired still has a valid signature; only verifySession() says who is signed in.
+ *
+ * @param {Request} request
+ * @param {{ SESSION_SECRET?: string }} env
+ * @returns {Promise<{ ok: true, sessionId: string } | { ok: false, reason: string }>}
+ */
+export async function readSignedSessionId(request, env) {
+  if (!env.SESSION_SECRET) return { ok: false, reason: 'service_not_configured' };
+
+  // Parse __Host-wrl_session from Cookie header
+  const match = request.headers.get('Cookie')
+    ?.split(';')
+    .map(s => s.trim())
+    .find(s => s.startsWith(COOKIE_NAME + '='));
+  if (!match) return { ok: false, reason: 'missing_cookie' };
+
+  const rawValue = match.slice(COOKIE_NAME.length + 1); // strip "name="
+  const dotIndex = rawValue.lastIndexOf('.');
+  const sessionId = rawValue.slice(0, Math.max(dotIndex, 0));
+  const receivedHmacHex = rawValue.slice(dotIndex + 1);
+  if (!sessionId || !receivedHmacHex) return { ok: false, reason: 'malformed_cookie' };
+
+  // Verify HMAC signature
+  try {
+    const key = await importHmacKey(env.SESSION_SECRET);
+    // Convert received hex HMAC back to bytes for timing-safe verify
+    const receivedBytes = new Uint8Array(receivedHmacHex.match(/.{2}/g).map(h => parseInt(h, 16)));
+    const valid = await crypto.subtle.verify('HMAC', key, receivedBytes, enc.encode(sessionId));
+    return valid ? { ok: true, sessionId } : { ok: false, reason: 'invalid_signature' };
+  } catch {
+    return { ok: false, reason: 'signature_error' };
+  }
+}
+
+/**
  * Verify the session cookie on an incoming request.
  *
  * Steps:
@@ -152,76 +189,17 @@ export async function verifySession(request, env) {
     };
   }
 
-  // Extract cookie
-  const cookieHeader = request.headers.get('Cookie');
-  if (!cookieHeader) {
+  const signed = await readSignedSessionId(request, env);
+  if (!signed.ok) {
     return {
       ok: false,
-      response: problemResponse(401, 'Session cookie required'),
-      reason: 'missing_cookie',
-    };
-  }
-
-  // Parse __Host-wrl_session from Cookie header
-  const match = cookieHeader
-    .split(';')
-    .map(s => s.trim())
-    .find(s => s.startsWith(COOKIE_NAME + '='));
-
-  if (!match) {
-    return {
-      ok: false,
-      response: problemResponse(401, 'Session cookie required'),
-      reason: 'missing_cookie',
-    };
-  }
-
-  const rawValue = match.slice(COOKIE_NAME.length + 1); // strip "name="
-  const dotIndex = rawValue.lastIndexOf('.');
-  if (dotIndex === -1) {
-    return {
-      ok: false,
-      response: problemResponse(401, 'Invalid session'),
-      reason: 'malformed_cookie',
-    };
-  }
-
-  const sessionId = rawValue.slice(0, dotIndex);
-  const receivedHmacHex = rawValue.slice(dotIndex + 1);
-
-  if (!sessionId || !receivedHmacHex) {
-    return {
-      ok: false,
-      response: problemResponse(401, 'Invalid session'),
-      reason: 'malformed_cookie',
-    };
-  }
-
-  // Verify HMAC signature
-  let signatureValid;
-  try {
-    const key = await importHmacKey(env.SESSION_SECRET);
-    // Convert received hex HMAC back to bytes for timing-safe verify
-    const receivedBytes = new Uint8Array(receivedHmacHex.match(/.{2}/g).map(h => parseInt(h, 16)));
-    signatureValid = await crypto.subtle.verify('HMAC', key, receivedBytes, enc.encode(sessionId));
-  } catch {
-    return {
-      ok: false,
-      response: problemResponse(401, 'Invalid session'),
-      reason: 'signature_error',
-    };
-  }
-
-  if (!signatureValid) {
-    return {
-      ok: false,
-      response: problemResponse(401, 'Invalid session'),
-      reason: 'invalid_signature',
+      response: problemResponse(401, signed.reason === 'missing_cookie' ? 'Session cookie required' : 'Invalid session'),
+      reason: signed.reason,
     };
   }
 
   // Hash session ID before D1 lookup (raw ID is never stored)
-  const idHash = await hashApiKey(sessionId);
+  const idHash = await hashApiKey(signed.sessionId);
 
   // D1 lookup (JOINs github_users -- no second query needed)
   let session;
