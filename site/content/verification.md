@@ -221,6 +221,8 @@ A page that hit the request cap records `"subresourceLimitReached": true`; when 
 
 `screenshotBlank` lists the stretches of the screenshot that show nothing though the page has text there, for example `[{"from": 752, "to": 6361}]`, in CSS pixels from the top. WRL looks for 300 pixels or more in one colour and counts the text the page has in them; empty space without text is not listed. The verification page, the dashboard, the certification PDF and MCP `get_capture` say so, and the capture is partial. The HTML has the whole text. The field is there only when WRL found such a stretch, and captures made before 26 December 2026 were not checked.
 
+`scrollBox` says how much of a box that scrolls the screenshot shows, for example `{"shown": 7944, "height": 13669}` in CSS pixels. Without the field, WRL found no such box that hides a part of the page. The capture is not partial because of it: the page loaded completely. Captures made before 26 December 2026 were not checked. See [Screenshot Size](/limits/#screenshot-size).
+
 `windowHeight` is how high the window was for the screenshot, in CSS pixels. WRL makes it as high as the page where the page allows it (see [Screenshot Size](/limits/#screenshot-size)).
 
 `lazyLoad` says what WRL did to load lazy images before the screenshot: `imagesFilled` counts the images inside the screenshot whose `data-src` or `data-srcset` WRL used as their `src` or `srcset`, as a lazy-load library such as lazysizes does once an image scrolls into view (on spiegel.de these showed as empty boxes before 26 November 2026), and `scrollCutShort` is `true` when WRL stopped scrolling after 10 seconds, before the bottom of the page. Images below the screenshot are left alone.

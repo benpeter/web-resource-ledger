@@ -58,6 +58,7 @@ A capture is complete when WRL recorded and signed what the site sent. That can 
 | **Page covered**, **Page partly covered** | A popup or another fixed element covered 90% of the window or more, or from 30%. If the Escape key closed it, the capture has another screenshot without it |
 | **Blank part** | A part of the screenshot is blank where the page has text. The HTML has that text |
 | **Top of the page only** | The page is longer than the screenshot. The HTML has the whole page |
+| **Part not shown** | A box on the page scrolls, and the screenshot shows only a part of what is in it |
 | **Partial** | The page did not load completely |
 
 A failed capture has its reason instead. Labels don't change what a capture costs: a complete one counts.

@@ -713,14 +713,15 @@ components:
       properties:
         code:
           type: string
-          enum: [http_error, login, covered, blank_part, top_only, partial]
+          enum: [http_error, login, covered, blank_part, top_only, inner_scroll, partial]
           description: >
             `http_error`, the site answered with status 400 or higher. `login`,
             the page asked for a login. `covered`, a popup or another fixed
             element covered at least 30% of the window. `blank_part`, a part of the
             screenshot is blank where the page has text. `top_only`, the page is
-            longer than the screenshot. `partial`, the page did not load
-            completely.
+            longer than the screenshot. `inner_scroll`, the page has a box that
+            scrolls, and the screenshot shows only a part of what is in it.
+            `partial`, the page did not load completely.
         label:
           type: string
           description: A few words, as the dashboard shows them next to "Complete".
@@ -1297,6 +1298,31 @@ components:
           examples:
             - - from: 752
                 to: 6361
+        scrollBox:
+          type: object
+          description: >
+            How much the screenshot shows of a box that scrolls, in CSS pixels.
+            Some pages are as high as the window, and their content scrolls in a
+            box. WRL makes the window higher for the screenshot until the box
+            shows everything, up to 8,000 pixels. This field is there when a
+            part of the box stays hidden: at least 100 pixels, or a tenth of
+            the height of the page when the page scrolls itself. A box narrower
+            than half the window, such as a menu, doesn't count. Signed into the
+            WACZ bundle's captureQuality. Absent when nothing is hidden, and on
+            captures made before 26 December 2026, which were not checked.
+          required: [shown, height]
+          properties:
+            shown:
+              type: integer
+              minimum: 0
+              description: Height of the box in the screenshot
+            height:
+              type: integer
+              minimum: 0
+              description: Height of everything in the box
+          examples:
+            - shown: 7944
+              height: 13669
         stages:
           $ref: '#/components/schemas/RenderStages'
           description: >
