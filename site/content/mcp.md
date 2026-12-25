@@ -181,6 +181,7 @@ Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendere
 | `wait_seconds` | integer | no | Wait up to this many seconds for the capture to finish, 0 to 50 (default 0). The answer comes as soon as it has, and then includes what `get_capture` shows. A capture that takes longer goes on, and the answer says it is pending |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 | `case_id` | string | no | Put the capture in this case (`case_` and 32 hex characters). A case is a named group of captures with notes, made with `create_case` |
+| `reuse_within` | integer | no | Return your capture of this address if it was made within this many seconds, 1 to 3600, instead of making a new one. Also while it still runs, so a repeated call doesn't make a second capture. Leave it out to get a new one |
 
 **Example output:**
 
@@ -265,6 +266,9 @@ Created: 2026-03-22T10:30:00.000Z
 Completed: 2026-03-22T10:30:12.481Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
+Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Artifacts:
@@ -421,6 +425,7 @@ Capture a whole website, or a part of it. WRL starts at a page, follows the link
 | `max_pages` | integer | no | At most this many pages, 1 to 10,000 (default 100). Each page counts as one capture |
 | `sitemap` | boolean | no | `false`: don't use the sitemap of the site |
 | `name` | string | no | A name for your own list (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
+| `case_id` | string | no | Put every capture of the crawl into this case (`case_` and 32 hex characters). A case holds 500 captures, and `max_pages` has to fit |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture, `false` for none. Leave out to use the account setting |
 | `max_cost_eur` | number | only if the crawl can cost something | The highest cost in euros that the user has agreed to |
 
@@ -652,6 +657,8 @@ example.com: 1 capture(s) started.
   skipped https://example.com/terms: captured less than 2 minutes ago
 ```
 
+Addresses WRL can't use are listed as `rejected` with the reason. If it can't use any of them, the tool answers with an error.
+
 **Example output (without `urls`):**
 
 ```
@@ -683,6 +690,9 @@ Captured: 2026-03-22T10:30:12.481Z
 Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
+Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Checks:
@@ -859,7 +869,7 @@ Get one file record of your account by ID, with the output of `create_file_recor
 
 ### Cases
 
-A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url` and `batch_capture`, or add captures you already made. A file record can be in a case too. It is marked as a file the owner supplied, whose content WRL has not seen.
+A case is a named group of captures about one subject, with a description and a note per capture. Make it first and pass its ID as `case_id` to `capture_url`, `batch_capture`, `start_crawl` or `create_schedule`, or add captures you already made. A file record can be in a case too. It is marked as a file the owner supplied, whose content WRL has not seen.
 
 #### `create_case`
 
@@ -1031,6 +1041,7 @@ Register a recurring capture schedule for a URL, for a watch list of up to 10,00
 | `name` | string | yes | Human-readable name (1-128 characters; letters, digits, spaces, and `_ . : -` only) |
 | `cron` | string | yes | 5-field cron expression in UTC, at most once a minute (e.g. `0 * * * *` for every hour) |
 | `crawl` | object | no | [Crawl a website](/schedules/#crawl-a-website) on each run, starting at `url` or at up to 100 `urls`. Fields, all optional: `scope` (`host` or `subdomains`), `path_prefix`, `max_depth`, `max_pages` (default 100) and `sitemap`, as in `start_crawl`. `{}` takes the defaults |
+| `case_id` | string or null | no | Put captures of this schedule into this case: the first one of each page, and then those whose text has changed. See [Collect the changes in a case](/schedules/#collect-the-changes-in-a-case) |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 | `change_emails` | string | no | Emails when a page of the schedule changed: `daily` (one a day), `immediate` (one per run, at most one an hour) or `off`. Off if left out. See [Change Notifications](/change-notifications/) |
 | `max_cost_eur` | number | only if the schedule costs something | The highest cost in euros a month that the user has agreed to. It is checked in this call and is not a spending limit |
@@ -1075,6 +1086,7 @@ Change a schedule: rename it, point it at a different URL or list of URLs, let i
 | `urls` | string[] | no | New watch list of 1 to 10,000 URLs, replacing the current URL or list; not together with `url` |
 | `cron` | string | no | New 5-field cron expression in UTC, at most once a minute |
 | `crawl` | object or null | no | New settings of the crawl, with the fields of `create_schedule`. They replace all there are. `null` captures only the URL or the list again |
+| `case_id` | string or null | no | The case that gets the changed pages, as in `create_schedule`. `null`: no case |
 | `paused` | boolean | no | `true` pauses the schedule, `false` resumes it |
 | `qualified_timestamp` | boolean or null | no | `true` for an eIDAS-qualified timestamp on every capture of the schedule, `false` for none, `null` to go back to the account setting |
 | `change_emails` | string | no | Emails when a page of the schedule changed: `daily`, `immediate` or `off` |

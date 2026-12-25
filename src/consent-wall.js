@@ -50,12 +50,30 @@ const AFTER_CLICK_MS = 1000;
 const AFTER_ESCAPE_MS = 500;
 
 /**
+ * How long a banner gets to close once it was answered, and how often WRL looks.
+ * Consentmo, on many Shopify shops, first says for four seconds that the choice was
+ * saved. The wait starts about 2.5 seconds after the click.
+ */
+const BANNER_CLOSE_MAX_MS = 4000;
+const BANNER_LOOK_MS = 250;
+
+const CONSENT_TEXT = /cookie|consent|privacy|privacidad|privée|datenschutz|données|dati personali|gegevens|partner|tracking|traceurs|tracciament/i;
+
+/**
  * How long one look at the page may take. A page can keep its script busy once
  * the wall was answered (cnn.com), and a call without a limit then waits as long
  * as the page does, with the browser held.
  */
 const ANSWER_MAX_MS = 15000;
 const NO_ANSWER = 'The page stopped answering while WRL looked for a cookie wall';
+
+function answered(call) {
+  let timer;
+  return Promise.race([
+    call,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(NO_ANSWER)), ANSWER_MAX_MS); }),
+  ]).finally(() => clearTimeout(timer));
+}
 
 // A decline that costs money. Checked first: "Rifiuta e abbonati" is not a decline.
 const PAY = /abonn|abbonat|subscri|suscri|\babo\b|\bpur\b|werbefrei|ad-free|\bzahlen\b|acquist|kaufen|\bbuy\b|purchase|offert|€/i;
@@ -109,8 +127,8 @@ export function wallConsentSettings(route, paywall = false) {
  *
  * Kept free of outside references, since Playwright sends its source to the page.
  */
-function scanWall({ untick, wholePage }) {
-  const CONSENT_TEXT = /cookie|consent|privacy|privacidad|privée|datenschutz|données|dati personali|gegevens|partner|tracking|traceurs|tracciament/i;
+function scanWall({ untick, wholePage, consentText }) {
+  const consentWords = new RegExp(consentText, 'i');
   const visible = (el) => {
     const rect = el.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) return false;
@@ -123,7 +141,7 @@ function scanWall({ untick, wholePage }) {
   const consentOverlays = new Map();
   const isConsentOverlay = (overlay) => {
     if (!consentOverlays.has(overlay)) {
-      consentOverlays.set(overlay, CONSENT_TEXT.test((overlay.innerText || '').slice(0, 5000)));
+      consentOverlays.set(overlay, consentWords.test((overlay.innerText || '').slice(0, 5000)));
     }
     return consentOverlays.get(overlay);
   };
@@ -168,6 +186,48 @@ function scanWall({ untick, wholePage }) {
 }
 
 /**
+ * Whether a cookie banner still shows: something fixed to the window with a text about
+ * cookies of more than a few words, on top at one of 10 by 10 points. Runs in the page.
+ * A button that opens the cookie settings is no banner, and neither is a whole page
+ * that is fixed to the window.
+ */
+function bannerShows(consentText) {
+  const consentWords = new RegExp(consentText, 'i');
+  const seen = new Set();
+  for (let i = 0; i < 100; i++) {
+    const x = (i % 10 + 0.5) * innerWidth / 10;
+    const y = (Math.floor(i / 10) + 0.5) * innerHeight / 10;
+    let el = document.elementFromPoint(x, y);
+    while (el?.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    while (el && (el === document.body || getComputedStyle(el).position !== 'fixed')) el = el.parentElement ?? el.getRootNode().host;
+    if (!el || seen.has(el)) continue;
+    seen.add(el);
+    const text = (el.innerText || el.shadowRoot?.textContent || '').trim();
+    if (text.length > 40 && text.length < 3000 && consentWords.test(text) && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return true;
+  }
+  return false;
+}
+
+/**
+ * Waits until the banner that was answered is gone, for a limited time.
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @returns {Promise<{ closed: boolean, waitedMs: number }>}
+ */
+export async function waitForBannerToClose(page) {
+  const start = Date.now();
+  while (await answered(page.evaluate(bannerShows, CONSENT_TEXT.source))) {
+    if (Date.now() - start >= BANNER_CLOSE_MAX_MS) return { closed: false, waitedMs: Date.now() - start };
+    await new Promise((resolve) => setTimeout(resolve, BANNER_LOOK_MS));
+  }
+  return { closed: true, waitedMs: Date.now() - start };
+}
+
+/**
  * Handles a consent wall still showing after autoconsent.
  *
  * @param {import('@cloudflare/playwright').Page} page
@@ -181,13 +241,6 @@ export async function dismissConsentWall(page) {
   // A click may reload the page; the scan then runs again on the new document
   const answers = (buttons) => buttons.some((b) => b.kind === 'decline' || b.kind === 'accept' || b.kind === 'save');
   const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const answered = (call) => {
-    let timer;
-    return Promise.race([
-      call,
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(NO_ANSWER)), ANSWER_MAX_MS); }),
-    ]).finally(() => clearTimeout(timer));
-  };
   const evaluate = (fn, arg) => answered(page.evaluate(fn, arg));
   const evaluateScan = async (options) => {
     try {
@@ -199,7 +252,7 @@ export async function dismissConsentWall(page) {
     }
   };
   const scanOnce = async (untick) => {
-    const result = await evaluateScan({ untick, wholePage: pageUrl() !== startUrl });
+    const result = await evaluateScan({ untick, wholePage: pageUrl() !== startUrl, consentText: CONSENT_TEXT.source });
     if (!result || !Array.isArray(result.buttons)) return [];
     return result.buttons.map((text, index) => ({ text, index, kind: classifyConsentButton(text) }));
   };

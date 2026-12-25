@@ -923,7 +923,11 @@ function renderSite(host) {
     sites_saveCsv('wrl-pages-' + host, sites_pagesCsv(_sitesPages));
   });
   actions.appendChild(pagesCsvBtn);
+  var intoCase = many_siteButton(host);
+  intoCase.button.className += ' btn--sm';
+  actions.appendChild(intoCase.button);
   view.appendChild(actions);
+  view.appendChild(intoCase.panel);
   var checkHint = document.createElement('p');
   checkHint.id = 'site-check-hint';
   checkHint.className = 'sites-hint';

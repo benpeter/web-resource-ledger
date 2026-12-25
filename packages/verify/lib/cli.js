@@ -55,6 +55,7 @@ OPTIONS
   --trust-root <path>  Additional trusted root certificate (PEM)
   --without-files      Accept a file record without its files, which are then
                        not checked
+  --require-timestamp  Fail a file whose time no timestamp authority confirms
   --captures <folder>  Also check the bundles a case report lists: the .wacz
                        files in this folder and its subfolders
   --json               Output machine-readable JSON to stdout
@@ -64,7 +65,8 @@ OPTIONS
   --version            Show version number
 
 EXIT CODES
-  0    All checks passed (verified)
+  0    Nothing was changed since WRL signed the file. The first line says
+       when it has no timestamp (--require-timestamp makes that a 1)
   1    One or more checks failed (not verified)
   2    Usage error (bad arguments, missing file, network error)
 
@@ -92,6 +94,7 @@ TRUST MODEL
  *   trustEmbedded: boolean,
  *   trustRoots: string[],
  *   withoutFiles: boolean,
+ *   requireTimestamp: boolean,
  *   captures: string|null,
  *   json: boolean,
  *   legal: boolean,
@@ -110,6 +113,7 @@ export function parseArgs(argv) {
     trustEmbedded: false,
     trustRoots:    [],
     withoutFiles:  false,
+    requireTimestamp: false,
     captures:      null,
     json:          false,
     legal:         false,
@@ -119,7 +123,7 @@ export function parseArgs(argv) {
   };
 
   const VALUE_FLAGS = new Set(['--origin', '--key', '--key-file', '--trust-root', '--captures']);
-  const BOOL_FLAGS  = new Set(['--trust-embedded', '--without-files', '--json', '--legal', '--no-color', '-h', '--help', '--version']);
+  const BOOL_FLAGS  = new Set(['--trust-embedded', '--without-files', '--require-timestamp', '--json', '--legal', '--no-color', '-h', '--help', '--version']);
 
   let i = 0;
   while (i < argv.length) {
@@ -145,6 +149,12 @@ export function parseArgs(argv) {
 
     if (arg === '--without-files') {
       opts.withoutFiles = true;
+      i++;
+      continue;
+    }
+
+    if (arg === '--require-timestamp') {
+      opts.requireTimestamp = true;
       i++;
       continue;
     }
@@ -389,13 +399,16 @@ export async function run(argv) {
     // Load trusted roots
     // -----------------------------------------------------------------------
     const trustedRoots = loadTrustedRoots(opts.trustRoots);
+    const { requireTimestamp } = opts;
 
     // -----------------------------------------------------------------------
     // Run verification
     // -----------------------------------------------------------------------
     const result = await verifyWacz(waczBytes, keyResolution.publicKeyBytes, {
       trustedRoots,
+      requireTimestamp,
       withoutFiles: opts.withoutFiles,
+      compromisedSince: keyResolution.compromisedSince,
     });
 
     if (opts.captures !== null) {
@@ -403,7 +416,7 @@ export async function run(argv) {
         throw new Error(`--captures needs the report of a case, and ${sourceName} is not one`);
       }
       if (result.report) {
-        const captures = await checkBundles(result.report, opts.captures, keyOptions, { trustedRoots });
+        const captures = await checkBundles(result.report, opts.captures, keyOptions, { trustedRoots, requireTimestamp });
         result.report.captures = captures;
         result.verified &&= captures.every(c => c.status === 'pass' || c.status === 'skip');
       }
@@ -416,6 +429,7 @@ export async function run(argv) {
       source:   keyResolution.source,
       origin:   keyResolution.origin ?? null,
       endpoint: keyResolution.endpoint ?? null,
+      compromisedSince: keyResolution.compromisedSince ?? null,
     };
 
     // -----------------------------------------------------------------------
@@ -425,7 +439,7 @@ export async function run(argv) {
       if (opts.json) {
         formatLegalJson(result, { version: getVersion() });
       } else {
-        formatLegal(result, { version: getVersion() });
+        formatLegal(result, { version: getVersion(), requireTimestamp });
       }
     } else if (opts.json) {
       formatJson(result);

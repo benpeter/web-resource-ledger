@@ -5,13 +5,14 @@
  * Purpose-built for the WRL signing pipeline -- not a general-purpose ASN.1 library.
  *
  * Capture-time: builds TimeStampReq, POSTs to TSA, validates response
- * (status, nonce, messageImprint). Stores raw token for third-party verification.
+ * (status, nonce, messageImprint, and that the content is the one the signed
+ * attributes have the hash of). Stores raw token for third-party verification.
  *
  * Verification-time: extracts TSTInfo from stored token, verifies
- * messageImprint matches bundleHash. Full CMS certificate chain validation
- * is deferred (not feasible in Cloudflare Workers).
+ * messageImprint matches bundleHash.
  *
- * @security: Certificate chain validation is deferred. See docs/backlog.md.
+ * @security: The TSA's signature and certificates are not checked here.
+ * @w-r-l/verify does that (packages/verify/lib/cms-verify.js), see phase 0340.
  *
  * Tests: test/rfc3161.test.js
  */ // tva
@@ -25,6 +26,16 @@ const MAX_RESPONSE_BYTES = 65536; // 64 KB
 
 // 2.16.840.1.101.3.4.2.1 -- SHA-256
 const OID_SHA256 = new Uint8Array([0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x01]);
+
+// Digest algorithms of a TSA, by OID in hex: 2.16.840.1.101.3.4.2.1 to .3
+const DIGESTS = {
+  '608648016503040201': 'SHA-256',
+  '608648016503040202': 'SHA-384',
+  '608648016503040203': 'SHA-512',
+};
+
+// 1.2.840.113549.1.9.4 -- the messageDigest attribute
+const OID_MESSAGE_DIGEST = '2a864886f70d010904';
 
 // ---------------------------------------------------------------------------
 // DER primitives
@@ -149,6 +160,15 @@ function concat(...arrays) {
   return out;
 }
 
+/** All child TLVs of a constructed TLV. */
+function children(parent) {
+  const found = [];
+  for (let pos = 0; pos < parent.value.length; pos = found.at(-1).end) found.push(readTLV(parent.value, pos));
+  return found;
+}
+
+const toHex = (bytes) => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+
 // ---------------------------------------------------------------------------
 // DER building blocks for TimeStampReq
 // ---------------------------------------------------------------------------
@@ -179,6 +199,7 @@ function encodeUnsignedInteger(bytes) {
  *   (a) PKIStatus is 0 (granted)
  *   (b) nonce in TSTInfo matches the sent nonce
  *   (c) messageImprint hash in TSTInfo matches bundleHash
+ *   (d) TSTInfo is what the TSA signed the hash of
  *
  * On success returns { token, genTime, tsa }; throws on any failure.
  *
@@ -231,8 +252,7 @@ export async function requestTimestamp(tsaUrl, bundleHash, timeoutMs = TSA_TIMEO
 
 /**
  * Verifies a stored RFC 3161 timestamp token against a bundle hash.
- * Does NOT verify the TSA's cryptographic signature (deferred --
- * X.509 chain validation is not feasible in Cloudflare Workers).
+ * Does NOT verify the TSA's cryptographic signature: @w-r-l/verify does.
  *
  * @param {string} tokenBase64        Base64-encoded raw DER TimeStampToken
  * @param {string} expectedBundleHash Hash string "sha256:<64 hex chars>"
@@ -305,7 +325,8 @@ function buildTimeStampReq(hashBytes, nonceBytes) {
 // ---------------------------------------------------------------------------
 
 /**
- * Parses a TimeStampResp DER buffer and validates status, nonce, and messageImprint.
+ * Parses a TimeStampResp DER buffer and validates status, nonce, messageImprint
+ * and messageDigest.
  * Returns the token, genTime, and tsa on success; throws on any failure.
  *
  * TimeStampResp SEQUENCE:
@@ -317,9 +338,9 @@ function buildTimeStampReq(hashBytes, nonceBytes) {
  * @param {Uint8Array} sentNonceBytes  16-byte nonce sent in the request
  * @param {string}     bundleHash      "sha256:<hex>"
  * @param {string}     tsaUrl
- * @returns {{ token: string, genTime: string, tsa: string }}
+ * @returns {Promise<{ token: string, genTime: string, tsa: string }>}
  */
-function parseAndValidate(der, sentNonceBytes, bundleHash, tsaUrl) {
+async function parseAndValidate(der, sentNonceBytes, bundleHash, tsaUrl) {
   // Outer TimeStampResp SEQUENCE
   const outerTlv = readTLV(der, 0);
   if (outerTlv.tag !== 0x30) throw new Error('DER: TimeStampResp must be SEQUENCE');
@@ -352,19 +373,10 @@ function parseAndValidate(der, sentNonceBytes, bundleHash, tsaUrl) {
   // Extract TSTInfo fields from the token
   const { messageImprintHex, genTime, nonceHex } = extractTSTInfo(der, tokenTagOffset);
 
-  // Validate nonce
-  // The TSA DER-encodes the nonce as an INTEGER; if the high bit of the first
-  // byte was set, a leading 0x00 sign-extension byte was added, producing 17
-  // value bytes instead of 16. Strip it before comparing.
-  if (nonceHex !== null) {
-    const sentHex = [...sentNonceBytes].map(b => b.toString(16).padStart(2, '0')).join('');
-    let respHex = nonceHex;
-    if (respHex.length === 34 && respHex.startsWith('00')) {
-      respHex = respHex.slice(2); // strip DER sign-extension byte
-    }
-    if (respHex !== sentHex) {
-      throw new Error('Nonce mismatch: TSA response nonce does not match request nonce');
-    }
+  // Validate nonce: RFC 3161, 2.4.2, it has to come back. Compared as a number,
+  // because DER puts a zero in front of some and takes zeros away from others.
+  if (nonceHex === null || BigInt(`0x${nonceHex}`) !== BigInt(`0x${toHex(sentNonceBytes)}`)) {
+    throw new Error('Nonce mismatch: TSA response nonce does not match request nonce');
   }
 
   // Validate messageImprint
@@ -372,6 +384,8 @@ function parseAndValidate(der, sentNonceBytes, bundleHash, tsaUrl) {
   if (messageImprintHex !== expectedImprint) {
     throw new Error('messageImprint mismatch: TSA hash does not match submitted hash');
   }
+
+  await checkMessageDigest(tokenTlv);
 
   // Capture raw token DER bytes for storage (base64-encoded)
   // Use a loop instead of spread to avoid RangeError on large responses
@@ -381,6 +395,34 @@ function parseAndValidate(der, sentNonceBytes, bundleHash, tsaUrl) {
   const token = btoa(binary);
 
   return { token, genTime, tsa: tsaUrl };
+}
+
+/**
+ * Checks that the TSA signed this content: the signature covers the signed
+ * attributes, and messageDigest among them is the hash of the TSTInfo (RFC 5652,
+ * 5.4). A stamp that was changed on its way here must not be stored as one. The
+ * signature itself is not checked, so this finds damage, not a forger.
+ *
+ * SignerInfo SEQUENCE: version, sid, digestAlgorithm, [0] signedAttrs, ...
+ *
+ * @param {{ value: Uint8Array }} token  ContentInfo TLV
+ * @throws {Error}
+ */
+async function checkMessageDigest(token) {
+  const signedData = children(children(token)[1])[0];
+  const parts = children(signedData);
+  const content = children(children(parts[2])[1])[0].value;
+  const signerInfo = parts.slice(3).find(part => part.tag === 0x31);
+  const [, , algorithm, signedAttrs] = signerInfo ? children(children(signerInfo)[0]) : [];
+  if (signedAttrs?.tag !== 0xa0) throw new Error('TSA response has no signed attributes');
+
+  const digest = DIGESTS[toHex(children(algorithm)[0].value)];
+  if (!digest) throw new Error('TSA response uses a digest algorithm that is not supported');
+  const attribute = children(signedAttrs).map(children).find(([oid]) => toHex(oid.value) === OID_MESSAGE_DIGEST);
+  const signedHash = attribute ? toHex(children(attribute[1])[0].value) : null;
+  if (signedHash !== toHex(new Uint8Array(await crypto.subtle.digest(digest, content)))) {
+    throw new Error('TSA response was changed after it was signed');
+  }
 }
 
 /**

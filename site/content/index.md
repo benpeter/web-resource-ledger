@@ -120,7 +120,7 @@ Verified  https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0
   Timestamp chain       pass
 
   Signed    2026-03-22T10:30:12.350Z
-  TSA       http://timestamp.digicert.com
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2025 1 at 2026-03-22T10:30:12.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:e3b0c44298fc1c14...
 
