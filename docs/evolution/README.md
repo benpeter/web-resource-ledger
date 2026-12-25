@@ -334,3 +334,4 @@ software development.
 | [0335-page-text](0335-page-text/) | The text of a captured page is an artifact, is in the signed bundle where ReplayWeb.page searches it, and a model reads it with `get_capture_text` |
 | [0336-quote-check](0336-quote-check/) | A verification link with `?quote=` says whether the words are in the captured page and shows them, for people, programs and agents, and the docs have a page on citing web pages |
 | [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |
+| [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
