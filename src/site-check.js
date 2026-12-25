@@ -63,12 +63,26 @@ export function newHookToken() {
   return 'wrlh_' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+const isAddress = (line) => line.startsWith('/') || /^https?:\/\//i.test(line);
+
+/** What is wrong with a JSON body that means to name pages and doesn't; null when nothing is. */
+function hookBodyError(body, host) {
+  const example = `{"urls": ["https://${host}/pricing"]}`;
+  for (const field of ['urls', 'urlList']) {
+    if (body[field] !== undefined && body[field] !== null && !Array.isArray(body[field])) return `'${field}' must be a list, such as ${example}.`;
+  }
+  // Netlify's deploy message has a url of its own, so only a body with nothing else is a mistake.
+  const fields = Object.keys(body).filter((k) => k !== 'maxCaptures' && k !== 'qualifiedTimestamp');
+  if (fields.length === 1 && fields[0] === 'url') return `WRL doesn't read 'url'. Send a list under 'urls', also for one page: ${example}.`;
+  return null;
+}
+
 /**
  * The URLs a hook call names: `{"urls": [...]}`, `{"urlList": [...]}` (the
- * IndexNow field) or one URL per line, when every line is a path or an
- * http(s) URL. Paths are resolved against the site. Any other body (a deploy
- * notification, "status: done", nothing) names none: `urls` is null and the
- * call asks for a check.
+ * IndexNow field) or one URL per line, when at least one line is a path or an
+ * http(s) URL; the other lines are rejected (phase 0351). Paths are resolved
+ * against the site. Any other body (a deploy notification, "status: done",
+ * nothing) names none: `urls` is null and the call asks for a check.
  *
  * With readOptions a JSON body can also have maxCaptures (without URLs) and
  * qualifiedTimestamp, which comes back as sent.
@@ -79,24 +93,28 @@ export function newHookToken() {
  */
 export function parseHookBody(text, host, { readOptions = true } = {}) {
   let list = null;
+  let isText = false;
   let maxCaptures;
   const options = {};
   const trimmed = (text ?? '').trim();
   if (trimmed.startsWith('{')) {
+    let body = {};
     try {
-      const body = JSON.parse(trimmed);
-      const named = Array.isArray(body?.urls) ? body.urls : Array.isArray(body?.urlList) ? body.urlList : null;
-      if (named) list = named.filter((u) => typeof u === 'string');
-      if (!named && readOptions && body && 'maxCaptures' in body) maxCaptures = body.maxCaptures;
-      if (readOptions && body && 'qualifiedTimestamp' in body) options.qualifiedTimestamp = body.qualifiedTimestamp;
+      body = JSON.parse(trimmed);
     } catch {
-      list = null;
+      // Not JSON after all: like any other text, it asks for a check.
     }
+    const error = hookBodyError(body, host);
+    if (error) return { urls: null, rejected: [], error };
+    list = body.urls ?? body.urlList ?? null;
+    if (!list && readOptions && 'maxCaptures' in body) maxCaptures = body.maxCaptures;
+    if (readOptions && 'qualifiedTimestamp' in body) options.qualifiedTimestamp = body.qualifiedTimestamp;
   } else if (trimmed && !trimmed.startsWith('[') && !trimmed.startsWith('<')) {
     const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     // Sites PR 33: only paths and http(s) URLs are addresses, so a body such
     // as "status: done" asks for a check instead of being rejected.
-    if (lines.every((l) => l.startsWith('/') || /^https?:\/\//i.test(l))) list = lines;
+    isText = lines.some(isAddress);
+    if (isText) list = lines;
   }
   if (list === null && maxCaptures !== undefined) {
     // sites PR 17: a cap for this one check, e.g. a site's first run.
@@ -112,6 +130,14 @@ export function parseHookBody(text, host, { readOptions = true } = {}) {
   const rejected = [];
   const seen = new Set();
   for (const raw of list) {
+    if (typeof raw !== 'string') {
+      rejected.push({ url: JSON.stringify(raw), reason: 'not text' });
+      continue;
+    }
+    if (isText && !isAddress(raw)) {
+      rejected.push({ url: raw, reason: "not a path starting with '/' or an http(s) URL" });
+      continue;
+    }
     let u;
     try {
       u = new URL(raw, `https://${host}`);

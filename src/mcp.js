@@ -2002,7 +2002,10 @@ function createMcpServer(env, ctx, auth, origin) {
         ctx.waitUntil(log(env, 5, 'site', { event: 'site.check_request_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
         return { isError: true, content: [{ type: 'text', text: 'Could not start the check. Please try again.' }] };
       }
-      if (out.error) return { isError: true, content: [{ type: 'text', text: out.error }] };
+      if (out.error) {
+        const why = (out.body?.rejected ?? []).map((x) => `  rejected ${x.url}: ${x.reason}`);
+        return { isError: true, content: [{ type: 'text', text: [out.error, ...why].join('\n') }] };
+      }
       if (out.body.mode === 'check') {
         return { content: [{ type: 'text', text: `Check of ${key} requested. WRL reads its sitemap within about a minute and captures the pages that have no capture yet or changed since (by the sitemap's lastmod). list_site_pages shows the result.` }] };
       }

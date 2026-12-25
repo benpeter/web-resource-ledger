@@ -19,7 +19,7 @@ describe('plain-text hook bodies', () => {
       .toEqual(['https://example.com/pricing', 'https://example.com/terms', 'http://example.com/a']);
   });
 
-  it('reads a body that mixes addresses and other lines as a request for a check', () => {
-    expect(parseHookBody('/pricing\nstatus: done', 'example.com')).toEqual({ urls: null, rejected: [] });
+  it('takes the addresses of a body that has other lines too (phase 0351)', () => {
+    expect(parseHookBody('/pricing\nstatus: done', 'example.com')).toMatchObject({ urls: ['https://example.com/pricing'], rejected: [{ url: 'status: done' }] });
   });
 });
