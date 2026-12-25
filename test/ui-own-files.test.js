@@ -27,7 +27,7 @@ const OWN_HREF = '#/records?page=https%3A%2F%2Fx.com%2FNASA%3Fa%3D1%26b%3D2';
 const REFUSED = "The site refused WRL's browser (HTTP 403)";
 const TIMED_OUT = 'Page did not finish loading within 20 seconds. WRL tried 4 times.';
 const SOURCE = [AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS, RECORDS_JS].join('\n');
-const EXPOSED = ['renderDetail', 'mountDetail', 'renderCaptures', 'mountCaptures', 'renderRecords', 'mountRecords', 'buildCaptureItem', 'detail_worthTryingAgain', 'records_pageHref'];
+const EXPOSED = ['renderDetail', 'mountDetail', 'renderCaptures', 'mountCaptures', 'renderRecords', 'mountRecords', 'buildCaptureItem', 'detail_worthTryingAgain'];
 
 function open(answers = {}, hash = '#/captures') {
   const document = miniDocument();

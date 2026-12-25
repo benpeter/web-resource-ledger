@@ -439,6 +439,11 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+.capture-own-file {
+  font-size: var(--text-sm);
+  margin: var(--space-2) 0 0;
+}
+
 /* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
 .qualified-row {
   display: flex;
@@ -779,6 +784,10 @@ input, select, textarea {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   margin-top: var(--space-1);
+}
+
+.capture-fail-more {
+  text-decoration: underline;
 }
 
 /* Empty state and load error */
@@ -3070,7 +3079,7 @@ a.compare-picker-item:focus-visible {
   gap: var(--space-2) var(--space-3);
 }
 
-/* Links inside the Sites and Chat exports views use the theme, not browser blue (UX review, P3) */
+/* Links inside the Sites and Your files views use the theme, not browser blue (UX review, P3) */
 #site-changes a,
 #site-current a,
 .sites-version a,
@@ -3505,7 +3514,7 @@ span.sites-page-link:hover {
 }
 
 /* ---------------------------------------------------------------------------
-   Chat exports (phase 0297)
+   Your files (phase 0297)
 --------------------------------------------------------------------------- */
 
 .records-intro {
@@ -3575,7 +3584,13 @@ span.sites-page-link:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.records-page-url {
+  max-width: 24rem;
+  color: var(--color-text-muted);
+}
+
 .records-table td:nth-child(5),
+.records-page-url,
 .records-confirm p {
   white-space: normal;
   overflow-wrap: anywhere;

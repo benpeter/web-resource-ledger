@@ -250,8 +250,9 @@ describe('first lines of a file record', () => {
 
   it('say since when the files are unchanged, and then what WRL signed', async () => {
     const out = await lines({ wrlRecord: PAGE });
-    assert.ok(out.startsWith('Unchanged since 2026-12-24  record.zip\n\n' +
-      '  The account holder states that they saved this page in their own browser. WRL\n  did not open the page.\n\n'), out);
+    assert.ok(out.startsWith('Unchanged since 2026-12-24  record.zip\n\n  The account holder states'), out);
+    assert.ok(out.split('File integrity')[0].replace(/\s+/g, ' ').endsWith(`record.zip ${PAGE.statement} `), out);
+    assert.ok(out.split('File integrity')[0].split('\n').every((line) => line.length <= 80), out);
     assert.doesNotMatch(out, /Verified/);
     assert.doesNotMatch(out, /capture/i);
   });

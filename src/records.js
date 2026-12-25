@@ -1,15 +1,17 @@
 // tva
 /**
  * records.js -- file records (phase 0296): WRL signs and timestamps the
- * SHA-256 hashes of files the account already has, such as a chat export.
+ * SHA-256 hashes of files the account already has, such as a chat export or a
+ * web page the user saved because the site refuses WRL (`webpage`, phase 0332).
  *
  * - The files never reach WRL. The request takes hashes, sizes, extensions, the
- *   app and a private note, and refuses every other field, which catches a
- *   client that would send a file name or content.
+ *   app and a private note, for a saved web page also its address and when it
+ *   was seen, and refuses every other field, which catches a client that would
+ *   send a file name or content. WRL signs that address and never opens it.
  * - A record is visible to its account only. Every query has the tenant in it,
  *   and a foreign id gets the same 404 as an unknown one.
  * - Logs hold ids, the number of files and their size. Never a note, a hash, an
- *   extension or the app.
+ *   extension, the app or an address.
  * - The time is the point of a record: without the standard timestamp there is
  *   none (503, nothing stored or counted). Without the qualified one there is,
  *   with the status 'failed', and that one is not billed.
@@ -30,38 +32,60 @@ import { jsonResponse, problemResponse } from './responses.js';
 import { signDatapackage } from './sign-datapackage.js';
 import { softwareId } from './build-info.js';
 
-export const RECORD_TOOLS = ['slack', 'teams', 'google_chat', 'zoom', 'discord', 'whatsapp', 'telegram', 'sms', 'email', 'other'];
+export const RECORD_TOOLS = ['webpage', 'slack', 'teams', 'google_chat', 'zoom', 'discord', 'whatsapp', 'telegram', 'sms', 'email', 'other'];
 export const MAX_RECORD_FILES = 20;
 export const MAX_RECORD_BYTES = 500 * 1024 * 1024;
 export const MAX_NOTE_LENGTH = 200;
+const MAX_PAGE_URL_LENGTH = 2048;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 const TIMESTAMP_ATTEMPTS = 2;
 const TIMESTAMP_FAILED = 'The timestamp service did not answer. Nothing was recorded or counted. Try again in a few minutes.';
 export const RECORD_NOT_FOUND = 'File record not found.';
 // Signed with every record, so none can be passed on without it
 const STATEMENT = 'The account holder gave WRL the SHA-256 hashes listed here. WRL did not receive the files and did not check where they come from.';
+// For `webpage`. The page can say anything: WRL did not see it, so the text says so first
+const WEBPAGE_STATEMENT = 'The account holder states that they saved this page in their own browser and gave WRL the SHA-256 hashes of the files. ' +
+  'WRL did not open the page and did not receive the files. The page could have been changed before it was saved. ' +
+  'WRL confirms the time, and that a file with one of these hashes has not changed since.';
 
 const PRIVATE = { 'Cache-Control': 'private, no-store' };
 const CURSOR_RE = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z),(rec_[a-f0-9]{32})$/;
+const SEEN_AT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,3})?)?(Z|[+-]\d\d:\d\d)$/;
 
 const enc = new TextEncoder();
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOnly = (object, fields) => Object.keys(object).every((key) => fields.includes(key));
 
+// The address of the page as WRL signs it, or null when it is none. WRL never opens it.
+function pageUrlOf(value) {
+  if (typeof value !== 'string' || value.length > MAX_PAGE_URL_LENGTH || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.href.length > MAX_PAGE_URL_LENGTH) return null;
+  return url.href;
+}
+
+function seenAtOf(value) {
+  if (typeof value !== 'string' || !SEEN_AT_RE.test(value)) return null;
+  const time = Date.parse(value);
+  return time <= Date.now() + CLOCK_SKEW_MS ? new Date(time).toISOString() : null; // NaN: null too
+}
+
 /**
  * Checks the body of POST /v1/records. The messages never repeat what was sent.
  *
  * @returns {{ error: string, status: number } | { tool: string, note: string|null,
+ *   pageUrl: string|null, seenAt: string|null,
  *   files: { sha256: string, bytes: number, extension?: string }[], totalBytes: number,
  *   qualifiedTimestamp: boolean|null }}
  */
 export function parseFileRecord(body, env) {
   const fail = (error, status = 400) => ({ error, status });
   if (!isObject(body)) return fail('Request body must be a JSON object');
-  if (!hasOnly(body, ['tool', 'files', 'note', 'qualifiedTimestamp'])) {
-    return fail("Unknown field. Allowed are 'tool', 'files', 'note' and 'qualifiedTimestamp'.");
+  if (!hasOnly(body, ['tool', 'files', 'note', 'pageUrl', 'seenAt', 'qualifiedTimestamp'])) {
+    return fail("Unknown field. Allowed are 'tool', 'files', 'note', 'pageUrl', 'seenAt' and 'qualifiedTimestamp'.");
   }
-  const { tool, files, note = null } = body;
+  const { tool, files, note = null, pageUrl = null, seenAt = null } = body;
   if (!RECORD_TOOLS.includes(tool)) return fail(`Field 'tool' must be one of ${RECORD_TOOLS.join(', ')}`);
 
   if (!Array.isArray(files) || files.length < 1 || files.length > MAX_RECORD_FILES) {
@@ -92,10 +116,21 @@ export function parseFileRecord(body, env) {
   if (note !== null && (typeof note !== 'string' || [...note].length > MAX_NOTE_LENGTH)) {
     return fail(`Field 'note' must be a string of at most ${MAX_NOTE_LENGTH} characters`);
   }
+  if (tool !== 'webpage' && (pageUrl !== null || seenAt !== null)) {
+    return fail("Fields 'pageUrl' and 'seenAt' go with the tool 'webpage' only");
+  }
+  const page = { pageUrl: pageUrlOf(pageUrl), seenAt: seenAtOf(seenAt) };
+  if (pageUrl !== null && !page.pageUrl) {
+    return fail(`Field 'pageUrl' must be an http or https address of at most ${MAX_PAGE_URL_LENGTH} characters, without a user name or password`);
+  }
+  if (seenAt !== null && !page.seenAt) {
+    return fail("Field 'seenAt' must be a past date and time with a time zone, such as 2026-12-25T09:30:00Z");
+  }
+
   const qualified = parseQualifiedTimestamp(body.qualifiedTimestamp, env);
   if (!qualified.ok) return fail(qualified.detail, qualified.status);
 
-  return { tool, files, totalBytes, note: note?.trim() || null, qualifiedTimestamp: qualified.value };
+  return { tool, files, totalBytes, ...page, note: note?.trim() || null, qualifiedTimestamp: qualified.value };
 }
 
 /**
@@ -124,7 +159,15 @@ export async function createFileRecord(env, ctx, account, body, accountQualified
     title: 'WRL file record',
     software: softwareId(),
     created: createdAt,
-    wrlRecord: { version: 1, kind: 'file-hashes', id, tool: input.tool, toolStatedBy: 'account holder', statement: STATEMENT },
+    wrlRecord: {
+      version: 1,
+      kind: 'file-hashes',
+      id,
+      tool: input.tool,
+      toolStatedBy: 'account holder',
+      ...signedPage(input),
+      statement: input.tool === 'webpage' ? WEBPAGE_STATEMENT : STATEMENT,
+    },
     resources: input.files.map(({ sha256, bytes, extension }, i) => ({
       name: `file-${i + 1}`,
       path: `original/file-${i + 1}${extension ? `.${extension}` : ''}`,
@@ -171,6 +214,11 @@ export async function createFileRecord(env, ctx, account, body, accountQualified
   return { record: withSignatureFiles(row) };
 }
 
+function signedPage({ pageUrl, seenAt }) {
+  if (!pageUrl && !seenAt) return {};
+  return { page: { ...(pageUrl && { url: pageUrl }), ...(seenAt && { seenAt }), statedBy: 'account holder' } };
+}
+
 async function signRecord(env, logFields, datapackage, qualifiedTimestamps) {
   for (let attempt = 1; attempt <= TIMESTAMP_ATTEMPTS; attempt++) {
     const signed = await signDatapackage(datapackage, datapackage.created, env, { qualifiedTimestamps, requireTimestamp: true });
@@ -194,12 +242,15 @@ function logTimestampFailure(env, event, fields, err) {
 
 // A row as the API returns it, in lists without the signature files
 export function publicRecord(row) {
+  const { resources, wrlRecord } = JSON.parse(row.datapackage);
   return {
     id: row.id,
     createdAt: row.created_at,
     tool: row.tool,
+    pageUrl: wrlRecord?.page?.url ?? null,
+    seenAt: wrlRecord?.page?.seenAt ?? null,
     note: row.note,
-    files: JSON.parse(row.datapackage).resources.map(({ path, hash, bytes }) => ({ path, sha256: hash.slice('sha256:'.length), bytes })),
+    files: resources.map(({ path, hash, bytes }) => ({ path, sha256: hash.slice('sha256:'.length), bytes })),
     bundleHash: row.bundle_hash,
     keyId: row.key_id,
     timestamps: {

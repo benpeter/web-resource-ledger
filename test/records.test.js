@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { unzipSync, zipSync } from 'fflate';
 import worker from '../src/index.js';
 import { computePeriod } from '../src/db.js';
+import { parseFileRecord } from '../src/records.js';
 import { getSigningKeys } from '../src/signing.js';
 import { verifyWacz } from '../src/verify.js';
 import { canonicalize } from '../src/canonical-json.js';
@@ -233,9 +234,6 @@ describe('POST /v1/records with bad input', () => {
   const BAD_SHA = "Field 'files[0].sha256' must be a SHA-256 hash as 64 lower-case hex characters";
   const BAD_BYTES = "Field 'files[0].bytes' must be an integer of 1 or more";
   const BAD_EXTENSION = "Field 'files[0].extension' must be 1 to 8 characters, a-z and 0-9";
-  const BAD_PAGE = "Field 'pageUrl' must be an http or https address of at most 2048 characters, without a user name or password";
-  const BAD_SEEN = "Field 'seenAt' must be a past date and time with a time zone, such as 2026-12-25T09:30:00Z";
-  const ONLY_PAGE = "Fields 'pageUrl' and 'seenAt' go with the tool 'webpage' only";
   const BAD_NOTE = "Field 'note' must be a string of at most 200 characters";
 
   it.each([
@@ -263,16 +261,6 @@ describe('POST /v1/records with bad input', () => {
     ['an empty extension', files({ extension: '' }), BAD_EXTENSION],
     ['a long note', { ...BODY, note: 'x'.repeat(201) }, BAD_NOTE],
     ['a note that is no text', { ...BODY, note: 5 }, BAD_NOTE],
-    ['an address of a chat', { ...BODY, pageUrl: 'https://example.com/' }, ONLY_PAGE],
-    ['a time a chat was seen', { ...BODY, seenAt: '2026-12-25T09:30:00Z' }, ONLY_PAGE],
-    ['an address that is no web address', { ...PAGE, pageUrl: 'javascript:alert(1)' }, BAD_PAGE],
-    ['an address that is no text', { ...PAGE, pageUrl: 5 }, BAD_PAGE],
-    ['an address with a password', { ...PAGE, pageUrl: 'https://anna:secret@example.com/' }, BAD_PAGE],
-    ['a long address', { ...PAGE, pageUrl: `https://example.com/${'x'.repeat(2048)}` }, BAD_PAGE],
-    ['a day without a time', { ...PAGE, seenAt: '2026-12-25' }, BAD_SEEN],
-    ['a time without a zone', { ...PAGE, seenAt: '2026-12-25T09:30:00' }, BAD_SEEN],
-    ['a day that does not exist', { ...PAGE, seenAt: '2026-13-45T09:30:00Z' }, BAD_SEEN],
-    ['a time to come', { ...PAGE, seenAt: '2099-01-01T00:00:00Z' }, BAD_SEEN],
     ['a qualified timestamp that is no choice', { ...BODY, qualifiedTimestamp: 'yes' }, "Field 'qualifiedTimestamp' must be true, false or null"],
   ])('refuses %s', async (_name, body, detail) => {
     stubStandard();
@@ -281,6 +269,25 @@ describe('POST /v1/records with bad input', () => {
     expect((await res.json()).detail).toBe(detail);
     expect(await rowCount()).toBe(0);
     expect((await usage()).captures).toBe(0);
+  });
+
+  // On the parser: the tests of a file share one rate limit
+  it('refuses a page address and a time that are none', () => {
+    const BAD_PAGE = "Field 'pageUrl' must be an http or https address of at most 2048 characters, without a user name or password";
+    const BAD_SEEN = "Field 'seenAt' must be a past date and time with a time zone, such as 2026-12-25T09:30:00Z";
+    const ONLY_PAGE = "Fields 'pageUrl' and 'seenAt' go with the tool 'webpage' only";
+    for (const [name, body, error] of [
+      ['an address of a chat', { ...BODY, pageUrl: 'https://example.com/' }, ONLY_PAGE],
+      ['a time a chat was seen', { ...BODY, seenAt: '2026-12-25T09:30:00Z' }, ONLY_PAGE],
+      ['an address that is no web address', { ...PAGE, pageUrl: 'javascript:alert(1)' }, BAD_PAGE],
+      ['an address that is no text', { ...PAGE, pageUrl: 5 }, BAD_PAGE],
+      ['an address with a password', { ...PAGE, pageUrl: 'https://anna:secret@example.com/' }, BAD_PAGE],
+      ['a long address', { ...PAGE, pageUrl: `https://example.com/${'x'.repeat(2048)}` }, BAD_PAGE],
+      ['a day without a time', { ...PAGE, seenAt: '2026-12-25' }, BAD_SEEN],
+      ['a time without a zone', { ...PAGE, seenAt: '2026-12-25T09:30:00' }, BAD_SEEN],
+      ['a day that does not exist', { ...PAGE, seenAt: '2026-13-45T09:30:00Z' }, BAD_SEEN],
+      ['a time to come', { ...PAGE, seenAt: '2099-01-01T00:00:00Z' }, BAD_SEEN],
+    ]) expect(parseFileRecord(body, env), name).toEqual({ error, status: 400 });
   });
 
   it('accepts the limits themselves, counting characters and not code units', async () => {

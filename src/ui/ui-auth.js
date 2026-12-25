@@ -264,7 +264,7 @@ function renderAppShell() {
   navLinks.appendChild(_makeLink('#/crawls', 'Crawls', 'nav-link'));
   navLinks.appendChild(_makeLink('#/cases', 'Cases', 'nav-link'));
   navLinks.appendChild(_makeLink('#/sites', 'Sites', 'nav-link'));
-  navLinks.appendChild(_makeLink('#/records', 'Chat exports', 'nav-link'));
+  navLinks.appendChild(_makeLink('#/records', 'Your files', 'nav-link'));
 
   if (_authMethod === 'session') {
     navLinks.appendChild(_makeLink('#/schedules', 'Schedules', 'nav-link'));

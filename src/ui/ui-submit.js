@@ -31,6 +31,33 @@ function submit_siteNoteFor(raw) {
   return submit_siteNote(safeUrl(raw.trim()) || '') || '';
 }
 
+// The offer wherever WRL can't capture a page (phase 0332): the user saves it,
+// and WRL signs the file. Opens Your files with the address filled in.
+function submit_ownFileLink(url) {
+  var link = document.createElement('a');
+  link.className = 'btn btn--ghost btn--sm';
+  link.textContent = 'Sign my own screenshot or PDF';
+  link.href = '#/records?page=' + encodeURIComponent(url || '');
+  return link;
+}
+
+// Under the address box, next to a note about the site. Hidden without one.
+function submit_ownFileOffer() {
+  var el = document.createElement('p');
+  el.id = 'capture-own-file';
+  el.className = 'capture-own-file';
+  el.hidden = true;
+  return el;
+}
+
+function submit_showOwnFileOffer(el, url) {
+  el.hidden = !url;
+  el.textContent = '';
+  if (!url) return;
+  el.appendChild(document.createTextNode('You can also save the page yourself and have WRL sign the file. '));
+  el.appendChild(submit_ownFileLink(url));
+}
+
 function submit_formatDate(isoStr) {
   if (!isoStr) return '';
   try {
@@ -233,6 +260,12 @@ function submit_failReasonEl(text) {
   var el = document.createElement('span');
   el.className = 'capture-fail-reason';
   el.textContent = text;
+  // The row opens the page of the capture, which has the ways on (phase 0332)
+  el.appendChild(document.createTextNode(' '));
+  var more = document.createElement('span');
+  more.className = 'capture-fail-more';
+  more.textContent = 'See what you can do';
+  el.appendChild(more);
   return el;
 }
 
@@ -859,9 +892,12 @@ function renderCaptures() {
   siteNoteEl.setAttribute('role', 'status');
   form.appendChild(siteNoteEl);
   urlInput.setAttribute('aria-describedby', siteNoteEl.id);
+  var ownFileEl = submit_ownFileOffer();
+  form.appendChild(ownFileEl);
   urlInput.addEventListener('input', function() {
     var note = submit_siteNoteFor(urlInput.value);
     if (siteNoteEl.textContent !== note) siteNoteEl.textContent = note;
+    submit_showOwnFileOffer(ownFileEl, note ? safeUrl(urlInput.value.trim()) : null);
   });
 
   var qualifiedSelect = qualified_select('capture-qualified', null);

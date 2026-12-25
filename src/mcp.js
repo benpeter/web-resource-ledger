@@ -2179,19 +2179,21 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'create_file_record',
     {
-      description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export from Slack, Teams or WhatsApp. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
+      description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export, a screenshot, or a web page the user saved because the site refuses WRL. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from, and a saved web page is not a capture: WRL did not see the page. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
       inputSchema: z.strictObject({
-        tool: z.enum(RECORD_TOOLS).describe('The app the files come from, as the user says. WRL does not check it.'),
+        tool: z.enum(RECORD_TOOLS).describe('What the files are, as the user says: webpage for a web page the user saved (screenshot, PDF, HTML), else the app the export comes from, or other. WRL does not check it.'),
         files: z.array(z.strictObject({
           sha256: z.string().describe('SHA-256 hash of the file, 64 lower-case hex characters, e.g. from `shasum -a 256`.'),
           bytes: z.number().int().min(1).describe('Size of the file in bytes.'),
           extension: z.string().optional().describe('File extension without the dot, e.g. zip. a-z and 0-9, up to 8 characters.'),
         })).min(1).max(MAX_RECORD_FILES).describe(`The files, 1 to ${MAX_RECORD_FILES}, 500 MB together.`),
+        page_url: z.string().optional().describe('Only with webpage: the address of the page the user saved. Signed as the words of the user. WRL does not open it.'),
+        seen_at: z.string().optional().describe('Only with webpage: when the user saw the page, with a time zone, e.g. 2026-12-25T09:30:00Z. Signed as the words of the user.'),
         note: z.string().optional().describe(`A private note for the user's own list, up to ${MAX_NOTE_LENGTH} characters. Not part of the signed record.`),
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
       }),
     },
-    async ({ qualified_timestamp: qualifiedTimestamp, ...input }) => {
+    async ({ qualified_timestamp: qualifiedTimestamp, page_url: pageUrl, seen_at: seenAt, ...input }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return {
           isError: true,
@@ -2203,7 +2205,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
 
-      const result = await createFileRecord(env, ctx, { ...auth, via: 'mcp' }, { ...input, qualifiedTimestamp }, quota.eidasQualified);
+      const result = await createFileRecord(env, ctx, { ...auth, via: 'mcp' }, { ...input, pageUrl, seenAt, qualifiedTimestamp }, quota.eidasQualified);
       if (result.error) return { isError: true, content: [{ type: 'text', text: result.error }] };
       return { content: [{ type: 'text', text: fileRecordText(result.record, origin) }] };
     },
@@ -2212,7 +2214,7 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_file_record',
     {
-      description: 'Get one file record of the account by ID: when it was made, the app, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
+      description: 'Get one file record of the account by ID: when it was made, what the files are, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
       inputSchema: { record_id: z.string().describe('The record ID (format: rec_ followed by 32 hex characters).') },
     },
     async ({ record_id: recordId }) => {
@@ -2498,7 +2500,9 @@ function fileRecordText(record, origin) {
   return [
     `File record ${record.id}`,
     `Created: ${record.createdAt}`,
-    `App: ${record.tool} (as stated by the account holder)`,
+    `${record.tool === 'webpage' ? 'Kind' : 'App'}: ${record.tool} (as stated by the account holder)`,
+    ...(record.pageUrl ? [`Page: ${record.pageUrl} (as stated by the account holder)`] : []),
+    ...(record.seenAt ? [`Seen: ${record.seenAt} (as stated by the account holder)`] : []),
     ...(record.note ? [`Note: ${record.note}`] : []),
     '',
     'Files:',
@@ -2509,6 +2513,7 @@ function fileRecordText(record, origin) {
     `Bundle hash (SHA-256): ${record.bundleHash}`,
     `Key ID:                ${record.keyId}`,
     '',
+    ...(record.tool === 'webpage' ? ['This is not a capture: WRL did not open the page, which could have been changed before it was saved.'] : []),
     'WRL did not receive the files and has no copy. Keep them unchanged.',
     '',
     'Build the ZIP on the machine that has the files:',
