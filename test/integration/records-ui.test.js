@@ -1,5 +1,5 @@
 /**
- * records-ui.test.js -- the Chat exports view in a real browser. Every request
+ * records-ui.test.js -- the view Your files in a real browser. Every request
  * the browser makes is recorded and answered by the Worker, so the test sees
  * all that leaves the page while a record is created. The timestamp comes from
  * the real DigiCert service.
@@ -54,13 +54,13 @@ it('integration: creating a record in the browser sends hashes, sizes and types,
     const asksBeforeLeaving = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
     await page.goto(`${ORIGIN}/ui#/records`);
-    await page.getByRole('heading', { name: 'Chat exports' }).waitFor();
+    await page.getByRole('heading', { name: 'Your files' }).waitFor();
     await page.getByText('No records yet.').waitFor();
     expect(await asksBeforeLeaving()).toBe(false);
     sent.length = 0;
 
-    await page.getByLabel('App', { exact: true }).selectOption({ label: 'WhatsApp' });
-    await page.getByLabel('Export files').setInputFiles(FILES);
+    await page.getByLabel('What are the files?').selectOption({ label: 'WhatsApp' });
+    await page.getByLabel('Files', { exact: true }).setInputFiles(FILES);
     await page.getByLabel('Note (optional)').fill('Case 7');
     await page.getByLabel('Qualified Timestamps (eIDAS)').selectOption({ label: 'Never' });
     await page.getByRole('button', { name: 'Create record' }).click();
@@ -89,7 +89,7 @@ it('integration: creating a record in the browser sends hashes, sizes and types,
     expect(await asksBeforeLeaving()).toBe(true);
     // Still there after a look at another view
     await page.getByRole('link', { name: 'Captures' }).click();
-    await page.getByRole('link', { name: 'Chat exports' }).click();
+    await page.getByRole('link', { name: 'Your files' }).click();
     await page.getByRole('button', { name: 'Download record (ZIP)' }).click();
     expect(await asksBeforeLeaving()).toBe(false);
 

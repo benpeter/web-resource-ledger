@@ -14,6 +14,8 @@ This guide walks you from your first API call to a verified capture in under fiv
 
 You don't need the API to capture a page. [Sign in](https://api.webresourceledger.com/ui?from=docs) with GitHub or an emailed link, paste a URL into the capture form in the [web UI](https://api.webresourceledger.com/ui), and WRL produces the same signed, timestamped bundle as an API call. Each capture has a verification page you can share with anyone, no account needed.
 
+There are guides for what you want to show: what [an online shop](/use-cases/online-shop/) or [a seller on a marketplace](/use-cases/marketplace-evidence/) offered you, [a website before it goes offline](/use-cases/preserve-a-site/), or [your own website](/use-cases/website-record/).
+
 The rest of this guide uses the API.
 
 ## Prerequisites
@@ -77,6 +79,7 @@ The record lists all artifact links and a verification URL. Until the capture is
   "artifacts": {
     "screenshot": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot",
     "html": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html",
+    "text": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text",
     "headers": "https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers"
   },
   "wacz": {
@@ -117,7 +120,7 @@ Verified  https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0
   Timestamp chain       pass
 
   Signed    2026-03-22T10:30:12.350Z
-  TSA       http://timestamp.digicert.com
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2025 1 at 2026-03-22T10:30:12.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:e3b0c44298fc1c14...
 

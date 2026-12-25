@@ -166,7 +166,6 @@ describe('htmlDashboard -- view function markers', () => {
   it('shows the status the site answered with in the capture details', async () => {
     const html = await htmlDashboard().text();
     expect(html).toContain("addDataRow(grid, 'HTTP Status'");
-    expect(html).toContain('the capture shows an error page or a block page');
   });
 
   it('shows where a redirect ended in the capture details', async () => {
@@ -345,6 +344,14 @@ describe('AUTH_JS -- docs link in nav', () => {
 // Regression: the address changes while the page still checks the sign-in
 // ---------------------------------------------------------------------------
 
+describe('DETAIL_VIEW_JS -- the two certification forms (phase 0326)', () => {
+  it('offers a form for the person who ordered the capture and one for another qualified person', () => {
+    expect(DETAIL_VIEW_JS).toContain("'?form=requester'");
+    expect(DETAIL_VIEW_JS).toContain("'?form=qualified-person'");
+    expect(DETAIL_VIEW_JS).toContain('Have a lawyer read a form before it is signed.');
+  });
+});
+
 describe('htmlDashboard -- a new address before the signed-in view is there', () => {
   /** The whole script of the page on a small DOM. session: what /auth/session answers, once released. */
   async function boot(session, hash) {
@@ -393,5 +400,124 @@ describe('htmlDashboard -- a new address before the signed-in view is there', ()
     const terms = page.app.textContent;
     expect(() => page.go('#/cases')).not.toThrow();
     expect(page.app.textContent).toBe(terms);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The sign-in check gets no answer: that is no reason to ask for a sign-in (phase 0319)
+// ---------------------------------------------------------------------------
+
+describe('htmlDashboard -- a sign-in check without an answer', () => {
+  const user = { githubLogin: 'ada', tenantId: 't1', tosAcceptedAt: '2026-12-01T00:00:00.000Z' };
+  // The body of a real Response arrives in a later task
+  const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((resolve) => { setTimeout(resolve, 0); }); };
+
+  /** The whole script on a small DOM. answers: one per request of a path, the last one stays. */
+  async function boot(answers, { apiKey = null, hash = '#/captures', search = '' } = {}) {
+    const document = miniDocument();
+    document.body.textContent = '';
+    const app = document.createElement('div');
+    app.id = 'app';
+    document.body.appendChild(app);
+    const timers = [];
+    const requests = [];
+    const fetchStub = (path) => {
+      requests.push(path);
+      const list = answers[path];
+      if (!list) return new Promise(() => {});
+      const answer = list.length > 1 ? list.shift() : list[0];
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer.clone());
+    };
+    const script = (await htmlDashboard().text()).split('<script>')[1].split('</script>')[0];
+    // eslint-disable-next-line no-new-func
+    new Function('document', 'window', 'location', 'history', 'sessionStorage', 'fetch', 'setTimeout', 'setInterval', 'clearInterval', script)(
+      document, { addEventListener() {} }, { hash, search, pathname: '/ui', replace(to) { this.hash = to; } }, { replaceState() {} },
+      { getItem: () => apiKey }, fetchStub, () => 0,
+      (fn) => timers.push(fn), (id) => { timers[id - 1] = null; },
+    );
+    await settle();
+    return {
+      app, document,
+      checks: () => requests.filter((path) => path === '/auth/session').length,
+      requests,
+      async seconds(n) { for (let i = 0; i < n; i++) { for (const tick of [...timers]) tick?.(); await settle(); } },
+      button: (text) => app.querySelectorAll('button').find((b) => b.textContent === text),
+      settle,
+    };
+  }
+
+  const ok = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  const status = (code, headers = {}) => new Response('{}', { status: code, headers });
+  const signedIn = ok({ authenticated: true, user });
+
+  it('waits the time of a 429, says so, and opens the page then', async () => {
+    const page = await boot({ '/auth/session': [status(429, { 'Retry-After': '12' }), signedIn] }, { hash: '#/cases' });
+    expect(page.app.textContent).toContain('Too many requests come from your network right now.');
+    expect(page.app.textContent).toContain('Trying again in 12 seconds.');
+    expect(page.app.textContent).not.toContain('Sign in');
+    expect(page.app.querySelector('[role="status"]')).not.toBeNull();
+    await page.seconds(11);
+    expect(page.app.textContent).toContain('Trying again in 1 second.');
+    expect(page.checks()).toBe(1);
+    await page.seconds(1);
+    expect(page.checks()).toBe(2);
+    expect(page.app.querySelector('h1').textContent).toBe('Cases');
+  });
+
+  it.each([
+    ['a server error', status(503), 'WRL has a problem right now (HTTP 503).'],
+    ['a network error', new TypeError('Failed to fetch'), "WRL can't be reached. Check your internet connection."],
+  ])('tries again after %s, later each time, and at once on the button', async (_, answer, text) => {
+    const page = await boot({ '/auth/session': [answer] });
+    expect(page.app.textContent).toContain(text);
+    expect(page.app.textContent).toContain('Trying again in 5 seconds.');
+    expect(page.app.textContent).not.toContain('Sign in');
+    await page.seconds(5);
+    expect(page.checks()).toBe(2);
+    expect(page.app.textContent).toContain('Trying again in 10 seconds.');
+    page.button('Try now').click();
+    await page.settle();
+    expect(page.checks()).toBe(3);
+    // Only the newest wait counts down
+    await page.seconds(1);
+    expect(page.checks()).toBe(3);
+  });
+
+  it('shows the sign-in form when WRL says that nobody is signed in', async () => {
+    const page = await boot({ '/auth/session': [ok({ authenticated: false })] });
+    expect(page.app.textContent).toContain('Sign in with GitHub');
+  });
+
+  it('goes on with an API key that is there', async () => {
+    const page = await boot({ '/auth/session': [status(429, { 'Retry-After': '60' })] }, { apiKey: 'wrl_live_x', hash: '#/cases' });
+    expect(page.app.querySelector('h1').textContent).toBe('Cases');
+  });
+
+  it('says that you are still signed in when signing out fails', async () => {
+    const page = await boot({ '/auth/session': [signedIn], '/auth/logout': [status(429), status(200)] }, { hash: '#/cases' });
+    page.button('Sign out').click();
+    await page.settle();
+    expect(page.app.textContent).toContain('You are still signed in. Signing out failed (HTTP 429). Try again.');
+    expect(page.app.textContent).not.toContain('Sign in with GitHub');
+    page.button('Sign out').click();
+    await page.settle();
+    expect(page.app.textContent).toContain('Sign in with GitHub');
+  });
+
+  it('says so on the terms page too', async () => {
+    const page = await boot({ '/auth/session': [ok({ authenticated: true, user: { ...user, tosAcceptedAt: null } })], '/auth/logout': [new TypeError('Failed to fetch')] });
+    page.button('Cancel').click();
+    await page.settle();
+    expect(page.app.textContent).toContain('You are still signed in. Signing out failed. Try again.');
+    expect(page.button('Cancel').disabled).toBe(false);
+  });
+
+  it('gets the first API key with a button after an error', async () => {
+    const page = await boot({ '/auth/session': [signedIn], '/v1/account/first-key': [status(500), ok({ key: 'wrl_live_first' })] }, { search: '?flow=welcome' });
+    expect(page.app.textContent).toContain('Could not load your API key (HTTP 500).');
+    page.button('Try again').click();
+    await page.settle();
+    expect(page.app.querySelectorAll('input').map((i) => i.value)).toContain('wrl_live_first');
+    expect(page.app.textContent).not.toContain('Could not load your API key');
   });
 });

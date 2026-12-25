@@ -95,7 +95,7 @@ curl -X PUT "https://api.webresourceledger.com/v1/change-notifications/page/http
   -d '{"minWords": 5, "ignoreSelectors": [".clock", "#latest-news"]}'
 ```
 
-These settings don't touch the captures. A capture always records the whole page.
+These settings don't touch the captures. A capture always records the HTML of the whole page.
 
 When a page changed in each of its last five captures, the email says so and links to the page's history, where you can change these settings for the page. To find the part that keeps changing, compare two captures and look up its CSS selector in your browser's developer tools.
 

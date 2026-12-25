@@ -323,4 +323,24 @@ software development.
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
 | [0316-email-sign-in-origin](0316-email-sign-in-origin/) | The button of an emailed sign-in link works: the page no longer hides its origin from the server that asks for it |
 | [0317-find-captures](0317-find-captures/) | The Captures page finds a capture by a part of its address, by state and by day, and Back brings the same rows and place |
+| [0318-since-last-visit](0318-since-last-visit/) | After a break the Captures page says what is new, a capture can be compared with every other one of its page, and a site counts versions as the history does |
+| [0319-session-rate-limit](0319-session-rate-limit/) | Reading your own session no longer uses up the sign-in limit of the IP address, and the dashboard shows the sign-in form only when nobody is signed in |
+| [0320-one-capture-time](0320-one-capture-time/) | A capture has one time in the dashboard, the CSV files, the emails and the API: when WRL made it, as on the verification page and the certificate |
+| [0321-say-what-happens](0321-say-what-happens/) | The dashboard says what the daily check captures and misses, what the storage number counts, and shows a rewritten page in whole passages |
+| [0322-case-warnings](0322-case-warnings/) | Lists say what is wrong with a complete capture, what its page is called and where it was captured from, and show addresses in their own letters |
+| [0323-case-exhibits](0323-case-exhibits/) | PDF exhibits of a case or a capture: the screenshots on letter or A4 pages, with address, time and exhibit number, made in the user's browser |
+| [0325-paste-from-spreadsheet](0325-paste-from-spreadsheet/) | Rows pasted from Excel or Google Sheets keep their addresses, the other cells become notes, and a list says what sites show before it is sent |
+| [0326-certificate-forms](0326-certificate-forms/) | Two certification forms, for the person who ordered the capture and for another qualified person, with WRL's description attached, and the manifest hash and the file's SHA-256 told apart |
+| [0327-true-claims](0327-true-claims/) | Texts that weren't so: the terms at one address, what one has to take WRL's word for, what a bundle holds, where captures run, the SWGDE mapping, and how to check without WRL |
+| [0328-find-your-page](0328-find-your-page/) | The landing page shows a real record and links guides by what somebody needs to prove; a page for people an online shop took money from, and a table of what WRL gets from each marketplace |
+| [0332-own-files](0332-own-files/) | A web page the user saved is signed as a file record, and every failed capture leads there; "Chat exports" is "Your files" |
+| [0333-files-in-cases](0333-files-in-cases/) | A case holds file records next to captures, marked everywhere as supplied by its owner and not seen by WRL |
+| [0334-refused-sites](0334-refused-sites/) | The docs say what to do when a site refuses WRL, on a computer and on a phone, and what a file of your own shows |
+| [0335-page-text](0335-page-text/) | The text of a captured page is an artifact, is in the signed bundle where ReplayWeb.page searches it, and a model reads it with `get_capture_text` |
+| [0336-quote-check](0336-quote-check/) | A verification link with `?quote=` says whether the words are in the captured page and shows them, for people, programs and agents, and the docs have a page on citing web pages |
+| [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |
+| [0338-search-text](0338-search-text/) | Captures are found by the words on their page, in the API, MCP, the dashboard and inside a case, with an FTS5 index in D1 that holds no copy of the text |
+| [0340-verify-timestamps](0340-verify-timestamps/) | The verifier finds a changed or forged timestamp, calls one qualified only when the authority on the EU Trusted List signed it, and says when nobody but WRL confirms a date |
+| [0341-verify-page-timestamps](0341-verify-page-timestamps/) | The verification page names both timestamp authorities with their times, and the list of signing keys can say that others may have a key |
 | [0342-headers-of-the-page](0342-headers-of-the-page/) | The response headers are the ones the browser got with the page, from one request instead of two, and older ones are not compared with them |
+| [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |

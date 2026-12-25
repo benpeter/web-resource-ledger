@@ -22,7 +22,7 @@ async function seed(n, url, { at, status = 'complete', textChanged = null, tenan
   } else {
     await failCapture(env.DB, id(n), 'timeout', false);
   }
-  await env.DB.prepare('UPDATE captures SET created_at = ?, text_changed = ? WHERE id = ?').bind(at, textChanged, id(n)).run();
+  await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ?, text_changed = ? WHERE id = ?').bind(at, status === 'complete' ? at : null, textChanged, id(n)).run();
 }
 
 function changes(query = {}) {

@@ -30,8 +30,11 @@ export function rateLimitWindowId(period) {
 
 /**
  * Read and increment the rate limit counter for a tenant+group.
- * Returns the count BEFORE this request is counted.
- * The check uses `current >= limit` to correctly block at the boundary.
+ *
+ * A batch (count > 1) takes what is left of this window, and its rest the
+ * windows after it: delays says how long each request has to wait. It is
+ * refused only when nothing is left of this window (phase 0337). Until then a
+ * batch larger than the limit was refused each time it was sent.
  *
  * Non-blocking: the KV write (increment) is returned as a Promise
  * for the caller to pass to ctx.waitUntil().
@@ -42,26 +45,35 @@ export function rateLimitWindowId(period) {
  * @param {number} limit  The tenant's effective limit for this group
  * @param {number} period  Window size in seconds
  * @param {number} [count=1]  Number of tokens to consume (e.g., batch size)
- * @returns {Promise<{ remaining: number, resetIn: number, exceeded: boolean, writePromise: Promise<void> }>}
+ * @returns {Promise<{ remaining: number, resetIn: number, exceeded: boolean, delays: number[], writePromise: Promise<*> }>}
+ *   resetIn: seconds until the window resets, or when exceeded, until the first one with room
  */
 export async function rateLimitCounter(kv, tenantId, group, limit, period, count = 1) {
   const windowId = rateLimitWindowId(period);
-  const key = `rl:${tenantId}:${group}:${windowId}`;
+  const keyOf = (i) => `rl:${tenantId}:${group}:${windowId + i}`;
+  const usedIn = async (i) => parseInt(await kv.get(keyOf(i)) ?? '0', 10);
+  // Seconds until window i starts; at least 1 for the ones after this one
+  const startsIn = (i) => Math.max(1, (windowId + i) * period - Math.floor(Date.now() / 1000));
 
-  const raw = await kv.get(key);
-  const current = raw ? parseInt(raw, 10) : 0;
-  const exceeded = (current + count) > limit;
-  const remaining = Math.max(0, limit - current - count);
+  let used = await usedIn(0);
+  if (used >= limit) {
+    // Skip write when exceeded to avoid inflating counter on blocked requests
+    let i = 1;
+    while (limit > 0 && await usedIn(i) >= limit) i += 1;
+    return { remaining: 0, resetIn: startsIn(i), exceeded: true, delays: [], writePromise: Promise.resolve() };
+  }
 
-  // Seconds until current window resets
-  const windowStart = windowId * period;
-  const resetIn = Math.max(1, (windowStart + period) - Math.floor(Date.now() / 1000));
-
-  // Non-blocking write -- caller passes to ctx.waitUntil()
-  // Skip write when exceeded to avoid inflating counter on blocked requests
-  const writePromise = exceeded
-    ? Promise.resolve()
-    : kv.put(key, String(current + count), { expirationTtl: period * 2 });
-
-  return { remaining, resetIn, exceeded, writePromise };
+  const remaining = Math.max(0, limit - used - count);
+  const delays = [];
+  const writes = [];
+  for (let i = 0; delays.length < count; i += 1) {
+    if (i > 0) used = await usedIn(i);
+    const take = Math.min(limit - used, count - delays.length);
+    if (take > 0) {
+      for (let n = 0; n < take; n += 1) delays.push(i === 0 ? 0 : startsIn(i));
+      // Non-blocking write -- caller passes to ctx.waitUntil()
+      writes.push(kv.put(keyOf(i), String(used + take), { expirationTtl: period * (i + 2) }));
+    }
+  }
+  return { remaining, resetIn: startsIn(1), exceeded: false, delays, writePromise: Promise.all(writes) };
 }

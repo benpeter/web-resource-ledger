@@ -100,6 +100,15 @@ describe('performCapture -- successful capture', () => {
     expect(record.artifacts.headers).toBe(`captures/${TEST_ID}/headers.json`);
   });
 
+  it('keeps the title of the page with what the browser reported (phase 0322)', async () => {
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    const renderer = async (...args) => ({
+      ...await stubRenderer(...args), html: '<html><head><title>Tom &amp; Jerry</title></head><body></body></html>', render: { httpStatus: 200 },
+    });
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer);
+    expect((await getCapture(env.DB, TEST_ID)).render).toEqual({ httpStatus: 200, title: 'Tom & Jerry' });
+  });
+
   it('returns ok with storedBytes', async () => {
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);

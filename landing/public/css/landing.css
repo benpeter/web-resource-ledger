@@ -208,21 +208,75 @@ body {
   line-height: var(--leading-normal);
 }
 
-/* Link to a live example capture, under the hint */
-.hero__demo {
+/* A real record, beside the text or below it */
+.hero__record {
+  margin: var(--space-12) 0 0;
+  max-width: 440px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
   font-size: var(--text-sm);
-  margin-top: var(--space-3);
 }
 
-.hero__demo a {
-  color: rgba(248, 248, 250, 0.9);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.hero__record img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-bottom: 1px solid var(--color-border);
 }
 
-.hero__demo a:hover,
-.hero__demo a:focus-visible {
-  color: #fff;
+.hero__record figcaption {
+  padding: var(--space-4) var(--space-6) var(--space-6);
+}
+
+.hero__record p,
+.hero__record dl {
+  margin: 0 0 var(--space-3);
+}
+
+.hero__record dl div {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.hero__record dt {
+  flex: 0 0 5rem;
+  color: var(--color-text-muted);
+}
+
+.hero__record dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hero__record a {
+  color: var(--color-accent-hover);
+  text-underline-offset: 2px;
+}
+
+.hero .hero__record a:focus-visible {
+  outline-color: var(--color-primary);
+}
+
+.hero__record p.hero__record-credit {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+@media (min-width: 1024px) {
+  .hero > .container {
+    display: grid;
+    grid-template-columns: 1fr 440px;
+    gap: var(--space-12);
+    align-items: center;
+  }
+
+  .hero__record {
+    margin-top: 0;
+  }
 }
 
 /* Hero button colors: primary on dark bg becomes an inverted solid */
@@ -375,6 +429,33 @@ body {
   .use-cases-grid {
     grid-template-columns: repeat(4, 1fr);
   }
+}
+
+/* What do you need to prove: one link per answer */
+.prove-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.prove-list li {
+  flex: 1 1 300px;
+  padding: var(--space-4) var(--space-6);
+}
+
+.prove-list h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-base);
+  font-weight: var(--weight-bold);
+}
+
+.prove-list p {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: var(--leading-relaxed);
 }
 
 /* ===================================================================

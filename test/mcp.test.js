@@ -1,6 +1,7 @@
 // tva
 import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { fetchMock } from './fetch-mock.js';
+import { stubTsa } from './tsa-stub.js';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { hashApiKey } from '../src/auth.js';
 import { seedApiKey, seedSchedule, seedTenantWithTier, seedUsageCounter, cleanDb, TEST_SCHEDULE_ID, TEST_URL, TEST_IP, partialRenderer, consentNotDetectedRenderer } from './fixtures.js';
@@ -105,7 +106,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 29 WRL tools', async () => {
+  it('lists all 31 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -150,7 +151,7 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('get_crawl');
     expect(names).toContain('list_crawls');
     expect(names).toContain('cancel_crawl');
-    expect(tools).toHaveLength(29);
+    expect(tools).toHaveLength(31);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
@@ -1015,7 +1016,7 @@ describe('tool: verify_capture -- not found', () => {
     const body = await res.json();
     expect(body.result.isError).toBe(true);
     const text = body.result.content[0].text;
-    expect(text.toLowerCase()).toMatch(/not found|not yet complete/);
+    expect(text.toLowerCase()).toContain('not found');
   });
 });
 
@@ -1078,6 +1079,35 @@ describe('tool: verify_capture -- site answered with an error status', () => {
     expect(text).toContain('Final address: https://example.com/denied');
     expect(text).toContain('HTTP status: 403');
     expect(text).toContain('The site answered with an error status; the capture shows that answer, which can be an error page or a block page.');
+  });
+});
+
+describe('tool: verify_capture -- two timestamps', () => {
+  const STAMPED_ID = 'cap_' + 'a1'.repeat(16);
+
+  beforeEach(async () => {
+    await cleanupCaptures();
+    fetchMock.activate();
+    fetchMock.disableNetConnect();
+    // Header fetch runs alongside rendering; answer it so it never hits the network.
+    fetchMock.get(new URL(TEST_URL).origin).intercept({ path: () => true, method: () => true }).reply(200, '', { headers: { 'content-type': 'text/html' } }).persist();
+    stubTsa(fetchMock, env.TSA_URL, '20261224141957Z');
+    stubTsa(fetchMock, env.QUALIFIED_TSA_URL, '20261224141958Z');
+    await createCapture(env.DB, STAMPED_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, STAMPED_ID, 'default', undefined, consentNotDetectedRenderer, 1, true);
+  });
+
+  afterEach(async () => {
+    fetchMock.deactivate();
+    await cleanupCaptures();
+  });
+
+  it('names both authorities with their times', async () => {
+    const res = await mcpPost(toolCall('verify_capture', { capture_id: STAMPED_ID }));
+    const text = (await res.json()).result.content[0].text;
+    expect(text).toContain('qualifiedTimestamp: PASS');
+    expect(text).toContain(`  Timestamp: 2026-12-24T14:19:57.000Z\n  TSA: ${env.TSA_URL}`);
+    expect(text).toContain(`  Qualified timestamp: 2026-12-24T14:19:58.000Z\n  Qualified TSA: ${env.QUALIFIED_TSA_URL}`);
   });
 });
 
@@ -1168,7 +1198,7 @@ describe('tool: diff_captures -- happy path', () => {
     const text = body.result.content[0].text;
     expect(text).toContain(DIFF_BASE_ID);
     expect(text).toContain(DIFF_TARGET_ID);
-    expect(text).toMatch(/overall changed/i);
+    expect(text).toContain('Page text: unchanged');
   });
 });
 
@@ -1221,7 +1251,7 @@ describe('tool: diff_captures -- headers from different sources (phase 0342)', (
       await complete(env.DB, id, { headers: `captures/${id}/headers.json` }, null, 'full');
     }
     const text = (await (await mcpPost(toolCall('diff_captures', { base_id: OLD_ID, target_id: NEW_ID }))).json()).result.content[0].text;
-    expect(text).toContain('Overall changed: NO');
+    expect(text).not.toContain('Status code changed');
     expect(text).toContain('Headers:    not compared');
     expect(text).not.toContain('cloudflare');
   });
@@ -1604,8 +1634,10 @@ describe('tool: get_certificate -- happy path', () => {
     expect(body.result.isError).toBeUndefined();
     const text = body.result.content[0].text;
     expect(text).toContain(CERT_ID);
-    expect(text.toLowerCase()).toContain('bundle hash');
-    expect(text.toLowerCase()).toContain('certificate');
+    expect(text).toContain('Manifest hash (SHA-256, `bundleHash` in the API): sha256:' + 'b'.repeat(64));
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=requester`);
+    expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=qualified-person`);
+    expect(text).toContain('Have a lawyer read');
   });
 });
 

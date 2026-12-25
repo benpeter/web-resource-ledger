@@ -45,7 +45,7 @@ It stays while you need it. The Internet Archive removes pages from the Wayback 
 
 It records how the page was captured. Each WRL capture says whether the page loaded fully, whether the screenshot was cut off, how a cookie banner was handled, and which Cloudflare data center and country the browser loaded the page from. These records are inside the signed bundle.
 
-It is built for software. WRL has a REST API, batches, crawls, schedules, webhooks and an MCP server for AI agents. The Wayback Machine's public API is rate-limited to 15 requests a minute.
+It works from your own software as well. WRL has a REST API, batches, crawls, schedules, webhooks and an MCP server for AI agents. The Wayback Machine's public API is rate-limited to 15 requests a minute.
 
 ## Using both
 
