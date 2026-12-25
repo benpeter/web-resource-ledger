@@ -92,6 +92,10 @@ function readCaptureQuality(raw) {
     if (Number.isInteger(raw[name])) quality[name] = raw[name];
   }
   if (SCREENSHOT_FALLBACKS.includes(raw.screenshotFallback)) quality.screenshotFallback = raw.screenshotFallback;
+  const blank = (Array.isArray(raw.screenshotBlank) ? raw.screenshotBlank : [])
+    .filter((part) => Number.isInteger(part?.from) && Number.isInteger(part.to))
+    .map(({ from, to }) => ({ from, to }));
+  if (blank.length > 0) quality.screenshotBlank = blank;
   return Object.keys(quality).length > 0 ? quality : null;
 }
 

@@ -223,9 +223,10 @@ export async function checkCrawlCase(env, tenantId, caseId, pages) {
 
 /**
  * Puts the capture of a schedule into the case of the schedule, when the text of the
- * page differs from the newest capture of the same address in the case. Without a
- * text to compare it goes in too: one too many can be removed, a missing one can't
- * be noticed. Runs after detectChange(), which makes the text hash.
+ * page differs from the newest capture of the same address and window in the case.
+ * Without a text to compare it goes in too: one too many can be removed, a missing
+ * one can't be noticed. A block page or a login form stays out: it is no version of
+ * the page. Runs after detectChange(), which makes the text hash.
  *
  * @param {object} env
  * @param {string} captureId
