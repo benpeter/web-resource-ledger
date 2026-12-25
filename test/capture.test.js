@@ -818,6 +818,26 @@ describe('performCapture -- full capture quality in the WACZ', () => {
     });
   });
 
+  it('signs which part of the screenshot is blank (phase 0329)', async () => {
+    const blankRenderer = async (...args) => {
+      const result = await consentNotDetectedRenderer(...args);
+      return { ...result, partial: true, render: { ...result.render, screenshotBlank: [{ from: 752, to: 6361 }] } };
+    };
+    mockHeaderFetch();
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, blankRenderer);
+
+    const record = await getCapture(env.DB, TEST_ID);
+    expect(record.render.screenshotBlank).toEqual([{ from: 752, to: 6361 }]);
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality).toEqual({
+      renderQuality: 'partial',
+      waitUntilReached: 'load',
+      timedOut: false,
+      screenshotBlank: [{ from: 752, to: 6361 }],
+    });
+  });
+
   it('records a page that hit the subresource cap as partial (backlog #98)', async () => {
     const overCapRenderer = async (...args) => {
       const result = await consentNotDetectedRenderer(...args);

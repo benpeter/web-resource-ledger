@@ -277,6 +277,18 @@ describe('integration: page with a banner from autoconsent\'s JSON rules', () =>
     expect(html).not.toContain('About cookies on this site.');
   });
 
+  it('waits for a banner that closes some seconds after the refusal', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/consent-closes-late.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings?.consent?.result).toBe('success');
+    expect(record.captureSettings?.consent?.cmpDetected).toBe('consentmo');
+    expect(await screenshotColors(record.artifacts.screenshotBefore, [700])).toEqual([[0, 0, 255]]);
+    expect(await screenshotColors(record.artifacts.screenshot, [700])).toEqual([[255, 255, 255]]);
+  });
+
   it('reports no banner when the consent tool is on the page and shows none', async () => {
     const port = inject('testServerPort');
     const url = `http://127.0.0.1:${port}/consent-cookiehub.html?nobanner`;
@@ -911,13 +923,13 @@ describe('integration: sections drawn only while they are in the window', () => 
   });
   afterEach(async () => { await cleanupCapture(captureId); });
 
-  const capture = async (variant) => {
+  const capture = async (variant, renderQuality = 'full') => {
     const url = `http://127.0.0.1:${inject('testServerPort')}/drawn-in-view.html${variant}`;
     await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
     await performCapture(env, url, '127.0.0.1', captureId, 'default');
     const record = await getCapture(env.DB, captureId);
     expect(record.status).toBe('complete');
-    expect(record.renderQuality).toBe('full');
+    expect(record.renderQuality).toBe(renderQuality);
     return record;
   };
 
@@ -936,13 +948,25 @@ describe('integration: sections drawn only while they are in the window', () => 
     expect(record.render.windowHeight).toBe(720);
   });
 
-  it.each(['?backdrop', '?shadow'])('keeps the window when a popup with a backdrop covers it (%s)', async (variant) => {
+  // Phase 0329: a popup kept the usual window, and the sections below were blank
+  it.each(['?backdrop', '?shadow', '?locked'])('leaves a popup where it is and shows the page below it (%s)', async (variant) => {
     const record = await capture(variant);
     // The backdrop darkens the first window and nothing below it
     const [first, below] = await screenshotColors(record.artifacts.screenshot, [700, 5700]);
     expect(first[1]).toBeLessThan(60);
-    expect(below).toEqual([255, 255, 255]);
+    expect(below).toEqual(GREEN);
+    expect(record.render.windowHeight).toBe(record.render.pageHeight);
+    expect(record.render.overlayCoverage).toBeGreaterThanOrEqual(variant === '?shadow' ? 0 : 0.9);
+    // What WRL did to hold the popup is not in the signed HTML
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    if (variant !== '?shadow') expect(html).toContain('<div id="backdrop"><div id="box">');
+  });
+
+  it('says so when the part below a popup stays blank', async () => {
+    const record = await capture('?dialog', 'partial');
     expect(record.render.windowHeight).toBe(720);
+    expect(record.render.screenshotBlank).toEqual([{ from: 720, to: record.render.pageHeight }]);
+    expect(await screenshotColors(record.artifacts.screenshot, [5700])).toEqual([[255, 255, 255]]);
   });
 
   it('shows what a growing list adds', async () => {
