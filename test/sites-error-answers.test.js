@@ -24,7 +24,7 @@ function evalFromSource(source, functionName) {
 async function seed(n, at, httpStatus, textChanged) {
   await createCapture(env.DB, id(n), URL_, '1.2.3.4', 'default');
   await completeCapture(env.DB, id(n), { html: `captures/${id(n)}/rendered.html` }, null, 'full', { httpStatus });
-  await env.DB.prepare('UPDATE captures SET created_at = ?, text_changed = ? WHERE id = ?').bind(at, textChanged, id(n)).run();
+  await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ?, text_changed = ? WHERE id = ?').bind(at, at, textChanged, id(n)).run();
 }
 
 beforeEach(async () => {
