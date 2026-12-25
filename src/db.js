@@ -352,10 +352,10 @@ export async function listCaptures(db, tenantId, {
   }
 
   if (url) {
-    // Escape _ in the url value (SQLite LIKE wildcard) before appending %
-    const escaped = url.replace(/_/g, '\\_');
-    conditions.push("url LIKE ? || '%' ESCAPE '\\'");
-    params.push(escaped);
+    // Not LIKE: D1 takes at most 50 bytes in a pattern. The subquery is there for
+    // the same reason as in url_contains.
+    conditions.push('rowid IN (SELECT rowid FROM captures WHERE tenant_id = ? AND instr(lower(url), lower(?)) = 1)');
+    params.push(tenantId, url);
   }
 
   if (url_contains) {

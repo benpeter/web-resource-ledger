@@ -79,6 +79,7 @@ describe('GET /v1/captures?url_contains=', () => {
   it('finds only captures of the own account', async () => {
     expect(await urls({ url_contains: 'bbc.com' }, TEST_TENANT_KEY_B)).toEqual(['https://www.bbc.com/of-somebody-else']);
     expect(await urls({ url_contains: 'example' }, TEST_TENANT_KEY_B)).toEqual([]);
+    expect((await listCaptures(env.DB, 'other', { url: 'https://' })).data.map((c) => c.url)).toEqual(['https://www.bbc.com/of-somebody-else']);
   });
 
   it.each([['nothing', ' '], ['more than a URL can have', 'a'.repeat(2049)]])('refuses %s', async (_, text) => {
