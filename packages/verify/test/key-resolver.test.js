@@ -184,6 +184,18 @@ describe('resolveKey -- --origin', () => {
     assert.strictEqual(result.endpoint, `${origin}/.well-known/signing-key`);
   });
 
+  it('passes on since when others may have the key', async () => {
+    const { bytes, base64 } = await makeTestKey();
+    const compromisedSince = '2027-01-02T00:00:00.000Z';
+    const listed = { '/.well-known/signing-keys': { keys: [{ keyId: idOf(bytes), publicKey: base64, compromisedSince }] },
+      '/.well-known/signing-key': { publicKey: base64, keyId: idOf(bytes) } };
+    const { result } = await withEndpoints(listed, () => resolveKey({ origin, signedData: signedWith(idOf(bytes)) }));
+    assert.strictEqual(result.compromisedSince, compromisedSince);
+    // Files of March 2026 don't name their key
+    const old = await withEndpoints(listed, () => resolveKey({ origin, signedData: { version: '0.1.0' } }));
+    assert.strictEqual(old.result.compromisedSince, compromisedSince);
+  });
+
   it('refuses a key in use with another ID', async () => {
     const { bytes, base64 } = await makeTestKey();
     await assert.rejects(() => withEndpoints({

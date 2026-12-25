@@ -97,6 +97,7 @@ function crawls_statusText(crawl, now, account) {
   var left = crawl.leftOutReasons[crawl.endReason] || 0;
   if (crawl.status === 'running') {
     var line = 'Running since ' + crawls_date(crawl.createdAt) + ' UTC.';
+    if (crawl.waitingForOthers) return line + ' Waiting for other captures.';
     if (!crawl.estimatedEndAt) return line;
     return line + ' About ' + crawls_duration(Math.max(1, Math.round((Date.parse(crawl.estimatedEndAt) - now) / 60000))) + ' left.';
   }
@@ -533,6 +534,9 @@ function crawls_form(prefill) {
   var qualified = qualified_select('crawl-qualified', prefill && prefill.qualifiedTimestamp !== undefined ? prefill.qualifiedTimestamp : null);
   more.appendChild(qualified_row(qualified));
   form.appendChild(more);
+  var intoCase = schedules_caseField('crawl-case', prefill && prefill.caseId, 'Each capture of the crawl goes into the case.', changed);
+  form.appendChild(intoCase.el);
+  intoCase.load();
 
   var answer = cases_el('div', 'crawls-estimate');
   answer.setAttribute('role', 'status');
@@ -556,6 +560,7 @@ function crawls_form(prefill) {
     if (withName && name.value.trim()) fields.name = name.value.trim();
     var stamps = qualified_fromValue(qualified.value);
     if (stamps !== null) fields.qualifiedTimestamp = stamps;
+    if (intoCase.value()) fields.caseId = intoCase.value();
     return fields.scope === 'list' ? fields : Object.assign(fields, links.read());
   }
   function say(lines) {
@@ -775,6 +780,10 @@ function crawls_buildPage(box, first) {
     });
   });
 
+  var intoCase = many_crawlButton(function() { return crawls_allPages(crawl.id, ''); });
+  actions.appendChild(intoCase.button);
+  box.appendChild(intoCase.panel);
+
   // The line of a schedule's run: what changed since the run before
   function showRun(record) {
     var compared = record.compared;
@@ -946,7 +955,7 @@ function crawls_buildPage(box, first) {
     bar.value = progress.done;
     progressText.textContent = schedules_number(progress.done) + ' of ' + (progress.canGrow ? 'at least ' : '') + schedules_count(progress.total, 'page');
     countsEl.textContent = '';
-    [[c.captured, 'captured', true], [c.failed, 'failed'], [c.capturing, 'being captured'], [c.queued, 'waiting'], [c.leftOut, 'left out']].forEach(function(part) {
+    [[c.captured, 'captured', true], [c.failed, 'failed'], [c.capturing, 'being captured'], [progress.left, 'waiting'], [c.queued - progress.left, 'over the page limit'], [c.leftOut, 'left out']].forEach(function(part) {
       if (part[0] || part[2]) countsEl.appendChild(cases_el('span', '', schedules_number(part[0]) + ' ' + part[1]));
     });
     aboutEl.textContent = crawls_aboutText(record);

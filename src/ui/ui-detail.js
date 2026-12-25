@@ -1,7 +1,10 @@
 // tva
 // Capture detail view for WRL Web UI.
 
+import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
+
 export const DETAIL_VIEW_JS = `
+${PAGE_LOAD_ROWS_JS}
 // ---------------------------------------------------------------------------
 // Detail view helpers
 // ---------------------------------------------------------------------------
@@ -190,6 +193,11 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Viewport', vp.width + ' x ' + vp.height + ' CSS pixels');
   }
 
+  // Which server answered and in which browser (phase 0343)
+  pageLoad_rows(data.captureSettings).forEach(function (row) {
+    addDataRow(grid, row[0], row[1]);
+  });
+
   // Timestamp status (only when WACZ is present and timestamps field exists)
   if (data.wacz && data.timestamps) {
     var tsSpan = document.createElement('span');
@@ -207,6 +215,16 @@ function buildMetadataSection(data) {
 
   section.appendChild(grid);
   return section;
+}
+
+// The further screenshots of a page that is longer than one, and what part each shows.
+function detail_moreScreenshots(id, render) {
+  return ((render && render.moreScreenshots) || []).map(function(part, i) {
+    return {
+      src: '/v1/captures/' + id + '/artifacts/screenshot-' + (i + 2),
+      label: Number(part.from).toLocaleString('en-US') + ' to ' + Number(part.to).toLocaleString('en-US') + ' px'
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -376,9 +394,11 @@ var DETAIL_COMPARE_ROWS = 100;
 function detail_compareCaptures(history) {
   var captures = [];
   history.versions.forEach(function(version) {
-    version.captures.forEach(function(c) { if (!c.quarantined) captures.push(c); });
+    version.captures.forEach(function(c) { captures.push(Object.assign({ viewport: version.viewport }, c)); });
   });
-  return captures;
+  return captures.concat(history.withoutPage || [])
+    .filter(function(c) { return !c.quarantined; })
+    .sort(function(a, b) { return a.completedAt < b.completedAt ? 1 : (a.completedAt > b.completedAt ? -1 : 0); });
 }
 
 function detail_compareItem(capture, currentId, currentCapturedAt) {
@@ -395,6 +415,12 @@ function detail_compareItem(capture, currentId, currentCapturedAt) {
   date.className = 'compare-picker-item-date';
   date.textContent = formatDatetime(capture.completedAt);
   item.appendChild(date);
+  if (sites_window(capture.viewport)) {
+    var size = document.createElement('span');
+    size.className = 'compare-picker-item-badge';
+    size.textContent = 'Window ' + sites_window(capture.viewport);
+    item.appendChild(size);
+  }
   if (current || capture.scheduleId) {
     var badge = document.createElement('span');
     badge.className = 'compare-picker-item-badge' + (current ? '' : ' compare-picker-item-badge--scheduled');
@@ -481,6 +507,23 @@ function renderDetailComplete(view, id, data) {
       screenshotSection.appendChild(singleFigure);
     }
 
+    // A long page goes on in further screenshots (phase 0330)
+    detail_moreScreenshots(id, data.render).forEach(function(more) {
+      var moreFigure = document.createElement('figure');
+      moreFigure.className = 'detail-screenshot-figure detail-screenshot-more';
+      var moreCaption = document.createElement('figcaption');
+      moreCaption.className = 'detail-screenshot-caption';
+      moreCaption.textContent = more.label;
+      var moreImg = document.createElement('img');
+      moreImg.loading = 'lazy';
+      moreImg.src = more.src;
+      moreImg.alt = 'Screenshot of ' + (data.url || '') + ', ' + more.label;
+      moreImg.className = 'detail-screenshot-img';
+      moreFigure.appendChild(moreCaption);
+      moreFigure.appendChild(moreImg);
+      screenshotSection.appendChild(moreFigure);
+    });
+
     card.appendChild(screenshotSection);
   }
 
@@ -511,6 +554,9 @@ function renderDetailComplete(view, id, data) {
     addArtifactLink('Fetched file', '/v1/captures/' + id + '/artifacts/resource');
   } else {
     addArtifactLink('Screenshot', '/v1/captures/' + id + '/artifacts/screenshot');
+    detail_moreScreenshots(id, data.render).forEach(function(more) {
+      addArtifactLink('Screenshot, ' + more.label, more.src);
+    });
     addArtifactLink('HTML snapshot', '/v1/captures/' + id + '/artifacts/html');
     addArtifactLink('Page text', '/v1/captures/' + id + '/artifacts/text');
   }

@@ -364,6 +364,34 @@ describe('certificate generation -- final address (phase 0291)', () => {
   });
 });
 
+describe('certificate generation -- where the response headers come from (phase 0342)', () => {
+  const artifacts = { headers: 'captures/x/headers.json' };
+
+  it('says for an older capture that WRL fetched them in a separate request', async () => {
+    const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1 } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'separate request')).toBe(true);
+  });
+
+  it('says that the browser received them with the page', async () => {
+    const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1, headersSource: 'browser' } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'separate request')).toBe(false);
+  });
+});
+
+describe('certificate generation -- further screenshots (phase 0330)', () => {
+  const moreScreenshots = [{ from: 8000, to: 16000 }, { from: 16000, to: 18200 }];
+
+  it('says how a long page was recorded', async () => {
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200, screenshotClipped: false, pageHeight: 18200, screenshotHeight: 18200, moreScreenshots } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'scrolled down and took 2')).toBe(true);
+  });
+
+  it('says nothing about them for a page that fits into one', async () => {
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200 } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'scrolled down')).toBe(false);
+  });
+});
+
 describe('certificate generation -- fetch capture (backlog #58)', () => {
   it('describes fetching the file instead of rendering it in a browser', async () => {
     const signingKeys = await getSigningKeys(env);
@@ -376,6 +404,16 @@ describe('certificate generation -- fetch capture (backlog #58)', () => {
     const signingKeys = await getSigningKeys(env);
     const streams = await pdfStreams(mockCapture({ captureSettings: { version: 1, method: 'fetch', fetchedBy: 'browser' } }), signingKeys);
     expect(pdfContains(streams, 'The browser received the file')).toBe(true);
+  });
+});
+
+describe('certificate generation -- blank part of the screenshot (phase 0329)', () => {
+  it('says where nothing is drawn', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ renderQuality: 'partial', render: { screenshotBlank: [{ from: 752, to: 6361 }] } }), signingKeys);
+    expect(pdfContains(streams, 'The screenshot is blank from 752 to 6,361 px')).toBe(true);
+    // Partial for that reason only
+    expect(pdfContains(streams, 'did not finish loading')).toBe(false);
   });
 });
 

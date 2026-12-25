@@ -66,7 +66,7 @@ describe('docs links', () => {
 
   // Data Retention had a curl example with artifacts/screenshot.png, which answers 404 (phase 0337).
   it('every artifact address in an example is one the API has', () => {
-    const names = readFileSync(join(root, 'src/index.js'), 'utf8').match(/\\\/artifacts\\\/\(([a-z|-]+)\)\$\//)[1].split('|');
+    const names = readFileSync(join(root, 'src/index.js'), 'utf8').match(/\\\/artifacts\\\/\(([a-z0-9|-]+)\)\$\//)[1].split('|');
     const used = markdownFiles(contentDir).flatMap((path) => [...readFileSync(path, 'utf8').matchAll(/\/v1\/captures\/[^/\s]+\/artifacts\/([\w.-]*\w)/g)]
       .map(([, name]) => ({ page: relative(root, path), name })));
     expect(names).toContain('screenshot');

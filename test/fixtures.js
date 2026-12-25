@@ -508,6 +508,7 @@ export const TEST_IP = '93.184.216.34';
 export const stubRenderer = async () => ({
   screenshot: PNG_BYTES,
   html: TEST_HTML,
+  headers: { source: 'browser', url: TEST_URL, status: 200, statusText: 'OK', headers: { 'content-type': 'text/html' } },
 });
 
 /**

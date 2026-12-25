@@ -11,6 +11,7 @@ export default {
         { title: "Authentication", url: "/authentication/" },
         { title: "Verification", url: "/verification/" },
         { title: "Cite a Web Page", url: "/cite-a-web-page/" },
+        { title: "What a Record Can't Show", url: "/what-a-record-cant-show/" },
         { title: "Legal Evidence", url: "/legal-evidence/" },
         { title: "Screenshots in Court", url: "/screenshots-in-court/" },
         { title: "Link Rot in Supreme Court Opinions", url: "/supreme-court-link-rot/" },
