@@ -45,7 +45,7 @@ That helps with the dates Rule 2210 asks for. A daily capture of a page shows wh
 
 1. List the pages that carry regulated content: fee and pricing pages, performance pages, disclosures, the pages of each product, the firm's public social profiles.
 2. Create a [schedule](/schedules/) for each, for example daily (`"cron": "0 6 * * *"`). The schedule list shows for each run whether the HTML or the screenshot changed since the run before.
-3. Add a [webhook](/webhooks/) for `capture.complete`. When it arrives, download the WACZ bundle (`GET /v1/captures/{id}/artifacts/wacz`) and the certification PDF (`GET /v1/captures/{id}/certificate`), and file both in your archive with the page's name and the capture's time. The bundle then sits in your 17a-4 system like any other record, and its signature still verifies there.
+3. Add a [webhook](/webhooks/) for `capture.complete`. When it arrives, download the WACZ bundle (`GET /v1/captures/{id}/artifacts/wacz`) and the certification form (`GET /v1/captures/{id}/certificate`), and file both in your archive with the page's name and the capture's time. The bundle then sits in your 17a-4 system like any other record, and its signature still verifies there.
 4. Open the screenshot of a page's first capture before you rely on the schedule. Some sites put a sign-in or bot check in front of their pages, and WRL captures what a visitor who isn't signed in sees.
 
 A capture that depends on what a signed-in user sees, such as a feed inside a social network, is out of reach for WRL; your social media archiving tool covers those.

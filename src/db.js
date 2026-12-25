@@ -65,6 +65,9 @@ function rowToCapture(row) {
     ip: row.ip,
     tenantId: row.tenant_id,
     scheduleId: row.schedule_id ?? null,
+    crawlId: row.crawl_id ?? null,
+    // 'publish' or 'check' for captures a site started (phase 0224)
+    source: row.source ?? null,
     createdAt: row.created_at,
     completedAt: row.completed_at ?? null,
     artifacts: row.artifacts ? JSON.parse(row.artifacts) : null,
@@ -352,10 +355,10 @@ export async function listCaptures(db, tenantId, {
   }
 
   if (url) {
-    // Escape _ in the url value (SQLite LIKE wildcard) before appending %
-    const escaped = url.replace(/_/g, '\\_');
-    conditions.push("url LIKE ? || '%' ESCAPE '\\'");
-    params.push(escaped);
+    // Not LIKE: D1 takes at most 50 bytes in a pattern. The subquery is there for
+    // the same reason as in url_contains.
+    conditions.push('rowid IN (SELECT rowid FROM captures WHERE tenant_id = ? AND instr(lower(url), lower(?)) = 1)');
+    params.push(tenantId, url);
   }
 
   if (url_contains) {
@@ -3206,13 +3209,17 @@ export async function deleteFileRecord(db, id, tenantId) {
  * Per-URL rows of one host: complete captures, versions (1 + text changes among
  * complete captures), first and last complete capture, the latest text change,
  * and the latest capture of any status with the page state derived from it.
+ * The oldest complete capture starts version 1 as in buildPageHistory, also when
+ * it is marked as changed because the one before it was deleted (phase 0318).
  * Used by listSitePages and getSiteSummary.
  */
 const SITE_PAGES_CTE = `
   WITH c AS (
     SELECT url, id, status, COALESCE(completed_at, created_at) AS captured_at, quarantined, render_quality, text_changed,
            CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status,
-           ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn
+           ROW_NUMBER() OVER (PARTITION BY url ORDER BY created_at DESC, id DESC) AS rn,
+           COALESCE(SUM(status = 'complete') OVER (PARTITION BY url ORDER BY created_at DESC, id DESC
+             ROWS BETWEEN 1 FOLLOWING AND UNBOUNDED FOLLOWING), 0) AS older
     FROM captures
     WHERE tenant_id = ? AND host = ?
   ),
@@ -3233,11 +3240,11 @@ const SITE_PAGES_CTE = `
       SELECT url,
              SUM(status = 'complete') AS captures,
              CASE WHEN SUM(status = 'complete') = 0 THEN 0
-                  ELSE 1 + SUM(status = 'complete' AND text_changed IS 1) END AS versions,
-             SUM(status = 'complete' AND text_changed IS 1) AS changes,
+                  ELSE 1 + SUM(status = 'complete' AND text_changed IS 1 AND older > 0) END AS versions,
+             SUM(status = 'complete' AND text_changed IS 1 AND older > 0) AS changes,
              MIN(CASE WHEN status = 'complete' THEN captured_at END) AS first_capture_at,
              MAX(CASE WHEN status = 'complete' THEN captured_at END) AS last_capture_at,
-             MAX(CASE WHEN status = 'complete' AND text_changed IS 1 THEN captured_at END) AS last_change_at
+             MAX(CASE WHEN status = 'complete' AND text_changed IS 1 AND older > 0 THEN captured_at END) AS last_change_at
       FROM c GROUP BY url
     ) agg
     JOIN c l ON l.url = agg.url AND l.rn = 1

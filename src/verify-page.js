@@ -385,7 +385,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
   var CHECK_DESCS = {
     artifactHashes:     'Confirms individual captured files have not been modified.',
-    bundleHash:         'Confirms the overall archive bundle has not been altered.',
+    bundleHash:         'Confirms the manifest, the list of the captured files with their hashes, has not been altered.',
     signature:          'Confirms the bundle was signed by the capture service.',
     timeVerification:   'Verification of the time of capture by an independent authority.',
     consentHandling:    'The capture dismissed a cookie consent banner to reveal the page content.',
@@ -691,14 +691,22 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '</details>';
     }
 
-    // Cryptographic details
+    // Cryptographic details. The signed hash is that of the manifest; the file
+    // people download has a hash of its own (phase 0326)
+    var fileHash = retrievalData && retrievalData.wacz && retrievalData.wacz.sha256;
     if (signing && signing.bundleHash) {
       html += '<details><summary>Cryptographic details</summary>' +
         '<div class="crypto-grid">' +
           '<div class="crypto-row">' +
-            '<div class="crypto-label" id="bundle-hash-label">Bundle hash</div>' +
+            '<div class="crypto-label" id="bundle-hash-label">Manifest hash</div>' +
             '<div class="crypto-value" id="bundle-hash-value" aria-labelledby="bundle-hash-label"></div>' +
           '</div>' +
+          (fileHash ? (
+            '<div class="crypto-row">' +
+              '<div class="crypto-label" id="file-hash-label">SHA-256 of the WACZ file</div>' +
+              '<div class="crypto-value" id="file-hash-value" aria-labelledby="file-hash-label"></div>' +
+            '</div>'
+          ) : '') +
           '<div class="crypto-row">' +
             '<div class="crypto-label">Signed at</div>' +
             '<div class="crypto-value" id="signed-at-value"></div>' +
@@ -931,6 +939,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     if (hashEl && signing.bundleHash) {
       hashEl.textContent = signing.bundleHash;
     }
+
+    var fileHashEl = document.getElementById('file-hash-value');
+    if (fileHashEl) fileHashEl.textContent = retrievalData.wacz.sha256;
 
     var signedAtEl = document.getElementById('signed-at-value');
     if (signedAtEl && signing.signedAt) {

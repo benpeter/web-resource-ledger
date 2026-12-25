@@ -14,7 +14,7 @@ This page shows how to record your site once and then capture pages again as you
 
 ## What you get
 
-WRL groups your captures by site and by page. For each page it counts the captures and the versions. A version is a run of captures that show the same text. You also get the time of the page's first capture, of its last capture and of the last change of its text. Each capture has its own verification page (`https://api.webresourceledger.com/v1/verify/{id}`), a signed WACZ bundle and a certification PDF.
+WRL groups your captures by site and by page. For each page it counts the captures and the versions. A version is a run of captures that show the same text. You also get the time of the page's first capture, of its last capture and of the last change of its text. Each capture has its own verification page (`https://api.webresourceledger.com/v1/verify/{id}`), a signed WACZ bundle and a certification form.
 
 In the dashboard, **Sites** shows a site's pages as a tree by URL path, with a state for each page, so you can see which pages are on record and which need a look. [Sites and Page History](/sites/) explains the states and how WRL decides that a text changed.
 

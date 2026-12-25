@@ -166,9 +166,9 @@ describe('POST /v1/cases/{caseId}/report', () => {
     for (const shown of [
       'Captures listed: 2', 'Not captured: 2', 'Withheld: 1', 'With a qualified timestamp (eIDAS): 1 of 2', 'Description and notes: included',
       'Final address: https://example.com/moved', 'Page answer: HTTP 404', 'Captured: 23 December 2026, 09:01:38 UTC',
-      'Timestamps: Standard (RFC 3161) and qualified (eIDAS)', `Bundle hash: ${hash('b')}`, `Capture ID: ${cap(1)}`,
+      'Timestamps: Standard (RFC 3161) and qualified (eIDAS)', `Manifest hash: ${hash('b')}`, `SHA-256 of the file: ${hash('d')}`, `Capture ID: ${cap(1)}`,
       'This capture is partial. Some parts of the page did not load.', 'The page answered with an error or a block page.',
-      'Page answer: Not recorded', 'Timestamps: None', 'Bundle hash: None. WRL could not make a signed bundle of this capture.',
+      'Page answer: Not recorded', 'Timestamps: None', 'Signed file: None. WRL could not make a signed bundle of this capture.',
       'Reason: The site refused the connection.', 'Reason: Still running when the report was made.',
     ]) expect(plain(html)).toContain(shown);
     expect(html).toContain(`href="https://api.wrl.test/v1/verify/${cap(1)}"`);
@@ -224,6 +224,9 @@ describe('POST /v1/cases/{caseId}/report', () => {
     const all = plain(pages[0].html) + text(files['README.txt']) + text(files['record.json']);
     expect(all).not.toMatch(/court-ready|certified|admissible|legally binding|guarantee|tamper|report is (eIDAS )?qualified/i);
     expect(all).toContain('That the case is complete.');
+    // The signed hash is that of the list of files, not of the file (phase 0326)
+    expect(all).not.toMatch(/bundle hash|bundle file with the same hash/i);
+    expect(all).toContain('A file with that SHA-256 is the one WRL made, byte for byte.');
     expect(all).toContain('This report is not legal advice and not an expert opinion.');
   });
 
