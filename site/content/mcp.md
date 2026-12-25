@@ -266,6 +266,9 @@ Created: 2026-03-22T10:30:00.000Z
 Completed: 2026-03-22T10:30:12.481Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
+Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Artifacts:
@@ -684,6 +687,9 @@ Captured: 2026-03-22T10:30:12.481Z
 Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Server: The server identified itself as example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34. A service that delivers websites, such as a CDN, can answer in place of the site's own server.
+Certificate: Valid from 2026-03-01 to 2026-05-30 for example.com, www.example.com. Fingerprint sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Checks:

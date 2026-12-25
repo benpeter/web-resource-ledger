@@ -190,6 +190,11 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Viewport', vp.width + ' x ' + vp.height + ' CSS pixels');
   }
 
+  // Which server answered and in which browser (phase 0343)
+  pageLoad_rows(data.captureSettings).forEach(function (row) {
+    addDataRow(grid, row[0], row[1]);
+  });
+
   // Timestamp status (only when WACZ is present and timestamps field exists)
   if (data.wacz && data.timestamps) {
     var tsSpan = document.createElement('span');

@@ -93,7 +93,9 @@ import { inspectLoginWall } from './login-wall.js';
 import { findBlankStretches } from './blank-stretches.js';
 import { softwareId } from './build-info.js';
 import { DEFAULT_VIEWPORT } from './viewport.js';
+import { answerWithin } from './answer-within.js';
 import { mayBeFile, responseRecord, withoutCookieValues } from './page-response.js';
+import { watchPageLoad } from './page-load.js';
 import { validateUrl } from './url-validation.js';
 import { checkUrl } from './threat-check.js';
 
@@ -176,25 +178,6 @@ const PAGE_CHECK_MAX_MS = 15000;
 // KEEP_ALIVE_MS, which is what a read without a limit ran into.
 const PAGE_READ_MAX_MS = 30000;
 
-/**
- * Waits for a call to the browser, for a limited time. A page that keeps the
- * browser busy can leave a call unanswered for minutes (backlog #102, #105).
- *
- * @template T
- * @param {Promise<T>} call
- * @param {number} maxMs
- * @param {string} message  Error message when the time is up
- * @returns {Promise<T>}
- */
-function answerWithin(call, maxMs, message) {
-  let timer;
-  return Promise.race([
-    call,
-    new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), maxMs);
-    }),
-  ]).finally(() => clearTimeout(timer));
-}
 // The window as high as the page (phase 0308). Images that start to load then
 // get WINDOW_SETTLE_MAX_MS. The window goes back to its usual height when the page
 // grows at once by more than MAX_WINDOW_GROWTH of the screenshot, because
@@ -297,14 +280,16 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
     // The browser's main response was a file (a site whose bot protection
     // turned the header fetch away): sign the bytes it got (backlog #58)
     if (renderResult.value.file) {
-      const { file, browserLocation: fileLocation } = renderResult.value;
+      const { file, browserLocation: fileLocation, browserVersion, pageLoad } = renderResult.value;
       return await completeFileCapture(env, url, captureId, tenantId, cip, qualifiedTimestamps, start, file, {
         fetchedBy: 'browser',
         ...(fileLocation ? { browserLocation: fileLocation } : {}),
+        ...(browserVersion ? { browserVersion } : {}),
+        ...(pageLoad ? { pageLoad } : {}),
       });
     }
 
-    const { screenshot, html, partial, render, consent, screenshotBefore, browserLocation, headers } = renderResult.value;
+    const { screenshot, html, partial, render, consent, screenshotBefore, browserLocation, browserVersion, headers, pageLoad } = renderResult.value;
     const renderQuality = partial ? 'partial' : 'full';
     if (!headers) {
       await log(env, 4, 'capture', { event: 'capture.header_fail', captureId, tenantId, cip });
@@ -356,6 +341,8 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       ...(browserLocation ? { browserLocation } : {}),
       // Captures without this have headers from a request of the Worker (phase 0342)
       ...(headers ? { headersSource: headers.source } : {}),
+      ...(browserVersion ? { browserVersion } : {}),
+      ...(pageLoad ? { pageLoad } : {}),
     };
 
     // Signed into the bundle, so a verifier can tell a partial render from a full one
@@ -1012,7 +999,7 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  *   may go to another host (injectable, because a test server has private
  *   addresses only)
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
- *   html: string, headers: object|null, partial: boolean, render: object, consent: object|null }>}
+ *   html: string, headers: object|null, pageLoad: object|null, browserVersion: string, partial: boolean, render: object, consent: object|null }>}
  */
 export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, scale, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
@@ -1161,6 +1148,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     });
 
     page = await context.newPage();
+    const pageLoad = await watchPageLoad(context, page, pageLogLine);
     const tContext = Date.now();
     logLine(3, { event: 'render.default.context_ready', url, captureId, contextSetupMs: tContext - tSession });
 
@@ -1268,6 +1256,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
             bytes,
             finalUrl: finalAddress(url, fileResponse.url()),
           },
+          pageLoad: await pageLoad.record(fileResponse),
+          browserVersion: browser.version(),
           browserLocation,
         };
       }
@@ -1539,7 +1529,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         logLine(4, { event: 'render.default.page_cover_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
       }
     }
-    const headers = await responseRecord(result.response, pageLogLine);
+    const [headers, pageLoadRecord] = await Promise.all([responseRecord(result.response, pageLogLine), pageLoad.record(result.response)]);
     const move = await mayMoveTo(pageUrl);
     if (!move.ok) throw new Error(`Redirect target refused: ${move.detail}`);
     logLine(3, { event: 'render.default.screenshot_after', url, captureId, screenshotMs: afterScreenshotMs, tookAfterScreenshot, screenshotBytes: screenshot.byteLength, windowHeight: shot.windowHeight, fallback: shot.fallback });
@@ -1552,6 +1542,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       screenshot,
       html,
       headers,
+      pageLoad: pageLoadRecord,
+      browserVersion: browser.version(),
       partial,
       render: {
         waitUntilReached: readyState === 'complete' ? 'load' : 'domcontentloaded',

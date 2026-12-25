@@ -11,12 +11,30 @@
  */
 
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { createServer as createTlsServer } from 'node:https';
+import { X509Certificate } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = join(__dirname, 'fixtures');
+
+/** A key and a certificate of its own for the https test server, made anew for each run. */
+function testCertificate() {
+  const dir = mkdtempSync(join(tmpdir(), 'wrl-tls-'));
+  try {
+    execFileSync('openssl', [
+      'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-keyout', join(dir, 'key.pem'), '-out', join(dir, 'cert.pem'),
+      '-subj', '/O=WRL Test, Inc./CN=wrl-test.example', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost',
+    ], { stdio: 'pipe' });
+    return { key: readFileSync(join(dir, 'key.pem')), cert: readFileSync(join(dir, 'cert.pem')) };
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
 
 export async function setup({ provide }) {
   let price = '$49';
@@ -318,7 +336,17 @@ export async function setup({ provide }) {
   const { port } = server.address();
   provide('testServerPort', port);
 
+  const tls = testCertificate();
+  const tlsServer = createTlsServer(tls, (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<!DOCTYPE html><title>TLS</title><h1>TLS</h1>');
+  });
+  await new Promise((resolve) => { tlsServer.listen(0, '127.0.0.1', resolve); });
+  provide('testTlsPort', tlsServer.address().port);
+  provide('testTlsFingerprint', `sha256:${new X509Certificate(tls.cert).fingerprint256.replaceAll(':', '').toLowerCase()}`);
+
   return () => {
+    tlsServer.close();
     return new Promise((resolve, reject) => {
       server.close((err) => {
         if (err) reject(err);

@@ -1,6 +1,7 @@
 // tva
 import { DESIGN_SYSTEM_CSS } from './design-system.js';
 import { FAVICON_SVG } from './favicon.js';
+import { PAGE_LOAD_ROWS_JS } from './page-load.js';
 
 export function escapeHtml(str) {
   if (typeof str !== 'string') return '';
@@ -343,7 +344,7 @@ summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2p
   word-break: break-all;
   color: var(--color-text);
 }
-.crypto-value--text { font-family: inherit; word-break: normal; }
+.crypto-value--text { font-family: inherit; word-break: normal; overflow-wrap: anywhere; }
 
 /* Verify independently */
 .cli-block {
@@ -589,6 +590,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     return result;
   }
 
+  ${PAGE_LOAD_ROWS_JS}
   function safeUrl(raw) {
     try {
       var u = new URL(raw);
@@ -817,6 +819,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     // load (headersFetchedSeparately in page-response.js, phase 0342).
     var separateHeaders = Boolean(retrievalData && retrievalData.artifacts && retrievalData.artifacts.headers) &&
       !(captureSettings && (captureSettings.method === 'fetch' || captureSettings.headersSource === 'browser'));
+    var pageLoadTexts = pageLoad_rows(captureSettings);
     if (captureSettings || separateHeaders) {
       var loc = captureSettings && captureSettings.browserLocation;
       var locText = loc && /^[A-Z]{3}$/.test(loc.colo) && /^[A-Z]{2}$/.test(loc.country)
@@ -834,6 +837,10 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           (hasFinalAddress ? '<div class="crypto-row"><div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div></div>' : '') +
           (locText ? '<div class="crypto-row"><div class="crypto-label">Captured from</div><div class="crypto-value">' + locText + '</div></div>' : '') +
           (vpText ? '<div class="crypto-row"><div class="crypto-label">Viewport</div><div class="crypto-value">' + vpText + '</div></div>' : '') +
+          // Which server answered (phase 0343); the texts are set below
+          pageLoadTexts.map(function (row, i) {
+            return '<div class="crypto-row"><div class="crypto-label">' + row[0] + '</div><div class="crypto-value crypto-value--text" id="page-load-' + i + '"></div></div>';
+          }).join('') +
           (separateHeaders ? '<div class="crypto-row"><div class="crypto-label">Response headers</div><div class="crypto-value crypto-value--text">In this older capture they are from a separate request and can differ from what the browser received.</div></div>' : '') +
         '</div>' +
         '</details>';
@@ -962,6 +969,11 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
     var finalAddressEl = document.getElementById('final-address-value');
     if (finalAddressEl) finalAddressEl.textContent = safeUrl(retrievalData.render.finalUrl);
+
+    pageLoad_rows(verifyData.captureSettings).forEach(function (row, i) {
+      var pageLoadEl = document.getElementById('page-load-' + i);
+      if (pageLoadEl) pageLoadEl.textContent = row[1];
+    });
 
     var metaTime = document.getElementById('meta-time');
     if (metaTime && capture.completedAt) {
