@@ -455,6 +455,36 @@ describe('GET /v1/captures -- url filter', () => {
     expect(res.status).toBe(200);
   });
 
+  // D1 takes at most 50 bytes in a LIKE pattern, and the local D1 of these tests keeps to it too
+  it.each([49, 50, 51, 300, 2048])('finds an address of %i characters', async (length) => {
+    const url = 'https://example.com/'.padEnd(length, 'long-path/');
+    await seedCapture('cap_ee110003aaaaaaaaaaaaaaaaaaaaaa03', url);
+    const res = await listCaptures({ url });
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.map((c) => c.url)).toEqual([url]);
+  });
+
+  it('refuses more characters than an address can have', async () => {
+    const res = await listCaptures({ url: 'https://example.com/'.padEnd(2049, 'a') });
+    expect(res.status).toBe(400);
+    expect((await res.json()).detail).toBe("Query parameter 'url' must be 2048 characters or fewer.");
+  });
+
+  it('takes % and _ as plain characters', async () => {
+    await seedCapture('cap_ee110003aaaaaaaaaaaaaaaaaaaaaa03', 'https://example.com/a_b/100%25');
+    await seedCapture('cap_ee110004aaaaaaaaaaaaaaaaaaaaaa04', 'https://example.com/aXb/100');
+    const found = async (url) => (await (await listCaptures({ url })).json()).data.map((c) => c.url);
+    expect(await found('https://example.com/a_b')).toEqual(['https://example.com/a_b/100%25']);
+    expect(await found('https://example.com/a_b/100%25')).toEqual(['https://example.com/a_b/100%25']);
+    expect(await found('https://%')).toEqual([]);
+  });
+
+  it('matches in any case, and only from the start', async () => {
+    const body = await (await listCaptures({ url: 'HTTPS://Example.com/PAGE' })).json();
+    expect(body.data.map((c) => c.url)).toEqual(['https://example.com/page1']);
+    expect((await (await listCaptures({ url: 'example.com' })).json()).data).toEqual([]);
+  });
+
   it('url filter combined with status filter', async () => {
     await completeCapture(env.DB, 'cap_ee110001aaaaaaaaaaaaaaaaaaaaaa01', {
       screenshot: 'captures/cap_ee110001aaaaaaaaaaaaaaaaaaaaaa01/screenshot.png',
