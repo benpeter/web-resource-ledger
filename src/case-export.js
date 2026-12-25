@@ -8,8 +8,8 @@
  * - One bundle is read at a time and passed on, so memory stays small.
  * - A bundle that is missing or has another size breaks the download. A ZIP
  *   that leaves something out in silence would be worse than none.
- * - captures.csv has no notes, because spreadsheet programs run text that
- *   starts with '='.
+ * - captures.csv has no notes. Spreadsheet programs run text that starts with
+ *   '=', so the title of a page gets a ' in front of it then.
  * - The account's own files (case-files.js) have a CSV of their own, and only
  *   WRL's signature on their hashes is in the ZIP: WRL never had the files.
  *
@@ -19,11 +19,13 @@
 import { Zip, ZipPassThrough } from 'fflate';
 import { FILES_CSV, downloadFilesReadme, filesCsv, filesCsvRows, signatureEntry } from './case-files.js';
 import { signatureZip } from './records.js';
+import { captureFacts } from './capture-warnings.js';
+import { offlineCheckText } from './offline-check.js';
 
 export const MAX_PART_BYTES = 500_000_000;
 
 const encoder = new TextEncoder();
-const CSV_HEADER = 'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file';
+const CSV_HEADER = 'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file,title,final_url,http_status,warnings,captured_from,verify_url';
 const ZIP_END = 22;
 
 const readme = (origin) => `The bundles of a case in Web Resource Ledger (WRL)
@@ -40,7 +42,8 @@ For a signed list of the case, make a report. With it you can check all bundles
 at once. Unpack the downloads of the case into one folder and run:
 
   npx @w-r-l/verify@latest REPORT.zip --origin ${origin} --captures FOLDER
-`;
+
+${offlineCheckText('FILE.wacz', origin)}`;
 
 /** README.txt of a download, with the part on own files when it has some. */
 const readmeOf = (origin, hasFiles) => readme(origin) + (hasFiles ? downloadFilesReadme(origin) : '');
@@ -49,6 +52,7 @@ const readmeOf = (origin, hasFiles) => readme(origin) + (hasFiles ? downloadFile
 const entryBytes = (name, size) => 30 + size + 16 + 46 + 2 * encoder.encode(name).length;
 
 const cell = (value) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+const inert = (words) => (/^[=+\-@]/.test(words) ? `'${words}` : words);
 
 /** The bundle of a finished capture and its name in the ZIP, or null. */
 function bundleOf(item) {
@@ -60,11 +64,14 @@ function bundleOf(item) {
   };
 }
 
-function csvRow(item) {
+function csvRow(item, origin) {
   const bundle = bundleOf(item);
+  const files = bundle ? [item.wacz.bundleHash, item.wacz.key.match(/sha256:[a-f0-9]{64}/)?.[0] ?? '', bundle.name] : ['', '', ''];
+  const facts = item.status === 'complete' ? { ...item.render, ...captureFacts(item) } : { warnings: [] };
   return [
-    String(item.itemNo), item.captureId, item.status, item.url,
-    ...(bundle ? [item.completedAt, item.wacz.bundleHash, item.wacz.key.match(/sha256:[a-f0-9]{64}/)?.[0] ?? '', bundle.name] : [item.completedAt ?? '', '', '', '']),
+    String(item.itemNo), item.captureId, item.status, item.url, item.completedAt ?? '', ...files,
+    inert(facts.title ?? ''), facts.finalUrl ?? '', String(facts.httpStatus ?? ''), facts.warnings.map(({ label }) => label).join('; '),
+    facts.capturedFrom ?? '', bundle ? `${origin}/v1/verify/${item.captureId}` : '',
   ].map(cell).join(',');
 }
 
@@ -82,9 +89,9 @@ function fileItemBytes(item) {
 const isFile = (item) => item.recordId !== undefined;
 
 /** What an item adds to its part: a line in the list, and its bundle. */
-function itemBytes(item) {
+function itemBytes(item, origin) {
   const bundle = bundleOf(item);
-  return encoder.encode(csvRow(item)).length + 2 + (bundle ? entryBytes(bundle.name, bundle.size) : 0);
+  return encoder.encode(csvRow(item, origin)).length + 2 + (bundle ? entryBytes(bundle.name, bundle.size) : 0);
 }
 
 /**
@@ -102,7 +109,7 @@ export function exportParts(items, origin) {
   if (!items.some((item) => isFile(item) || bundleOf(item))) return [];
   const parts = [];
   for (const item of items) {
-    const size = isFile(item) ? fileItemBytes(item) : itemBytes(item);
+    const size = isFile(item) ? fileItemBytes(item) : itemBytes(item, origin);
     const hasBundle = !isFile(item) && bundleOf(item) !== null;
     if (!parts.length || (hasBundle && parts.at(-1).bytes + size > MAX_PART_BYTES)) {
       parts.push({ from: item.itemNo, to: item.itemNo, captures: 0, fileRecords: 0, bytes: emptyBytes(origin) });
@@ -165,7 +172,7 @@ export async function writeExport(writer, bucket, items, origin, readRecord) {
   const now = new Date();
   const files = items.filter(isFile);
   const captures = items.filter((item) => !isFile(item));
-  add('captures.csv', now).push(encoder.encode([CSV_HEADER, ...captures.map(csvRow), ''].join('\r\n')), true);
+  add('captures.csv', now).push(encoder.encode([CSV_HEADER, ...captures.map((item) => csvRow(item, origin)), ''].join('\r\n')), true);
   if (files.length > 0) add(FILES_CSV, now).push(encoder.encode(filesCsv(files, cell)), true);
   add('README.txt', now).push(encoder.encode(readmeOf(origin, files.length > 0)), true);
   await flush();

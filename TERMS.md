@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Effective: 2026-12-24**
+**Effective: 2026-12-25**
 
 ## What WRL Is
 
@@ -48,7 +48,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 
 **What WRL stores for each capture:**
 - The submitted URL
-- Full-page screenshots (PNG) -- up to two per capture (before and after cookie consent dismissal)
+- Screenshots (PNG) of the page from its top down to a height limit -- up to two per capture (before and after cookie consent dismissal)
 - Rendered HTML (the DOM after JavaScript execution)
 - HTTP response headers from the target server
 - Timestamps (creation and completion)
@@ -70,7 +70,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 
 WRL captures publicly accessible web content as-is. The operator does not endorse or verify the content at captured URLs.
 
-If you believe a capture infringes your copyright, contact the operator (see [Content Moderation Policy](CONTENT-POLICY.md#abuse-reporting) for contact details). Include:
+If you believe a capture infringes your copyright, contact the operator (see [Content Policy](CONTENT-POLICY.md#abuse-reporting) for contact details). Include:
 
 - Identification of the copyrighted work
 - The WRL capture ID or URL

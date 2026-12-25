@@ -17,14 +17,31 @@ A capture can be in several cases, with its own note in each. When you take a ca
 3. If you made captures in the last 24 hours, you can tick the box that adds them all.
 4. Click **Create case**.
 
-There are two ways to add more captures:
+There are three ways to add more captures:
 
 - **New captures**: click **Capture into this case** on the page of the case. The forms for a single page, a list of URLs and a sitemap have a field **Case** too.
+- **Rows of a spreadsheet**: copy them in Excel or Google Sheets and paste them into **Capture a list of URLs or a sitemap** with the case chosen. WRL captures the address in each row, and the other cells become the note of that capture.
 - **Captures you already made**: open the capture, choose the case in the row **Cases** and click **Add**.
 
 Each capture gets an item number. It never changes, so "item 12" in a letter means the same capture next year. When you remove item 12, the number is not used again.
 
 A page that could not be captured is in the case as well, with the reason. **Capture again** tries it once more, as a new item.
+
+## Look at the warnings
+
+A capture is complete when WRL recorded and signed what the site sent. That can be a block page or a login form. The list of a case, the captures list and the page of a capture say so with a label next to **Complete**, and the case counts them at the top:
+
+| Label | What it means |
+|---|---|
+| **HTTP 403**, **HTTP 404** and other numbers from 400 | The site answered with an error status. The capture can show an error page or a block page |
+| **Login asked for** | A login dialog was open over the page, or the page is a login form |
+| **Page covered**, **Page partly covered** | A popup or another fixed element covered 90% of the window or more, or from 30% |
+| **Top of the page only** | The page is longer than the screenshot. The HTML has the whole page |
+| **Partial** | The page did not load completely |
+
+A failed capture has its reason instead. Labels don't change what a capture costs: a complete one counts.
+
+Each capture also shows the title of its page and where it was captured from. Captures made before 26 December 2026 have no title.
 
 ## Add your own files
 
@@ -49,9 +66,9 @@ Click **Make report** on the page of the case. You get a ZIP with these files:
 
 | File | What it is |
 |---|---|
-| `report.pdf` | For people: every capture with its item number, URL, time, bundle hash and verification link, and your own files in a section of their own |
+| `report.pdf` | For people: every capture with its item number, URL, page title, time, place, warnings, bundle hash and verification link, and your own files in a section of their own |
 | `record.json` | The same list for programs |
-| `notes.json` | Your description and notes. The file is left out, and the PDF has no notes, when you untick **Include my description and notes** |
+| `notes.json` | Your description and notes. Only when you tick **Include my description and notes**, and then they are in the PDF too |
 | `README.txt` | How to check the ZIP |
 | `datapackage.json`, `datapackage-digest.json` | The hashes of the files above, WRL's signature and the timestamp of an independent authority |
 
@@ -113,12 +130,35 @@ Verified  wrl-case-report.zip
 Verdict: This case report has not been modified since WRL signed it. All 2 bundles match the report.
 ```
 
+## Quotes in notes
+
+When a note has at least three words in quotation marks, WRL adds the link **Check the quote** under it. It opens the verification page of the capture, which says whether these words are in the captured page. In a shared case the link is there only if you show your notes.
+
+## Make exhibits
+
+**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
+
+1. Type a label if you need one, such as "Exhibit A". The number after it is the item number of the case, so item 3 becomes "Exhibit A-3".
+2. Choose US letter or A4.
+3. Choose **Sharp** for files of up to 50 MB, or **Small** for files of up to 5 MB, for example for an upload form with a limit.
+4. Click **Make PDF** and leave the page open until it is done. 20 captures take about 10 seconds on a laptop.
+
+The first page of each capture says what the pictures show and what they don't: the [warnings](#look-at-the-warnings), the final address after a redirect, the place, the hashes and the link to check the capture. Your notes are not in the PDF.
+
+A new file starts after 20 captures, or earlier when the next capture would go over the size. A capture that needs more than that on its own gets a larger file.
+
+The PDF is a copy for reading, and WRL doesn't sign it. The evidence is the signed bundle of each capture. A capture of a file, such as a PDF, has only the first page.
+
+For a single capture, open it and click **Make an exhibit (PDF)**.
+
+Your browser makes the PDF, so it takes the dashboard; the API can't do it. The text on the screenshots can't be searched, and the PDF is not a PDF/A file. If your court asks for one of those, convert it first.
+
 ## Share a case
 
 Click **Share**, then **Create link**. Anyone who has the link can open the page, without an account. It shows:
 
 - the name of the case
-- each finished capture with its item number, URL and time, a link to its verification page and its bundle
+- each finished capture with its item number, URL, page title, time, place and warnings, a link to its verification page and its bundle
 - how many pages could not be captured
 - the address of a page that WRL withholds after a security check, without its files
 - each file you supplied, marked as yours: what it is, the address and time you typed in, its size and hash. The file is not there
@@ -131,7 +171,7 @@ The page always shows the case as it is now, so captures you add later appear to
 
 ## Download the bundles
 
-**Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`. Your notes are not in it. If the case has files of your own, there is also a list of those, `owner-files.csv`, and a folder `files` with WRL's signature on each record. The files are not in it, because WRL doesn't have them. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
+**Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`, with address, title, HTTP status, warnings, time, place, hashes and verification link. Your notes are not in it. If the case has files of your own, there is also a list of those, `owner-files.csv`, and a folder `files` with WRL's signature on each record. The files are not in it, because WRL doesn't have them. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
 
 You can open a bundle in [ReplayWeb.page](https://replayweb.page), and check it with the [verify tool](/verification/).
 

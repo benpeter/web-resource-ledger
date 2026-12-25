@@ -122,7 +122,10 @@ describe('POST /v1/cases/{caseId}/report', () => {
 
   it('lists finished, failed, running and flagged captures apart, with the hashes of their rows', async () => {
     const id = await makeCase([
-      complete({ wacz: wacz({ qualifiedTimestampStatus: 'present' }), render: { durationMs: 1, httpStatus: 404, finalUrl: 'https://example.com/moved' }, renderQuality: 'partial' }),
+      complete({
+        wacz: wacz({ qualifiedTimestampStatus: 'present' }), renderQuality: 'partial', captureSettings: { browserLocation: { colo: 'DFW', country: 'US' } },
+        render: { durationMs: 1, httpStatus: 404, finalUrl: 'https://example.com/moved', title: 'Not <found>' },
+      }),
       { status: 'failed', createdAt: '2026-12-23T09:02:00.000Z', failedAt: '2026-12-23T09:02:30.000Z', error: 'The site refused the connection.' },
       { status: 'pending', createdAt: '2026-12-23T09:03:00.000Z' },
       complete(),
@@ -142,15 +145,18 @@ describe('POST /v1/cases/{caseId}/report', () => {
       fileRecords: [],
       captures: [
         {
-          itemNo: 1, captureId: cap(1), url: 'https://example.com/1', finalUrl: 'https://example.com/moved',
+          itemNo: 1, captureId: cap(1), url: 'https://example.com/1', finalUrl: 'https://example.com/moved', title: 'Not <found>', capturedFrom: 'DFW, US (Cloudflare data center)',
           requestedAt: '2026-12-23T09:01:02.120Z', completedAt: '2026-12-23T09:01:38.544Z', addedToCaseAt: expect.any(String),
-          httpStatus: 404, renderQuality: 'partial', bundleHash: hash('b'), waczSha256: hash('d'), waczBytes: 205940, keyId: 'ab487612',
+          httpStatus: 404, renderQuality: 'partial', warnings: [
+            { code: 'http_error', label: 'HTTP 404', text: expect.any(String) }, { code: 'partial', label: 'Partial', text: expect.any(String) },
+          ],
+          bundleHash: hash('b'), waczSha256: hash('d'), waczBytes: 205940, keyId: 'ab487612',
           timestamps: { standard: 'present', qualified: 'present' }, verifyUrl: `https://api.wrl.test/v1/verify/${cap(1)}`,
         },
         {
           itemNo: 5, captureId: cap(5), url: 'https://example.com/5',
           requestedAt: '2026-12-23T09:01:02.120Z', completedAt: '2026-12-23T09:01:38.544Z', addedToCaseAt: expect.any(String),
-          httpStatus: null, renderQuality: 'full', bundleHash: null, waczSha256: null, waczBytes: null, keyId: null,
+          httpStatus: null, renderQuality: 'full', warnings: [], bundleHash: null, waczSha256: null, waczBytes: null, keyId: null,
           timestamps: { standard: 'skipped', qualified: 'skipped' }, verifyUrl: null,
         },
       ],
@@ -167,9 +173,11 @@ describe('POST /v1/cases/{caseId}/report', () => {
     for (const shown of [
       'Captures listed: 2', 'Not captured: 2', 'Withheld: 1', 'With a qualified timestamp (eIDAS): 1 of 2', 'Description and notes: included',
       'Final address: https://example.com/moved', 'Page answer: HTTP 404', 'Captured: 23 December 2026, 09:01:38 UTC',
-      'Timestamps: Standard (RFC 3161) and qualified (eIDAS)', `Bundle hash: ${hash('b')}`, `Capture ID: ${cap(1)}`,
-      'This capture is partial. Some parts of the page did not load.', 'The page answered with an error or a block page.',
-      'Page answer: Not recorded', 'Timestamps: None', 'Bundle hash: None. WRL could not make a signed bundle of this capture.',
+      'Timestamps: Standard (RFC 3161) and qualified (eIDAS)', `Manifest hash: ${hash('b')}`, `SHA-256 of the file: ${hash('d')}`, `Capture ID: ${cap(1)}`,
+      '1. https://example.com/1 Title of the page: Not <found>', 'Captured from: DFW, US (Cloudflare data center)', 'Captures with a warning: 1',
+      'HTTP 404. The site answered with HTTP 404, so the capture can show an error page or a block page.',
+      'Partial. The page did not finish loading in time, so content that loads late can be missing.',
+      'Page answer: Not recorded', 'Timestamps: None', 'Signed file: None. WRL could not make a signed bundle of this capture.',
       'Reason: The site refused the connection.', 'Reason: Still running when the report was made.',
     ]) expect(plain(html)).toContain(shown);
     expect(html).toContain(`href="https://api.wrl.test/v1/verify/${cap(1)}"`);
@@ -205,6 +213,14 @@ describe('POST /v1/cases/{caseId}/report', () => {
     expect(pages[0].html).not.toContain('Case owner:');
   });
 
+  it('shows an address in its own letters, and keeps the exact one in the signed list', async () => {
+    const url = 'https://ru.example/%D0%9B%D0%B5%D0%B4?x=%2F';
+    const id = await makeCase([complete({ url })]);
+    const files = await filesOf(await report(id));
+    expect(plain(pages[0].html)).toContain('1. https://ru.example/Лед?x=%2F');
+    expect(JSON.parse(text(files['record.json'])).captures[0].url).toBe(url);
+  });
+
   it('escapes every text and keeps other scripts', async () => {
     const nasty = '<img src=x onerror=alert(1)>"\'&';
     const id = await makeCase([complete({ url: 'https://example.com/?a=<b>&c="d"', render: { httpStatus: 200, finalUrl: 'https://example.com/<i>' } }), { status: 'failed', error: '<u>bad</u>' }],
@@ -225,6 +241,9 @@ describe('POST /v1/cases/{caseId}/report', () => {
     const all = plain(pages[0].html) + text(files['README.txt']) + text(files['record.json']);
     expect(all).not.toMatch(/court-ready|certified|admissible|legally binding|guarantee|tamper|report is (eIDAS )?qualified/i);
     expect(all).toContain('That the case is complete.');
+    // The signed hash is that of the list of files, not of the file (phase 0326)
+    expect(all).not.toMatch(/bundle hash|bundle file with the same hash/i);
+    expect(all).toContain('A file with that SHA-256 is the one WRL made, byte for byte.');
     expect(all).toContain('This report is not legal advice and not an expert opinion.');
   });
 
@@ -237,6 +256,10 @@ describe('POST /v1/cases/{caseId}/report', () => {
     expect(readme).toContain(command);
     expect(readme).toContain('It fails when a file in this ZIP was changed or added.');
     expect(readme).toContain(`${command} --captures FOLDER`);
+    // Also when WRL is gone (phase 0327)
+    expect(readme).toContain('https://api.wrl.test/.well-known/signing-key\n');
+    expect(readme).toContain(`The ID of the key is ${(await getSigningKeys(env)).keyId}.`);
+    expect(readme).toContain(`wrl-verify ${fileName} --key-file wrl-key.txt`);
     expect(plain(pages[0].html)).toContain('add --captures FOLDER to the command.');
     expect(plain(pages[0].html)).toContain(command);
   });

@@ -14,7 +14,7 @@ This page shows how to record your site once and then capture pages again as you
 
 ## What you get
 
-WRL groups your captures by site and by page. For each page it counts the captures and the versions. A version is a run of captures that show the same text. You also get the time of the page's first capture, of its last capture and of the last change of its text. Each capture has its own verification page (`https://api.webresourceledger.com/v1/verify/{id}`), a signed WACZ bundle and a certification PDF.
+WRL groups your captures by site and by page. For each page it counts the captures and the versions. A version is a run of captures that show the same text. You also get the time of the page's first capture, of its last capture and of the last change of its text. Each capture has its own verification page (`https://api.webresourceledger.com/v1/verify/{id}`), a signed WACZ bundle and a certification form.
 
 In the dashboard, **Sites** shows a site's pages as a tree by URL path, with a state for each page, so you can see which pages are on record and which need a look. [Sites and Page History](/sites/) explains the states and how WRL decides that a text changed.
 
@@ -101,7 +101,7 @@ A check never starts more captures than the site's `maxCapturesPerCheck`, unless
 - WRL captures public pages. Anything behind a sign-in is out of reach.
 - The daily check doesn't follow links. A page that is neither in the sitemap nor named in a hook call, a schedule or a crawl is not recorded.
 - Your own bot protection can block WRL, and the capture then fails with a message such as "The site showed a Cloudflare bot check instead of the page". WRL doesn't get around bot checks. Its browser runs on Cloudflare's Browser Run service, and Cloudflare always classes that service's requests as bot traffic. The requests have headers a firewall rule can match (`cf-brapi-devtools`, `Signature-agent`), but those headers name the service and not WRL, so a rule that lets them in lets in other Browser Run customers too. If your site is on Cloudflare, the allow rule Cloudflare documents goes by bot detection ID and needs an Enterprise plan.
-- WRL's browsers have so far all been in the United States. A page that differs by country is recorded as a visitor there sees it.
+- WRL's browser is usually in the United States and sometimes in another country, and WRL doesn't choose the place. Each capture says where it ran. A page that differs by country is recorded as a visitor there sees it.
 - A capture shows the page at one moment. WRL can't tell you what the page showed between two captures.
 - WRL is not a record system under SEC Rule 17a-4(f), and it keeps captures for as long as your account exists (see [Data Retention](/security/data-retention/)). Firms under that rule keep their archive as the system of record. [Website records for SEC and FINRA rules](/use-cases/sec-finra-website-records/) explains where captures fit next to it.
 - Capturing thousands of pages every day is the job archiving vendors are built for. See [WRL and PageFreezer](/compare/pagefreezer/).

@@ -281,8 +281,8 @@ const CAPTURE_TERMS = {
   timeLabel: 'Capture time:',
   timeSource: 'self-asserted by capture service',
   subject:
-    'A web resource capture is a snapshot of web content (HTML pages, ' +
-    'images, stylesheets, and other resources) preserved in a WACZ ' +
+    'A web resource capture is a snapshot of a web page (its HTML, the ' +
+    'response headers and screenshots) or of a file, preserved in a WACZ ' +
     '(Web Archive Collection Zipped) archive format. The archive ' +
     'includes a cryptographic manifest listing each captured resource ' +
     'and its hash, a digital signature binding the manifest to a ' +

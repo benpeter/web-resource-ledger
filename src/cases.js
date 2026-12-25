@@ -25,10 +25,12 @@ import { parseHost } from './host.js';
 import { rateLimitCounter } from './kv.js';
 import { htmlToPdf } from './pdf.js';
 import { caseFile, publicCaseFile } from './case-files.js';
+import { captureFacts } from './capture-warnings.js';
 import { caseFilePart, makeCaseReport } from './case-report.js';
 import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-export.js';
 import { resolveVerifyOrigin } from './admin.js';
 import { newShareToken, shareUrl } from './shared-case.js';
+import { quoteInNote, quoteUrl } from './quote.js';
 import { readBodyCapped } from './sites.js';
 import {
   CASE_ID_RE, createCase, countCases, listCases, getCase, listCaseItems, updateCase, deleteCase,
@@ -61,6 +63,7 @@ async function verifyAuth(request, env, requiredScope = 'read') {
   if (cookieHeader && cookieHeader.includes('__Host-wrl_session')) {
     const session = await verifySession(request, env);
     if (session.ok) return { ok: true, tenantId: session.tenantId, authMethod: 'session', keyHashPrefix: null };
+    if (session.response.status >= 500) return session;
   }
   return verifyApiKey(request, env, { requiredScope });
 }
@@ -226,6 +229,7 @@ export function publicCaseItem(item, origin) {
     shown.renderQuality = item.renderQuality ?? 'full';
     shown.httpStatus = item.render?.httpStatus ?? null;
     if (item.render?.finalUrl) shown.finalUrl = item.render.finalUrl;
+    Object.assign(shown, captureFacts(item));
     if (item.wacz) {
       shown.bundleHash = item.wacz.bundleHash;
       shown.waczBytes = item.wacz.size;
@@ -234,6 +238,8 @@ export function publicCaseItem(item, origin) {
         qualified: item.wacz.qualifiedTimestampStatus === 'present',
       };
       shown.verifyUrl = `${origin}/v1/verify/${item.captureId}`;
+      const quote = item.artifacts?.resource ? null : quoteInNote(item.note);
+      if (quote) shown.quoteUrl = quoteUrl(origin, item.captureId, quote);
     }
   } else if (item.status === 'failed') {
     shown.failedAt = item.failedAt;

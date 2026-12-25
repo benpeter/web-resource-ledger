@@ -6,7 +6,6 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { classifyLoginWall, isLoginLabel } from '../src/login-wall.js';
 import { createCapture, getCapture } from '../src/db.js';
 import { performCapture } from '../src/capture.js';
-import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { unzipSync } from 'fflate';
 import { fetchMock } from './fetch-mock.js';
 import { cleanDb, TEST_URL, TEST_IP } from './fixtures.js';
@@ -97,16 +96,5 @@ describe('a capture of such a page', () => {
     expect((await capture({}, declined)).captureSettings.consent.result).toBe('success');
     await cleanDb(env.DB);
     expect((await capture({}, { ...declined, paywall: true, wall: { route: 'accept', button: 'Accept' } })).captureSettings.consent.result).toBe('accepted');
-  });
-});
-
-describe('dashboard capture page', () => {
-  it('says what the visitor sees', () => {
-    const text = new Function(DETAIL_VIEW_JS + '\nreturn detail_loginWallText;')();
-    expect(text({ loginWall: 'dialog' })).toBe('A login dialog was open over the page');
-    expect(text({ loginWall: 'form' })).toBe('The page is a login form');
-    expect(text({ loginWall: 'none' })).toBeNull();
-    expect(text({})).toBeNull();
-    expect(text(null)).toBeNull();
   });
 });

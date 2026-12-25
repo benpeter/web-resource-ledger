@@ -217,6 +217,25 @@ function mountWelcome() {
   var liveEl = document.getElementById('welcome-live');
   if (!keySection || !continueBtn) return;
 
+  // The page is reached once, so a reload would not come back here
+  function failed(message) {
+    if (loadingEl) loadingEl.remove();
+    var notice = document.createElement('div');
+    notice.className = 'alert alert--error';
+    notice.setAttribute('role', 'alert');
+    notice.textContent = message + ' ';
+    var againBtn = document.createElement('button');
+    againBtn.type = 'button';
+    againBtn.className = 'btn btn--secondary btn--sm';
+    againBtn.textContent = 'Try again';
+    againBtn.addEventListener('click', function() {
+      notice.remove();
+      mountWelcome();
+    });
+    notice.appendChild(againBtn);
+    keySection.appendChild(notice);
+  }
+
   apiFetch('/v1/account/first-key', { credentials: 'same-origin' }).then(function(res) {
     if (!res) return; // 401 handled by apiFetch
 
@@ -227,12 +246,7 @@ function mountWelcome() {
     }
 
     if (!res.ok) {
-      if (loadingEl) loadingEl.remove();
-      var errEl = document.createElement('div');
-      errEl.className = 'alert alert--error';
-      errEl.setAttribute('role', 'alert');
-      errEl.textContent = 'Could not load your API key. Please try refreshing.';
-      keySection.appendChild(errEl);
+      failed('Could not load your API key (HTTP ' + res.status + ').');
       return;
     }
 
@@ -240,20 +254,10 @@ function mountWelcome() {
       if (loadingEl) loadingEl.remove();
       showWelcomeKey(keySection, continueBtn, liveEl, (data && data.key) ? data.key : '', true);
     }).catch(function() {
-      if (loadingEl) loadingEl.remove();
-      var parseErrEl = document.createElement('div');
-      parseErrEl.className = 'alert alert--error';
-      parseErrEl.setAttribute('role', 'alert');
-      parseErrEl.textContent = 'Could not parse API key response. Please try refreshing.';
-      keySection.appendChild(parseErrEl);
+      failed('Could not read the answer with your API key.');
     });
   }).catch(function() {
-    if (loadingEl) loadingEl.remove();
-    var netErrEl = document.createElement('div');
-    netErrEl.className = 'alert alert--error';
-    netErrEl.setAttribute('role', 'alert');
-    netErrEl.textContent = 'Connection failed loading your API key. Check your network.';
-    keySection.appendChild(netErrEl);
+    failed('Connection failed loading your API key. Check your network.');
   });
 }
 `;
