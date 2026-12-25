@@ -329,6 +329,7 @@ software development.
 | [0321-say-what-happens](0321-say-what-happens/) | The dashboard says what the daily check captures and misses, what the storage number counts, and shows a rewritten page in whole passages |
 | [0322-case-warnings](0322-case-warnings/) | Lists say what is wrong with a complete capture, what its page is called and where it was captured from, and show addresses in their own letters |
 | [0323-case-exhibits](0323-case-exhibits/) | PDF exhibits of a case or a capture: the screenshots on letter or A4 pages, with address, time and exhibit number, made in the user's browser |
+| [0324-case-many](0324-case-many/) | Many captures at once: a case is filled from the captures list, a site, a crawl or a schedule, captured again as a whole, and saved as a list |
 | [0325-paste-from-spreadsheet](0325-paste-from-spreadsheet/) | Rows pasted from Excel or Google Sheets keep their addresses, the other cells become notes, and a list says what sites show before it is sent |
 | [0326-certificate-forms](0326-certificate-forms/) | Two certification forms, for the person who ordered the capture and for another qualified person, with WRL's description attached, and the manifest hash and the file's SHA-256 told apart |
 | [0327-true-claims](0327-true-claims/) | Texts that weren't so: the terms at one address, what one has to take WRL's word for, what a bundle holds, where captures run, the SWGDE mapping, and how to check without WRL |

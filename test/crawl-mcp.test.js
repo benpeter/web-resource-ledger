@@ -256,3 +256,31 @@ describe('list_captures', () => {
     expect((await tool('list_captures', { crawl_id: 'x' })).error).toBe(true);
   });
 });
+
+describe('a case for a crawl or a schedule', () => {
+  const newCase = async (key) => /case_[a-f0-9]{32}/.exec((await tool('create_case', { name: 'Northwind Ltd' }, key)).text)[0];
+
+  it('is named in the answers, and can be taken off a schedule', async () => {
+    const id = await newCase();
+    const { text } = await tool('start_crawl', { url: `${SITE}/`, case_id: id });
+    expect(text).toContain(`\nCase:    ${id}\n`);
+    expect((await tool('get_crawl', { crawl_id: crawlId(text) })).text).toContain(`Case: ${id}`);
+
+    const made = await tool('create_schedule', { url: `${SITE}/`, name: 'Watch', cron: '0 0 1 1 *', case_id: id });
+    expect(made.text).toContain(`Case: ${id}`);
+    expect((await tool('list_schedules')).text).toContain(`Case: ${id}`);
+    const changed = await tool('update_schedule', { schedule_id: /sch_[a-f0-9]{32}/.exec(made.text)[0], case_id: null });
+    expect([changed.error, changed.text.includes('Case:')]).toEqual([false, false]);
+  });
+
+  it('has to be one of the account, with room for the crawl', async () => {
+    const foreign = await newCase(TEST_TENANT_KEY_B);
+    for (const [name, args] of [['start_crawl', {}], ['create_schedule', { name: 'Watch', cron: '0 0 1 1 *' }]]) {
+      expect(await tool(name, { url: `${SITE}/`, case_id: foreign, ...args })).toEqual({ error: true, text: 'Case not found' });
+    }
+    expect(await tool('start_crawl', { url: `${SITE}/`, max_pages: 501, case_id: await newCase() })).toEqual({
+      error: true, text: 'A case can hold 500 captures and file records. This one has 0, so a crawl into it can have 500 pages at most. This crawl can have 501.',
+    });
+    expect(await crawls()).toEqual([]);
+  });
+});

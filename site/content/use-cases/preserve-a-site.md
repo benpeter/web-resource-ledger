@@ -42,7 +42,7 @@ A verification page needs no account, so you can put the links in a report or in
 
 To pass on the whole site with one link, choose **Signed list**. It opens a page with all captures, and with the pages that failed or were left out. Anyone can open it, and it checks that nothing in the [list](/crawls/#the-signed-list) and no capture was changed. The ZIP file on that page is the list to keep.
 
-If you want to add notes, or download all bundles together, put the captures into a [case](/cases/). Make the case within 24 hours of the crawl and tick the box that adds your captures from the last 24 hours. A case holds up to 500 captures. On its page you can:
+If you want to add notes, or download all bundles together, put the captures into a [case](/cases/). Click **Add all captures to a case** on the page of the crawl and enter a name for a new case. A case holds up to 500 captures and file records. On its page you can:
 
 - [share the case](/cases/#share-a-case): one link opens a page that lists all captures
 - [make a report](/cases/#make-a-report): a signed list of the pages with their hashes
