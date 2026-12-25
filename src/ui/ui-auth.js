@@ -141,6 +141,27 @@ function handleAuthSubmit(input, btn, errorEl) {
 // App shell (post-auth layout)
 // ---------------------------------------------------------------------------
 
+// Ends the session, then shows the sign-in form. While WRL hasn't ended it, the
+// form would be wrong on a shared computer: failed(message) says so.
+function auth_signOut(failed) {
+  fetch('/auth/logout', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'X-WRL-CSRF': '1' }
+  }).then(function(res) {
+    if (!res.ok) {
+      failed('You are still signed in. Signing out failed (HTTP ' + res.status + '). Try again.');
+      return;
+    }
+    _authMethod = null;
+    _wrlUser = null;
+    renderLogin();
+    mountLogin();
+  }, function() {
+    failed('You are still signed in. Signing out failed. Try again.');
+  });
+}
+
 // Helper: create a link element
 function _makeLink(href, text, className) {
   var a = document.createElement('a');
@@ -220,20 +241,10 @@ function renderAppShell() {
     signOutBtn.addEventListener('click', function() {
       signOutBtn.disabled = true;
       signOutBtn.textContent = 'Signing out...';
-      fetch('/auth/logout', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'X-WRL-CSRF': '1' }
-      }).then(function() {
-        _authMethod = null;
-        _wrlUser = null;
-        renderLogin();
-        mountLogin();
-      }).catch(function() {
-        _authMethod = null;
-        _wrlUser = null;
-        renderLogin();
-        mountLogin();
+      auth_signOut(function(message) {
+        signOutBtn.disabled = false;
+        signOutBtn.textContent = 'Sign out';
+        showGlobalError(message);
       });
     });
     headerNav.appendChild(signOutBtn);
@@ -376,7 +387,8 @@ function showGlobalError(message) {
 // App boot -- dual-auth: session cookie first, API key fallback
 // ---------------------------------------------------------------------------
 
-function bootApp() {
+// failures: how many sign-in checks before this one got no answer
+function bootApp(failures) {
   var app = document.getElementById('app');
 
   // Show loading indicator -- safe: clearing mount point only
@@ -394,7 +406,7 @@ function bootApp() {
 
   // Try session auth first
   fetch('/auth/session', { credentials: 'same-origin' }).then(function(res) {
-    if (!res.ok) throw new Error('session_check_failed');
+    if (!res.ok) throw res;
     return res.json();
   }).then(function(data) {
     if (data.authenticated && data.user) {
@@ -423,10 +435,80 @@ function bootApp() {
 
     // Not session-authenticated -- try API key
     fallbackToApiKey(params);
-  }).catch(function() {
-    // Session check failed (network, server error) -- try API key
-    fallbackToApiKey(params);
+  }, function(failure) {
+    // No answer to the question who is signed in. An API key doesn't need one.
+    if (sessionStorage.getItem(AUTH_KEY)) fallbackToApiKey(params);
+    else auth_waitForAnswer(failure, failures || 0);
   });
+}
+
+// What to say when the sign-in check failed, and how long to wait before the
+// next one. failure: the response, or an error when there was none.
+function auth_noAnswer(failure, failures) {
+  var status = failure && failure.status;
+  if (status === 429) {
+    return {
+      text: 'Too many requests come from your network right now.',
+      seconds: parseInt(failure.headers.get('Retry-After'), 10) || 60
+    };
+  }
+  return {
+    text: status
+      ? 'WRL has a problem right now (HTTP ' + status + ').'
+      : "WRL can't be reached. Check your internet connection.",
+    seconds: Math.min(5 * Math.pow(2, failures), 60)
+  };
+}
+
+// The sign-in form would say "you are signed out", which nobody knows here.
+// Says what is wrong and asks again by itself. The address stays as it is.
+function auth_waitForAnswer(failure, failures) {
+  var answer = auth_noAnswer(failure, failures);
+  var left = answer.seconds;
+
+  var app = document.getElementById('app');
+  // Safe: clearing mount point only
+  app.innerHTML = '';
+  var wrapper = document.createElement('div');
+  wrapper.className = 'auth-gate';
+  var card = document.createElement('div');
+  card.className = 'card auth-card';
+  var heading = document.createElement('h1');
+  heading.className = 'auth-wordmark';
+  heading.textContent = 'Web Resource Ledger';
+  card.appendChild(heading);
+  var message = document.createElement('p');
+  message.className = 'auth-tagline';
+  message.setAttribute('role', 'status');
+  message.textContent = answer.text + ' This page opens as soon as WRL answers.';
+  card.appendChild(message);
+  // Not in the live region: a screen reader would read every second
+  var countdown = document.createElement('p');
+  countdown.className = 'auth-tagline';
+  card.appendChild(countdown);
+
+  function show() {
+    countdown.textContent = 'Trying again in ' + left + ' second' + (left === 1 ? '' : 's') + '.';
+  }
+  function again() {
+    clearInterval(timer);
+    bootApp(failures + 1);
+  }
+  var timer = setInterval(function() {
+    left -= 1;
+    if (left <= 0) again();
+    else show();
+  }, 1000);
+  show();
+
+  var button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn--secondary';
+  button.textContent = 'Try now';
+  button.addEventListener('click', again);
+  card.appendChild(button);
+  wrapper.appendChild(card);
+  app.appendChild(wrapper);
 }
 
 function fallbackToApiKey(params) {

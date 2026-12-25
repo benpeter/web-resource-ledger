@@ -560,21 +560,21 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/hooks/site/{token}` | none | — | public-api |
 | GET | `/auth/login` | none | auth | auth |
 | GET | `/auth/callback` | none | auth | auth |
-| POST | `/auth/logout` | none | auth | auth |
-| GET | `/auth/session` | none | auth | auth |
+| POST | `/auth/logout` | none | auth / session | auth |
+| GET | `/auth/session` | none | auth / session | auth |
 | POST | `/auth/email` | none | auth | auth |
 | GET | `/auth/email/verify` | none | auth | auth |
 | POST | `/auth/email/verify` | none | auth | auth |
-| GET | `/v1/account/first-key` | session | auth | account |
+| GET | `/v1/account/first-key` | session | auth / session | account |
 | POST | `/v1/account/first-key/ack` | session | auth | account |
-| GET | `/v1/account/keys` | session | auth | account |
+| GET | `/v1/account/keys` | session | auth / session | account |
 | POST | `/v1/account/keys` | session | auth | account |
 | DELETE | `/v1/account/keys/{keyHash}` | session | auth | account |
 | POST | `/v1/account/tos` | session | auth | account |
-| GET | `/v1/account/usage` | dual | auth | account |
-| GET | `/v1/account/settings` | session | auth | account |
+| GET | `/v1/account/usage` | dual | auth / session | account |
+| GET | `/v1/account/settings` | session | auth / session | account |
 | PATCH | `/v1/account/settings` | session | auth | account |
-| GET | `/v1/account/notifications` | session | auth | notification |
+| GET | `/v1/account/notifications` | session | auth / session | notification |
 | PUT | `/v1/account/notifications` | session | auth | notification |
 | POST | `/v1/account/notifications/resend-verification` | session | auth | notification |
 | GET | `/v1/notifications/unsubscribe` | none | auth | notification |
@@ -730,11 +730,11 @@ The rows are marked in one `UPDATE ... RETURNING` before the email is made, so o
 | Binding | Limit | Purpose |
 |---|---|---|
 | `CAPTURE_RATE_LIMITER` | 100 req/60s | Per-tenant hard ceiling for capture endpoints. Application KV counters enforce lower per-tenant defaults (10 req/60s). Tenant `config.rateLimit.capture` may override the KV default up to 100. |
-| `VERIFY_RATE_LIMITER` | 60 req/60s | Per-IP ceiling for verify and signing-key endpoints, for the public capture routes (record, status, artifacts, certificate) called without a key, and, under its own `link-check:<ip>` key, for the Link Rot Checker's batches (`POST /tools/link-check`, 10 URLs each) |
+| `VERIFY_RATE_LIMITER` | 60 req/60s | Per-IP ceiling for verify and signing-key endpoints, for the public capture routes (record, status, artifacts, certificate) called without a key, and, under its own `link-check:<ip>` key, for the Link Rot Checker's batches (`POST /tools/link-check`, 10 URLs each). Under `session:<hash of the session ID>` it counts the requests of a signed-in browser that read its own session and account |
 | `GLOBAL_CAPTURE_LIMITER` | 200 req/60s | Global capture ceiling across all tenants |
 | `ADMIN_RATE_LIMITER` | 30 req/60s | Per-IP ceiling for admin endpoints |
 | `CAPTURE_IP_GUARD` | 50 req/60s | Secondary per-IP abuse guard on capture endpoints (layer 3 of 3-layer check) |
-| `AUTH_RATE_LIMITER` | 10 req/60s | Per-IP ceiling for sign-in (`/auth/*`), account and billing (`/v1/account/*`, `/v1/billing/*`), unsubscribe, and verify-email endpoints; one budget shared by all of them |
+| `AUTH_RATE_LIMITER` | 10 req/60s | Per-IP ceiling for sign-in (`/auth/*`), account and billing (`/v1/account/*`, `/v1/billing/*`), unsubscribe, and verify-email endpoints; one budget shared by all of them. `GET /auth/session`, `GET /v1/account/*` and `POST /auth/logout` with a session cookie that WRL signed don't count here (`checkAuthRateLimit` in `src/index.js`) |
 
 **Application-layer defaults** (KV counters, overridable per tenant via `tenants.config`):
 
@@ -746,7 +746,7 @@ The rows are marked in one `UPDATE ... RETURNING` before the email is made, so o
 | `estimate` | 60 req/60s | No |
 | `crawl_estimate` | 10 req/60s | No |
 
-`RATE_LIMITS.verify` (60), `.admin` (30) and `.auth` (10) have no KV counter. They only set `X-RateLimit-Limit` on responses that don't carry their own rate-limit headers, and must equal the binding limits above; `test/rate-limits-sync.test.js` checks them against `wrangler.toml`. Account and billing routes report the `auth` group, because they share `AUTH_RATE_LIMITER` with sign-in.
+`RATE_LIMITS.verify` (60), `.session` (60), `.admin` (30) and `.auth` (10) have no KV counter. They only set `X-RateLimit-Limit` on responses that don't carry their own rate-limit headers, and must equal the binding limits above; `test/rate-limits-sync.test.js` checks them against `wrangler.toml`. Account and billing routes report the `auth` group, because they share `AUTH_RATE_LIMITER` with sign-in, or the `session` group when they were counted per session.
 
 ---
 
