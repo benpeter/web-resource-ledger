@@ -898,7 +898,7 @@ describe('POST /v1/crawls', () => {
     await useCaptures('default', 200);
     expect(await post({ url: `${HOST}/` })).toMatchObject({ status: 429, json: { limitType: 'quota', detail: expect.stringContaining('Free tier limit reached (200/200)') } });
     await env.DB.prepare("UPDATE tenants SET billing_status = 'blocked' WHERE id = 'default'").run();
-    expect(await post({ url: `${HOST}/` })).toMatchObject({ status: 403, json: { detail: "This account can't capture because a bill isn't paid. Pay it on the Billing page of the dashboard." } });
+    expect(await post({ url: `${HOST}/` })).toMatchObject({ status: 403, json: { detail: "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard." } });
     expect((await call(handleListCrawls)).json.data).toEqual([]);
   });
 

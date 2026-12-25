@@ -17,7 +17,9 @@ function previousPeriod(period) {
 
 /**
  * Query paid tenants that have unreported usage in the current or previous
- * billing period, then report each delta to Stripe as a meter event.
+ * billing period, then report each delta to Stripe as a meter event. Months
+ * before the payment method were free and are left out: Stripe would count
+ * them in the current month.
  *
  * Per-tenant errors are isolated: a failure for tenant A does not prevent
  * tenant B from being processed. The watermark (reported_capture_count) is
@@ -44,7 +46,7 @@ export async function reportPendingMeterEvents(env, ctx) {
     FROM usage_counters uc
     JOIN tenants t ON t.id = uc.tenant_id
     WHERE t.stripe_customer_id IS NOT NULL
-      AND t.payment_method_added_at IS NOT NULL
+      AND uc.period >= substr(t.payment_method_added_at, 1, 7)
       AND (uc.capture_count > uc.reported_capture_count OR uc.eidas_capture_count > uc.reported_eidas_count)
       AND uc.period IN (?, ?)
   `).bind(current, prev).all();

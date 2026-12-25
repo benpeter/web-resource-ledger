@@ -1789,6 +1789,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Resets: ${computeQuotaReset()}`,
         `Billing status: ${publicBillingStatus}`,
         `Payment method on file: ${hasPaymentMethod ? 'yes' : 'no'}`,
+        ...(usage.planEndsAt ? [`Paid plan ends: ${usage.planEndsAt}`] : []),
         '',
         `Captures used:   ${captureCount} / ${capLimitText}`,
         `Storage used:    ${formatStorage(storageBytes)} / ${storLimitText}`,
