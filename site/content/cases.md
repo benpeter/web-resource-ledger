@@ -71,7 +71,7 @@ Some sites refuse WRL. When you have a screenshot or PDF of such a page, or a ch
 
 The file gets the next item number and can have a note, like a capture. It is not a capture, though, and it is marked everywhere: "File supplied by the owner of the case. WRL has not seen its content." The case, the shared page and the report show what you said the file is, the address and the time you typed in, its size and its hash. The file itself stays with you, so keep the ZIP you downloaded.
 
-When you delete a record under Your files, it leaves its cases too, with its notes there. The dashboard names the case and asks first. To take a record out of a case and keep it, click **Remove** on the page of the case.
+When you delete a record under Your files, it leaves its cases too, with its notes there. The dashboard names the case and asks first. To take a record out of a case and keep it, click **Remove** on the page of the case. The same goes for a capture that you delete on its page: the other items keep their numbers.
 
 ## Add notes
 

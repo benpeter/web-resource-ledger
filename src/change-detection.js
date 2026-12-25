@@ -188,6 +188,24 @@ export async function detectChange(env, captureId) {
   return summary;
 }
 
+/**
+ * After a capture was deleted (phase 0355): the next one of the page was compared
+ * with it, so it is compared again, with the one before it, if there is any.
+ *
+ * @param {object} env
+ * @param {{ tenant_id: string, host: string|null, url: string, created_at: string }} deleted
+ */
+export async function compareNext(env, deleted) {
+  const next = await env.DB.prepare(
+    `UPDATE captures SET text_changed = NULL, change_summary = NULL WHERE id = (
+       SELECT id FROM captures
+       WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at > ?
+       ORDER BY created_at LIMIT 1
+     ) RETURNING id`,
+  ).bind(deleted.tenant_id, deleted.host, deleted.url, deleted.created_at).first();
+  if (next) await detectChange(env, next.id);
+}
+
 const BACKFILL_CURSOR_KEY = 'backfill:text-hash';
 
 /**

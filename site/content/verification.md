@@ -32,7 +32,7 @@ Requires Node.js 20 or later. No installation needed: `npx` fetches the package 
 
 The commands above fetch WRL's public key from WRL. If you may have to prove something years from now, make sure you can check it then without WRL. Do this today:
 
-1. Download the WACZ file of each capture you rely on. Captures can be deleted, and then the link stops working.
+1. Download the WACZ file of each capture you rely on. An owner can delete a capture, and then the link only shows its ID, its time and its hashes.
 2. Save WRL's public key. Open [api.webresourceledger.com/.well-known/signing-key](https://api.webresourceledger.com/.well-known/signing-key) and copy the value of `publicKey`, without the quotation marks, into a text file named `wrl-key.txt`. In December 2026 the ID of the key (`keyId`) is `ab487612`. The verification page shows the ID for each capture under "Cryptographic details".
 3. Install the tool, because `npx` asks the npm registry each time: `npm install -g @w-r-l/verify`
 
