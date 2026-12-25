@@ -732,8 +732,8 @@ export async function listCaseSources(db, tenantId, caseId) {
 
 /**
  * The case that a capture of a schedule may go into, or null when it has none or
- * the capture didn't finish. sameText: the newest finished capture of the address
- * in the case has the same text.
+ * the capture doesn't show the page. sameText: the newest capture in the case that
+ * can be compared with it (src/page-version.js) has the same text.
  *
  * @returns {Promise<{ tenantId: string, caseId: string, items: number, sameText: boolean } | null>}
  */
@@ -743,11 +743,11 @@ export async function findWatchedCase(db, captureId) {
             (SELECT COUNT(*) FROM case_items WHERE case_id = r.case_id) + (SELECT COUNT(*) FROM case_records WHERE case_id = r.case_id) AS items,
             cap.text_hash = (
               SELECT old.text_hash FROM case_items i JOIN captures old ON old.id = i.capture_id
-              WHERE i.case_id = r.case_id AND old.url = cap.url AND old.status = 'complete'
+              WHERE i.case_id = r.case_id AND old.url = cap.url AND ${showsPageSql('old')} AND ${windowSql('old')} = ${windowSql('cap')}
               ORDER BY old.created_at DESC, i.item_no DESC LIMIT 1
             ) AS same_text
      FROM captures cap JOIN crawls r ON r.id = cap.crawl_id
-     WHERE cap.id = ? AND cap.status = 'complete' AND r.schedule_id IS NOT NULL AND r.case_id IS NOT NULL`,
+     WHERE cap.id = ? AND ${showsPageSql('cap')} AND r.schedule_id IS NOT NULL AND r.case_id IS NOT NULL`,
   ).bind(captureId).first();
   return row && { tenantId: row.tenant_id, caseId: row.case_id, items: row.items, sameText: row.same_text === 1 };
 }

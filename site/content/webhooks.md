@@ -169,7 +169,7 @@ Fired when a new capture shows that the page changed. You don't have to set anyt
 | `error` | The page answered below 400 before and answers with an error now. 404 and 410 are reported at once. Other errors, such as 403, 429 or 503, often pass, so they are reported when two captures in a row show one. |
 | `back` | The page answers below 400 again after an error. |
 
-The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off; the next full one is.
+The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off; the next full one is. If it is partial only because its screenshot has a blank part, WRL has the whole text and compares it.
 
 ```json
 {
