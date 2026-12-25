@@ -1,7 +1,10 @@
 // tva
 // Capture detail view for WRL Web UI.
 
+import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
+
 export const DETAIL_VIEW_JS = `
+${PAGE_LOAD_ROWS_JS}
 // ---------------------------------------------------------------------------
 // Detail view helpers
 // ---------------------------------------------------------------------------
