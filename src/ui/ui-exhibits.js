@@ -145,7 +145,8 @@ function exhibits_rows(data, sha256) {
     ['Page answer', render.httpStatus ? 'HTTP ' + render.httpStatus : ''],
     ['Timestamps', times || 'None'],
     ['Capture ID', data.id, 'code'],
-    ['Bundle hash', data.wacz && data.wacz.bundleHash, 'code'],
+    ['Signed file', data.wacz && data.wacz.sha256, 'code'],
+    ['Manifest hash', data.wacz && data.wacz.bundleHash, 'code'],
     ['Screenshot hash', sha256 && 'sha256:' + sha256, 'code'],
     ['Check it at', data.wacz && data.verifyUrl],
   ].filter(function(row) { return row[1]; });

@@ -140,6 +140,8 @@ describe('GET /v1/cases/{caseId}/export', () => {
     ].join('\r\n'));
     expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify@latest FILE.wacz --origin ${ORIGIN}`);
     expect(text(files['README.txt'])).toContain(`npx @w-r-l/verify@latest REPORT.zip --origin ${ORIGIN} --captures FOLDER`);
+    expect(text(files['README.txt'])).toContain(`${ORIGIN}/.well-known/signing-key\n`);
+    expect(text(files['README.txt'])).toContain('wrl-verify FILE.wacz --key-file wrl-key.txt');
     expect(text(bytes)).not.toContain('Private words');
   });
 

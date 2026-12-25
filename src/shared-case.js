@@ -23,6 +23,7 @@ import { DESIGN_SYSTEM_CSS } from './design-system.js';
 import { FAVICON_SVG } from './favicon.js';
 import { readableUrl } from './readable-url.js';
 import { jsonResponse, problemResponse } from './responses.js';
+import { quoteInNote, quoteUrl } from './quote.js';
 import { escapeHtml } from './verify-page.js';
 
 const TOKEN_RE = /^wrlc_[A-Za-z0-9_-]{43}$/;
@@ -67,6 +68,7 @@ function sharedCase(record, items, origin) {
   const complete = items.filter((item) => item.status === 'complete');
   const withheld = items.filter((item) => item.status === 'quarantined');
   const note = (item) => (notes ? { note: item.note } : {});
+  const quoteOf = (item) => (notes && item.wacz && !item.artifacts?.resource ? quoteInNote(item.note) : null);
   return {
     name: record.name,
     ...(notes ? { description: record.description } : {}),
@@ -85,6 +87,7 @@ function sharedCase(record, items, origin) {
         waczBytes: item.wacz.size,
       } : {}),
       ...note(item),
+      ...(quoteOf(item) ? { quoteUrl: quoteUrl(origin, item.captureId, quoteOf(item)) } : {}),
     })),
     withheld: withheld.map((item) => ({ itemNo: item.itemNo, url: item.url, ...note(item) })),
   };
@@ -138,7 +141,7 @@ function itemHtml(item, body) {
 }
 
 function captureHtml(capture) {
-  const { itemNo, completedAt, timestamps, capturedFrom, warnings, verifyUrl, waczUrl, waczBytes } = capture;
+  const { itemNo, completedAt, timestamps, capturedFrom, warnings, verifyUrl, waczUrl, waczBytes, quoteUrl: quoted } = capture;
   // Links read out of their place in the page need to say which capture they are of
   const link = (url, text) => `<a href="${escapeHtml(url)}">${text}<span class="sr-only">, item ${itemNo}</span></a>`;
   const stamp = timestamps.qualified ? ' · Qualified timestamp (eIDAS)' : timestamps.standard ? '' : ' · No independent timestamp';
@@ -146,7 +149,7 @@ function captureHtml(capture) {
 ${capturedFrom ? `<p>Captured from ${escapeHtml(capturedFrom)}</p>` : ''}
 ${warnings.map((warning) => `<p class="warning"><strong>${escapeHtml(warning.label)}.</strong> ${escapeHtml(warning.text)}</p>`).join('\n')}
 ${waczUrl
-    ? `<p class="links">${link(verifyUrl, 'Check this capture')} ${link(waczUrl, `Download bundle (WACZ, ${Math.max(0.1, waczBytes / 1e6).toFixed(1)} MB)`)}</p>`
+    ? `<p class="links">${link(verifyUrl, 'Check this capture')} ${link(waczUrl, `Download bundle (WACZ, ${Math.max(0.1, waczBytes / 1e6).toFixed(1)} MB)`)}${quoted ? ` ${link(quoted, 'Check the quote in the note')}` : ''}</p>`
     : '<p>WRL could not make a signed bundle of this capture.</p>'}`);
 }
 
@@ -199,7 +202,7 @@ ${STYLE}
 <main>
 ${main}
 </main>
-<footer>Web Resource Ledger · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md">Terms</a> · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md#abuse-reporting">Report Abuse</a></footer>
+<footer>Web Resource Ledger · <a href="https://webresourceledger.com/terms">Terms</a> · <a href="https://webresourceledger.com/content-policy#abuse-reporting">Report Abuse</a></footer>
 </div>
 </body>
 </html>`;

@@ -17,9 +17,10 @@ A capture can be in several cases, with its own note in each. When you take a ca
 3. If you made captures in the last 24 hours, you can tick the box that adds them all.
 4. Click **Create case**.
 
-There are two ways to add more captures:
+There are three ways to add more captures:
 
 - **New captures**: click **Capture into this case** on the page of the case. The forms for a single page, a list of URLs and a sitemap have a field **Case** too.
+- **Rows of a spreadsheet**: copy them in Excel or Google Sheets and paste them into **Capture a list of URLs or a sitemap** with the case chosen. WRL captures the address in each row, and the other cells become the note of that capture.
 - **Captures you already made**: open the capture, choose the case in the row **Cases** and click **Add**.
 
 Each capture gets an item number. It never changes, so "item 12" in a letter means the same capture next year. When you remove item 12, the number is not used again.
@@ -113,6 +114,10 @@ Verified  wrl-case-report.zip
 
 Verdict: This case report has not been modified since WRL signed it. All 2 bundles match the report.
 ```
+
+## Quotes in notes
+
+When a note has at least three words in quotation marks, WRL adds the link **Check the quote** under it. It opens the verification page of the capture, which says whether these words are in the captured page. In a shared case the link is there only if you show your notes.
 
 ## Make exhibits
 

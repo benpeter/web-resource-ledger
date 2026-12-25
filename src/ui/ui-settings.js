@@ -269,11 +269,11 @@ function buildUsageSection(usageData) {
   var storageLimit = storage.limit !== undefined ? storage.limit : null;
   var storageUsedFmt = formatBytes(storage.used);
   var storageAriaLabel = storageLimit !== null
-    ? storageUsedFmt + ' of ' + formatBytes(storageLimit) + ' storage used this month'
-    : storageUsedFmt + ' storage used this month';
+    ? storageUsedFmt + ' of ' + formatBytes(storageLimit) + ' of new storage this month'
+    : storageUsedFmt + ' of new storage this month';
 
   // Override the value text to show formatted bytes
-  var storageMetric = buildUsageMetric('Storage', storage.used, storageLimit, storageAriaLabel);
+  var storageMetric = buildUsageMetric('New storage', storage.used, storageLimit, storageAriaLabel);
   var storageValue = storageMetric.querySelector('.usage-metric-value');
   if (storageValue) {
     storageValue.textContent = storageLimit !== null
@@ -288,7 +288,9 @@ function buildUsageSection(usageData) {
   footer.className = 'usage-footer';
 
   var footerLeft = document.createElement('span');
-  footerLeft.textContent = usageData.resetsAt ? 'Resets ' + formatDate(usageData.resetsAt) : '';
+  footerLeft.textContent = usageData.resetsAt
+    ? 'Counted for this month. Both start at 0 again on ' + formatDate(usageData.resetsAt) + '. That deletes no captures.'
+    : '';
   footer.appendChild(footerLeft);
 
   var refreshBtn = document.createElement('button');

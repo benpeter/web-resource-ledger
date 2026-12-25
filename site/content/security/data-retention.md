@@ -17,7 +17,7 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Tenant account record | D1 database | Until deletion request, plus 30-day grace period |
 | Capture metadata (URLs, timestamps, status) | D1 database | Indefinite while active; purged 30 days after account deletion |
 | Capture artifacts (screenshot, HTML, headers, WACZ) | R2 object storage (wrl-captures) | Same as capture metadata |
-| File records (hashes, sizes, app name, note, signature) | D1 database | Until you delete them, or 30 days after account deletion |
+| File records (hashes, sizes, app name, page address and time if entered, note, signature) | D1 database | Until you delete them, or 30 days after account deletion |
 | API key hashes | D1 database | Until individually revoked or account deletion |
 | Usage counters | D1 database | Current billing period plus 12 prior periods |
 | Sessions | D1 database | 7 days; the row is deleted within an hour after it expires |
@@ -108,7 +108,7 @@ curl https://api.webresourceledger.com/v1/captures \
   -H "Authorization: Bearer YOUR_API_KEY"
 
 # Download a specific artifact (no auth required for public captures)
-curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/screenshot.png \
+curl https://api.webresourceledger.com/v1/captures/{id}/artifacts/screenshot \
   -o screenshot.png
 ```
 

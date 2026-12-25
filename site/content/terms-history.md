@@ -88,11 +88,13 @@ Next to the page's versions, the answer has an `at` object:
   "before": {
     "id": "cap_5e1c9a3f7b2d4086a4c7e19d0b36f582",
     "createdAt": "2027-02-27T06:00:12.000Z",
+    "completedAt": "2027-02-27T06:00:51.000Z",
     "version": 2
   },
   "after": {
     "id": "cap_9d4b7e20c6a14f3e8b05d2c7a1f96e43",
     "createdAt": "2027-02-28T06:00:09.000Z",
+    "completedAt": "2027-02-28T06:00:47.000Z",
     "version": 2
   },
   "sameText": true
@@ -136,8 +138,8 @@ To see what changed between two versions, take the `diffUrl` that the history gi
 Send two captures: the last one before the date and the first one after it. None of the following needs an account or an API key.
 
 - The verification link, `https://api.webresourceledger.com/v1/verify/{id}`. It opens in a browser and shows the result of the checks, the capture time and the screenshot.
-- The bundle, `https://api.webresourceledger.com/v1/captures/{id}/artifacts/wacz`. It is a WACZ file with the page's HTML, its network traffic, the screenshots, a hash of each file, WRL's signature and the timestamp. The recipient can check it on their own machine with `npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com`, and with `--legal` it writes a plain-text report to go with the capture.
-- The certificate, `https://api.webresourceledger.com/v1/captures/{id}/certificate`. This PDF describes how the capture was made and is written to support US Federal Rule of Evidence 902(13). A qualified person still has to adopt and sign it.
+- The bundle, `https://api.webresourceledger.com/v1/captures/{id}/artifacts/wacz`. It is a WACZ file with the page's HTML, the response headers, the screenshots, a hash of each file, WRL's signature and the timestamp. The recipient can check it on their own machine with `npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com`, and with `--legal` it writes a plain-text report to go with the capture.
+- The certification form, `https://api.webresourceledger.com/v1/captures/{id}/certificate`, for US Federal Rule of Evidence 902(13). The person who ordered the capture fills it in and signs it. WRL's description of how the capture was made is attached.
 
 Terms are long, and a screenshot covers the top 8,000 CSS pixels of a page. The wording below that point is in the rendered HTML, which is in the bundle and at `/v1/captures/{id}/artifacts/html`. Send the HTML along with the picture.
 
@@ -154,7 +156,7 @@ A capture shows what WRL's browser was served at one address at one time. What t
 - The time between two captures. With a capture at each publish and one a day, the gaps are a day or less as long as the daily capture succeeds. A wording that was online for an hour between two captures is still not on record.
 - Whether the customer saw the page, ticked a box or agreed to anything. Your own sign-up and order records have that. The capture shows what the page behind the link said.
 - Which version applied to whom. A capture shows the page, with any "effective from" line that is on it. Whether the old or the new terms govern a given customer is a question about the contract.
-- What visitors in other countries got. WRL's browsers have so far all been in the United States. If you serve different terms by country, the capture shows what a visitor there gets.
+- What visitors in other countries got. WRL's browser is usually in the United States and sometimes in another country, and WRL doesn't choose the place. Each capture says where it ran. If you serve different terms by country, the capture shows what a visitor there gets.
 - Pages behind a sign-in or inside a checkout.
 - Text in images. Versions are counted by text, so a clause that is part of an image doesn't start a new version. Terms published as a PDF are captured as a file, up to 25 MB, and compared as a file.
 - The past. WRL captures from the day you start. For last year's wording, the [Wayback Machine](/compare/wayback-machine/) is the place to look.

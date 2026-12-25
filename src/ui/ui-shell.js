@@ -215,8 +215,9 @@ function route() {
     mountCrawl(crawlMatch[1]);
     return;
   }
-  // /records (phase 0297); read scope, so API-key sign-ins too
-  if (path === '/records') {
+  // /records (phase 0297); read scope, so API-key sign-ins too. ?page=... opens
+  // the form for a web page the user saved, with the address filled in
+  if (path === '/records' || path.indexOf('/records?') === 0) {
     updateNavCurrent('/records');
     renderRecords();
     mountRecords();

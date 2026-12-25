@@ -28,7 +28,7 @@ const record = (n, over = {}) => ({
   id: cap(n), status: 'complete', url: `https://example.com/${n}`, createdAt: '2026-12-24T10:00:00.000Z', completedAt: '2026-12-24T10:01:02.500Z',
   renderQuality: 'full', warnings: [], artifacts: { screenshot: 'x' }, render: { httpStatus: 200, title: 'About us' },
   captureSettings: { viewport: { width: 1280, height: 720 }, browserLocation: { colo: 'DFW', country: 'US' } },
-  wacz: { bundleHash: hash('b'), size: 1 }, verifyUrl: `https://api.wrl.test/v1/verify/${cap(n)}`, timestamps: { standard: true, qualified: false }, ...over,
+  wacz: { bundleHash: hash('b'), sha256: hash('d'), size: 1 }, verifyUrl: `https://api.wrl.test/v1/verify/${cap(n)}`, timestamps: { standard: true, qualified: false }, ...over,
 });
 
 const { exhibits_paper, exhibits_layout, exhibits_make } = new Function(`${QUALIFIED_JS}\n${EXHIBITS_JS}
@@ -133,7 +133,7 @@ describe('the PDF', () => {
     const first = lines(text.slice(0, text.indexOf('Page 1 of 6'))).join(' ');
     for (const words of [
       'Pardon (our) \\ interruption', 'https://example.com/moved', '24 December 2026, 10:01:02 UTC', 'DFW, US (Cloudflare data center)', cap(1),
-      hash('b'), 'sha256:' + 'e'.repeat(64), `https://api.wrl.test/v1/verify/${cap(1)}`, 'Standard (RFC 3161)', 'HTTP 403. The site answered with HTTP 403.',
+      `Signed file ${hash('d')}`, `Manifest hash ${hash('b')}`, 'sha256:' + 'e'.repeat(64), `https://api.wrl.test/v1/verify/${cap(1)}`, 'Standard (RFC 3161)', 'HTTP 403. The site answered with HTTP 403.',
       'The next 5 pages show the screenshot', 'repeats the last 48 px', 'What the pictures show', "What they don't show",
       'This PDF is a copy for reading.', 'The evidence is the signed file (WACZ)',
     ]) expect(first).toContain(words);

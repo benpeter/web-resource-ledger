@@ -1,7 +1,8 @@
 // tva
-import { env, SELF } from 'cloudflare:test';
+import { env, SELF, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { seedApiKey, cleanDb, TEST_TENANT_KEY } from './fixtures.js';
+import worker from '../src/index.js';
 
 const AUTH = `Bearer ${TEST_TENANT_KEY}`;
 
@@ -629,5 +630,46 @@ describe('POST /v1/captures/batch -- no CORS headers', () => {
     if (vary !== null) {
       expect(vary.toLowerCase()).not.toContain('origin');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. A batch above the limit of a minute (phase 0337)
+// ---------------------------------------------------------------------------
+
+describe('POST /v1/captures/batch -- more pages than the limit of a minute', () => {
+  const urls = (n) => Array.from({ length: n }, (_, i) => ({ url: `https://93.184.216.${i + 1}/` }));
+
+  beforeEach(async () => {
+    await env.DB.prepare("UPDATE tenants SET config = '{}' WHERE id = 'default'").run();
+  });
+
+  it('accepts all 20 at 10 a minute, and leaves nothing for this minute', async () => {
+    const res = await batchCapture(urls(20));
+    expect(res.status).toBe(207);
+    expect((await res.json()).summary).toEqual({ total: 20, accepted: 20, failed: 0 });
+    expect(res.headers.get('X-RateLimit-Remaining')).toBe('0');
+  });
+
+  it('starts the ones above the limit in the next minute', async () => {
+    const sent = [];
+    const ctx = createExecutionContext();
+    const request = new Request('https://worker.test/v1/captures/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: AUTH, 'CF-Connecting-IP': nextTestIp() },
+      body: JSON.stringify({ urls: urls(12) }),
+    });
+    await worker.fetch(request, { ...env, CAPTURE_QUEUE: { sendBatch: async (messages) => { sent.push(...messages); } } }, ctx);
+    await waitOnExecutionContext(ctx);
+    const delays = sent.map((message) => message.delaySeconds ?? 0);
+    expect(delays.slice(0, 10)).toEqual(Array(10).fill(0));
+    expect(delays.slice(10).every((delay) => delay >= 1 && delay <= 60)).toBe(true);
+  });
+
+  it('refuses the next batch, with the time from which there is room again', async () => {
+    await batchCapture(urls(20));
+    const res = await batchCapture(urls(1));
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get('Retry-After'))).toBeGreaterThan(60);
   });
 });

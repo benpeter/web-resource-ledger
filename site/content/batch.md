@@ -6,7 +6,7 @@ description: Submit up to 20 URLs in a single batch capture request, handle per-
 
 # Batch Captures
 
-The batch endpoint lets you submit up to 20 URLs in a single request (a self-hosted operator can raise this to 100 with `MAX_BATCH_SIZE`). Each URL counts against your per-tenant rate limit of 10 captures a minute (unless it was raised), so a batch larger than what is left of that minute is refused with `429`. With the default limit, send at most 10 URLs a minute. To get the URLs from a sitemap, use `POST /v1/sitemap`. WRL processes each URL independently and returns a per-item result. Some URLs may be accepted while others fail validation; the batch does not abort on partial errors.
+The batch endpoint lets you submit up to 20 URLs in a single request (a self-hosted operator can raise this to 100 with `MAX_BATCH_SIZE`). Each URL counts against your per-tenant rate limit of 10 captures a minute (unless it was raised). WRL accepts the whole batch and starts what is above the limit in the next minutes. To get the URLs from a sitemap, use `POST /v1/sitemap`. WRL processes each URL independently and returns a per-item result. Some URLs may be accepted while others fail validation; the batch does not abort on partial errors.
 
 ## Prerequisites
 
@@ -158,12 +158,14 @@ The entire batch fails (not 207) in these cases:
 | `401` | Missing or invalid `Authorization` header. |
 | `403` | The API key lacks the `capture` scope, or the account can't capture: it is blocked for non-payment or scheduled for deletion. |
 | `415` | `Content-Type` is not `application/json`. |
-| `429` | The batch has more URLs than are left of your per-tenant rate limit this minute (`limitType: 'tenant'`), or it would go past the monthly quota (`limitType: 'quota'`). No URL is accepted. |
+| `429` | Nothing is left of your per-tenant rate limit this minute (`limitType: 'tenant'`), or the batch would go past the monthly quota (`limitType: 'quota'`). No URL is accepted. |
 | `503` | Service is at capacity. Retry after the `Retry-After` header value (seconds). |
 
 ### Rate limits and quotas
 
-Rate limits apply per URL, not per request. A batch of 10 URLs uses all 10 captures of a minute at the default limit. A batch with more URLs than are left of the minute is refused as a whole: the response is a single `429` with `limitType: 'tenant'`, not a `207` with per-item errors, and no URL is accepted. Wait the seconds in `Retry-After` and send the batch again, or split it into smaller batches.
+Rate limits apply per URL, not per request. A batch takes what is left of the minute, and its other URLs take the captures of the next minutes. At the default limit, 10 captures of a batch of 20 start at once and 10 a minute later. All of them are `pending` until they finish.
+
+When nothing is left of the minute, the batch is refused as a whole: the response is a single `429` with `limitType: 'tenant'`, not a `207` with per-item errors, and no URL is accepted. Wait the seconds in `Retry-After` and send the batch again. After a large batch that can be more than a minute, because its URLs use the captures of the next minutes too.
 
 Monthly quota checks work the same way: the entire batch is rejected upfront if it would exceed the remaining quota, with a single `429` and `limitType: 'quota'`.
 

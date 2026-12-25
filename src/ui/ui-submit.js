@@ -2,7 +2,7 @@
 // Combined capture submission form + capture list view.
 // Exports a JS string constant for inline use in the HTML shell.
 import { readableUrl } from '../readable-url.js';
-import { siteNote } from '../site-note.js';
+import { knownSite } from '../site-note.js';
 
 export const SUBMIT_VIEW_JS = `
 // ---------------------------------------------------------------------------
@@ -25,14 +25,42 @@ function safeUrl(urlStr) {
 }
 
 // The rule the API uses too, from src/site-note.js
-var submit_siteNote = ${siteNote.toString()};
+var submit_knownSite = ${knownSite.toString()};
 
 // An address to read, from src/readable-url.js. Links keep the exact one.
 var submit_readableUrl = ${readableUrl.toString()};
 
 // What to know about the address in the URL field. '' when there is nothing.
 function submit_siteNoteFor(raw) {
-  return submit_siteNote(safeUrl(raw.trim()) || '') || '';
+  var known = submit_knownSite(bulk_parseList(raw).urls[0] || '');
+  return known ? known.note : '';
+}
+
+// The offer wherever WRL can't capture a page (phase 0332): the user saves it,
+// and WRL signs the file. Opens Your files with the address filled in.
+function submit_ownFileLink(url) {
+  var link = document.createElement('a');
+  link.className = 'btn btn--ghost btn--sm';
+  link.textContent = 'Sign my own screenshot or PDF';
+  link.href = '#/records?page=' + encodeURIComponent(url || '');
+  return link;
+}
+
+// Under the address box, next to a note about the site. Hidden without one.
+function submit_ownFileOffer() {
+  var el = document.createElement('p');
+  el.id = 'capture-own-file';
+  el.className = 'capture-own-file';
+  el.hidden = true;
+  return el;
+}
+
+function submit_showOwnFileOffer(el, url) {
+  el.hidden = !url;
+  el.textContent = '';
+  if (!url) return;
+  el.appendChild(document.createTextNode('You can also save the page yourself and have WRL sign the file. '));
+  el.appendChild(submit_ownFileLink(url));
 }
 
 function submit_formatDate(isoStr) {
@@ -90,6 +118,8 @@ var _submitListId = 0;     // the list on screen; the browser history has it as 
 var _submitLastId = 0;
 var _submitWanted = 0;     // the list that a "Back to captures" link leads to
 var _submitHash = '';      // the address of the list on screen
+var _submitSinceEl = null;  // the line about the time since the last visit
+var _submitNews = {};      // time of a last visit -> how many captures are new, failed and changed since
 var _submitControlsEl = null;
 var _liveEl = null;    // aria-live region
 var _elapsedTimers = {}; // captureId -> intervalId for "Capturing... Ns" labels
@@ -242,6 +272,12 @@ function submit_failReasonEl(text) {
   var el = document.createElement('span');
   el.className = 'capture-fail-reason';
   el.textContent = text;
+  // The row opens the page of the capture, which has the ways on (phase 0332)
+  el.appendChild(document.createTextNode(' '));
+  var more = document.createElement('span');
+  more.className = 'capture-fail-more';
+  more.textContent = 'See what you can do';
+  el.appendChild(more);
   return el;
 }
 
@@ -323,7 +359,8 @@ function updateCount() {
   if (!_countEl) return;
   var shown = _captures.length;
   if (_totalCount > 0) {
-    _countEl.textContent = 'Showing ' + shown + ' of ' + _totalCount + ' capture' + (_totalCount !== 1 ? 's' : '');
+    _countEl.textContent = 'Showing ' + shown + ' of ' + _totalCount + ' capture' + (_totalCount !== 1 ? 's' : '') +
+      (submit_hasTime(_submitFilter.from) ? ' since ' + submit_timeText(_submitFilter.from) : '');
     _countEl.style.display = '';
   } else {
     _countEl.textContent = '';
@@ -516,11 +553,13 @@ function capturesScheduleFilter(query) {
 // ---------------------------------------------------------------------------
 // What the list shows (phase 0317). It is in the address of the page:
 // #/captures?show=failed&find=example.com&from=2026-11-01&to=2026-11-30
+// The line about the last visit puts its time into from (phase 0318).
 // ---------------------------------------------------------------------------
 
 var SUBMIT_ROWS = 100;       // rows per request, the most the API gives
 var SUBMIT_MAX_WAIT = 60;    // seconds to wait for the rate limit without asking
 var SUBMIT_TYPING_MS = 400;
+var SUBMIT_BREAK_MS = 4 * 3600000; // a visit after a longer break than this is a new one
 var SUBMIT_SHOWS = [['', 'All', ''], ['captured', 'Captured', '&status=complete'], ['failed', 'Failed', '&status=failed'], ['changed', 'Changed', '&changed=true']];
 
 function submit_params(hash) {
@@ -535,12 +574,17 @@ function submit_filterFrom(hash) {
     return /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !isNaN(Date.parse(value)) ? value : '';
   }
   var show = params.get('show') || '';
+  var from = params.get('from') || '';
   return {
     show: SUBMIT_SHOWS.some(function(s) { return s[0] === show; }) ? show : '',
     find: (params.get('find') || '').trim(),
-    from: day('from'),
+    from: /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(from) && !isNaN(Date.parse(from)) ? from : day('from'),
     to: day('to'),
   };
+}
+
+function submit_hasTime(from) {
+  return from.length > 10;
 }
 
 function submit_isFiltered(filter) {
@@ -561,7 +605,7 @@ function submit_filterHash(filter, hash) {
 function submit_filterQuery(filter) {
   return SUBMIT_SHOWS.filter(function(s) { return s[0] === filter.show; })[0][2] +
     (filter.find ? '&url_contains=' + encodeURIComponent(filter.find) : '') +
-    (filter.from ? '&created_after=' + filter.from + 'T00:00:00.000Z' : '') +
+    (filter.from ? '&created_after=' + (submit_hasTime(filter.from) ? filter.from : filter.from + 'T00:00:00.000Z') : '') +
     (filter.to ? '&created_before=' + new Date(Date.parse(filter.to) + 86400000).toISOString() : '');
 }
 
@@ -585,6 +629,77 @@ function submit_setFilter(filter) {
   }
   _submitFilter = filter;
   submit_loadList();
+}
+
+// ---------------------------------------------------------------------------
+// What is new since the last visit (phase 0318). The browser keeps the time.
+// ---------------------------------------------------------------------------
+
+// Notes that the captures are on screen now. Returns when they were before the
+// last long break, or '' when that is not known.
+function submit_lastVisit() {
+  if (_authMethod !== 'session' || !_wrlUser) return '';
+  var key = 'wrl-last-visit:' + _wrlUser.tenantId;
+  try {
+    var visit = JSON.parse(localStorage.getItem(key)) || {};
+    if (Date.now() - Date.parse(visit.seen) > SUBMIT_BREAK_MS) visit.since = visit.seen;
+    visit.seen = new Date().toISOString();
+    localStorage.setItem(key, JSON.stringify(visit));
+    return visit.since || '';
+  } catch (e) {
+    return ''; // the browser does not let the page keep anything
+  }
+}
+
+// In UTC, as the days of the filter are
+function submit_timeText(iso) {
+  var time = new Date(iso);
+  var options = { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' };
+  if (time.getUTCFullYear() !== new Date().getUTCFullYear()) options.year = 'numeric';
+  return time.toLocaleString(undefined, options) + ' UTC';
+}
+
+function submit_countSince(since, query) {
+  return apiFetch('/v1/captures?limit=1' + query + '&created_after=' + since, { own429: true }).then(function(res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }).then(function(body) { return body.pagination.total; });
+}
+
+function submit_showNews(cameBack) {
+  var since = submit_lastVisit();
+  if (!since || _scheduleFilter) return;
+  var el = _submitSinceEl;
+  if (_submitNews[since]) submit_renderNews(el, since, _submitNews[since]);
+  if (_submitNews[since] && cameBack) return;
+  submit_countSince(since, '').then(function(total) {
+    return total === 0 ? [0, 0, 0] : Promise.all([total, submit_countSince(since, '&status=failed'), submit_countSince(since, '&changed=true')]);
+  }).then(function(counts) {
+    _submitNews[since] = counts;
+    submit_renderNews(el, since, counts);
+  }).catch(function() { /* the list says what is wrong, and the line is tried again with the next list */ });
+}
+
+function submit_renderNews(el, since, counts) {
+  if (counts[0] === 0) return;
+  el.textContent = 'Since ' + submit_timeText(since) + ': ';
+  [['', counts[0] === 1 ? ' new capture' : ' new captures'], ['failed', ' failed'], ['changed', ' changed']].forEach(function(entry, i) {
+    if (counts[i] === 0) return;
+    if (i > 0) el.appendChild(document.createTextNode(', '));
+    var filter = { show: entry[0], find: '', from: since, to: '' };
+    var link = document.createElement('a');
+    link.href = submit_filterHash(filter, '');
+    link.textContent = counts[i] + entry[1];
+    link.addEventListener('click', function(e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return; // it opens elsewhere
+      e.preventDefault();
+      submit_setFilter(filter);
+      _submitControlsEl.fill();
+    });
+    el.appendChild(link);
+  });
+  el.appendChild(document.createTextNode('.'));
+  el.hidden = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -648,7 +763,7 @@ function submit_loadList() {
   _listEl.textContent = '';
   updateCount();
   updateMoreBtn();
-  if (_submitFilter.from && _submitFilter.to && _submitFilter.from > _submitFilter.to) {
+  if (_submitFilter.from && _submitFilter.to && _submitFilter.from.slice(0, 10) > _submitFilter.to) {
     _submitNoteEl.textContent = 'The first day is after the last day.';
     return;
   }
@@ -755,10 +870,19 @@ function submit_controls() {
     clearTimeout(timer);
     if (!box.isConnected) return;
     var filter = { show: show === undefined ? _submitFilter.show : show, find: find.input.value.trim(), from: from.input.value, to: to.input.value };
+    if (filter.from === _submitFilter.from.slice(0, 10)) filter.from = _submitFilter.from; // the field has no time
     if (submit_filterHash(filter, '') === submit_filterHash(_submitFilter, '')) return;
     submit_setFilter(filter);
     press();
   }
+  // Shows the filter of the page, when something else than a field changed it
+  box.fill = function() {
+    clearTimeout(timer);
+    find.input.value = _submitFilter.find;
+    from.input.value = _submitFilter.from.slice(0, 10);
+    to.input.value = _submitFilter.to;
+    press();
+  };
   function changed() {
     clearTimeout(timer);
     timer = setTimeout(function() { apply(); }, SUBMIT_TYPING_MS);
@@ -769,7 +893,6 @@ function submit_controls() {
   find.input.placeholder = 'Find by address';
   find.input.maxLength = 2048;
   find.input.autocomplete = 'off';
-  find.input.value = _submitFilter.find;
   controls.appendChild(find.label);
   controls.appendChild(find.input);
 
@@ -789,7 +912,6 @@ function submit_controls() {
   function press() {
     buttons.forEach(function(button, i) { button.setAttribute('aria-pressed', String(SUBMIT_SHOWS[i][0] === _submitFilter.show)); });
   }
-  press();
   controls.appendChild(filters);
 
   var dates = document.createElement('div');
@@ -798,8 +920,7 @@ function submit_controls() {
   dates.setAttribute('aria-label', 'Days, in UTC');
   var from = field('date', 'captures-from', 'From', 'input');
   var to = field('date', 'captures-to', 'To', 'input');
-  from.input.value = _submitFilter.from;
-  to.input.value = _submitFilter.to;
+  box.fill();
   [from, to].forEach(function(day) {
     dates.appendChild(day.label);
     dates.appendChild(day.input);
@@ -837,10 +958,13 @@ function handleSubmit(urlInput, submitBtn, formErrorEl, qualified, caseId) {
   formErrorEl.style.display = 'none';
   urlInput.classList.remove('input--error');
 
-  // Validate URL
-  var safe = safeUrl(raw);
-  if (!raw || !safe) {
-    formErrorEl.textContent = 'Enter a valid URL (e.g. example.com or https://example.com).';
+  // Validate URL. A row pasted from a spreadsheet counts as its address.
+  var parsed = bulk_parseList(raw);
+  var safe = parsed.urls[0];
+  if (!safe) {
+    formErrorEl.textContent = parsed.spaced.length
+      ? 'There is a space in this address. Take it out, or write %20 if it belongs there.'
+      : 'Enter a valid URL (e.g. example.com or https://example.com).';
     formErrorEl.style.display = '';
     urlInput.classList.add('input--error');
     urlInput.focus();
@@ -912,26 +1036,126 @@ var BULK_MAX_URLS = 200;
 var BULK_MAX_BATCH = 20;
 var BULK_DEFAULT_PER_MINUTE = 10;
 
-function bulk_lines(text) {
-  return text.split('\\n').map(function(line) { return line.trim(); }).filter(Boolean);
+// The rows of a pasted list, as { address, note }. Excel and Google Sheets put
+// a tab between the cells of a row, and quotes around a cell with a line break.
+// The first cell that is an address is taken, the others are the note.
+function bulk_rows(text) {
+  var plain = String(text || '').replace(/\\t"((?:[^"]|"")*)"(?=\\t|\\r?\\n|$)/g, function(_, cell) {
+    return '\\t' + cell.replace(/""/g, '"').replace(/\\s+/g, ' ');
+  });
+  return plain.split(/\\r?\\n/).map(function(line) {
+    var cells = line.split('\\t').map(function(cell) { return cell.trim(); }).filter(Boolean);
+    function first(re) { return cells.filter(function(cell) { return re.test(cell) && safeUrl(cell); })[0]; }
+    var address = cells.length < 2 ? cells[0]
+      : first(/^https?:\\/\\/\\S+$/i) || first(/^[^\\s\\/:@]+\\.[\\p{L}][\\p{L}\\d-]+([:\\/?#]\\S*)?$/u) || first(/^https?:\\/\\//i);
+    if (!address) return { address: cells.join(' | '), note: '' };
+    cells.splice(cells.indexOf(address), 1);
+    return { address: address, note: cells.join('\\n') };
+  }).filter(function(row) { return row.address; });
 }
 
-function bulk_parseList(text) {
+// The address of each row, for the forms of crawls and schedules too
+function bulk_lines(text) {
+  return bulk_rows(text).map(function(row) { return row.address; });
+}
+
+// The addresses of a list with their notes. Addresses with a space in them are
+// set apart, because the space can also be the start of a remark.
+function bulk_parseList(text, keepSpaces) {
   var urls = [];
   var invalid = [];
+  var spaced = [];
+  var notes = {};
   var seen = {};
   var capped = false;
-  String(text || '').split(/\\r?\\n/).forEach(function(line) {
-    var raw = line.trim();
-    if (!raw) return;
-    var safe = safeUrl(raw);
-    if (!safe) { invalid.push(raw); return; }
-    if (seen[safe]) return;
-    seen[safe] = true;
-    if (urls.length >= BULK_MAX_URLS) { capped = true; return; }
-    urls.push(safe);
+  bulk_rows(text).forEach(function(row) {
+    var safe = safeUrl(row.address);
+    if (!safe) { invalid.push(row.address); return; }
+    if (!keepSpaces && /\\s/.test(row.address)) { spaced.push(row.address); return; }
+    if (!seen[safe]) {
+      if (urls.length >= BULK_MAX_URLS) { capped = true; return; }
+      seen[safe] = true;
+      urls.push(safe);
+    }
+    if (row.note && notes[safe] !== row.note && !(notes[safe] || '').endsWith('\\n' + row.note)) {
+      notes[safe] = (notes[safe] ? notes[safe] + '\\n' : '') + row.note;
+    }
   });
-  return { urls: urls, invalid: invalid, capped: capped };
+  return { urls: urls, invalid: invalid, spaced: spaced, notes: notes, capped: capped };
+}
+
+// The list with the address that shows what the user means in the place of each
+// one that doesn't. Everything else in it stays as it is.
+function bulk_withInstead(text) {
+  return text.replace(/[^\\t\\r\\n]+/g, function(cell) {
+    var known = submit_knownSite(safeUrl(cell.trim()) || '');
+    return known && known.instead ? known.instead : cell;
+  });
+}
+
+// 'a, b, c and 4 more'
+function bulk_some(texts) {
+  return texts.slice(0, 5).join(', ') + (texts.length > 5 ? ' and ' + (texts.length - 5) + ' more' : '');
+}
+
+// What to know about a list before it is sent: where the other cells go, and
+// which addresses a site is known to refuse or to hide. '' and no button when
+// there is nothing. useInstead() is called by the button.
+function bulk_showCheck(box, parsed, caseId, useInstead) {
+  var parts = [];
+  if (Object.keys(parsed.notes).length) {
+    parts.push([caseId ? 'The other cells of a row go into the note of its capture.'
+      : 'Only the addresses are used. To keep the other cells as notes, capture the list into a case.']);
+  }
+  var groups = {};
+  var others = 0;
+  parsed.urls.forEach(function(url) {
+    var known = submit_knownSite(url);
+    if (!known) return;
+    if (!groups[known.about]) {
+      groups[known.about] = [];
+      parts.push([known.about, groups[known.about]]);
+    }
+    if (known.instead) others += 1;
+    groups[known.about].push(known.instead ? url + ' (' + known.hint + ' ' + known.instead + ')' : url);
+  });
+  // The box is read out when it changes, so it changes only with its content
+  var key = JSON.stringify(parts);
+  if (box.dataset.shown === key) return;
+  box.dataset.shown = key;
+  box.textContent = '';
+  parts.forEach(function(part) {
+    box.appendChild(cases_el('p', 'bulk-capture__hint', part[0]));
+    if (!part[1]) return;
+    var ul = cases_el('ul', 'bulk-capture__known');
+    part[1].slice(0, 5).forEach(function(line) { ul.appendChild(cases_el('li', '', line)); });
+    if (part[1].length > 5) ul.appendChild(cases_el('li', '', 'and ' + (part[1].length - 5) + ' more'));
+    box.appendChild(ul);
+  });
+  if (others) {
+    box.appendChild(cases_button(others === 1 ? 'Use the other address' : 'Use the other ' + others + ' addresses', 'btn--ghost btn--sm', useInstead));
+  }
+}
+
+// Asks about the addresses with a space in them. answer(true) when the space is
+// part of the address.
+function bulk_askSpaces(box, spaced, answer) {
+  var one = spaced.length === 1;
+  box.textContent = '';
+  var question = cases_el('div', 'settings-confirm');
+  question.setAttribute('role', 'group');
+  question.setAttribute('aria-label', 'Addresses with a space');
+  question.appendChild(cases_el('span', 'settings-confirm-text', (one ? 'This address has a space in it: ' : 'These addresses have a space in them: ') +
+    bulk_some(spaced) + '. ' + (one ? 'Is the space part of the address?' : 'Are the spaces part of the addresses?')));
+  function reply(text, keep) {
+    var button = cases_button(text, 'btn--ghost btn--sm', function() { box.textContent = ''; answer(keep); });
+    question.appendChild(button);
+    return button;
+  }
+  reply(one ? 'Yes, capture it' : 'Yes, capture them', true);
+  var no = reply(one ? 'No, leave it out' : 'No, leave them out', false);
+  box.appendChild(question);
+  no.focus();
 }
 
 // How many URLs to send next and how long to wait first, from the rate-limit
@@ -954,17 +1178,31 @@ function bulk_batchBody(urls, qualified, caseId) {
   return body;
 }
 
-function bulk_run(urls, qualified, caseId, ui) {
+// Writes the notes of captures that were just accepted, one after the other.
+// items: [captureId, url, note] each. failed gets a line for each one not saved.
+function bulk_saveNotes(caseId, items, failed) {
+  return items.reduce(function(before, item) {
+    return before.then(function() {
+      return cases_send('PATCH', '/v1/cases/' + caseId + '/captures/' + item[0], { note: item[2] });
+    }).then(function(result) {
+      if (!result.ok) failed.push(item[1] + ': The capture runs, but its note was not saved. ' + cases_detailOf(result, 'Add it on the page of the case.'));
+    });
+  }, Promise.resolve());
+}
+
+// notes: the note of each address, for a list that goes into a case
+function bulk_run(urls, notes, qualified, caseId, ui) {
   var index = 0;
   var accepted = 0;
   var failed = [];
+  var unsaved = [];
   var stopped = false;
   var timer = null;
   var step = { chunk: Math.min(BULK_DEFAULT_PER_MINUTE, BULK_MAX_BATCH), waitSeconds: 0 };
 
   function done(message) {
     if (timer) { clearInterval(timer); timer = null; }
-    ui.finish(message, failed);
+    ui.finish(message, failed.concat(unsaved));
   }
 
   function wait(seconds, then) {
@@ -1008,19 +1246,23 @@ function bulk_run(urls, qualified, caseId, ui) {
           return done('Stopped: ' + detail + '. ' + accepted + ' of ' + urls.length + ' submitted.');
         }
         var quotaHit = null;
+        var noted = [];
         ((data && data.items) || []).forEach(function(item, i) {
           if (item.status === 202 && item.id) {
             prependPendingItem(item.id, item.url || part[i]);
             accepted += 1;
+            if (caseId && notes[part[i]]) noted.push([item.id, part[i], notes[part[i]]]);
           } else {
             if (item.status === 429 && item.limitType === 'quota') quotaHit = item;
             failed.push((item.url || part[i]) + ': ' + (item.detail ? truncate(item.detail, 160) : 'HTTP ' + item.status));
           }
         });
         index += part.length;
-        if (quotaHit) return done(submit_quotaMessage(quotaHit) + ' ' + accepted + ' of ' + urls.length + ' submitted.');
         step = bulk_nextStep(res.headers);
-        next();
+        return bulk_saveNotes(caseId, noted, unsaved).then(function() {
+          if (quotaHit) return done(submit_quotaMessage(quotaHit) + ' ' + accepted + ' of ' + urls.length + ' submitted.');
+          next();
+        });
       });
     }).catch(function() {
       done('Connection failed. ' + accepted + ' of ' + urls.length + ' submitted.');
@@ -1112,10 +1354,22 @@ function renderCaptures() {
   siteNoteEl.setAttribute('role', 'status');
   form.appendChild(siteNoteEl);
   urlInput.setAttribute('aria-describedby', siteNoteEl.id);
-  urlInput.addEventListener('input', function() {
+  var ownFileEl = submit_ownFileOffer();
+  form.appendChild(ownFileEl);
+  var siteUseBtn = cases_button('Use this address', 'btn--ghost btn--sm', function() {
+    urlInput.value = bulk_withInstead(urlInput.value);
+    showSiteNote();
+    urlInput.focus();
+  });
+  siteUseBtn.style.display = 'none';
+  form.appendChild(siteUseBtn);
+  function showSiteNote() {
     var note = submit_siteNoteFor(urlInput.value);
     if (siteNoteEl.textContent !== note) siteNoteEl.textContent = note;
-  });
+    submit_showOwnFileOffer(ownFileEl, note ? bulk_parseList(urlInput.value).urls[0] : null);
+    siteUseBtn.style.display = note && bulk_withInstead(urlInput.value) !== urlInput.value ? '' : 'none';
+  }
+  urlInput.addEventListener('input', showSiteNote);
 
   var qualifiedSelect = qualified_select('capture-qualified', null);
   form.appendChild(qualified_row(qualifiedSelect));
@@ -1158,6 +1412,11 @@ function renderCaptures() {
   bulkText.rows = 8;
   bulkText.placeholder = 'https://example.com/\\nhttps://example.com/about';
   bulk.appendChild(bulkText);
+
+  var bulkCheck = cases_el('div', 'bulk-capture__check');
+  bulkCheck.id = 'bulk-check';
+  bulkCheck.setAttribute('role', 'status');
+  bulk.appendChild(bulkCheck);
 
   var sitemapRow = document.createElement('div');
   sitemapRow.className = 'capture-form-row bulk-capture__sitemap';
@@ -1216,10 +1475,22 @@ function renderCaptures() {
   bulkCrawl.addEventListener('click', function() {
     crawls_openForm({ urls: bulk_lines(bulkText.value), scope: 'list', qualifiedTimestamp: qualified_fromValue(bulkQualified.value) });
   });
-  function bulkOfferCrawl() { bulkCrawl.hidden = bulk_lines(bulkText.value).length <= BULK_MAX_BATCH; }
-  bulkText.addEventListener('input', bulkOfferCrawl);
   bulkActions.appendChild(bulkCrawl);
   bulk.appendChild(bulkActions);
+  var bulkAsk = cases_el('div');
+  bulk.appendChild(bulkAsk);
+
+  function bulkChanged() {
+    bulkCrawl.hidden = bulk_lines(bulkText.value).length <= BULK_MAX_BATCH;
+    bulkAsk.textContent = '';
+    bulk_showCheck(bulkCheck, bulk_parseList(bulkText.value), cases_chosen('bulk-case'), function() {
+      bulkText.value = bulk_withInstead(bulkText.value);
+      bulkChanged();
+      bulkText.focus();
+    });
+  }
+  bulkText.addEventListener('input', bulkChanged);
+  bulk.addEventListener('change', bulkChanged); // the case, too
 
   var bulkStatus = document.createElement('p');
   bulkStatus.className = 'bulk-capture__status';
@@ -1263,7 +1534,7 @@ function renderCaptures() {
           return;
         }
         bulkText.value = data.urls.join('\\n');
-        bulkOfferCrawl();
+        bulkChanged();
         bulkStatus.textContent = data.truncated
           ? 'Loaded the first ' + data.urls.length + ' of ' + data.total + ' URLs. Remove the ones you do not need, then capture.'
           : 'Loaded ' + data.urls.length + ' URLs. Remove the ones you do not need, then capture.';
@@ -1277,7 +1548,14 @@ function renderCaptures() {
   var bulkUi = null;
   bulkStart.addEventListener('click', function() {
     var parsed = bulk_parseList(bulkText.value);
-    bulkShowErrors(parsed.invalid.map(function(line) { return 'Not a URL: ' + line; }));
+    if (!parsed.spaced.length) { bulkBegin(parsed); return; }
+    bulkStatus.textContent = '';
+    bulk_askSpaces(bulkAsk, parsed.spaced, function(keep) { bulkBegin(bulk_parseList(bulkText.value, keep)); });
+  });
+  function bulkBegin(parsed) {
+    var leftOut = parsed.invalid.map(function(line) { return 'Not a URL: ' + line; })
+      .concat(parsed.spaced.map(function(line) { return 'Left out, has a space in it: ' + line; }));
+    bulkShowErrors(leftOut);
     if (parsed.urls.length === 0) { bulkStatus.textContent = 'Paste at least one URL, or load a sitemap.'; return; }
     bulkStart.disabled = true;
     sitemapBtn.disabled = true;
@@ -1286,15 +1564,15 @@ function renderCaptures() {
       status: function(text) { bulkStatus.textContent = text; },
       finish: function(text, failed) {
         bulkStatus.textContent = text + (parsed.capped ? ' Only the first 200 URLs were used.' : '');
-        bulkShowErrors(parsed.invalid.map(function(line) { return 'Not a URL: ' + line; }).concat(failed));
+        bulkShowErrors(leftOut.concat(failed));
         bulkStart.disabled = false;
         sitemapBtn.disabled = false;
         bulkStop.style.display = 'none';
         announce(text);
       },
     };
-    bulk_run(parsed.urls, qualified_fromValue(bulkQualified.value), cases_chosen('bulk-case'), bulkUi);
-  });
+    bulk_run(parsed.urls, parsed.notes, qualified_fromValue(bulkQualified.value), cases_chosen('bulk-case'), bulkUi);
+  }
   bulkStop.addEventListener('click', function() {
     if (bulkUi && bulkUi.stop) bulkUi.stop();
     bulkStatus.textContent = 'Stopping after the current batch...';
@@ -1346,6 +1624,11 @@ function renderCaptures() {
       if (sched) filterText.textContent = capturesFilterText(sched) + ' ';
     }).catch(function() {});
   }
+
+  _submitSinceEl = document.createElement('p');
+  _submitSinceEl.className = 'captures-since';
+  _submitSinceEl.hidden = true;
+  listSection.appendChild(_submitSinceEl);
 
   _submitControlsEl = submit_controls();
   listSection.appendChild(_submitControlsEl);
@@ -1413,10 +1696,12 @@ function mountCaptures() {
   var state = window.history.state;
   var id = _submitWanted || (state && state.list) || 0;
   _submitWanted = 0;
-  if (!submit_restoreList(id)) {
+  var restored = submit_restoreList(id);
+  if (!restored) {
     _submitListId = ++_submitLastId;
     submit_loadList();
   }
   window.history.replaceState({ list: _submitListId }, '');
+  submit_showNews(restored);
 }
 `;

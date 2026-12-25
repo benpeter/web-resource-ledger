@@ -547,17 +547,24 @@ function cases_buildRow(page, item) {
     buttons.hidden = true;
     cases_noteEditor(page, item, under, path, function(saved) {
       buttons.hidden = false;
-      if (saved) setNote(saved.note);
+      if (saved) setNote(saved.note, saved.quoteUrl);
       noteButton.focus();
     }).focus();
   });
-  function setNote(note) {
+  function setNote(note, quoteUrl) {
     item.note = note;
     noteEl.textContent = '';
     noteEl.hidden = !note;
     if (note) {
       noteEl.appendChild(cases_el('p', 'cases-note__label', 'Your note'));
       noteEl.appendChild(cases_el('p', 'cases-text', note));
+      if (quoteUrl) {
+        var quoteLink = cases_link(quoteUrl, 'Check the quote', 'cases-note__quote');
+        quoteLink.target = '_blank';
+        quoteLink.rel = 'noopener';
+        quoteLink.setAttribute('aria-label', 'Check the quote in the note of item ' + item.itemNo + ' (opens in a new tab)');
+        noteEl.appendChild(quoteLink);
+      }
     }
     noteButton.textContent = note ? 'Edit note' : 'Add note';
     noteButton.setAttribute('aria-label', noteButton.textContent + ', item ' + item.itemNo);
@@ -586,7 +593,7 @@ function cases_buildRow(page, item) {
   buttons.appendChild(removeButton);
 
   setStatus(item);
-  setNote(item.note);
+  setNote(item.note, item.quoteUrl);
   return { el: li, setStatus: setStatus };
 }
 
