@@ -741,7 +741,7 @@ function detail_worthTryingAgain(data) {
 // help, and always a file the user saved.
 function detail_failedNextSection(data) {
   var section = document.createElement('section');
-  section.className = 'section detail-section';
+  section.className = 'section detail-section detail-next';
   var h2 = document.createElement('h2');
   h2.textContent = 'What you can do';
   section.appendChild(h2);

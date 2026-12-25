@@ -444,6 +444,25 @@ input, select, textarea {
   margin: var(--space-2) 0 0;
 }
 
+.capture-own-file .btn,
+.detail-next .btn {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--space-2);
+}
+
+.detail-next p {
+  margin: 0 0 var(--space-4);
+}
+
+.detail-next p:empty {
+  margin: 0;
+}
+
+.detail-again-error {
+  color: var(--color-error-text);
+}
+
 /* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
 .qualified-row {
   display: flex;
@@ -787,6 +806,7 @@ input, select, textarea {
 }
 
 .capture-fail-more {
+  display: block;
   text-decoration: underline;
 }
 
@@ -3551,6 +3571,10 @@ span.sites-page-link:hover {
   min-height: 1.25rem;
 }
 
+#records-page {
+  margin-bottom: var(--space-4);
+}
+
 .records-error {
   margin-top: var(--space-4);
 }
@@ -3639,6 +3663,7 @@ span.sites-page-link:hover {
     min-width: 7rem;
     color: var(--color-text-muted);
   }
+  .records-page-url { max-width: none; padding-left: 7rem; }
   .records-row-actions { text-align: left; }
   .records-row-actions .btn { margin: var(--space-1) var(--space-2) 0 0; }
   .records-confirm { max-width: none; }

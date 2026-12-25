@@ -44,6 +44,9 @@ beforeEach(async () => {
   testEnv = { ...env, CORALOGIX_ENDPOINT: LOG_URL, CORALOGIX_SEND_KEY: 'test-send-key' };
   logged = [];
   tests++;
+  // A key per test: 100 requests a minute per account is one limit for the whole file
+  const limiterKey = `test-${tests}:`;
+  testEnv.CAPTURE_RATE_LIMITER = { limit: ({ key }) => env.CAPTURE_RATE_LIMITER.limit({ key: limiterKey + key }) };
   fetchMock.activate();
   fetchMock.disableNetConnect();
   fetchMock.get(new URL(LOG_URL).origin).intercept({ path: '/logs/v1/singles', method: 'POST' })
