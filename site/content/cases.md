@@ -102,6 +102,12 @@ Verdict: This case report has not been modified since WRL signed it. All 2 bundl
 
 When a note has at least three words in quotation marks, WRL adds the link **Check the quote** under it. It opens the verification page of the capture, which says whether these words are in the captured page. In a shared case the link is there only if you show your notes.
 
+## Find in a case
+
+**Find in this case** above the captures works like [the search of all captures](/sites/#find-a-capture), and covers your notes too. It shows only the captures that match, with the words around the match. The case itself stays as it is, and so do its report and its link.
+
+With the API, add `?q=` to `GET /v1/cases/{caseId}`.
+
 ## Share a case
 
 Click **Share**, then **Create link**. Anyone who has the link can open the page, without an account. It shows:

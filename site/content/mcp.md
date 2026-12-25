@@ -362,6 +362,7 @@ List recent captures with optional filters. Returns summaries in reverse chronol
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `q` | string | no | Only captures whose page has all these words, or whose address contains the text. The last word can be the beginning of one, and words in quotation marks have to stand together. The answer has the words around each match |
 | `status` | string | no | Filter by status: `pending`, `complete`, or `failed` |
 | `limit` | integer | no | Number of results (1-100, default 20) |
 | `offset` | integer | no | Number of captures to skip for pagination (default 0) |
@@ -890,6 +891,7 @@ Read a case: the description, and each capture with its item number, ID, state, 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `case_id` | string | yes | The case ID (`case_` and 32 hex characters) |
+| `q` | string | no | Only captures whose page or note has all these words, or whose address contains the text |
 
 **Example output:**
 
