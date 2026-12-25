@@ -11,8 +11,8 @@
  */ // tva
 
 import {
-  checkLabel, captureQualityNotes, browserLocationText, recordAppText, recordVerdict, reportCountsText, reportVerdict,
-  unlistedFilesNote,
+  checkLabel, captureQualityNotes, browserLocationText, recordLines, recordVerdict, reportCountsText, reportVerdict,
+  signedStatement, unlistedFilesNote, hasNoTimestamp, undatedVerdict, authorityName,
 } from './format.js';
 
 // ---------------------------------------------------------------------------
@@ -24,6 +24,90 @@ const REPORT_FORMAT = 'WRL-LEGAL-1.0';
 // ---------------------------------------------------------------------------
 // Explanatory content constants
 // ---------------------------------------------------------------------------
+
+/**
+ * The checks of the timestamps. The first two compare a token with the file, and
+ * say nothing about who made the token. Only the chain checks do.
+ *
+ * @param {'archive'|'record'|'report'} container
+ * @param {'capture'|'record'|'report'} noun
+ * @param {string} [more]  One more sentence for a valid timestamp
+ */
+function timestampExplanations(container, noun, more = '') {
+  const undated = `This ${noun} has no independent timestamp, so its date rests on ` +
+    "WRL's statement alone.";
+  const compared = `This check compares the hash in the token with the bundle hash of the ${container}, ` +
+    `and the time in the token with the time WRL signed.`;
+  const signed = 'The signature of the token was verified against the certificate it ' +
+    'names, and the signed hash against the content of the token, so a changed ' +
+    'time or hash is found (CMS/PKCS#7, RFC 5652). The certificate has to be one ' +
+    'for timestamps. Each certificate above it was verified to have signed the ' +
+    'one below, and all had to be valid at the time of the timestamp.';
+  return {
+    timestamp: {
+      what: 'An RFC 3161 timestamp token holds a hash and a time, signed by a Time ' +
+        `Stamping Authority (TSA). ${compared}`,
+      pass: `The token is for this ${container}, and its time fits the time WRL signed. ` +
+        'Who signed the token is a separate check, Timestamp chain.',
+      fail: `The token is not for this ${container}, can't be read, or has a time before the ` +
+        'one WRL signed.',
+      skip: `${undated} The TSA may have been unreachable when WRL signed it, or the ` +
+        'timestamp was removed later: the signature does not record that there was one.',
+      significance: 'Counts only together with the check Timestamp chain.',
+    },
+    qualifiedTimestamp: {
+      what: `The ${container} has a second token that is labelled as a qualified electronic ` +
+        `timestamp. ${compared}`,
+      pass: `The token is for this ${container}, and its time fits the time WRL signed. ` +
+        'Whether it is a qualified timestamp is a separate check, Qualified chain.',
+      fail: `The token is not for this ${container}, can't be read, or has a time before the ` +
+        'one WRL signed.',
+      significance: 'Counts only together with the check Qualified chain.',
+    },
+    timestampChain: {
+      what: signed,
+      pass: 'The token was signed by the TSA named below and not changed since. ' +
+        `Its certificate chains to a trusted root. The ${container} existed at the time ` +
+        `in the token.${more ? ` ${more}` : ''}`,
+      fail: `The token does not prove a time. It says nothing about when this ${container} existed.`,
+      skip: 'Certificate chain verification was not performed. No trusted ' +
+        'root certificates were provided for chain validation.',
+      significance: 'Provides independent, third-party evidence of the date and ' +
+        `time at which the ${container} existed in its current form. Unlike the time ` +
+        'WRL states, it comes from an independent authority.',
+    },
+    qualifiedTimestampChain: {
+      what: `${signed} The chain has to end at a service that an EU Trusted List names ` +
+        'for qualified timestamps, and the authority has to say in the token that ' +
+        'it is a qualified one (ETSI EN 319 422, 9.1).',
+      pass: 'The token was signed by the qualified timestamp service named below and ' +
+        `not changed since. The ${container} existed at the time in the token.${more ? ` ${more}` : ''}`,
+      fail: 'The token was not confirmed as a qualified electronic timestamp. No ' +
+        'legal presumption follows from it.',
+      skip: 'Not checked. No legal presumption follows from this token.',
+      significance: 'A qualified electronic timestamp has a legal effect of its own ' +
+        'under eIDAS Regulation (EU) No 910/2014. Only a token that passes this ' +
+        'check is one.',
+    },
+  };
+}
+
+// Checks that only some verifications have, the same for each kind of file
+const EXTRA_EXPLANATIONS = {
+  timestampRequired: {
+    what: 'The person who ran this verification asked for a file whose time an ' +
+      'independent authority confirms (--require-timestamp).',
+    fail: "No authority confirms the time. The date rests on WRL's statement alone.",
+  },
+  signingKey: {
+    what: "WRL's list of keys says that the key of this signature must not be " +
+      'trusted from a certain time on, because others may have it. Only a ' +
+      'timestamp by an independent authority shows that a file was signed before.',
+    pass: 'An independent timestamp is from before that time.',
+    fail: 'No independent timestamp is from before that time, so the signature ' +
+      'may be by somebody else.',
+  },
+};
 
 const EXPLANATIONS = {
   artifactHashes: {
@@ -68,51 +152,7 @@ const EXPLANATIONS = {
     significance: 'Establishes that a specific party (identified by their ' +
       'signing key) attested to the archive contents at the time of signing.',
   },
-  timestamp: {
-    what: 'An independent timestamp was obtained from a Time Stamping ' +
-      'Authority (TSA) at the time of capture, using the RFC 3161 protocol. ' +
-      'The TSA signed a timestamp token containing the bundle hash and the ' +
-      'current time, providing independent evidence of when the archive existed.',
-    pass: 'The RFC 3161 timestamp is valid. The bundle hash embedded in ' +
-      'the timestamp token matches the archive, confirming the archive ' +
-      'existed at the recorded time.',
-    fail: 'The RFC 3161 timestamp verification failed. The timestamp may ' +
-      'be corrupt or may not correspond to this archive.',
-    skip: 'No independent timestamp was obtained for this capture. The ' +
-      'TSA may have been unreachable at capture time.',
-    significance: 'Provides independent, third-party evidence of the date ' +
-      'and time at which the archive existed in its current form. Unlike the ' +
-      'capture service\'s self-asserted creation time, this timestamp comes ' +
-      'from an independent authority.',
-  },
-  qualifiedTimestamp: {
-    what: 'A qualified electronic timestamp was obtained from a Qualified ' +
-      'Trust Service Provider (QTSP) under the eIDAS Regulation (EU) ' +
-      'No 910/2014. Qualified timestamps carry additional legal significance ' +
-      'beyond standard RFC 3161 timestamps.',
-    pass: 'The qualified timestamp is valid. The bundle hash embedded in ' +
-      'the timestamp token matches the archive.',
-    fail: 'The qualified timestamp verification failed structurally.',
-    skip: 'No qualified timestamp was requested or obtained for this capture.',
-    significance: 'Under eIDAS Regulation (EU) No 910/2014, Article 41(2), ' +
-      'a qualified electronic timestamp enjoys a presumption of accuracy of ' +
-      'the date and time it indicates, and of the integrity of the data to ' +
-      'which the date and time are bound. This presumption is rebuttable but ' +
-      'shifts the burden of proof.',
-  },
-  timestampChain: {
-    what: 'The TSA certificate chain was validated against trusted root ' +
-      'certificates using CMS/PKCS#7 (RFC 5652) signature verification. ' +
-      'This confirms the timestamp was issued by a legitimate TSA whose ' +
-      'identity can be traced to a known certificate authority.',
-    pass: 'The TSA certificate chain is valid. The timestamp was issued ' +
-      'by a TSA whose certificate chains to a trusted root.',
-    fail: 'The TSA certificate chain could not be validated.',
-    skip: 'Certificate chain verification was not performed. No trusted ' +
-      'root certificates were provided for chain validation.',
-    significance: 'Establishes the identity and legitimacy of the Time ' +
-      'Stamping Authority that issued the timestamp.',
-  },
+  ...timestampExplanations('archive', 'capture'),
 };
 
 // The same checks on a file record: WRL's signature over the hashes of files
@@ -160,27 +200,7 @@ const RECORD_EXPLANATIONS = {
       'signing key) signed the listed hashes. That party did not receive the ' +
       'files.',
   },
-  timestamp: {
-    what: 'An independent timestamp was obtained from a Time Stamping ' +
-      'Authority (TSA) when the record was made, using the RFC 3161 ' +
-      'protocol. The TSA signed a timestamp token containing the bundle hash ' +
-      'and the current time.',
-    pass: 'The RFC 3161 timestamp is valid. The bundle hash embedded in the ' +
-      'timestamp token matches the record, confirming the record existed at ' +
-      'the recorded time. A file that matches a hash in the record existed ' +
-      'at that time.',
-    fail: 'The RFC 3161 timestamp verification failed. The timestamp may be ' +
-      'corrupt or may not correspond to this record.',
-    skip: 'This record has no independent timestamp.',
-    significance: 'Provides independent, third-party evidence of the date ' +
-      'and time at which the record existed in its current form.',
-  },
-  qualifiedTimestamp: {
-    ...EXPLANATIONS.qualifiedTimestamp,
-    pass: 'The qualified timestamp is valid. The bundle hash embedded in ' +
-      'the timestamp token matches the record.',
-  },
-  timestampChain: EXPLANATIONS.timestampChain,
+  ...timestampExplanations('record', 'record', 'A file that matches a hash in the record existed at that time.'),
 };
 
 // The same checks on the report of a case: a PDF and lists that WRL made and signed.
@@ -225,27 +245,7 @@ const REPORT_EXPLANATIONS = {
     significance: 'Establishes that a specific party (identified by their ' +
       'signing key) made the report from its records.',
   },
-  timestamp: {
-    what: 'An independent timestamp was obtained from a Time Stamping ' +
-      'Authority (TSA) when the report was made, using the RFC 3161 ' +
-      'protocol. The TSA signed a timestamp token containing the bundle hash ' +
-      'and the current time.',
-    pass: 'The RFC 3161 timestamp is valid. The bundle hash embedded in the ' +
-      'timestamp token matches the report, confirming the report existed at ' +
-      'the recorded time.',
-    fail: 'The RFC 3161 timestamp verification failed. The timestamp may be ' +
-      'corrupt or may not correspond to this report.',
-    skip: 'This report has no independent timestamp.',
-    significance: 'Provides independent, third-party evidence of the date ' +
-      'and time at which the report existed in its current form. The ' +
-      'timestamps of a listed capture are in its bundle.',
-  },
-  qualifiedTimestamp: {
-    ...EXPLANATIONS.qualifiedTimestamp,
-    pass: 'The qualified timestamp is valid. The bundle hash embedded in ' +
-      'the timestamp token matches the report.',
-  },
-  timestampChain: EXPLANATIONS.timestampChain,
+  ...timestampExplanations('report', 'report', 'The timestamps of a listed capture are in its bundle.'),
 };
 
 const TRUST_MODELS = {
@@ -281,8 +281,8 @@ const CAPTURE_TERMS = {
   timeLabel: 'Capture time:',
   timeSource: 'self-asserted by capture service',
   subject:
-    'A web resource capture is a snapshot of web content (HTML pages, ' +
-    'images, stylesheets, and other resources) preserved in a WACZ ' +
+    'A web resource capture is a snapshot of a web page (its HTML, the ' +
+    'response headers and screenshots) or of a file, preserved in a WACZ ' +
     '(Web Archive Collection Zipped) archive format. The archive ' +
     'includes a cryptographic manifest listing each captured resource ' +
     'and its hash, a digital signature binding the manifest to a ' +
@@ -340,6 +340,10 @@ function termsOf(result) {
   return result.report ? REPORT_TERMS : CAPTURE_TERMS;
 }
 
+function explanationOf(terms, name) {
+  return EXTRA_EXPLANATIONS[name] ?? terms.explanations[name];
+}
+
 const LEGAL_DISCLAIMER =
   'This report is a technical verification document. It does not\n' +
   'constitute legal advice. The admissibility of this evidence and\n' +
@@ -351,10 +355,10 @@ const LIMITATIONS = (terms) => [
   'CRL/OCSP certificate revocation checking is not performed. This ' +
     'tool is designed for offline verification where network access to ' +
     'revocation services may be unavailable.',
-  'This tool does not independently verify a TSA\'s eIDAS ' +
-    'qualification status against the EU Trusted List. The ' +
-    'qualification of a timestamp service provider should be ' +
-    'confirmed through official channels.',
+  'The tool has the certificate of the qualified timestamp service as ' +
+    'the EU Trusted List of Spain named it on 22 December 2026. It does ' +
+    'not read the list again, so a later change of the status is not ' +
+    'noticed. The current status is at https://eidas.ec.europa.eu/efda/.',
   `Cryptographic verification is deterministic: the same ${terms.container} ` +
     'and signing key will always produce the same verification result.',
 ];
@@ -363,7 +367,7 @@ const ALGORITHMS = [
   { name: 'SHA-256', standard: 'FIPS 180-4 (NIST)', purpose: 'Hash computation for file and bundle integrity' },
   { name: 'Ed25519', standard: 'RFC 8032', purpose: 'Digital signature verification' },
   { name: 'RFC 3161', standard: 'RFC 3161 (IETF)', purpose: 'Timestamp token verification' },
-  { name: 'CMS/PKCS#7', standard: 'RFC 5652', purpose: 'Timestamp certificate chain validation' },
+  { name: 'CMS/PKCS#7', standard: 'RFC 5652', purpose: 'Timestamp signature and certificate chain' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -415,7 +419,7 @@ function statusLabel(status) {
  * No ANSI codes. All values untruncated. Timestamps shown separately.
  *
  * @param {object} result  The verification result from verifyWacz()
- * @param {{ version: string }} opts  Options including tool version
+ * @param {{ version: string, requireTimestamp?: boolean }} opts  Tool version, and the options to repeat
  */
 export function formatLegal(result, opts = {}) {
   const out = [];
@@ -453,9 +457,12 @@ export function formatLegal(result, opts = {}) {
     'artifactHashes',
     'bundleHash',
     'signature',
+    'signingKey',
     'timestamp',
     'qualifiedTimestamp',
     'timestampChain',
+    'qualifiedTimestampChain',
+    'timestampRequired',
   ];
 
   // Summary counts use only checks that appear in Section 3
@@ -463,10 +470,18 @@ export function formatLegal(result, opts = {}) {
   const applicable = reportedChecks.filter(c => c.status !== 'skip');
   const failed = applicable.filter(c => c.status === 'fail');
 
+  const statement = record && signedStatement(result);
+  if (statement) {
+    out.push('Statement by WRL, covered by the signature:');
+    out.push(wrap(`"${statement}"`));
+    out.push('');
+  }
   if (record) {
     out.push(wrap(`Result: ${recordVerdict(reportedChecks, record)}`));
   } else if (report) {
     out.push(wrap(`Result: ${reportVerdict(reportedChecks, report)}`));
+  } else if (failed.length === 0 && hasNoTimestamp(checks)) {
+    out.push(wrap(`Result: ${undatedVerdict()}`));
   } else if (failed.length === 0) {
     out.push(wrap(
       `Result: All ${applicable.length} cryptographic checks passed. ` +
@@ -478,9 +493,13 @@ export function formatLegal(result, opts = {}) {
       'This capture cannot be verified as unmodified.'
     ));
   }
+  for (const warning of result.warnings ?? []) {
+    out.push('');
+    out.push(wrap(`Note: ${warning.detail}.`));
+  }
   out.push('');
   if (record) {
-    out.push(`App:       ${recordAppText(record)}`);
+    for (const [label, text] of recordLines(record)) out.push(`${`${label}:`.padEnd(11)}${text}`);
   }
   if (report) {
     out.push(`Case:      ${report.name ?? 'unknown'}`);
@@ -501,7 +520,7 @@ export function formatLegal(result, opts = {}) {
 
   const capture = record ?? report ?? result.capture ?? {};
   if (record) {
-    out.push(`App:           ${recordAppText(record)}`);
+    for (const [label, text] of recordLines(record)) out.push(`${`${label}:`.padEnd(15)}${text}`);
     out.push(`Record ID:     ${record.id ?? 'unknown'}`);
   }
   if (report) {
@@ -537,11 +556,6 @@ export function formatLegal(result, opts = {}) {
       out.push(`  ${file.hash}`);
     }
     out.push('');
-    if (record.statement) {
-      out.push('Statement by WRL, covered by the signature:');
-      out.push(wrap(`"${record.statement}"`));
-      out.push('');
-    }
   }
 
   if (report && report.captures.length > 0) {
@@ -581,7 +595,7 @@ export function formatLegal(result, opts = {}) {
     if (!check) continue;
 
     const label = checkLabel(name);
-    const expl = terms.explanations[name];
+    const expl = explanationOf(terms, name);
     // Files that were not supplied: "not applicable" would hide that
     const unchecked = record && name === 'artifactHashes' && check.status === 'skip';
 
@@ -609,28 +623,20 @@ export function formatLegal(result, opts = {}) {
           out.push(wrap(`Detail: ${check.detail}`));
         }
       }
-      out.push('');
-      out.push(wrap(`Evidentiary significance: ${expl.significance}`));
+      if (expl.significance) {
+        out.push('');
+        out.push(wrap(`Evidentiary significance: ${expl.significance}`));
+      }
     }
     out.push('');
 
     // Timestamp-specific details
-    if (name === 'timestamp' && capture.timestamp) {
-      out.push(`  TSA:      ${capture.timestamp.tsa}`);
-      out.push(`  Time:     ${capture.timestamp.genTime}`);
-      out.push('');
-    }
-    if (name === 'qualifiedTimestamp' && capture.qualifiedTimestamp) {
-      out.push(`  QTSA:     ${capture.qualifiedTimestamp.tsa}`);
-      out.push(`  Time:     ${capture.qualifiedTimestamp.genTime}`);
-      out.push('');
-      out.push(wrap(
-        'A standard RFC 3161 timestamp provides cryptographic evidence of ' +
-        'time from an independent authority. A qualified electronic ' +
-        'timestamp additionally carries a legal presumption under eIDAS ' +
-        'Regulation (EU) No 910/2014, Article 41(2), that the date, time, ' +
-        'and data integrity are accurate until proven otherwise.'
-      ));
+    const [stamp, kind] = name === 'timestampChain' ? [capture.timestamp, 'TSA']
+      : name === 'qualifiedTimestampChain' ? [capture.qualifiedTimestamp, 'QTSA'] : [];
+    if (stamp) {
+      out.push(`  ${`${kind}:`.padEnd(10)}${authorityName(stamp)}`);
+      out.push(`  Address:  ${stamp.tsa}`);
+      out.push(`  Time:     ${stamp.genTime}`);
       out.push('');
     }
 
@@ -700,9 +706,7 @@ export function formatLegal(result, opts = {}) {
 
   // eIDAS section -- always present, but qualified timestamp significance
   // highlighted when one exists
-  const hasQualified = checks.some(
-    c => c.name === 'qualifiedTimestamp' && c.status === 'pass'
-  );
+  const hasQualified = capture.qualifiedTimestamp?.qualified === true;
   out.push(wrap(
     'European Union -- eIDAS Regulation (EU) No 910/2014: Article 41(1) ' +
     'provides that an electronic timestamp shall not be denied legal ' +
@@ -718,7 +722,8 @@ export function formatLegal(result, opts = {}) {
       'Article 41(2), a qualified electronic timestamp enjoys a ' +
       'presumption of the accuracy of the date and time it indicates ' +
       'and of the integrity of the data to which the date and time ' +
-      'are bound.'
+      'are bound. This presumption is rebuttable but shifts the burden ' +
+      'of proof.'
     ));
     out.push('');
   }
@@ -775,6 +780,9 @@ export function formatLegal(result, opts = {}) {
   if (report?.captures[0]?.status) {
     cmd += " --captures '<folder>'";
   }
+  if (opts.requireTimestamp) {
+    cmd += ' --require-timestamp';
+  }
   cmd += ' --legal';
   out.push(cmd);
   out.push('');
@@ -830,13 +838,13 @@ export function formatLegal(result, opts = {}) {
   }
   if (capture.timestamp) {
     out.push(`  TSA time:          ${capture.timestamp.genTime}`);
-    out.push(`  TSA identity:      ${capture.timestamp.tsa}`);
-    out.push('                     (independent RFC 3161 timestamp)');
+    out.push(`  TSA identity:      ${authorityName(capture.timestamp)}`);
+    out.push(`                     (${capture.timestamp.checked ? 'independent RFC 3161 timestamp' : 'authority not checked'})`);
   }
   if (capture.qualifiedTimestamp) {
     out.push(`  QTSA time:         ${capture.qualifiedTimestamp.genTime}`);
-    out.push(`  QTSA identity:     ${capture.qualifiedTimestamp.tsa}`);
-    out.push('                     (qualified timestamp -- eIDAS Art. 41)');
+    out.push(`  QTSA identity:     ${authorityName(capture.qualifiedTimestamp)}`);
+    out.push(`                     (${hasQualified ? 'qualified timestamp, eIDAS Art. 41' : 'not checked as qualified'})`);
   }
   out.push(`  Verification time: ${verifiedAt}`);
   out.push('                     (time this report was generated)');
@@ -878,6 +886,8 @@ export function formatLegalJson(result, opts = {}) {
     summaryStatement = recordVerdict(checks, record);
   } else if (report) {
     summaryStatement = reportVerdict(checks, report);
+  } else if (failed.length === 0 && hasNoTimestamp(checks)) {
+    summaryStatement = undatedVerdict();
   } else if (failed.length === 0) {
     summaryStatement =
       `All ${applicable.length} cryptographic checks passed. ` +
@@ -889,7 +899,7 @@ export function formatLegalJson(result, opts = {}) {
   }
 
   const enrichedChecks = checks.map(c => {
-    const expl = terms.explanations[c.name] ?? {};
+    const expl = explanationOf(terms, c.name) ?? {};
     return {
       name: c.name,
       label: checkLabel(c.name),
@@ -907,6 +917,8 @@ export function formatLegalJson(result, opts = {}) {
     timestamps.standard = {
       genTime: capture.timestamp.genTime,
       tsa: capture.timestamp.tsa,
+      authority: capture.timestamp.authority ?? null,
+      checked: capture.timestamp.checked ?? null,
       type: 'RFC 3161',
     };
   }
@@ -914,7 +926,11 @@ export function formatLegalJson(result, opts = {}) {
     timestamps.qualified = {
       genTime: capture.qualifiedTimestamp.genTime,
       tsa: capture.qualifiedTimestamp.tsa,
-      type: 'eIDAS qualified (EU No 910/2014, Art. 41)',
+      authority: capture.qualifiedTimestamp.authority ?? null,
+      checked: capture.qualifiedTimestamp.checked ?? null,
+      type: capture.qualifiedTimestamp.qualified
+        ? 'eIDAS qualified (EU No 910/2014, Art. 41)'
+        : 'RFC 3161, not checked as qualified',
     };
   }
   if (capture.signedAt) {
@@ -956,6 +972,8 @@ export function formatLegalJson(result, opts = {}) {
     summary: {
       statement: summaryStatement,
       verified: result.verified ?? null,
+      timeConfirmed: result.timeConfirmed ?? null,
+      warnings: result.warnings ?? [],
       source: result.source ?? null,
       ...(record
         ? { recordedAt: record.signedAt ?? null }
@@ -975,6 +993,8 @@ export function formatLegalJson(result, opts = {}) {
             id: record.id,
             tool: record.tool,
             toolStatedBy: record.toolStatedBy,
+            pageUrl: record.pageUrl,
+            seenAt: record.seenAt,
             statement: record.statement,
             files: record.files,
           }
@@ -994,6 +1014,7 @@ export function formatLegalJson(result, opts = {}) {
       source: kr.source ?? null,
       origin: kr.origin ?? null,
       endpoint: kr.endpoint ?? null,
+      compromisedSince: kr.compromisedSince ?? null,
       publicKey: capture.publicKey ?? null,
       trustModel,
     },

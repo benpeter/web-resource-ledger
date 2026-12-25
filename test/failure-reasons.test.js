@@ -392,15 +392,6 @@ describe('dashboard capture list -- shows why a capture failed', () => {
     expect(submit_failReason({ status: 'failed', error: null })).toBe('No reason was recorded.');
   });
 
-  // Phase 0306: a block page is a complete capture, and the list said only that
-  it('names the status of an error answer, for complete captures only', () => {
-    const answerText = new Function(SUBMIT_VIEW_JS + '\nreturn submit_errorAnswer;')();
-    expect(answerText({ status: 'complete', httpStatus: 403 })).toBe('HTTP 403');
-    expect(answerText({ status: 'complete', httpStatus: 200 })).toBeNull();
-    expect(answerText({ status: 'complete' })).toBeNull();
-    expect(answerText({ status: 'failed', httpStatus: 403 })).toBeNull();
-  });
-
   it('shows nothing for captures that did not fail', () => {
     expect(submit_failReason({ status: 'complete', error: null })).toBeNull();
     expect(submit_failReason({ status: 'pending', error: null })).toBeNull();

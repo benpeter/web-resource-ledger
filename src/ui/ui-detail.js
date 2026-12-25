@@ -96,7 +96,9 @@ function buildMetadataSection(data) {
     urlLink.target = '_blank';
     urlLink.rel = 'noopener noreferrer';
     urlLink.className = 'detail-url-link text-break';
-    urlLink.textContent = data.url || '';
+    urlLink.dir = 'ltr';
+    urlLink.title = data.url;
+    urlLink.textContent = submit_readableUrl(data.url);
     addDataRow(grid, 'URL', urlLink);
   } else {
     var urlText = document.createElement('span');
@@ -109,9 +111,14 @@ function buildMetadataSection(data) {
   if (data.render && data.render.finalUrl) {
     var finalUrlText = document.createElement('span');
     finalUrlText.className = 'text-break';
-    finalUrlText.textContent = data.render.finalUrl;
+    finalUrlText.dir = 'ltr';
+    finalUrlText.title = data.render.finalUrl;
+    finalUrlText.textContent = submit_readableUrl(data.render.finalUrl);
     addDataRow(grid, 'Final Address', finalUrlText);
   }
+
+  // What the page calls itself (phase 0322)
+  if (data.render && data.render.title) addDataRow(grid, 'Page Title', data.render.title);
 
   // Capture ID
   var idSpan = document.createElement('span');
@@ -121,6 +128,19 @@ function buildMetadataSection(data) {
 
   // Status
   addDataRow(grid, 'Status', data.status || '');
+
+  // What is wrong with a complete capture (phase 0322)
+  if (data.warnings && data.warnings.length) {
+    var warningList = document.createElement('ul');
+    warningList.className = 'detail-warnings';
+    data.warnings.forEach(function(warning) {
+      var entry = document.createElement('li');
+      submit_addWarnings(entry, [warning]);
+      entry.appendChild(document.createTextNode(' ' + warning.text));
+      warningList.appendChild(entry);
+    });
+    addDataRow(grid, 'Warnings', warningList);
+  }
 
   // The time on the verification page and the certificate (phase 0320)
   if (data.completedAt) {
@@ -155,22 +175,8 @@ function buildMetadataSection(data) {
 
   // Status of the page's own response as the browser got it (backlog #101)
   if (data.render && data.render.httpStatus) {
-    addDataRow(grid, 'HTTP Status', data.render.httpStatus >= 400
-      ? data.render.httpStatus + ' (the capture shows an error page or a block page)'
-      : String(data.render.httpStatus));
+    addDataRow(grid, 'HTTP Status', String(data.render.httpStatus));
   }
-
-  // The page asks the visitor to log in (phase 0307)
-  var loginText = detail_loginWallText(data.render);
-  if (loginText) addDataRow(grid, 'Login', loginText);
-
-  // Which screenshot stands in for the last one of the whole page (phase 0308)
-  var fallbackText = detail_screenshotFallbackText(data.render);
-  if (fallbackText) addDataRow(grid, 'Screenshot', fallbackText);
-
-  // Where it shows nothing though the page has text (phase 0329)
-  var blankText = detail_screenshotBlankText(data.render);
-  if (blankText) addDataRow(grid, 'Screenshot', blankText);
 
   // Where the browser went out to the web (backlog #108)
   var loc = data.captureSettings && data.captureSettings.browserLocation;
@@ -206,28 +212,6 @@ function buildMetadataSection(data) {
 // ---------------------------------------------------------------------------
 // Compare captures -- inline picker for arbitrary diff comparison
 // ---------------------------------------------------------------------------
-
-// What the visitor sees when a page asks for a login. null when it doesn't.
-function detail_loginWallText(render) {
-  if (render && render.loginWall === 'dialog') return 'A login dialog was open over the page';
-  if (render && render.loginWall === 'form') return 'The page is a login form';
-  return null;
-}
-
-// Why the screenshot isn't the last one of the whole page. null when it is.
-function detail_screenshotFallbackText(render) {
-  if (render && render.screenshotFallback === 'window') return 'Only the part in the window. The browser could not take the whole page';
-  if (render && render.screenshotFallback === 'earlier') return 'From before the cookie banner was answered or the page changed, as is the HTML. The page then stopped answering';
-  return null;
-}
-
-// Which part of the screenshot is blank. null when none is.
-function detail_screenshotBlankText(render) {
-  if (!render || !Array.isArray(render.screenshotBlank) || render.screenshotBlank.length === 0) return null;
-  return 'Blank ' + render.screenshotBlank.map(function(b) {
-    return 'from ' + Number(b.from).toLocaleString('en-US') + ' to ' + Number(b.to).toLocaleString('en-US') + ' px';
-  }).join(' and ') + ', although the page has text there. The HTML has that text';
-}
 
 // The schedule nudge on a capture page: signed-in users (the schedules view
 // needs a session), for a capture made by hand rather than by a schedule.
@@ -291,40 +275,68 @@ function buildCompareSection(currentId, data) {
   // Capture list
   var list = document.createElement('ul');
   list.className = 'compare-picker-list';
-  list.setAttribute('aria-label', 'Captures of this URL');
+  list.setAttribute('aria-label', 'Captures of this page');
   picker.appendChild(list);
 
-  // Load more button
+  // Shows more rows, or asks again after an error
   var moreBtn = document.createElement('button');
   moreBtn.type = 'button';
   moreBtn.className = 'btn btn--ghost compare-picker-more';
-  moreBtn.textContent = 'Load more';
   moreBtn.hidden = true;
   picker.appendChild(moreBtn);
 
   section.appendChild(picker);
 
-  // State
-  var loaded = false;
-  var cursor = null;
+  var captures = null; // all of the page, once they are here
+  var truncated = false;
+
+  function load() {
+    statusRegion.textContent = 'Loading captures\u2026';
+    moreBtn.hidden = true;
+    // The history of the page: GET /v1/captures?url= has the pages below it too,
+    // and takes no % or _ (phase 0318)
+    apiFetch('/v1/sites/' + encodeURIComponent(historyHost) + '/history?url=' + encodeURIComponent(data.url)).then(function(res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function(history) {
+      captures = detail_compareCaptures(history);
+      truncated = history.truncated;
+      showMore();
+    }).catch(function() {
+      statusRegion.textContent = 'Could not load the captures. Check your connection and try again.';
+      moreBtn.textContent = 'Try again';
+      moreBtn.hidden = false;
+    });
+  }
+
+  function showMore() {
+    if (!captures.some(function(c) { return c.id !== currentId; })) {
+      statusRegion.textContent = 'This is the only capture of this page.';
+      list.hidden = true;
+      return;
+    }
+    var before = list.children.length;
+    captures.slice(before, before + DETAIL_COMPARE_ROWS).forEach(function(c) {
+      list.appendChild(detail_compareItem(c, currentId, data.completedAt));
+    });
+    var shown = list.children.length;
+    statusRegion.textContent = 'Showing ' + shown + ' of ' + (truncated ? 'the newest ' : '') + captures.length + ' captures of this page';
+    moreBtn.textContent = 'Load more';
+    moreBtn.hidden = shown === captures.length;
+    var links = list.querySelectorAll('.compare-picker-item');
+    for (var i = before; i < links.length; i++) {
+      if (links[i].href) { links[i].focus(); break; }
+    }
+  }
 
   toggleBtn.addEventListener('click', function() {
     var expanded = picker.hidden;
     picker.hidden = !expanded;
     toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-
-    if (expanded && !loaded) {
-      loaded = true;
-      loadCompareCaptures(data.url, currentId, data.completedAt, list, moreBtn, statusRegion, null);
-    }
-
-    if (expanded) {
-      // Focus first non-current link in the list
-      setTimeout(function() {
-        var first = list.querySelector('a.compare-picker-item:not(.compare-picker-item--current)');
-        if (first) first.focus();
-      }, 0);
-    }
+    if (!expanded) return;
+    if (!captures) { load(); return; }
+    var first = list.querySelector('a');
+    if (first) first.focus();
   });
 
   // Escape key closes the picker
@@ -337,13 +349,9 @@ function buildCompareSection(currentId, data) {
   });
 
   moreBtn.addEventListener('click', function() {
-    if (cursor) {
-      loadCompareCaptures(data.url, currentId, data.completedAt, list, moreBtn, statusRegion, cursor);
-    }
+    if (captures) showMore();
+    else load();
   });
-
-  // Store cursor setter on moreBtn for loadCaptures to update
-  moreBtn._setCursor = function(c) { cursor = c; };
 
   var nudgeHref = detail_showScheduleNudge(_authMethod, data) ? scheduleNudgeHref(data.url) : null;
   if (nudgeHref) {
@@ -361,138 +369,41 @@ function buildCompareSection(currentId, data) {
   return section;
 }
 
-function loadCompareCaptures(url, currentId, currentCapturedAt, list, moreBtn, statusRegion, cursorParam) {
-  // Show loading state
-  if (!cursorParam) {
-    statusRegion.textContent = 'Loading captures\u2026';
-    var spinner = document.createElement('div');
-    spinner.className = 'detail-spinner';
-    spinner.setAttribute('aria-hidden', 'true');
-    list.parentNode.insertBefore(spinner, list);
-  }
+var DETAIL_COMPARE_ROWS = 100;
 
-  var apiUrl = '/v1/captures?url=' + encodeURIComponent(url)
-    + '&status=complete&limit=20&sort=-created_at';
-  if (cursorParam) {
-    apiUrl += '&cursor=' + encodeURIComponent(cursorParam);
-  }
-
-  apiFetch(apiUrl).then(function(res) {
-    // Remove spinner if present
-    var sp = list.parentNode.querySelector('.detail-spinner');
-    if (sp) sp.remove();
-
-    if (!res || !res.ok) {
-      statusRegion.textContent = 'Could not load captures.';
-      return;
-    }
-    res.json().then(function(body) {
-      var captures = body.data || [];
-
-      // Client-side exact URL filter (API uses prefix matching)
-      captures = captures.filter(function(c) { return c.url === url; });
-
-      if (!cursorParam && captures.length === 0) {
-        // No other captures -- hide the entire section
-        var section = list.closest('.compare-section');
-        if (section) {
-          // Only hide the toggle and picker, keep quick-compare if present
-          var toggle = section.querySelector('.compare-toggle');
-          if (toggle) toggle.hidden = true;
-          list.parentNode.hidden = true;
-        }
-        statusRegion.textContent = '';
-        return;
-      }
-
-      var count = 0;
-      for (var i = 0; i < captures.length; i++) {
-        var cap = captures[i];
-        var li = document.createElement('li');
-
-        if (cap.id === currentId) {
-          // Current capture -- show but disabled
-          var span = document.createElement('span');
-          span.className = 'compare-picker-item compare-picker-item--current';
-
-          var dateSpan = document.createElement('span');
-          dateSpan.className = 'compare-picker-item-date';
-          dateSpan.textContent = formatDatetime(cap.completedAt);
-          span.appendChild(dateSpan);
-
-          var badge = document.createElement('span');
-          badge.className = 'compare-picker-item-badge';
-          badge.textContent = '(current)';
-          span.appendChild(badge);
-
-          li.appendChild(span);
-        } else {
-          // Selectable capture -- link to diff view
-          var a = document.createElement('a');
-          a.className = 'compare-picker-item';
-
-          // Order by date: base (older) first, target (newer) second
-          var currentDate = new Date(currentCapturedAt);
-          var capDate = new Date(cap.completedAt);
-          if (capDate < currentDate) {
-            a.href = '#/diff/' + cap.id + '/' + currentId;
-          } else {
-            a.href = '#/diff/' + currentId + '/' + cap.id;
-          }
-
-          var aDate = document.createElement('span');
-          aDate.className = 'compare-picker-item-date';
-          aDate.textContent = formatDatetime(cap.completedAt);
-          a.appendChild(aDate);
-
-          if (cap.scheduleId) {
-            var sBadge = document.createElement('span');
-            sBadge.className = 'compare-picker-item-badge compare-picker-item-badge--scheduled';
-            sBadge.textContent = 'Scheduled';
-            a.appendChild(sBadge);
-          }
-
-          li.appendChild(a);
-          count++;
-        }
-
-        list.appendChild(li);
-      }
-
-      // If all captures were the current one, hide the picker
-      if (count === 0 && !cursorParam) {
-        var section = list.closest('.compare-section');
-        if (section) {
-          var toggle = section.querySelector('.compare-toggle');
-          if (toggle) toggle.hidden = true;
-          list.parentNode.hidden = true;
-        }
-        statusRegion.textContent = '';
-        return;
-      }
-
-      // Update status for screen readers
-      if (!cursorParam) {
-        statusRegion.textContent = count + ' capture' + (count !== 1 ? 's' : '') + ' available';
-      } else {
-        statusRegion.textContent = count + ' more capture' + (count !== 1 ? 's' : '') + ' loaded';
-      }
-
-      // Pagination
-      if (body.pagination && body.pagination.hasMore && body.pagination.cursor) {
-        moreBtn.hidden = false;
-        moreBtn._setCursor(body.pagination.cursor);
-      } else {
-        moreBtn.hidden = true;
-      }
-    }).catch(function() {
-      statusRegion.textContent = 'Could not load captures.';
-    });
-  }).catch(function() {
-    var sp = list.parentNode.querySelector('.detail-spinner');
-    if (sp) sp.remove();
-    statusRegion.textContent = 'Could not load captures.';
+// The captures of a page's history, newest first, without those held back for
+// a security check: they can't be compared.
+function detail_compareCaptures(history) {
+  var captures = [];
+  history.versions.forEach(function(version) {
+    version.captures.forEach(function(c) { if (!c.quarantined) captures.push(c); });
   });
+  return captures;
+}
+
+function detail_compareItem(capture, currentId, currentCapturedAt) {
+  var current = capture.id === currentId;
+  var item = document.createElement(current ? 'span' : 'a');
+  item.className = 'compare-picker-item' + (current ? ' compare-picker-item--current' : '');
+  // The older capture is the base
+  if (!current) {
+    item.href = new Date(capture.completedAt) < new Date(currentCapturedAt)
+      ? '#/diff/' + capture.id + '/' + currentId
+      : '#/diff/' + currentId + '/' + capture.id;
+  }
+  var date = document.createElement('span');
+  date.className = 'compare-picker-item-date';
+  date.textContent = formatDatetime(capture.completedAt);
+  item.appendChild(date);
+  if (current || capture.scheduleId) {
+    var badge = document.createElement('span');
+    badge.className = 'compare-picker-item-badge' + (current ? '' : ' compare-picker-item-badge--scheduled');
+    badge.textContent = current ? '(current)' : 'Scheduled';
+    item.appendChild(badge);
+  }
+  var li = document.createElement('li');
+  li.appendChild(item);
+  return li;
 }
 
 // ---------------------------------------------------------------------------
@@ -601,23 +512,17 @@ function renderDetailComplete(view, id, data) {
   } else {
     addArtifactLink('Screenshot', '/v1/captures/' + id + '/artifacts/screenshot');
     addArtifactLink('HTML snapshot', '/v1/captures/' + id + '/artifacts/html');
+    addArtifactLink('Page text', '/v1/captures/' + id + '/artifacts/text');
   }
   addArtifactLink('HTTP headers', '/v1/captures/' + id + '/artifacts/headers');
   if (data.wacz) {
     addArtifactLink('WACZ archive', '/v1/captures/' + id + '/artifacts/wacz');
 
-    var certLi = document.createElement('li');
-    certLi.className = 'detail-artifact-cert';
-    var certLink = document.createElement('a');
-    certLink.href = '/v1/captures/' + id + '/certificate';
-    certLink.className = 'btn btn--ghost';
-    certLink.setAttribute('download', '');
-    certLink.textContent = 'Download Certificate (PDF)';
-    certLi.appendChild(certLink);
-    artList.appendChild(certLi);
+    artList.appendChild(detail_certificateForms(id));
   }
 
   artifactsSection.appendChild(artList);
+  artifactsSection.appendChild(exhibits_captureForm(data));
   card.appendChild(artifactsSection);
 
   // Compare captures section
@@ -644,6 +549,27 @@ function renderDetailComplete(view, id, data) {
   }
 
   view.appendChild(card);
+}
+
+// The two forms of a certification for a US court (phase 0326): who signs decides
+function detail_certificateForms(id) {
+  var li = document.createElement('li');
+  li.className = 'detail-artifact-cert';
+  var intro = document.createElement('p');
+  intro.textContent = 'Certification forms for US courts (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed.';
+  li.appendChild(intro);
+  [
+    ['?form=requester', 'Form for the person who ordered the capture'],
+    ['?form=qualified-person', 'Form for another qualified person'],
+  ].forEach(function(form) {
+    var link = document.createElement('a');
+    link.href = '/v1/captures/' + id + '/certificate' + form[0];
+    link.className = 'btn btn--ghost';
+    link.setAttribute('download', '');
+    link.textContent = form[1];
+    li.appendChild(link);
+  });
+  return li;
 }
 
 // ---------------------------------------------------------------------------
@@ -717,6 +643,8 @@ function renderDetailPending(view, id, statusData) {
       renderDetailFailed(v, id, {
         id: id,
         status: 'failed',
+        url: metaData.url,
+        createdAt: metaData.createdAt,
         error: update.error || null,
         retryable: update.retryable || false,
       });
@@ -739,6 +667,63 @@ function renderDetailPending(view, id, statusData) {
 // ---------------------------------------------------------------------------
 // Failed capture layout
 // ---------------------------------------------------------------------------
+
+// Another attempt can help when WRL itself calls the failure one that passes
+// (retryable), or used all its attempts on it, which is what these texts say.
+function detail_worthTryingAgain(data) {
+  if (!data.url) return false;
+  return Boolean(data.retryable) || /(WRL tried \\d+ times\\.|failed \\d+ times without a recorded reason\\.)$/.test(data.error || '');
+}
+
+// The way on from a failed capture (phase 0332): another attempt when that can
+// help, and always a file the user saved.
+function detail_failedNextSection(data) {
+  var section = document.createElement('section');
+  section.className = 'section detail-section detail-next';
+  var h2 = document.createElement('h2');
+  h2.textContent = 'What you can do';
+  section.appendChild(h2);
+
+  if (detail_worthTryingAgain(data)) {
+    var again = document.createElement('p');
+    again.textContent = 'The page may load on another attempt. ';
+    var againBtn = document.createElement('button');
+    againBtn.type = 'button';
+    againBtn.className = 'btn btn--ghost btn--sm';
+    againBtn.textContent = 'Try again';
+    again.appendChild(againBtn);
+    section.appendChild(again);
+    var problem = document.createElement('p');
+    problem.className = 'detail-again-error';
+    problem.setAttribute('role', 'alert');
+    section.appendChild(problem);
+    againBtn.addEventListener('click', function() { detail_tryAgain(data.url, againBtn, problem); });
+  }
+
+  var own = document.createElement('p');
+  own.textContent = 'If the page opens in your own browser, save it there as a screenshot or PDF. WRL signs the file and the time, and the file stays on your device. ';
+  own.appendChild(submit_ownFileLink(data.url));
+  section.appendChild(own);
+  return section;
+}
+
+function detail_tryAgain(url, button, problem) {
+  button.disabled = true;
+  problem.textContent = '';
+  apiFetch('/v1/captures', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: url })
+  }).then(function(res) {
+    return res.json().catch(function() { return null; }).then(function(body) {
+      if (!res.ok || !body || !body.id) throw new Error((body && body.detail) || 'The capture did not start (HTTP ' + res.status + ').');
+      location.hash = '#/captures/' + body.id;
+    });
+  }).catch(function(err) {
+    button.disabled = false;
+    problem.textContent = err.message === 'fetch_timeout' ? 'No answer from WRL. Look at your captures before you try again.' : err.message;
+  });
+}
 
 function renderDetailFailed(view, id, data) {
   view.appendChild(buildBackLink());
@@ -766,6 +751,8 @@ function renderDetailFailed(view, id, data) {
 
     card.appendChild(errorSection);
   }
+
+  card.appendChild(detail_failedNextSection(data));
 
   view.appendChild(card);
 }
@@ -883,6 +870,9 @@ function fetchAndRenderDetail(id) {
               renderDetailFailed(v, id, {
                 id: id,
                 status: 'failed',
+                url: statusData.url || null,
+                createdAt: statusData.createdAt || null,
+                failedAt: statusData.failedAt || null,
                 error: statusData.error || null,
                 retryable: statusData.retryable || false,
               });

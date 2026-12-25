@@ -68,6 +68,15 @@ export function miniDocument() {
     click() { if (!this.disabled) this.dispatch('click'); }
     focus() { doc.activeElement = this; }
     select() {}
+    // Tables
+    add(tag) { return this.appendChild(new Element(tag)); }
+    createTHead() { return this.add('thead'); }
+    createTBody() { return this.add('tbody'); }
+    insertRow() { return this.add('tr'); }
+    insertCell() { return this.add('td'); }
+    get rows() { return this.lines ?? this.querySelectorAll('tr'); }
+    set rows(lines) { this.lines = lines; } // of a textarea
+    get cells() { return this.children; }
     all() { return this.children.flatMap((child) => [child, ...child.all()]); }
     querySelectorAll(selector) { return this.all().filter((el) => matches(el, selector)); }
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }

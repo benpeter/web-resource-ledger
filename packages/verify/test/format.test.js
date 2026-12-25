@@ -62,6 +62,12 @@ function makePassResult(source = 'test.wacz') {
   };
 }
 
+function makeStampedResult() {
+  const result = makePassResult();
+  result.checks.push({ name: 'timestamp', status: 'pass' }, { name: 'timestampChain', status: 'pass' });
+  return result;
+}
+
 function makeFailResult(source = 'test.wacz') {
   return {
     verified: false,
@@ -120,8 +126,16 @@ describe('formatHuman -- verdict header', () => {
   afterEach(restoreStdout);
 
   it('starts with "Verified" on success', () => {
-    formatHuman(makePassResult(), { noColor: true });
-    assert.match(stdoutOutput, /^Verified/);
+    formatHuman(makeStampedResult(), { noColor: true });
+    assert.match(stdoutOutput, /^Verified {2}test\.wacz/);
+  });
+
+  it('says who states the date when there is no timestamp', () => {
+    for (const result of [makePassResult(), makeSkipResult()]) {
+      stdoutOutput = '';
+      formatHuman(result, { noColor: true });
+      assert.match(stdoutOutput, /^Unchanged since it was signed, date stated by WRL only {2}test\.wacz/);
+    }
   });
 
   it('starts with "FAILED" on failure', () => {
@@ -177,15 +191,13 @@ describe('formatHuman -- verdict line', () => {
   afterEach(restoreStdout);
 
   it('all pass: "All N cryptographic checks passed"', () => {
-    formatHuman(makePassResult(), { noColor: true });
-    assert.match(stdoutOutput, /All 3 cryptographic checks passed/);
+    formatHuman(makeStampedResult(), { noColor: true });
+    assert.match(stdoutOutput, /All 5 cryptographic checks passed/);
   });
 
-  it('pass with skip: shows N of M applicable and S skipped', () => {
+  it('no timestamp: says what the date rests on', () => {
     formatHuman(makeSkipResult(), { noColor: true });
-    assert.match(stdoutOutput, /3 of 3 applicable checks passed/);
-    assert.match(stdoutOutput, /1 check/);
-    assert.match(stdoutOutput, /not applicable/);
+    assert.match(stdoutOutput, /Verdict: Nothing was changed since WRL signed this capture\. It has no independent timestamp, so the date rests on WRL's statement alone\./);
   });
 
   it('failure: shows N of M checks failed and lists failed check labels', () => {

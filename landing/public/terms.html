@@ -51,7 +51,7 @@
     <div class="container">
       <article class="article">
         <h1>Terms of Service</h1>
-        <p class="article__meta">Effective: 2026-03-16</p>
+        <p class="article__meta">Effective: 2026-12-25</p>
 
         <h2>What WRL Is</h2>
         <p>Web Resource Ledger (WRL) is a web archival service. It captures web page screenshots, rendered HTML, and HTTP response headers, then packages them into Ed25519-signed WACZ bundles. Each capture is independently verifiable &mdash; anyone with the capture URL can confirm the content has not been tampered with.</p>
@@ -61,6 +61,7 @@
 
         <h2>Permitted Use</h2>
         <p>WRL is provided for lawful archival purposes only. You may use WRL to create verifiable records of publicly accessible web content for documentation, research, legal evidence, journalism, or personal reference.</p>
+        <p>You may also record the SHA-256 hashes of files you lawfully hold, such as a screenshot or a chat export. WRL does not receive those files.</p>
 
         <h2>Prohibited Uses</h2>
         <p>You may not use WRL to:</p>
@@ -68,6 +69,7 @@
           <li><strong>Harass, stalk, or intimidate</strong> &mdash; capturing URLs to build dossiers on individuals, monitor someone without consent, or gather material for harassment campaigns.</li>
           <li><strong>Archive illegal content</strong> &mdash; knowingly capturing child sexual abuse material (CSAM), classified government documents, or other content whose possession is unlawful.</li>
           <li><strong>Circumvent access controls</strong> &mdash; capturing content behind paywalls, login walls, or authentication barriers that you are not authorized to access.</li>
+          <li><strong>Record files you may not have</strong> &mdash; creating records of messages or files you obtained by getting around access controls.</li>
           <li><strong>Conduct surveillance</strong> &mdash; automated mass capture of URLs to monitor individuals or populations.</li>
           <li><strong>Attack infrastructure</strong> &mdash; submitting URLs designed to exploit SSRF vulnerabilities, probe internal networks, or otherwise attack WRL or third-party systems.</li>
         </ul>
@@ -90,12 +92,13 @@
         <p><strong>What WRL stores for each capture:</strong></p>
         <ul>
           <li>The submitted URL</li>
-          <li>Full-page screenshots (PNG) &mdash; up to two per capture (before and after cookie consent dismissal)</li>
+          <li>Screenshots (PNG) of the page from its top down to a height limit &mdash; up to two per capture (before and after cookie consent dismissal)</li>
           <li>Rendered HTML (the DOM after JavaScript execution)</li>
           <li>HTTP response headers from the target server</li>
           <li>Timestamps (creation and completion)</li>
           <li>A signed WACZ bundle containing all of the above</li>
         </ul>
+        <p><strong>What WRL stores for each file record:</strong> what you say the files are, the number, size, type and SHA-256 hash of your files, your note, the address of a web page and when you saw it if you enter them, the time, and WRL&rsquo;s signature and timestamps. You can delete a file record at any time.</p>
         <p><strong>What WRL does not store:</strong></p>
         <ul>
           <li>Your identity beyond the API key used for submission</li>

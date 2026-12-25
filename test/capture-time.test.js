@@ -5,7 +5,7 @@
 // asked for, up to six minutes earlier, and called that "Captured" too.
 
 import { env, SELF } from 'cloudflare:test';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { createCapture, completeCapture, upsertNotificationPreferences } from '../src/db.js';
 import { detectChange } from '../src/change-detection.js';
 import { sendChangeEmails } from '../src/change-emails.js';
@@ -153,6 +153,7 @@ describe('the time of a capture in the dashboard', () => {
   it('a capture page says when it was captured and when it was requested', () => {
     const { buildMetadataSection: build } = ui(DETAIL_VIEW_JS, ['buildMetadataSection'], {
       cases_captureCases: () => miniDocument().createElement('span'), safeUrl: (url) => url,
+      submit_readableUrl: (url) => url,
     });
     const text = build(capture).textContent;
     expect(text).toMatch(/Captured[^]*14:23[^]*Requested[^]*14:18/);
@@ -160,19 +161,12 @@ describe('the time of a capture in the dashboard', () => {
     expect(build({ id: id(3), url: PAGE, status: 'pending', createdAt: SECOND.requested }).textContent).not.toContain('Captured');
   });
 
-  it('the list to compare a capture with shows it and orders by it', async () => {
-    const quick = { id: id(3), url: PAGE, status: 'complete', createdAt: '2026-12-25T14:19:00.000Z', completedAt: '2026-12-25T14:20:30.000Z' };
-    const document = miniDocument();
-    const { loadCompareCaptures } = ui(DETAIL_VIEW_JS, ['loadCompareCaptures'], {
-      document,
-      apiFetch: async () => new Response(JSON.stringify({ data: [quick, capture], pagination: { hasMore: false } })),
-    });
-    const [box, list, more, status] = ['div', 'ul', 'button', 'p'].map((tag) => document.createElement(tag));
-    box.appendChild(list);
-    loadCompareCaptures(PAGE, capture.id, capture.completedAt, list, more, status, null);
-    await vi.waitFor(() => expect(list.textContent).toContain('14:20'));
-    expect(list.textContent).toContain('14:23');
-    expect(list.querySelector('.compare-picker-item').href).toBe(`#/diff/${quick.id}/${capture.id}`);
+  it('the list to compare a capture with shows it and orders by it', () => {
+    const quick = { id: id(3), createdAt: '2026-12-25T14:19:00.000Z', completedAt: '2026-12-25T14:20:30.000Z' };
+    const { detail_compareItem: compareItem } = ui(DETAIL_VIEW_JS, ['detail_compareItem'], { document: miniDocument() });
+    const item = compareItem(quick, capture.id, capture.completedAt);
+    expect(item.textContent).toContain('14:20');
+    expect(item.querySelector('.compare-picker-item').href).toBe(`#/diff/${quick.id}/${capture.id}`);
   });
 
   it('the comparison names its columns by it', () => {

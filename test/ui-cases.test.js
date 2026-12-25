@@ -41,6 +41,7 @@ const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, si
 const EXPOSED = [
   'renderCases', 'mountCases', 'renderNewCase', 'mountNewCase', 'renderCase', 'mountCase', 'renderCaptures', 'mountCaptures',
   'cases_countLine', 'cases_rowLine', 'cases_noteLeft', 'cases_captureCases', 'submit_captureBody', 'bulk_batchBody', 'submit_maybeShowScheduleNudge',
+  'buildCaptureItem', 'buildMetadataSection',
 ];
 
 /**
@@ -134,6 +135,9 @@ describe('the counts', () => {
     expect(ui.cases_countLine(counts({ captures: 34, complete: 31, failed: 3 }))).toBe('34 captures: 31 complete, 3 failed.');
     expect(ui.cases_countLine(counts({ captures: 5, complete: 1, pending: 2, failed: 1, quarantined: 1 })))
       .toBe('5 captures: 1 complete, 2 still running, 1 failed, 1 withheld.');
+    const items = [item(1, { warnings: [{}, {}] }), item(2, { warnings: [] }), item(3, { status: 'failed' }), item(4, { warnings: [{}] })];
+    expect(ui.cases_countLine(counts({ captures: 4, complete: 3, failed: 1 }), items)).toBe('4 captures: 3 complete, 1 failed. 2 captures have a warning.');
+    expect(ui.cases_countLine(counts({ captures: 2, complete: 2 }), items.slice(0, 2))).toBe('2 captures: 2 complete. 1 capture has a warning.');
   });
 
   it('of the list name the failed ones', () => {
@@ -271,6 +275,25 @@ describe('#/cases/{caseId}', () => {
     expect(page.link('Capture into this case').href).toBe(`#/captures?case=${CASE}`);
   });
 
+  it('finds in the case, and has all captures again when the box is empty', async () => {
+    const record = caseOf({ counts: counts({ captures: 3, complete: 3 }) });
+    const all = [item(1), item(2, { note: 'about the fee' }), item(3)];
+    const page = await openCase(null, [], {
+      [`GET /v1/cases/${CASE}`]: (path) => [200, { ...record, captures: path.includes('?') ? [{ ...all[0], snippet: { before: 'The ', match: 'fee', after: ' is <i>9</i>.' } }, all[1]] : all }],
+    });
+    const shown = () => page.view.querySelectorAll('li').filter((li) => !li.hidden).map((li) => li.querySelector('.cases-no').textContent);
+    const find = async (words) => { page.byLabel('Find in this case').value = words; page.byLabel('Find in this case').dispatch('input'); page.tick(400); await page.settle(); };
+    await find(' fee&x ');
+    expect(page.sent.at(-1)).toEqual(['GET', `/v1/cases/${CASE}?q=fee%26x`]);
+    expect(shown()).toEqual(['2', '1']);
+    expect(page.view.querySelectorAll('.capture-snippet').map((el) => el.textContent)).toEqual(['The fee is <i>9</i>.']);
+    expect(page.text()).toContain('2 of 3 captures match.');
+    await find('');
+    expect(shown()).toEqual(['3', '2', '1']);
+    expect(page.view.querySelectorAll('.capture-snippet')).toHaveLength(0);
+    expect(page.text()).not.toContain('match.');
+  });
+
   it('says so for a case the account does not have', async () => {
     const page = await openCase(null, [], { [`GET /v1/cases/${CASE}`]: [404, { detail: 'Case not found' }] });
     expect(page.text()).toContain('Case not found.');
@@ -281,6 +304,23 @@ describe('#/cases/{caseId}', () => {
     const page = await openCase(caseOf(), []);
     expect(page.text()).toContain('This case has no captures yet');
     expect(page.view.querySelectorAll('a').filter((a) => a.textContent === 'Capture into this case' && !a.hidden)).toHaveLength(1);
+  });
+
+  it('says what is wrong with a capture, what the page is called and where it was captured from', async () => {
+    const url = 'https://ru.example/%D0%9B%D0%B5%D0%B4';
+    const page = await openCase(caseOf({ counts: counts({ captures: 2, complete: 2 }) }), [item(1), item(2, {
+      url, title: 'Pardon <b>our</b> interruption', capturedFrom: 'DFW, US (Cloudflare data center)',
+      warnings: [{ code: 'http_error', label: 'HTTP 403', text: 'The site answered with HTTP 403.' }, { code: 'login', label: 'Login asked for', text: 'The page is a login form.' }],
+    })]);
+    const [second, first] = page.view.querySelectorAll('li');
+    expect(page.text()).toContain('2 captures: 2 complete. 1 capture has a warning.');
+    expect(second.querySelectorAll('.badge').map((b) => b.textContent)).toEqual(['Complete', 'HTTP 403', 'Login asked for']);
+    expect(second.textContent).toContain('The site answered with HTTP 403. The page is a login form.');
+    expect(second.textContent).toContain('Pardon <b>our</b> interruption');
+    expect(second.textContent).toContain('from DFW, US (Cloudflare data center)');
+    const link = second.querySelector('.sites-host');
+    expect([link.textContent, link.title, link.href]).toEqual(['https://ru.example/Лед', url, `#/captures/${cap(2)}`]);
+    expect(first.querySelectorAll('.badge').map((b) => b.textContent)).toEqual(['Complete']);
   });
 
   it('keeps an open note editor while captures finish, and stops asking then', async () => {
@@ -401,27 +441,27 @@ describe('#/cases/{caseId}', () => {
     it('is the first panel, and saves the ZIP under the name the API gave it', async () => {
       const page = await openCase(caseOf({ counts: counts({ captures: 1, complete: 1 }) }), [item(1)], { [REPORT]: zip });
       expect(page.view.querySelectorAll('button').filter((b) => b.getAttribute('aria-controls') === 'case-panel').map((b) => b.textContent))
-        .toEqual(['Make report', 'Download bundles', 'Share', 'Edit', 'Delete']);
+        .toEqual(['Make report', 'Make exhibits', 'Download bundles', 'Share', 'Edit', 'Delete']);
       page.button('Make report').click();
       const panel = page.document.getElementById('case-panel');
       expect(panel.textContent).toContain('The report lists every capture in this case with its time, hash and link. You get a ZIP with a PDF, data files and WRL\'s signature. WRL keeps no copy.');
       const notes = page.byLabel('Include my description and notes');
-      expect(notes.checked).toBe(true);
+      expect(notes.checked).toBe(false);
       expect(page.document.activeElement).toBe(notes);
       const make = panel.querySelector('.btn--primary');
       expect(make.textContent).toBe('Make report');
       make.click();
       expect([make.textContent, make.disabled]).toEqual(['Making the report...', true]);
       await page.settle();
-      expect(page.sent.at(-1)).toEqual(['POST', `/v1/cases/${CASE}/report`, { notes: true }]);
+      expect(page.sent.at(-1)).toEqual(['POST', `/v1/cases/${CASE}/report`, { notes: false }]);
       expect(page.saved).toEqual([[NAME, 'the ZIP']]);
       expect(panel.textContent).toContain(`Saved as ${NAME}. Keep the ZIP: the PDF cannot be checked without it.`);
       expect([make.textContent, make.disabled]).toEqual(['Make report', false]);
 
-      notes.checked = false;
+      notes.checked = true;
       make.click();
       await page.settle();
-      expect(page.sent.at(-1)[2]).toEqual({ notes: false });
+      expect(page.sent.at(-1)[2]).toEqual({ notes: true });
     });
 
     it('says why there is no report', async () => {
@@ -854,5 +894,34 @@ describe('the row on a capture\'s page', () => {
 
   it('is in the details of a capture', () => {
     expect(detail.DETAIL_VIEW_JS).toContain("addDataRow(grid, 'Cases', cases_captureCases(data.id))");
+  });
+});
+
+describe('the warnings of a capture outside a case', () => {
+  const warnings = [{ code: 'http_error', label: 'HTTP 403', text: 'The site answered with HTTP 403.' }, { code: 'covered', label: 'Page covered', text: 'A popup covered it.' }];
+  const badges = (el) => el.querySelectorAll('.badge').map((b) => b.textContent);
+
+  it('stand next to Complete in the captures list, and only there', () => {
+    const { ui } = open({});
+    const capture = { id: cap(1), url: 'https://ru.example/%D0%9B%D0%B5%D0%B4', createdAt: '2026-12-24T10:00:00.000Z' };
+    const row = ui.buildCaptureItem({ ...capture, status: 'complete', warnings });
+    expect(badges(row)).toEqual(['Complete', 'HTTP 403', 'Page covered']);
+    expect(row.querySelector('.capture-url').textContent).toBe('https://ru.example/Лед');
+    expect(row.querySelector('.capture-url').title).toBe(capture.url);
+    expect(badges(ui.buildCaptureItem({ ...capture, status: 'complete' }))).toEqual(['Complete']);
+    expect(badges(ui.buildCaptureItem({ ...capture, status: 'failed' }))).toEqual(['Failed']);
+  });
+
+  it('are written out on the page of the capture, with the title', () => {
+    const { ui } = open({});
+    const url = 'https://ru.example/%D0%9B%D0%B5%D0%B4';
+    const shown = ui.buildMetadataSection({
+      id: cap(1), status: 'complete', url, warnings, renderQuality: 'full', render: { httpStatus: 403, title: 'Pardon <b>our</b> interruption' },
+    });
+    expect(shown.textContent).toContain('HTTP 403 The site answered with HTTP 403.');
+    expect(shown.textContent).toContain('Page covered A popup covered it.');
+    expect(shown.textContent).toContain('Pardon <b>our</b> interruption');
+    const link = shown.querySelector('.detail-url-link');
+    expect([link.textContent, link.href]).toEqual(['https://ru.example/Лед', url]);
   });
 });

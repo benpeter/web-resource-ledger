@@ -11,6 +11,7 @@ import { rateLimitCounter } from './kv.js';
  * Dual-layer rate limit check for authenticated capture endpoints.
  * - Legacy auth: IP-only via CF binding (unchanged behavior)
  * - KV auth: CF ceiling → KV counter → IP guard
+ * delays: seconds each capture of a batch waits, see rateLimitCounter().
  */
 export async function checkCaptureRateLimit(env, auth, clientIp, group, count = 1) {
   // Legacy auth: IP-only using existing CF binding (unchanged behavior)
@@ -69,6 +70,7 @@ export async function checkCaptureRateLimit(env, auth, clientIp, group, count = 
     remaining: counter.remaining,
     resetIn: counter.resetIn,
     limit: effective.limit,
+    delays: counter.delays,
     writePromise: counter.writePromise,
   };
 }
