@@ -50,6 +50,7 @@ A field name has one type across all events. Coralogix fixes the type of a field
 | 4 | `capture.qtsa_fail` | eIDAS qualified timestamp request failed (5s timeout) |
 | 4 | `capture.threat_check_storage_fail` | Threat check result couldn't be stored in D1 |
 | 4 | `capture.diff_headers_parse_fail` | JSON parse error when comparing capture headers |
+| 4 | `capture.lighter_screenshot` | The screenshot crashed the browser; the page is loaded again in the same attempt, one step lighter (attempt, step, errorMessage). Step 1 draws one device pixel per CSS pixel, step 2 also takes pieces of 4000 px |
 | 4 | `capture.attempt_error_record_fail` | Couldn't store the reason of a failed attempt before the retry |
 | 4 | `capture.stale_fail` | Hourly sweep failed captures still pending 24 hours after creation (count, captureIds); their queue message was lost (phase 0139) |
 | 5 | `capture.stage.fail` | Browser render stage failed (with errorCategory + retryable flag); `stage: fetch` when fetching a file failed |

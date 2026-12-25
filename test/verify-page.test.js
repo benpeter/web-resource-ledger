@@ -929,6 +929,21 @@ describe('verify page script -- requests held back during the screenshot', () =>
   });
 });
 
+describe('verify page script -- resolution of the screenshot (phase 0375)', () => {
+  it.each([[1, true], [undefined, false]])('screenshotScale %s', async (screenshotScale, said) => {
+    const out = await renderVerifyPage({
+      verified: true,
+      capture: { id: TEST_ID, completedAt: '2026-12-26T10:00:00.000Z', renderQuality: 'full' },
+      signing: {},
+      checks: PASSING_CHECKS,
+    }, {
+      artifacts: { screenshot: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot' },
+      render: { screenshotScale },
+    });
+    expect(out.includes('The screenshot has one pixel per CSS pixel instead of two. WRL takes it like that when the larger one is too much for its browser, and when it tries a page again.')).toBe(said);
+  });
+});
+
 describe('verify page script -- the two hashes (phase 0326)', () => {
   const verifyData = {
     verified: true,

@@ -20,7 +20,7 @@
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
-import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
+import { performCapture, defaultRenderer, checkMoveTarget, takeMoreScreenshots, takePageScreenshot } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
 import { performVerification } from '../../src/verify.js';
 import { sha256 } from '../../src/warc.js';
@@ -1103,6 +1103,14 @@ describe('integration: page longer than one picture', () => {
     expect(record.artifacts.screenshot6).toBeUndefined();
   });
 
+  it('stops at a further picture that shows nothing (phase 0375)', async () => {
+    const record = await capture('18-wall');
+    expect(record.render).toMatchObject({ pageHeight: 18060, screenshotHeight: 8000, screenshotClipped: true });
+    expect(record.render.moreScreenshots).toBeUndefined();
+    expect(record.render.screenshotBlank).toBeUndefined();
+    expect(record.artifacts.screenshot2).toBeUndefined();
+  });
+
   it('follows a page that loads older entries above', async () => {
     const record = await capture('18-above');
     expect(record.render.pageHeight).toBe(18060);
@@ -1110,6 +1118,68 @@ describe('integration: page longer than one picture', () => {
     expect(await screenshotColors(record.artifacts.screenshot3, [5, 100])).toEqual([section(16), section(17)]);
   });
 });
+
+describe('integration: page whose screenshot crashes the browser (phase 0375)', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c1';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  // A local browser doesn't crash at these pages, so the first renderings fail here
+  it.each([
+    [1, { windowHeight: 8000, moreScreenshots: [{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }] }],
+    [2, { windowHeight: 4000, moreScreenshots: [4000, 8000, 12000, 16000].map((from) => ({ from, to: Math.min(from + 4000, 18060) })) }],
+  ])('has the whole page at one pixel per CSS pixel after a crash in attempt %i', async (attempt, expected) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/long-page.html?18`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    let crashed = false;
+    const renderer = async (...args) => {
+      if (crashed) return defaultRenderer(...args);
+      crashed = true;
+      throw new Error('page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot');
+    };
+    await performCapture(env, url, '127.0.0.1', captureId, 'default', undefined, renderer, attempt);
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.renderQuality).toBe('full');
+    expect(record.render).toMatchObject({ screenshotScale: 1, pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false, ...expected });
+    const png = new DataView(await (await env.BUCKET.get(record.artifacts.screenshot)).arrayBuffer());
+    expect([png.getUint32(16), png.getUint32(20)]).toEqual([1280, expected.windowHeight]);
+    // Sections 2 and 4 begin at 1060 and 3060 px and are drawn only in the window
+    expect(await screenshotColors(record.artifacts.screenshot, [1500, 3500])).toEqual([[2, 100, 0], [4, 100, 0]]);
+    expect(await screenshotColors(record.artifacts.screenshot2, [500])).toEqual([[expected.windowHeight / 1000 + 1, 100, 0]]);
+  });
+});
+
+// Chromium draws beyond the window for a screenshot of the page. Cloudflare's browser
+// crashes at that on some pages, a local one doesn't, so this looks at what WRL asks for.
+it('integration: no screenshot of a long page needs more than the window (phase 0375)', async () => {
+  const session = await acquire(env.BROWSER, { keep_alive: 60000 });
+  const browser = await connect(env.BROWSER, session.sessionId);
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
+    await page.goto(`http://127.0.0.1:${inject('testServerPort')}/long-page.html?18`);
+    const asked = [];
+    const { screenshot } = page;
+    page.screenshot = (options) => { asked.push({ fullPage: options.fullPage, clip: options.clip }); return screenshot.call(page, options); };
+
+    const shot = await takePageScreenshot(page);
+    const { taken } = await takeMoreScreenshots(page, shot, { usedBytes: 0, freeze: () => {}, keepScreenshot: async () => {}, logLine: () => {} });
+    expect(taken).toEqual([{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }]);
+    const width = 1280;
+    expect(asked).toEqual([
+      { clip: { x: 0, y: 0, width, height: 8000 } },
+      { clip: { x: 0, y: 0, width, height: 8000 } },
+      // The page can't scroll further, so its last part is at the end of the window
+      { clip: { x: 0, y: 5940, width, height: 2060 } },
+    ]);
+  } finally {
+    await browser.close();
+  }
+}, 60_000);
 
 // Phase 0308: on cnn.com the page hangs once "Agree" is clicked, and all four
 // attempts failed, each after minutes, with a good screenshot in hand.

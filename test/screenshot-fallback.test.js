@@ -21,11 +21,11 @@ function fakePage(fail = {}) {
     off: () => {},
     viewportSize: () => size,
     setViewportSize: async (next) => { size = next; calls.push(`window ${next.height}`); },
-    evaluate: async () => 5000,
+    evaluate: async (fn) => (fn.name === 'pageExtent' ? { scrolled: 0, pageWidth: 1280 } : 5000),
     // Nothing is fixed to the window
     evaluateHandle: async () => ({ evaluate: async () => 0 }),
     screenshot: async (options) => {
-      const kind = options.fullPage ? 'page' : 'window';
+      const kind = options.fullPage || size.height > 720 ? 'page' : 'window';
       calls.push(`screenshot of the ${kind}, ${options.timeout} ms`);
       if (fail[kind]) throw new Error(fail[kind]);
       return PNG;
@@ -74,6 +74,18 @@ describe('takePageScreenshot', () => {
     await takePageScreenshot(page, { scale: 'css' });
 
     expect(scales).toEqual([undefined, 'css']);
+  });
+
+  it('makes the window and the screenshot only as high as a piece when asked to (phase 0375)', async () => {
+    const page = fakePage();
+    const { screenshot } = page;
+    let clip;
+    page.screenshot = (options) => { clip = options.clip; return screenshot(options); };
+    const shot = await takePageScreenshot(page, { pieceHeight: 4000 });
+
+    expect(shot).toEqual({ screenshot: PNG, pageHeight: 5000, capped: true, heightCap: 4000, windowHeight: 4000, fallback: null });
+    expect(clip).toEqual({ x: 0, y: 0, width: 1280, height: 4000 });
+    expect(page.calls).toEqual(['window 4000', 'screenshot of the page, 90000 ms']);
   });
 
   it('calls ready between the change of the window and the screenshot', async () => {

@@ -689,6 +689,10 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var blankNote = blankParts.length > 0
       ? 'The screenshot is blank ' + blankParts.join(' and ') + ', although the page has text there. The HTML has that text.'
       : null;
+    // Half the usual resolution (phase 0375, screenshotScaleText in viewport.js)
+    var scaleNote = render && render.screenshotScale === 1
+      ? 'The screenshot has one pixel per CSS pixel instead of two. WRL takes it like that when the larger one is too much for its browser, and when it tries a page again.'
+      : null;
     // WRL holds back new requests while it takes the screenshot (backlog #105)
     var heldBack = render ? Number(render.requestsHeldBack) : 0;
     var heldNote = heldBack > 0
@@ -834,6 +838,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<p class="screenshot-caption" id="screenshot-caption"></p>' +
         (clipNote ? '<p class="screenshot-caption" id="screenshot-clip-note">' + clipNote + '</p>' : '') +
         (blankNote ? '<p class="screenshot-caption" id="screenshot-blank-note">' + blankNote + '</p>' : '') +
+        (scaleNote ? '<p class="screenshot-caption" id="screenshot-scale-note">' + scaleNote + '</p>' : '') +
         (heldNote ? '<p class="screenshot-caption" id="screenshot-held-note">' + heldNote + '</p>' : '') +
         (overlayNote ? '<p class="screenshot-caption" id="screenshot-overlay-note">' + overlayNote + '</p>' : '') +
         '<div id="screenshot-more-wrap"></div>' +

@@ -16,6 +16,8 @@
   ?50        fifty
   ?18-above  eighteen, and 700 px of older posts above them while WRL takes the second
              screenshot, as in a Telegram channel
+  ?18-wall   eighteen, and nothing from the eighth on is ever drawn, though its text is
+             there, as behind the cookie wall of corriere.it
 -->
 <div id="bar"></div>
 <div id="menu"></div>
@@ -31,7 +33,8 @@
     section.style.background = `rgb(${n}, 100, 0)`;
     section.textContent = `Section ${n}`;
     main.append(section);
-    observer.observe(section);
+    if (variant === 'wall' && n > 7) section.textContent = `Section ${n}, which nobody gets to see before the wall is answered`;
+    else observer.observe(section);
   }
   if (variant === 'above') {
     addEventListener('scroll', function older() {

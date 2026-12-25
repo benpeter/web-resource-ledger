@@ -290,8 +290,9 @@ components:
       type: object
       description: >
         Browser viewport in CSS pixels, rendered at 2x device scale. Default
-        1280 by 720. A screenshot over about 24 MB, or one of a second or later
-        attempt, has one pixel per CSS pixel. One screenshot covers at most 8000 px of the page's height
+        1280 by 720. A screenshot over about 24 MB, or one of a page that crashed
+        the browser or needed a second attempt, has one pixel per CSS pixel
+        (`render.screenshotScale`). One screenshot covers at most 8000 px of the page's height
         up to 1280 px wide and less past it (5333 px at 1920 wide), so it never
         has more pixels; a longer page has several (`artifacts.moreScreenshots`). For the screenshot the window can be higher than this
         (`render.windowHeight`). In `captureSettings` it is signed into the WACZ
@@ -1156,8 +1157,9 @@ components:
             How far down the page the screenshots reach, in CSS pixels from the
             top. One screenshot covers 8000 px up to a 1280 px wide viewport and
             less for a wider one; a longer page has up to five
-            (`moreScreenshots`). The first PNG has two pixels per CSS pixel, or
-            one when it would be larger than about 24 MB with two. Captures made
+            (`moreScreenshots`). A page that keeps crashing the browser has
+            screenshots of 4000 px. The first PNG has two pixels per CSS pixel,
+            or one (`screenshotScale`). Captures made
             before 26 December 2026 have one screenshot. Absent on captures made
             before November 2026.
           examples:
@@ -1208,6 +1210,17 @@ components:
             captures made before 25 December 2026 and on file captures.
           examples:
             - 8000
+        screenshotScale:
+          type: integer
+          enum: [1]
+          description: >
+            There when the first screenshot has one pixel per CSS pixel instead
+            of two, because the larger one was too much for the browser or
+            because WRL tried the page again. The capture is still full. Signed
+            into the WACZ bundle's captureQuality. Captures made before
+            26 December 2026 don't say it.
+          examples:
+            - 1
         screenshotFallback:
           type: string
           enum: [window, earlier]
