@@ -283,11 +283,19 @@ A WRL WACZ bundle is a ZIP archive containing:
 ```
 datapackage.json           Manifest: file list with SHA-256 hashes for each artifact
 datapackage-digest.json    Signing metadata: bundle hash, Ed25519 signature, RFC 3161 timestamp
-pages/pages.jsonl          Page records
+pages/pages.jsonl          Page records, with the text of the page
 archive/                   WARC file(s) containing the captured content
 ```
 
 The hash chain works bottom-up: each artifact file is hashed individually and recorded in `datapackage.json`. The canonical JSON of `datapackage.json` is then hashed to produce the bundle hash. The bundle hash is what gets signed and timestamped. Verification runs the chain in reverse: verify individual files against the manifest, verify the manifest hash, verify the signature over the manifest hash, verify the timestamp over the same hash.
+
+`pages/pages.jsonl` follows the [WACZ format](https://specs.webrecorder.net/wacz/1.1.1/), so [ReplayWeb.page](https://replayweb.page) finds words of the page in a bundle you open there. To print the text yourself:
+
+```bash
+unzip -p capture.wacz pages/pages.jsonl | tail -n 1 | jq -r .text
+```
+
+The bundles of older captures have no text in this file. Their text is at `/v1/captures/{id}/artifacts/text`, worked out from the signed HTML.
 
 ### Key rotation
 

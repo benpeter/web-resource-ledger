@@ -29,6 +29,7 @@ const TOOL_TO_OPERATION = {
   batch_capture: 'batchCapture',
   read_sitemap: 'readSitemap',
   get_capture: 'getCapture',
+  get_capture_text: 'getCaptureArtifact',
   list_captures: 'listCaptures',
   verify_capture: 'verifyCapture',
   diff_captures: 'diffCaptures',
@@ -86,10 +87,6 @@ const EXCLUDED_OPERATIONS = {
   // Subset / redundant -- getCapture already returns status; a separate
   // status-only endpoint adds no additional MCP surface.
   getCaptureStatus: 'subset/redundant (getCapture returns full object including status)',
-
-  // Binary content -- MCP tool responses are text; returning raw binary
-  // artifact bytes over MCP is not practical.
-  getCaptureArtifact: 'binary content (not suitable for MCP text response)',
 
   // Public key infrastructure -- signing key lookup is internal
   // infrastructure, not an AI agent workflow.

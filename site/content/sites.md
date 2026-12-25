@@ -32,6 +32,8 @@ Each capture is compared with the previous complete capture of the same URL in y
 
 The text changed when the two hashes differ. For a file capture, such as a PDF, WRL hashes the file itself. The HTML is in the signed bundle of each capture, so you can recompute the hash yourself.
 
+The text itself is at `/v1/captures/{id}/artifacts/text`, and its SHA-256 is the hash.
+
 This ignores a new tracking script, a reordered attribute or a response header that differs on every request, which the HTML and header comparisons in [change detection](/webhooks/#change-detection-conditional) report as changes. It doesn't ignore text that changes on every load, such as a clock or a rotating quote: such a page gets a new version with each capture. To see what differs between two captures, compare them: [Page history](#page-history) shows how, and the [API reference](/api-reference/#diffCaptures) has every option.
 
 The comparison works on text only. When a price is part of an image, a new price changes the screenshot but doesn't start a new version.

@@ -36,6 +36,22 @@ export function pageText(html) {
   return decodeEntities(text).replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * The text of a stored capture: its text artifact, or for a capture from before
+ * phase 0335 the text of its HTML. Null for a file capture, and when the
+ * artifact is gone.
+ *
+ * @param {object} env  Worker env with BUCKET
+ * @param {object|null} artifacts  the capture's R2 keys
+ * @returns {Promise<string|null>}
+ */
+export async function storedText(env, artifacts) {
+  const obj = artifacts?.text ? await env.BUCKET.get(artifacts.text) : null;
+  if (obj) return obj.text();
+  const html = artifacts?.html ? await env.BUCKET.get(artifacts.html) : null;
+  return html ? pageText(await html.text()) : null;
+}
+
 async function sha256Hex(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');

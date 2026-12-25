@@ -105,7 +105,7 @@ describe('MCP protocol -- initialize', () => {
 });
 
 describe('MCP protocol -- tools/list', () => {
-  it('lists all 29 WRL tools', async () => {
+  it('lists all 30 WRL tools', async () => {
     const res = await mcpPost({
       jsonrpc: '2.0',
       id: 1,
@@ -150,7 +150,7 @@ describe('MCP protocol -- tools/list', () => {
     expect(names).toContain('get_crawl');
     expect(names).toContain('list_crawls');
     expect(names).toContain('cancel_crawl');
-    expect(tools).toHaveLength(29);
+    expect(tools).toHaveLength(30);
   });
 
   it('each tool has a name, description, and inputSchema', async () => {
