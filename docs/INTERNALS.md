@@ -320,7 +320,7 @@ Hashes of files the account has, signed and timestamped (`src/records.js`). WRL 
 | `id` | TEXT | PK | Format: `rec_` + 32 lowercase hex |
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)` | Indexed with `created_at` and `id` for the list |
 | `created_at` | TEXT | NOT NULL | ISO 8601, the same time as in `datapackage` |
-| `tool` | TEXT | NOT NULL | The app, as the account stated it |
+| `tool` | TEXT | NOT NULL | `webpage` or the app, as the account stated it |
 | `note` | TEXT | nullable | For the account only; not in the signed files |
 | `file_count` | INTEGER | NOT NULL | 1 to 20 |
 | `total_bytes` | INTEGER | NOT NULL | At most 524288000 |
@@ -328,7 +328,7 @@ Hashes of files the account has, signed and timestamped (`src/records.js`). WRL 
 | `key_id` | TEXT | NOT NULL | Signing key |
 | `timestamp_status` | TEXT | NOT NULL | Always `present`: without the timestamp there is no row |
 | `qualified_timestamp_status` | TEXT | NOT NULL | `present`, `failed` or `skipped` |
-| `datapackage` | TEXT | NOT NULL | datapackage.json as text, exactly as served |
+| `datapackage` | TEXT | NOT NULL | datapackage.json as text, exactly as served. For a web page, `wrlRecord.page` has the address and the time the account typed in; the API's `pageUrl` and `seenAt` are read from it |
 | `digest` | TEXT | NOT NULL | datapackage-digest.json as text, exactly as served |
 
 ### Change Notification Tables

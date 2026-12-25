@@ -1,6 +1,6 @@
 // tva
 /**
- * The Chat exports view (phase 0297). The browser hashes the user's files,
+ * The view Your files (phase 0297). The browser hashes the user's files,
  * sends WRL the hashes and puts the files next to WRL's signature in a ZIP.
  * Pure helpers are pulled out of the view string the way test/ui-submit.test.js
  * does. test/integration/records-ui.test.js runs the view in a real browser and
@@ -175,7 +175,7 @@ describe('what stops a record in the browser', () => {
   const sized = (size, name = 'chat.zip') => ({ name, size });
 
   it('has the text of the spec for each', () => {
-    expect(problem('', [sized(1)])).toEqual({ field: 'app', text: 'Choose the app the export comes from.' });
+    expect(problem('', [sized(1)])).toEqual({ field: 'app', text: 'Choose what the files are.' });
     expect(problem('slack', [])).toEqual({ field: 'files', text: 'Choose at least one file.' });
     expect(problem('slack', [sized(1), sized(0, 'Anna.txt')])).toEqual({ field: 'files', text: 'Anna.txt is empty.' });
     expect(problem('slack', Array(21).fill(sized(1)))).toEqual({ field: 'files', text: 'A record can hold 20 files.' });
@@ -225,7 +225,7 @@ describe('the dashboard', () => {
     expect(html).toContain('function renderRecords(');
     expect(html).toMatch(/path === '\/records'/);
     const links = AUTH_JS.slice(AUTH_JS.indexOf("'#/sites', 'Sites'"), AUTH_JS.indexOf("'#/schedules', 'Schedules'"));
-    expect(links).toContain("'#/records', 'Chat exports'");
+    expect(links).toContain("'#/records', 'Your files'");
     expect(links.indexOf("'#/records'")).toBeLessThan(links.indexOf("_authMethod === 'session'"));
   });
 });

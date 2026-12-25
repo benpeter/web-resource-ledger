@@ -3030,9 +3030,12 @@ async function handleCaptureStatus(request, env, ctx, match) {
   }
 
   const headers = { 'Cache-Control': 'no-store' };
+  // A capture that is not complete has no public record, so only its owner
+  // gets the address back (phase 0332)
+  const asked = captureAuth ? { url: record.url, createdAt: record.createdAt } : {};
 
   if (record.status === 'pending') {
-    return jsonResponse({ id: captureId, status: 'pending' }, 200, {
+    return jsonResponse({ id: captureId, status: 'pending', ...asked }, 200, {
       ...headers,
       'Retry-After': '10',
     });
@@ -3059,6 +3062,8 @@ async function handleCaptureStatus(request, env, ctx, match) {
     status: 'failed',
     error: record.error,
     retryable: record.retryable,
+    ...asked,
+    ...(captureAuth ? { failedAt: record.failedAt } : {}),
   }, 200, headers);
 }
 

@@ -41,7 +41,7 @@ tags:
   - name: cases
     description: Named groups of your captures about one subject, with a note per capture
   - name: records
-    description: Signed and timestamped hashes of files you have, such as a chat export
+    description: Signed and timestamped hashes of files you have, such as a screenshot or a chat export
 
 components:
   securitySchemes:
@@ -584,6 +584,23 @@ components:
           type: string
           enum: [pending, complete, failed, quarantined]
           description: Lifecycle state of the capture.
+        url:
+          type: string
+          format: uri
+          description: >
+            The address the capture was asked for. Present when status is
+            "pending" or "failed" and the request is signed in as the account
+            that made the capture.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the capture was asked for. Present in the same cases as `url`.
+        failedAt:
+          type: string
+          format: date-time
+          description: >
+            When the capture failed. Present when status is "failed" and the
+            request is signed in as the account that made the capture.
         captureUrl:
           type: string
           format: uri
@@ -2459,6 +2476,20 @@ components:
                 description: >
                   File name extension without the dot. It names the file in the
                   record, for example `original/file-1.zip`.
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+          maxLength: 2048
+          description: >
+            Only with the tool `webpage`. The http or https address of the page
+            you saved, without a user name or password. It is signed as your
+            statement. WRL doesn't open it.
+        seenAt:
+          type: ['string', 'null']
+          format: date-time
+          description: >
+            Only with the tool `webpage`. When you saw the page, as a past date
+            and time with a time zone. It is signed as your statement.
         note:
           type: ['string', 'null']
           maxLength: 200
@@ -2474,14 +2505,16 @@ components:
 
     FileRecordTool:
       type: string
-      enum: [slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
+      enum: [webpage, slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
       description: >
-        The app the files come from, as the account holder states it. WRL does
-        not check it.
+        What the files are, as the account holder states it. `webpage` is a web
+        page they saved in their own browser, as a screenshot, a PDF or HTML.
+        The others name the app an export comes from. WRL does not check it.
+        More values can follow.
 
     FileRecordSummary:
       type: object
-      required: [id, createdAt, tool, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl]
+      required: [id, createdAt, tool, pageUrl, seenAt, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl]
       description: >
         WRL's signature and timestamp on the hashes of files you have. Only your
         account can read it.
@@ -2496,6 +2529,14 @@ components:
           description: When WRL signed the hashes.
         tool:
           $ref: '#/components/schemas/FileRecordTool'
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+          description: The address of the saved web page as you stated it, or null.
+        seenAt:
+          type: ['string', 'null']
+          format: date-time
+          description: When you saw the web page as you stated it, in UTC, or null.
         note:
           type: ['string', 'null']
           description: Your note, or null without one.
@@ -6898,7 +6939,9 @@ paths:
       operationId: getCaptureStatus
       summary: Poll capture status
       description: >
-        Returns the current state of a capture. No authentication required.
+        Returns the current state of a capture. No authentication required. With
+        the API key of the account, a capture that is pending or failed also has
+        its address.
         Poll until status is "complete" or "failed". Failed attempts are retried
         up to four times, so a capture can stay pending for several minutes. A
         capture still pending 24 hours after it was created is marked failed with
@@ -6965,6 +7008,16 @@ paths:
                     status: failed
                     error: Page did not finish loading within 20 seconds. WRL tried 4 times.
                     retryable: false
+                failedOwner:
+                  summary: The same, asked with the API key of the account
+                  value:
+                    id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    status: failed
+                    error: Page did not finish loading within 20 seconds. WRL tried 4 times.
+                    retryable: false
+                    url: https://example.com/offer
+                    createdAt: '2026-12-25T09:30:00.000Z'
+                    failedAt: '2026-12-25T09:33:12.000Z'
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -12546,8 +12599,14 @@ paths:
       summary: Record the hashes of your files
       description: >
         Signs and timestamps the SHA-256 hashes of files you already have, such
-        as a chat export. The files stay with you. WRL gets their hashes, sizes
-        and types, and the app you pick.
+        as a chat export, or a web page you saved yourself because the site
+        refuses WRL. The files stay with you. WRL gets their hashes, sizes and
+        types, and what you say they are.
+
+
+        A saved web page is not a capture. WRL did not open the page, and the
+        signed statement says that it could have been changed before it was
+        saved.
 
 
         Put the two `signatureFiles` into a ZIP together with your files, at the
@@ -12577,6 +12636,16 @@ paths:
                       bytes: 481223
                       extension: zip
                   note: Rent dispute, export of 24 December
+              webpage:
+                summary: A screenshot of a page that refuses WRL
+                value:
+                  tool: webpage
+                  pageUrl: https://example.com/offer
+                  seenAt: '2026-12-25T09:30:00Z'
+                  files:
+                    - sha256: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752
+                      bytes: 482113
+                      extension: png
       responses:
         '201':
           description: >
@@ -12620,6 +12689,8 @@ paths:
                     id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     createdAt: '2026-12-24T13:51:54.353Z'
                     tool: slack
+                    pageUrl: null
+                    seenAt: null
                     note: Rent dispute, export of 24 December
                     files:
                       - path: original/file-1.zip
@@ -12927,6 +12998,8 @@ paths:
                       - id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                         createdAt: '2026-12-24T13:51:54.353Z'
                         tool: slack
+                        pageUrl: null
+                        seenAt: null
                         note: Rent dispute, export of 24 December
                         files:
                           - path: original/file-1.zip
@@ -13026,6 +13099,8 @@ paths:
                     id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     createdAt: '2026-12-24T13:51:54.353Z'
                     tool: slack
+                    pageUrl: null
+                    seenAt: null
                     note: Rent dispute, export of 24 December
                     files:
                       - path: original/file-1.zip

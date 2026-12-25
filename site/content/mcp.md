@@ -152,7 +152,7 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `get_page_history` | The versions of one page, and what it said on a date | `read` |
 | `list_site_changes` | The recent text changes across a site, with comparison links | `read` |
 | `check_site` | Capture pages of a site now, or ask for a check of its sitemap | `capture` |
-| `create_file_record` | Sign and timestamp the hashes of files you have, such as a chat export | `capture` |
+| `create_file_record` | Sign and timestamp the hashes of files you have, such as a screenshot or a chat export | `capture` |
 | `get_file_record` | Get one file record | `read` |
 | `create_case` | Make a case, a named group of captures about one subject | `capture` |
 | `list_cases` | List your cases | `read` |
@@ -796,7 +796,7 @@ The two timestamp lines read `present`, `skipped` or `error`. The eIDAS line rea
 
 ### File records
 
-A file record is WRL's signature and timestamp over the SHA-256 hashes of files you already have, such as a chat export. The MCP server can't see your files, so the agent needs a shell, or another way to work out the hashes, on the machine that has them. [Record a Chat Export](/chat-exports/) says what a record shows and what it doesn't.
+A file record is WRL's signature and timestamp over the SHA-256 hashes of files you already have, such as a chat export or a web page the user saved because the site refuses WRL. The MCP server can't see your files, so the agent needs a shell, or another way to work out the hashes, on the machine that has them. [Record Your Own Files](/chat-exports/) says what a record shows and what it doesn't.
 
 #### `create_file_record`
 
@@ -806,8 +806,10 @@ Record up to 20 files. Send hashes and sizes only: the tool refuses any other fi
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `tool` | string | yes | The app the files come from: `slack`, `teams`, `google_chat`, `zoom`, `discord`, `whatsapp`, `telegram`, `sms`, `email` or `other`. WRL doesn't check it |
+| `tool` | string | yes | What the files are: `webpage` for a web page the user saved (screenshot, PDF, HTML), else the app the export comes from: `slack`, `teams`, `google_chat`, `zoom`, `discord`, `whatsapp`, `telegram`, `sms`, `email` or `other`. WRL doesn't check it |
 | `files` | array of objects | yes | 1 to 20 files, 500 MB together, each with `sha256` (64 lower-case hex characters), `bytes` (size) and, if you like, `extension` (`zip`) |
+| `page_url` | string | no | Only with `webpage`: the address of the page. Signed as the user's statement. WRL doesn't open it |
+| `seen_at` | string | no | Only with `webpage`: when the user saw the page, with a time zone, such as `2026-12-25T09:30:00Z`. Signed as the user's statement |
 | `note` | string | no | A private note for your own list, up to 200 characters. It is not part of the signed record |
 | `qualified_timestamp` | boolean | no | `true` for an eIDAS-qualified timestamp, `false` for none. Leave out to use the account setting. The first 50 a month are free, then €0.10 each |
 
@@ -1146,7 +1148,7 @@ Not every WRL API endpoint is exposed as an MCP tool. The following are delibera
 - **Notification and unsubscribe UI endpoints**: Browser-rendered HTML flows, not API operations.
 - **Sharing and deleting cases, and taking captures out**: Making a case public and deleting notes are decisions of a person. Both are in the dashboard under Cases and in the REST API.
 - **The report of a case and the download of its bundles**: Binary files. `get_case` names the endpoint for the report, and `GET /v1/cases/{caseId}` lists the download links.
-- **Listing and deleting file records**: In the dashboard under Chat exports, or with `GET` and `DELETE` on `/v1/records`.
+- **Listing and deleting file records**: In the dashboard under Your files, or with `GET` and `DELETE` on `/v1/records`.
 - **Status endpoint**: Redundant with `get_capture`, which returns the same information in a richer format.
 
 ---

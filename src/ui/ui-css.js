@@ -439,6 +439,30 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+.capture-own-file {
+  font-size: var(--text-sm);
+  margin: var(--space-2) 0 0;
+}
+
+.capture-own-file .btn,
+.detail-next .btn {
+  display: flex;
+  width: fit-content;
+  margin-top: var(--space-2);
+}
+
+.detail-next p {
+  margin: 0 0 var(--space-4);
+}
+
+.detail-next p:empty {
+  margin: 0;
+}
+
+.detail-again-error {
+  color: var(--color-error-text);
+}
+
 .bulk-capture__known {
   margin: var(--space-1) 0 var(--space-2);
   padding-left: var(--space-5);
@@ -836,6 +860,11 @@ input, select, textarea {
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   margin-top: var(--space-1);
+}
+
+.capture-fail-more {
+  display: block;
+  text-decoration: underline;
 }
 
 /* Empty state and load error */
@@ -3160,7 +3189,7 @@ a.compare-picker-item:focus-visible {
   gap: var(--space-2) var(--space-3);
 }
 
-/* Links inside the Sites and Chat exports views use the theme, not browser blue (UX review, P3) */
+/* Links inside the Sites and Your files views use the theme, not browser blue (UX review, P3) */
 #site-changes a,
 #site-current a,
 .sites-version a,
@@ -3605,7 +3634,7 @@ span.sites-page-link:hover {
 }
 
 /* ---------------------------------------------------------------------------
-   Chat exports (phase 0297)
+   Your files (phase 0297)
 --------------------------------------------------------------------------- */
 
 .records-intro {
@@ -3642,6 +3671,10 @@ span.sites-page-link:hover {
   min-height: 1.25rem;
 }
 
+#records-page {
+  margin-bottom: var(--space-4);
+}
+
 .records-error {
   margin-top: var(--space-4);
 }
@@ -3675,7 +3708,13 @@ span.sites-page-link:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.records-page-url {
+  max-width: 24rem;
+  color: var(--color-text-muted);
+}
+
 .records-table td:nth-child(5),
+.records-page-url,
 .records-confirm p {
   white-space: normal;
   overflow-wrap: anywhere;
@@ -3724,6 +3763,7 @@ span.sites-page-link:hover {
     min-width: 7rem;
     color: var(--color-text-muted);
   }
+  .records-page-url { max-width: none; padding-left: 7rem; }
   .records-row-actions { text-align: left; }
   .records-row-actions .btn { margin: var(--space-1) var(--space-2) 0 0; }
   .records-confirm { max-width: none; }
