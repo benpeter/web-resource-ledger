@@ -52,8 +52,8 @@ function notificationLabel(key) {
 function notificationDescription(key) {
   var descriptions = {
     capture_failure: 'Get notified when a web capture fails',
-    approaching_limit: 'Warning when nearing your free capture limit',
-    limit_reached: 'Alert when your free capture limit is reached',
+    approaching_limit: 'Warning at 80% of your free captures, free storage or monthly limit',
+    limit_reached: 'Alert when a capture is refused because one of these limits is reached',
     payment_failure: 'Alert when a payment attempt fails',
     invoice_generated: 'Notification when a new invoice is created',
     weekly_digest: 'Weekly summary of your captures, in weeks with captures',

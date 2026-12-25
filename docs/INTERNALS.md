@@ -104,6 +104,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `grace_period_end` | TEXT | nullable | ISO 8601. Set with `billing_status = 'grace_period'`, kept when that turns into `blocked` |
 | `payment_method_added_at` | TEXT | nullable | ISO 8601. Set when `checkout.session.completed` fires, cleared when the subscription ends (`endPaidPlan`). Not NULL means a paid plan: no capture limit, usage goes to Stripe |
 | `plan_ends_at` | TEXT | nullable | ISO 8601. The end of a cancelled plan, from `customer.subscription.updated` (migration 0047, phase 0364) |
+| `monthly_limit_cents` | INTEGER | nullable, CHECK `>= 0` | The most the account wants to pay a month, in euro cents (migration 0047, phase 0365). NULL: no limit. Does nothing without `payment_method_added_at` |
 | `eidas_qualified` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Per-tenant opt-in for eIDAS qualified timestamps. The default for captures without a choice of their own, of their schedule or of their site |
 | `stripe_invoice_amount_cents` | INTEGER | nullable | Cached Stripe upcoming invoice `amount_due` in cents. Updated hourly by meter reporter |
 | `stripe_invoice_currency` | TEXT | nullable | Cached Stripe invoice currency (e.g. `eur`). Updated with `stripe_invoice_amount_cents` |
@@ -450,7 +451,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 |---|---|---|---|
 | `tenant_id` | TEXT | NOT NULL, FK → `tenants(id)`, PK part | |
 | `period` | TEXT | NOT NULL, PK part, GLOB `'[0-9]{4}-[0-9]{2}'`, length 7 | Format: `YYYY-MM` |
-| `event_type` | TEXT | NOT NULL, PK part | The notification type, e.g. `'approaching_limit'`, `'limit_reached'`, or the `dedupKey` of an email that has its own monthly limit: `'approaching_storage_limit'` (phase 0200), `'batch_refused'` (phase 0200) |
+| `event_type` | TEXT | NOT NULL, PK part | The notification type, e.g. `'approaching_limit'`, `'limit_reached'`, or the `dedupKey` of an email that has its own monthly limit: `'approaching_storage_limit'` (phase 0200), `'batch_refused'` (phase 0200), `'approaching_monthly_limit:EUR 20.00'` and `'monthly_limit_reached:EUR 20.00'` (phase 0365, with the amount, so another limit gets its own emails) |
 | `sent_at` | TEXT | NOT NULL, default now | ISO 8601. Dedup: at most one send per (tenant, period, event_type) |
 
 ### Threat Intelligence Tables
@@ -711,7 +712,7 @@ Starting a run (`startRun`):
 
 1. `claimDueSchedule` moves `next_run_at` to the next match, only if it still has the value that was read. So one tick wins, and an error after this can't start the run every minute.
 2. `skipStartIfWaiting`: if pages of the run before are still `queued`, this start is skipped and counted in `skipped_starts`. Pages in progress don't block a list. A crawl blocks until it has ended, because its last page can still have links.
-3. If `quotaRoom` has no room, the schedule gets `last_capture_status = 'skipped'` and the `limit_reached` email goes out, once a month.
+3. If `quotaRoom` has no room, the schedule gets `last_capture_status = 'skipped'` and `sendLimitEmail` sends the `limit_reached` email, once a month.
 4. `createCrawl` writes the run and its pages in one transaction.
 
 One tick of `advanceCrawls`:

@@ -418,8 +418,9 @@ components:
               enum: [tenant, quota, schedules]
               description: >
                 Which limit refused the request: `tenant` (the per-tenant rate
-                limit), `quota` (the monthly capture or storage quota) or
-                `schedules` (the number of schedules). Absent when the per-IP
+                limit), `quota` (the monthly capture or storage quota, or the
+                monthly limit of the account) or `schedules` (the number of
+                schedules). Absent when the per-IP
                 rate limit refused it.
             quota:
               $ref: '#/components/schemas/QuotaDetail'
@@ -497,6 +498,21 @@ components:
                 Which limit refused the request: `case_captures` (500 captures
                 per case) or `cases` (200 cases per account). Nothing was added
                 or captured.
+
+    ProblemMonthlyLimit:
+      description: >
+        A 409 problem response. With this schedule, all active schedules together
+        would cost more than the monthly limit of the account.
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetail'
+        - type: object
+          properties:
+            limitType:
+              type: string
+              const: monthly_limit
+            estimate:
+              $ref: '#/components/schemas/ScheduleEstimate'
+              description: What the schedule would cost.
 
     CaptureAccepted:
       type: object
@@ -4028,17 +4044,17 @@ components:
       description: Detail about which quota was exceeded and current usage at time of rejection.
       properties:
         limit:
-          type: integer
-          description: Maximum allowed for this resource in the current period.
+          type: number
+          description: Maximum allowed for this resource in the current period. Captures, bytes of storage, or euros for `cost`.
           example: 100
         used:
-          type: integer
-          description: Current usage count.
+          type: number
+          description: Current usage, in the unit of `limit`. For `cost`, captures in progress are included.
           example: 100
         resource:
           type: string
-          enum: [captures, storage]
-          description: Which resource quota was exceeded.
+          enum: [captures, storage, cost]
+          description: Which quota was exceeded. `cost` is the monthly limit that the account has set for its bill.
           example: captures
         resetsAt:
           type: string
@@ -4157,7 +4173,7 @@ components:
         billing:
           type: object
           description: Charges so far this period under the volume pricing tiers.
-          required: [currentCharges, tier, tiers, invoiceThreshold]
+          required: [currentCharges, tier, tiers, invoiceThreshold, monthlyLimit]
           properties:
             currentCharges:
               type: object
@@ -4192,6 +4208,29 @@ components:
                 met:
                   type: boolean
                   description: Whether this period's charges reached the amount at which an invoice is sent.
+            monthlyLimit:
+              type: ['object', 'null']
+              description: >
+                The most the account wants to pay a month, set on the Billing page
+                or with `PATCH /v1/account/settings` in a signed-in session. Null
+                without a limit. It applies to accounts with a payment method.
+              required: [amount, currency, used, reached]
+              properties:
+                amount:
+                  type: number
+                  example: 20
+                currency:
+                  type: string
+                  example: EUR
+                used:
+                  type: number
+                  description: >
+                    Price of this month's captures and qualified timestamps,
+                    including captures in progress.
+                  example: 12.4
+                reached:
+                  type: boolean
+                  description: True when one more capture would cost more than `amount`.
 
     PricingTier:
       type: object
@@ -4514,7 +4553,7 @@ components:
         What a schedule captures and costs in the next 30 days. An account without
         a payment method is never charged: its schedules stop capturing when the
         free captures of the month are used up.
-      required: [days, runs, capturesPerRun, captures, atMost, minutesPerRun, cost, allSchedules, free, hasPaymentMethod, freeCapturesLastUntil, nextRuns, notes]
+      required: [days, runs, capturesPerRun, captures, atMost, minutesPerRun, cost, allSchedules, free, hasPaymentMethod, monthlyLimit, freeCapturesLastUntil, nextRuns, notes]
       properties:
         days:
           type: integer
@@ -4580,6 +4619,12 @@ components:
         hasPaymentMethod:
           type: boolean
           description: Whether the account has a payment method, so that captures beyond the free ones are charged.
+        monthlyLimit:
+          type: ['number', 'null']
+          description: >
+            The monthly limit of the account in EUR, null without one. When
+            `allSchedules.amount` is more, the schedule can't be created or changed
+            in a way that costs more.
         freeCapturesLastUntil:
           type: ['string', 'null']
           format: date-time
@@ -4610,6 +4655,7 @@ components:
         allSchedules: {captures: 5760, amount: 278.00, atMost: false}
         free: {perMonth: 200, leftThisMonth: 140}
         hasPaymentMethod: false
+        monthlyLimit: null
         freeCapturesLastUntil: '2026-12-27T02:30:00.000Z'
         nextRuns: ['2026-12-26T09:15:00.000Z', '2026-12-26T09:30:00.000Z', '2026-12-26T09:45:00.000Z']
         notes: []
@@ -5691,10 +5737,10 @@ components:
               description: Alerts when a scheduled or API-triggered capture fails.
             approaching_limit:
               type: boolean
-              description: Warnings when the tenant is approaching its monthly free captures (160 of 200) or free storage (8 of 10 GB).
+              description: Warnings when the tenant is approaching its monthly free captures (160 of 200) or free storage (8 of 10 GB), or 80% of the monthly limit it has set.
             limit_reached:
               type: boolean
-              description: Alerts when the monthly free captures or free storage are used up, or when a batch asks for more captures than are left.
+              description: Alerts when the monthly free captures or free storage are used up or the monthly limit is reached, or when a batch asks for more free captures than are left.
             invoice_generated:
               type: boolean
               description: Notifications when a new invoice is generated.
@@ -6343,8 +6389,10 @@ components:
 
         - `limitType` absent: IP-based rate limit exceeded. Retry after `Retry-After` seconds.
         - `limitType: 'tenant'`: Per-tenant rate limit exceeded. Retry after `Retry-After` seconds.
-        - `limitType: 'quota'`: Monthly capture quota exhausted. A `quota` extension object
-          is present with `limit`, `used`, `resource`, `resetsAt`, and (for batch) `requested`.
+        - `limitType: 'quota'`: Monthly capture quota exhausted, or the monthly limit of
+          the account reached (`resource` is `cost`, the amounts are in EUR). A `quota`
+          extension object is present with `limit`, `used`, `resource`, `resetsAt`, and
+          (for batch) `requested`.
           Retrying before `resetsAt` will continue to fail.
       headers:
         Referrer-Policy:
@@ -6432,7 +6480,9 @@ components:
       description: >
         Conflict, and nothing was saved. The case in `caseId` is full, or the
         account has change notifications for 5,000 schedules, sites and pages, the
-        most it can have.
+        most it can have. Or all schedules together would cost more than the
+        monthly limit of the account. `limitType` is `monthly_limit` then, and
+        `estimate` has the cost.
       headers:
         Referrer-Policy:
           $ref: '#/components/headers/ReferrerPolicy'
@@ -6453,8 +6503,32 @@ components:
           schema:
             anyOf:
               - $ref: '#/components/schemas/ProblemCaseLimit'
+              - $ref: '#/components/schemas/ProblemMonthlyLimit'
               - $ref: '#/components/schemas/ProblemDetail'
           examples:
+            monthlyLimit:
+              summary: The schedule costs more than the monthly limit
+              value:
+                type: about:blank
+                status: 409
+                title: Conflict
+                detail: This schedule costs about EUR 140.00 a month. Your monthly limit is EUR 20.00. Capture less often or fewer pages, or raise the limit on the Billing page of the dashboard.
+                limitType: monthly_limit
+                estimate:
+                  days: 30
+                  runs: 30
+                  capturesPerRun: 100
+                  captures: 3000
+                  atMost: false
+                  minutesPerRun: 10
+                  cost: {currency: EUR, amount: 140, qualifiedTimestamps: 0}
+                  allSchedules: {captures: 3000, amount: 140, atMost: false}
+                  free: {perMonth: 200, leftThisMonth: 200}
+                  hasPaymentMethod: true
+                  monthlyLimit: 20
+                  freeCapturesLastUntil: null
+                  nextRuns: ['2026-04-01T06:00:00.000Z', '2026-04-02T06:00:00.000Z', '2026-04-03T06:00:00.000Z']
+                  notes: []
             caseFull:
               summary: The case has no room
               value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 500, and you asked to add 1. Nothing was added.", limitType: case_captures}
@@ -11254,6 +11328,7 @@ paths:
                         - { id: tier_2, name: Volume, unitPrice: 0.035, from: 10001, to: 100000 }
                         - { id: tier_3, name: High Volume, unitPrice: 0.015, from: 100001, to: null }
                       invoiceThreshold: { amount: 5, currency: EUR, met: false }
+                      monthlyLimit: null
                 atLimit:
                   summary: Tenant at capture quota limit
                   value:
@@ -11283,6 +11358,7 @@ paths:
                         - { id: tier_2, name: Volume, unitPrice: 0.035, from: 10001, to: 100000 }
                         - { id: tier_3, name: High Volume, unitPrice: 0.015, from: 100001, to: null }
                       invoiceThreshold: { amount: 5, currency: EUR, met: false }
+                      monthlyLimit: null
                 fresh:
                   summary: Tenant with no usage this period
                   value:
@@ -11312,6 +11388,7 @@ paths:
                         - { id: tier_2, name: Volume, unitPrice: 0.035, from: 10001, to: 100000 }
                         - { id: tier_3, name: High Volume, unitPrice: 0.015, from: 100001, to: null }
                       invoiceThreshold: { amount: 5, currency: EUR, met: false }
+                      monthlyLimit: null
         '401':
           $ref: '#/components/responses/Problem401'
         '403':
@@ -12623,6 +12700,7 @@ paths:
                       allSchedules: {captures: 30, amount: 0, atMost: false}
                       free: {perMonth: 200, leftThisMonth: 200}
                       hasPaymentMethod: false
+                      monthlyLimit: null
                       freeCapturesLastUntil: null
                       nextRuns: ['2026-03-24T00:00:00.000Z', '2026-03-25T00:00:00.000Z', '2026-03-26T00:00:00.000Z']
                       notes: []

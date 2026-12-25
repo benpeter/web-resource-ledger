@@ -187,6 +187,8 @@ If the timestamp authority doesn't answer, WRL tries for 10 minutes and then sig
 
 Each page uses one capture. With 200 free captures and no payment method, a crawl of 500 pages captures 200 and then waits. WRL emails you when that happens. The crawl goes on by itself when you add a payment method or when the next month starts. After 7 days of waiting it ends, and the pages that are left are listed with the reason `quota`.
 
+An account with a payment method and a [monthly limit](/limits/#monthly-limit) waits in the same way when the limit is reached, until you raise it or the next month starts.
+
 A crawl costs what its captures cost: €0.05 for each one after the free ones, less at volume (see [pricing](https://webresourceledger.com/#pricing)).
 
 ## What a crawl can't reach

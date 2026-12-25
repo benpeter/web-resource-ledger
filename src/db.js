@@ -1998,6 +1998,18 @@ export async function setEidasQualified(db, tenantId, enabled) {
 }
 
 /**
+ * Set the most an account wants to pay a month (phase 0365).
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {number|null} cents  null for no limit
+ */
+export async function setMonthlyLimit(db, tenantId, cents) {
+  await db.prepare('UPDATE tenants SET monthly_limit_cents = ?, updated_at = ? WHERE id = ?')
+    .bind(cents, new Date().toISOString(), tenantId).run();
+}
+
+/**
  * Read the eidas_qualified flag for a tenant.
  * Returns false if the tenant row does not exist.
  *

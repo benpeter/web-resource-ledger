@@ -348,7 +348,7 @@ software development.
 | [0340-verify-timestamps](0340-verify-timestamps/) | The verifier finds a changed or forged timestamp, calls one qualified only when the authority on the EU Trusted List signed it, and says when nobody but WRL confirms a date |
 | [0341-verify-page-timestamps](0341-verify-page-timestamps/) | The verification page names both timestamp authorities with their times, and the list of signing keys can say that others may have a key |
 | [0342-headers-of-the-page](0342-headers-of-the-page/) | The response headers are the ones the browser got with the page, from one request instead of two, and older ones are not compared with them |
-| [0343-server-identity](0343-server-identity/) | A capture has the redirects with their statuses and the browser's version. Cloudflare's browser doesn't tell which server answered, so the record doesn't either |
+| [0343-server-identity](0343-server-identity/) | A capture says which server answered: IP address, certificate, protocol, redirects and the browser's version, from the page load itself |
 | [0344-verify-page-limits](0344-verify-page-limits/) | The verification page says first since when a record is unchanged and what it can't show, and compares a file somebody was given |
 | [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |
 | [0346-header-and-focus](0346-header-and-focus/) | The dashboard's header fits on a phone with a long email address, the focus is never behind it, long IDs wrap, and borders and small texts have enough contrast |
@@ -365,4 +365,5 @@ software development.
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |
 | [0360-every-difference](0360-every-difference/) | A change report shows up to three places that differ, those with a price first, and says how many more there are; the word comparison has a limit that works on Workers |
 | [0364-cancelled-plan](0364-cancelled-plan/) | Cancelling the paid plan leads back to the free one and a new checkout works; only an unpaid bill blocks, until it is paid. The Billing page and the API say when the plan ends |
+| [0365-monthly-limit](0365-monthly-limit/) | An account can set the most a month may cost. WRL then stops as it does at the free limit, warns at 80%, and doesn't save schedules that cost more |
 | [0374-how-it-fits](0374-how-it-fits/) | Page history after a deletion, change reports for a screenshot with a blank part, the verifier's note, the certificate without headers and a watched case follow the same rules as the rest of the queue |

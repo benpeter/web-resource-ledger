@@ -106,11 +106,13 @@ function crawls_statusText(crawl, now, account) {
     var month = new Date(now);
     var reset = Date.UTC(month.getUTCFullYear(), month.getUTCMonth() + 1, 1);
     var paying = Boolean(account && account.hasPaymentMethod);
+    var monthly = paying && account.billing ? account.billing.monthlyLimit : null;
     var goesOn = [];
     if (!paying) goesOn.push('when you add a payment method');
+    if (monthly) goesOn.push('when you raise the limit');
     if (reset < Date.parse(crawl.waitingUntil)) goesOn.push('when a new month starts on ' + crawls_date(new Date(reset).toISOString(), 'day'));
     var ends = crawls_date(crawl.waitingUntil, 'day');
-    return 'Waiting. ' + (paying ? 'The captures of this account for this month are used up. ' : 'The free captures of this month are used up. ') +
+    return 'Waiting. ' + (monthly ? 'The monthly limit of ' + schedules_eur(monthly.amount) + ' is reached. ' : paying ? 'The captures of this account for this month are used up. ' : 'The free captures of this month are used up. ') +
       captured + ', at least ' + schedules_number(more) + crawls_is(more) + ' left. ' +
       (goesOn.length === 0 ? 'The crawl ends on ' + ends + '.'
         : 'The crawl goes on ' + goesOn.join(' or ') + (reset < Date.parse(crawl.waitingUntil) ? '.' : ', or ends on ' + ends + '.'));

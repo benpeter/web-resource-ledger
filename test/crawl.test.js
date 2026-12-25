@@ -857,6 +857,53 @@ describe('the quota', () => {
     expect(Date.parse(again.waitingUntil) - Date.parse(again.createdAt)).toBe(14 * DAY);
   });
 
+  describe('and a monthly limit', () => {
+    const limit = (cents) => env.DB.prepare("UPDATE tenants SET monthly_limit_cents = ? WHERE id = 'default'").bind(cents).run();
+
+    it('makes a crawl wait at the limit, says so in the email, and it goes on after the limit was raised', async () => {
+      await env.DB.prepare(
+        "INSERT INTO notification_preferences (tenant_id, email, email_verified, email_source) VALUES ('default', 'user@example.com', 1, 'manual')",
+      ).run();
+      website('example.com', { '/': links(...page) });
+      await pay();
+      await limit(25);
+      await useCaptures('default', 195);
+      const id = await start({ url: `${HOST}/` });
+      expect((await run(0, 3)).flat()).toHaveLength(10);
+      expect(await get(id)).toMatchObject({ status: 'waiting', counts: { captured: 10, queued: 21 } });
+      expect(emails.map((m) => m.notificationType)).toEqual(['crawl_finished']);
+      expect(emails[0].text).toContain('The monthly limit of EUR 0.25 is reached, and at least 21 pages are left.');
+      expect(emails[0].text).toContain('With a higher limit the crawl goes on by itself. The 21 pages cost about EUR 1.05: ');
+
+      await limit(500);
+      expect((await run(7, 7)).flat()).toHaveLength(10);
+      expect((await get(id)).status).toBe('running');
+    });
+
+    it('is not passed by ticks that run at the same time', async () => {
+      website('example.com', { '/': links(...page) });
+      await pay();
+      await limit(20);
+      await useCaptures('default', 200);
+      await start({ url: `${HOST}/` });
+      await run(0, 0);
+      await Promise.all([tick(1), tick(1), tick(1)]);
+      expect(sent).toHaveLength(3);
+    });
+
+    it('counts the qualified timestamps that a crawl asks for', async () => {
+      website('example.com', { '/': links(...page) });
+      await pay();
+      await limit(500);
+      await seedUsageCounter(env.DB, { tenantId: 'default', period: computePeriod(), captureCount: 298, eidasCaptureCount: 50 });
+      const id = await start({ url: `${HOST}/` });
+      await env.DB.prepare('UPDATE crawls SET qualified_timestamp = 1').run();
+      await tick(0);
+      expect(sent).toEqual([]);
+      expect((await get(id)).status).toBe('waiting');
+    });
+  });
+
   it('ends a crawl when the account may not capture any more', async () => {
     website('example.com', { '/': links(...page) });
     const id = await start({ url: `${HOST}/` });
