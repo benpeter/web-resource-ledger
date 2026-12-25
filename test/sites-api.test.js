@@ -85,6 +85,20 @@ describe('GET /v1/sites/{host}', () => {
 });
 
 describe('GET /v1/sites/{host}/pages', () => {
+  // Retention deletes the oldest captures, and the capture after them keeps its mark (phase 0318).
+  it('counts versions as the history of the page does when the captures before are deleted', async () => {
+    await env.DB.prepare('DELETE FROM captures WHERE id IN (?, ?)').bind(id(1), id(2)).run();
+    await seed(12, 'https://example.com/', { at: '2026-11-02T00:00:00.000Z', status: 'failed' });
+    const row = async () => (await (await get('/v1/sites/example.com/pages')).json()).data.find((p) => p.path === '/');
+    const history = async () => (await (await get('/v1/sites/example.com/history?url=' + encodeURIComponent('https://example.com/'))).json());
+    expect(await row()).toMatchObject({ captures: 1, versions: 1, lastChangeAt: '2026-11-03T00:00:00.000Z' });
+    expect((await history()).versions).toHaveLength(1);
+    expect((await (await get('/v1/sites/example.com')).json()).lastChangeAt).toBeNull();
+    await seed(13, 'https://example.com/', { at: '2026-11-04T00:00:00.000Z', textChanged: 1 });
+    expect(await row()).toMatchObject({ captures: 2, versions: 2, lastChangeAt: '2026-11-04T00:00:00.000Z' });
+    expect((await history()).versions).toHaveLength(2);
+  });
+
   it('has one row per URL, in URL order, with captures, versions and the latest capture', async () => {
     const body = await (await get('/v1/sites/example.com/pages')).json();
     expect(body.data.map((p) => p.url)).toEqual([
