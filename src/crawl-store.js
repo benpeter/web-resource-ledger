@@ -13,7 +13,10 @@ import { MAX_QUERIES_PER_PATH } from './crawl-urls.js';
 import { hostOf } from './host.js';
 
 const MINUTE_MS = 60 * 1000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+/** A crawl with pages that wait and no start for this long waits for other captures. */
+const QUIET_MINUTES = 3;
 
 // These statements run every minute, and a schedule that runs every minute adds 43,200
 // ended runs a month. So the indexes are named: SQLite would read all runs or all pages.
@@ -257,15 +260,22 @@ export async function describeCrawls(env, tenantId, rows, now) {
   const stored = new Map(rows.map((row) => [row.id, JSON.parse(row.counts ?? '{}')]));
   const active = JSON.stringify(rows.filter((row) => !stored.get(row.id).reasons).map((row) => row.id));
   const lists = JSON.stringify(rows.filter((row) => row.scope === 'list').map((row) => row.id));
-  const [states, waiting, starts] = await db.batch([
+  const [states, waiting, progress, starts] = await db.batch([
     db.prepare(
       `SELECT crawl_id, state, reason, COUNT(*) AS pages FROM crawl_pages
        WHERE crawl_id IN (SELECT value FROM json_each(?)) GROUP BY crawl_id, state, reason`,
     ).bind(active),
     db.prepare(
-      `SELECT crawl_id, host, COUNT(*) AS pages FROM crawl_pages
+      `SELECT crawl_id, host, COUNT(*) AS pages, SUM(reason IS NOT '${UNCHECKED}') AS checked FROM crawl_pages
        WHERE crawl_id IN (SELECT value FROM json_each(?)) AND state = 'queued' GROUP BY crawl_id, host`,
     ).bind(active),
+    // The pace of the last hour. The others can only start when a start page has been read, so that one doesn't count.
+    db.prepare(
+      `SELECT crawl_id, MAX(started_at) AS last, SUM(counts) AS pages, MIN(IIF(counts, started_at, NULL)) AS first FROM (
+         SELECT crawl_id, started_at, started_at > ?2 AND (found_by <> 'start' OR crawl_id IN (SELECT value FROM json_each(?3))) AS counts
+         FROM crawl_pages WHERE crawl_id IN (SELECT value FROM json_each(?1)) AND started_at IS NOT NULL
+       ) GROUP BY crawl_id`,
+    ).bind(active, new Date(now.getTime() - HOUR_MS).toISOString(), lists),
     db.prepare(
       'SELECT crawl_id, url FROM crawl_pages WHERE crawl_id IN (SELECT value FROM json_each(?)) AND n <= ? ORDER BY crawl_id, n',
     ).bind(lists, START_URLS_SHOWN),
@@ -280,6 +290,9 @@ export async function describeCrawls(env, tenantId, rows, now) {
       const { limit, seconds } = hostPace({ ownHost: account.ownHosts.has(host), slowUntil: hosts[host]?.slowUntil, crawlDelay: hosts[host]?.robots?.crawlDelay }, now);
       return Math.min(account.perMinute, (limit * 60) / seconds);
     };
+    const outlook = row.shown_status === 'running'
+      ? outlookOf(row, counts, of(waiting, row), of(progress, row)[0], hosts, pace, account.perMinute, now)
+      : { estimatedEndAt: null, waitingForOthers: false };
     return {
       id: row.id,
       name: row.name ?? null,
@@ -304,7 +317,7 @@ export async function describeCrawls(env, tenantId, rows, now) {
       hosts: crawledHosts(row).map((host) => ({ ...host, startsPerMinute: Math.round(pace(host.host) * 100) / 100 })),
       createdAt: row.created_at,
       finishedAt: row.finished_at ?? null,
-      estimatedEndAt: row.shown_status === 'running' ? estimateEnd(row, counts, of(waiting, row), hosts, pace, account.perMinute, now) : null,
+      ...outlook,
       compared: readComparison(row.compared),
       dashboardUrl: `${apiOrigin(env)}/ui#/crawls/${row.id}`,
       ...listLinks(env, row.id, row.manifest_state === 'done'),
@@ -349,16 +362,31 @@ function countPages(rows) {
   return { ...counts, reasons };
 }
 
-/** Before the first page is read nobody knows how many pages there are, so the page limit counts. */
-function estimateEnd(row, counts, waiting, hosts, pace, perMinute, now) {
+/**
+ * When a running crawl will be done, or that it waits for other captures. The time comes
+ * from the pages started so far, and from the last start: it doesn't move while nothing
+ * starts, and there is none once it has passed (phase 0352).
+ */
+function outlookOf(row, counts, waiting, progress, hosts, pace, perMinute, now) {
   const left = Math.max(0, row.max_pages - counts.capturing - counts.captured - counts.failed);
+  const lastStart = Date.parse(progress?.last ?? row.created_at);
+
+  const ready = left > 0 ? waiting.filter((host) => host.checked > 0) : [];
+  const minutesBetweenStarts = 1 / Math.max(...ready.map(({ host }) => pace(host)));
+  if (ready.length > 0 && now.getTime() - lastStart > (minutesBetweenStarts + QUIET_MINUTES) * MINUTE_MS) {
+    return { estimatedEndAt: null, waitingForOthers: true };
+  }
+
+  // Before the first page is read nobody knows how many pages there are, so the page limit counts
   const nothingRead = row.scope !== 'list' && counts.captured + counts.failed === 0;
   const starts = Object.keys(hosts).filter((host) => hosts[host].start);
   const known = nothingRead ? starts.map((host) => ({ host, pages: left / starts.length })) : waiting;
   const total = known.reduce((n, host) => n + host.pages, 0);
   const share = total > left ? left / total : 1;
-  const minutes = minutesFor(known.map(({ host, pages }) => ({ pages: pages * share, perMinute: pace(host) })), perMinute);
-  return new Date(now.getTime() + minutes * MINUTE_MS).toISOString();
+  const atBest = minutesFor(known.map(({ host, pages }) => ({ pages: pages * share, perMinute: pace(host) })), perMinute);
+  const soFar = progress?.pages > 0 ? progress.pages / ((lastStart - Date.parse(progress.first)) / MINUTE_MS + 1) : Infinity;
+  const end = lastStart + Math.max(atBest, Math.ceil(Math.min(total, left) / soFar)) * MINUTE_MS;
+  return { estimatedEndAt: end > now.getTime() ? new Date(end).toISOString() : null, waitingForOthers: false };
 }
 
 /**

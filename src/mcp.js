@@ -374,14 +374,16 @@ function mcpCrawlCostRefusal({ cost, captures, atMost, hasPaymentMethod, free },
   return toolError(`This crawl ${atMost ? 'can cost up to' : 'costs'} ${euros(cost.amount)} (${count(captures)} pages, ${count(Math.min(captures, free.leftThisMonth))} of them free). Ask the user. Then call start_crawl again with max_cost_eur set to at least ${cost.amount}.`);
 }
 
-function crawlStatusText({ status, endReason, estimatedEndAt, waitingUntil }) {
+function crawlStatusText({ status, endReason, estimatedEndAt, waitingForOthers, waitingUntil }) {
+  if (waitingForOthers) return `${status}, waits for other captures`;
   if (status === 'running' && estimatedEndAt) return `running, done at about ${estimatedEndAt}`;
   if (status === 'waiting') return `waiting for new captures, until ${waitingUntil}`;
   return endReason && !['all_pages_done', 'cancelled'].includes(endReason) ? `${status} (${endReason})` : status;
 }
 
-function crawlCountsText({ captured, failed, leftOut, queued, capturing }) {
-  const parts = [[failed, 'failed'], [leftOut, 'left out'], [queued + capturing, 'waiting']].filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`);
+function crawlCountsText({ maxPages, counts: { captured, failed, leftOut, queued, capturing } }) {
+  const over = Math.max(0, captured + failed + capturing + queued - maxPages);
+  const parts = [[failed, 'failed'], [leftOut, 'left out'], [queued + capturing - over, 'waiting'], [over, 'over the page limit']].filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`);
   return [`${count(captured)} captured`, ...parts].join(', ');
 }
 
@@ -394,7 +396,7 @@ function crawlText(crawl) {
     `Status: ${crawlStatusText(crawl)}`,
     `Start: ${startText(crawl.startUrls, crawl.scope === 'list' ? crawl.maxPages : undefined)}`,
     `Scope: ${crawlScopeText(crawl)}`,
-    `Pages: ${crawlCountsText(crawl.counts)}`,
+    `Pages: ${crawlCountsText(crawl)}`,
     ...(reasons.length > 0 ? [`Left out: ${reasons.join('; ')}`] : []),
     ...(crawl.notListed > 0 ? [`Found but not listed: ${count(crawl.notListed)}`] : []),
     `Started: ${crawl.createdAt}`,
@@ -2835,7 +2837,7 @@ function createMcpServer(env, ctx, auth, origin) {
           ...(crawl.name ? [`  Name: ${crawl.name}`] : []),
           `  Start: ${startText(crawl.startUrls, crawl.scope === 'list' ? crawl.maxPages : undefined)}`,
           `  Status: ${crawl.status === 'running' ? 'running' : crawlStatusText(crawl)}`,
-          `  Pages: ${crawlCountsText(crawl.counts)}`,
+          `  Pages: ${crawlCountsText(crawl)}`,
           ...(crawl.compared ? [`  Since the run before: ${comparedText(crawl.compared)}`] : []),
           `  Started: ${crawl.createdAt}`,
         ].join('\n')),

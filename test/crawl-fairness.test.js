@@ -41,7 +41,7 @@ beforeEach(async () => {
 describe('one free slot a minute', () => {
   it('goes to every run in turn, with two runs in each of two accounts', async () => {
     const runs = [await list('a', 20), await list('b', 20), await list('c', 20, 'other'), await list('d', 20, 'other')];
-    for (let minute = 0; minute < 12; minute++) {
+    for (let minute = 1; minute <= 12; minute++) {
       await tick(minute, 1);
       await finish();
     }
@@ -50,9 +50,9 @@ describe('one free slot a minute', () => {
 
   it('goes to every account in turn, also when it is free only every second minute', async () => {
     const runs = [await list('a', 20), await list('c', 20, 'other')];
-    for (let minute = 0; minute < 12; minute++) {
+    for (let minute = 1; minute <= 12; minute++) {
       await tick(minute, 1);
-      if (minute % 2 === 1) await finish();
+      if (minute % 2 === 0) await finish();
     }
     expect(await startsOf(runs)).toEqual([3, 3]);
   });
@@ -61,7 +61,7 @@ describe('one free slot a minute', () => {
     const crawl = await list('crawl', 30);
     const other = await list('other', 30, 'other');
     const runs = [];
-    for (let minute = 0; minute < 12; minute++) {
+    for (let minute = 1; minute <= 12; minute++) {
       // As src/scheduler.js does: no new run while the one before waits
       if (runs.length === 0 || await started(runs.at(-1))) runs.push(await list(`due-${minute}`, 1, 'default', minute));
       await tick(minute, 1);
