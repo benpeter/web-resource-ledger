@@ -104,9 +104,9 @@ describe('sites_keptCurrent', () => {
 
   it('names the hook and the daily check', () => {
     const hook = { createdAt: '2026-11-29T10:00:00.000Z', lastCallAt: null, lastCall: null };
-    expect(keptCurrent({ ...base, hook })).toBe('Kept current: on publish.');
-    expect(keptCurrent({ ...base, dailyCheck: true })).toBe('Kept current: by a daily check.');
-    expect(keptCurrent({ ...base, hook, dailyCheck: true })).toBe('Kept current: on publish and by a daily check.');
+    expect(keptCurrent({ ...base, hook })).toBe('The publish hook has not been called yet.');
+    expect(keptCurrent({ ...base, dailyCheck: true })).toBe('Once a day WRL reads the sitemap and captures new pages and those it dates later than their last capture.');
+    expect(keptCurrent({ ...base, hook, dailyCheck: true })).toBe('Once a day WRL reads the sitemap and captures new pages and those it dates later than their last capture. The publish hook has not been called yet.');
   });
 });
 
@@ -115,7 +115,7 @@ describe('sites_checkSummary', () => {
     expect(checkSummary({ pagesRead: 7, newPages: 6, captured: 3, leftOutCount: 3, maxCaptures: 3 }, true))
       .toBe('7 pages in the sitemap, 6 without a capture, 3 captures started, 3 left for the next check.');
     expect(checkSummary({ pagesRead: 7, newPages: 0, captured: 0, leftOutCount: 0 }))
-      .toBe('7 pages in the sitemap, all of them captured before.');
+      .toBe('7 pages in the sitemap, all of them captured before, so nothing was captured.');
   });
 
   it('says when the sitemap could not be read', () => {

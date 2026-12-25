@@ -5,9 +5,9 @@
 ## What WRL Stores
 
 Web Resource Ledger captures publicly accessible web pages and stores:
-a full-page screenshot, rendered HTML, HTTP response headers, and a
-cryptographically signed WACZ bundle. These artifacts are retained
-indefinitely unless removed by the operator.
+a screenshot of the page from its top down to a height limit, rendered
+HTML, HTTP response headers, and a cryptographically signed WACZ bundle.
+These artifacts are retained indefinitely unless removed by the operator.
 
 File records hold hashes of files that stay with the user, and for a saved web
 page the address the user typed in. They hold no content.

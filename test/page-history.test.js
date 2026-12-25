@@ -22,8 +22,8 @@ async function seed(n, url, { at, status = 'complete', textChanged = null, textH
   } else if (status === 'failed') {
     await failCapture(env.DB, id(n), 'timeout', false);
   }
-  await env.DB.prepare('UPDATE captures SET created_at = ?, text_changed = ?, text_hash = ?, source = ?, schedule_id = ? WHERE id = ?')
-    .bind(at, textChanged, textHash, source, scheduleId, id(n)).run();
+  await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ?, text_changed = ?, text_hash = ?, source = ?, schedule_id = ? WHERE id = ?')
+    .bind(at, status === 'complete' ? at : null, textChanged, textHash, source, scheduleId, id(n)).run();
 }
 
 function get(path) {
@@ -94,8 +94,8 @@ describe('GET /v1/sites/{host}/history', () => {
       const body = await (await history({ url: URL_, at: '2026-10-05T00:00:00Z' })).json();
       expect(body.at).toEqual({
         requested: '2026-10-05T00:00:00.000Z',
-        before: { id: id(1), createdAt: '2026-10-01T06:00:00.000Z', version: 1, httpStatus: 200 },
-        after: { id: id(2), createdAt: '2026-10-08T06:00:00.000Z', version: 1, httpStatus: 200 },
+        before: { id: id(1), createdAt: '2026-10-01T06:00:00.000Z', completedAt: '2026-10-01T06:00:00.000Z', version: 1, httpStatus: 200 },
+        after: { id: id(2), createdAt: '2026-10-08T06:00:00.000Z', completedAt: '2026-10-08T06:00:00.000Z', version: 1, httpStatus: 200 },
         sameText: true,
       });
     });

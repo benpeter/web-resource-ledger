@@ -578,10 +578,10 @@ describe('GET /v1/captures -- headers', () => {
 // ---------------------------------------------------------------------------
 
 describe('GET /v1/captures -- X-RateLimit headers', () => {
-  it('returns X-RateLimit-Limit: 10', async () => {
+  it('returns X-RateLimit-Limit: 30', async () => {
     const res = await listCaptures();
     expect(res.status).toBe(200);
-    expect(res.headers.get('X-RateLimit-Limit')).toBe('10');
+    expect(res.headers.get('X-RateLimit-Limit')).toBe('30');
   });
 });
 
@@ -617,6 +617,8 @@ describe('GET /v1/captures -- renderQuality in CaptureSummary', () => {
     await completeCapture(env.DB, id, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 404, durationMs: 1 });
     const body = await (await listCaptures({ status: 'complete' })).json();
     expect(body.data.find(d => d.id === id).httpStatus).toBe(404);
+    // Phase 0322: with the words for it
+    expect(body.data.find(d => d.id === id).warnings).toMatchObject([{ code: 'http_error', label: 'HTTP 404' }]);
   });
 });
 

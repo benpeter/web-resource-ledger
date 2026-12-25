@@ -463,6 +463,13 @@ input, select, textarea {
   color: var(--color-error-text);
 }
 
+.bulk-capture__known {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 /* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
 .qualified-row {
   display: flex;
@@ -678,6 +685,46 @@ input, select, textarea {
   margin-bottom: var(--space-1);
 }
 
+.captures-since {
+  margin: 0 0 var(--space-4);
+}
+
+.captures-since a {
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
+/* The filters above the list (phase 0317); search and buttons use the Sites styles below */
+
+.captures-controls .sites-controls {
+  margin-bottom: var(--space-2);
+}
+
+.captures-dates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.captures-dates .input {
+  width: auto;
+  min-width: 0;
+}
+
+/* What the list is doing or what went wrong, next to "Load more" */
+.captures-note {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+  margin: var(--space-2) 0 0;
+}
+
+.captures-note:empty {
+  display: none;
+}
+
 /* Shared column layout for header row and items */
 
 .capture-header-row,
@@ -791,6 +838,16 @@ input, select, textarea {
   background: var(--color-warning-bg);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
+  margin-top: var(--space-1);
+}
+
+.detail-warnings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.detail-warnings li + li {
   margin-top: var(--space-1);
 }
 
@@ -2025,6 +2082,13 @@ input, select, textarea {
 
 .detail-artifact-cert {
   margin-top: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.detail-artifact-cert p {
+  flex-basis: 100%;
+  margin: 0;
 }
 .detail-artifact-cert .btn--ghost {
   font-size: var(--font-size-sm);
@@ -2798,6 +2862,32 @@ a.compare-picker-item:focus-visible {
   text-decoration: line-through;
 }
 
+/* Whole passages when most of the text is different (phase 0321) */
+
+.diff-passages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.diff-text .diff-passage {
+  padding: var(--space-3);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.diff-passage__label {
+  display: block;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .diff-passages {
+    grid-template-columns: 1fr;
+  }
+}
+
 .diff-text-skip {
   color: var(--color-text-muted);
   font-style: italic;
@@ -3498,6 +3588,16 @@ span.sites-page-link:hover {
   align-items: center;
   gap: var(--space-2) var(--space-3);
   margin: var(--space-1) 0 var(--space-3);
+}
+
+.cases-item__title {
+  margin: var(--space-1) 0 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.cases-item__warning {
+  flex-basis: 100%;
 }
 
 .cases-item__reason {

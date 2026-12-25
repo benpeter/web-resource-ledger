@@ -910,4 +910,29 @@ describe('rateLimitCounter', () => {
     await rateLimitCounter(kv, 'tenant-x', 'batch', 5, 10);
     expect(gets[0]).toBe(expectedKey);
   });
+
+  // Phase 0337: a batch of 20 at 10 a minute could never succeed.
+  it('a batch takes what is left of this window, and its rest the windows after it', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-01T00:00:15.000Z'));
+    const windowId = rateLimitWindowId(60);
+    const kv = makeMockKv({ [`rl:acme:capture:${windowId}`]: '7' });
+    const { exceeded, remaining, delays } = await rateLimitCounter(kv, 'acme', 'capture', 10, 60, 20);
+    expect(exceeded).toBe(false);
+    expect(remaining).toBe(0);
+    expect(delays).toEqual([...Array(3).fill(0), ...Array(10).fill(45), ...Array(7).fill(105)]);
+    expect(kv._store).toEqual({
+      [`rl:acme:capture:${windowId}`]: '10', [`rl:acme:capture:${windowId + 1}`]: '10', [`rl:acme:capture:${windowId + 2}`]: '7',
+    });
+  });
+
+  it('refuses a batch when nothing is left, and names the first window with room', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-01T00:00:15.000Z'));
+    const windowId = rateLimitWindowId(60);
+    const kv = makeMockKv({ [`rl:acme:capture:${windowId}`]: '10', [`rl:acme:capture:${windowId + 1}`]: '10' });
+    const { exceeded, resetIn } = await rateLimitCounter(kv, 'acme', 'capture', 10, 60, 20);
+    expect(exceeded).toBe(true);
+    expect(resetIn).toBe(105);
+  });
 });

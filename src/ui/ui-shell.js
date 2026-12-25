@@ -133,7 +133,8 @@ function route() {
     return;
   }
 
-  // /captures, optionally ?schedule=sch_... (phase 0132) or ?case=case_... (phase 0300)
+  // /captures, optionally ?schedule=sch_... (phase 0132), ?case=case_... (phase 0300)
+  // or a filter such as ?show=failed&find=example.com (phase 0317)
   if (path === '/captures' || path.indexOf('/captures?') === 0) {
     updateNavCurrent('/captures');
     renderCaptures();
@@ -319,6 +320,7 @@ window.addEventListener('hashchange', function () {
   // Clear global error on navigation
   var ge = document.getElementById('global-error');
   if (ge) ge.remove();
+  submit_keepList();
   route();
 });
 
