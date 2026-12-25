@@ -87,13 +87,13 @@ describe('GET /v1/captures?url_contains=', () => {
     expect((await res.json()).detail).toContain("'url_contains'");
   });
 
-  it('reads the addresses from an index, not from the rows', async () => {
+  it.each(['url_contains', 'url'])('reads the addresses from an index, not from the rows (%s)', async (filter) => {
     const statements = [];
     const db = {
       prepare(sql) { statements.push(sql); return env.DB.prepare(sql); },
       batch: (list) => env.DB.batch(list),
     };
-    await listCaptures(db, 'default', { url_contains: 'bbc', status: 'failed' });
+    await listCaptures(db, 'default', { [filter]: 'https://bbc', status: 'failed' });
     expect(statements).toHaveLength(2);
     for (const sql of statements) {
       const plan = await env.DB.prepare('EXPLAIN QUERY PLAN ' + sql).bind(...Array(sql.split('?').length - 1).fill('x')).all();
