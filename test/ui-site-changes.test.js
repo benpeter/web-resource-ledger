@@ -7,6 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { SITES_JS } from '../src/ui/ui-sites.js';
+import { miniDocument } from './mini-dom.js';
 
 function evalFromSource(source, functionName) {
   // eslint-disable-next-line no-new-func
@@ -33,5 +34,22 @@ describe('sites_changeItem', () => {
 
   it('shows the home page as a slash', () => {
     expect(changeItem({ url: 'https://example.com/', path: '/', at: 'x', captureId: cap(2), version: 2, previousCaptureId: cap(1) }, 'example.com').path).toBe('/');
+  });
+});
+
+describe('sites_changePlaces (phase 0360)', () => {
+  const placesOf = (change) => {
+    const globals = { document: miniDocument() };
+    // eslint-disable-next-line no-new-func
+    return new Function(...Object.keys(globals), `${SITES_JS}\nreturn sites_changePlaces;`)(...Object.values(globals))(change);
+  };
+
+  it('shows each place before and after, and counts the others', () => {
+    const el = placesOf({ places: [{ before: 'Team $49', after: 'Team $59' }, { before: '', after: 'New <b>plan</b>' }], placeCount: 4 });
+    expect(el.querySelectorAll('p').map((p) => p.textContent)).toEqual(['Before: Team $49', 'Now: Team $59', 'Before: (no text)', 'Now: New <b>plan</b>', 'And 2 more places']);
+  });
+
+  it('is nothing for a change without them', () => {
+    expect(placesOf({ places: [], placeCount: null })).toBeNull();
   });
 });

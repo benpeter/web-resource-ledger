@@ -19,7 +19,7 @@
  *   - Last-key guard prevents tenants from locking themselves out.
  *   - All responses set Cache-Control: private, no-store.
  *   - CSRF header check on POST/DELETE (defense in depth -- router also checks).
- *   - keyName validated by NAME_RE at creation time (invariant-safe for logging).
+ *   - keyName goes through nameForLog before it is logged.
  */ // tva
 
 import { jsonResponse, problemResponse } from './responses.js';
@@ -28,15 +28,14 @@ import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRec
 import { log } from './log.js';
 import { computeCip } from './ip-hash.js';
 import { checkQuota, computeQuotaReset, monthlySpending, readTenantUsage } from './quotas.js';
+import { isName, NAME_ERROR, nameForLog } from './names.js';
 import { calculateCharges, calculateEidasCharge, EIDAS_FREE_LIMIT, INVOICE_THRESHOLD_EUR } from './pricing.js';
-
-const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 
 // Scopes a self-serve user may request. 'admin' is explicitly excluded.
 const ALLOWED_SELF_SERVE_SCOPES = ['capture', 'read'];
 const MAX_KEYS_PER_TENANT = 5;
 
-const ACCOUNT_CACHE = { 'Cache-Control': 'private, no-store' };
+export const ACCOUNT_CACHE = { 'Cache-Control': 'private, no-store' };
 
 /**
  * Encode a Uint8Array to base64url without padding.
@@ -60,7 +59,7 @@ function toBase64url(bytes) {
  * @param {Request} request
  * @returns {Response|null}
  */
-function checkCsrf(request) {
+export function checkCsrf(request) {
   if (!request.headers.has('X-WRL-CSRF')) {
     return problemResponse(403, 'X-WRL-CSRF header is required', ACCOUNT_CACHE);
   }
@@ -162,11 +161,8 @@ export async function handleAccountCreateKey(request, env, ctx, _match) {
   if (!body || !Object.prototype.hasOwnProperty.call(body, 'name')) {
     return problemResponse(400, "Field 'name' is required", ACCOUNT_CACHE);
   }
-  if (typeof body.name !== 'string') {
-    return problemResponse(400, "Field 'name' must be a string", ACCOUNT_CACHE);
-  }
-  if (!NAME_RE.test(body.name)) {
-    return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -", ACCOUNT_CACHE);
+  if (!isName(body.name)) {
+    return problemResponse(400, NAME_ERROR, ACCOUNT_CACHE);
   }
 
   // Validate scopes
@@ -246,7 +242,7 @@ export async function handleAccountCreateKey(request, env, ctx, _match) {
     tenantId,
     keyHashPrefix: keyHash.slice(0, 8),
     scopes: body.scopes,
-    name: body.name,
+    name: nameForLog(body.name),
     authMethod: 'session',
     responseStatus: 201,
   }) ?? Promise.resolve());
@@ -314,7 +310,7 @@ export async function handleAccountRevokeKey(request, env, ctx, match) {
       cip,
       tenantId,
       keyHashPrefix: keyHash.slice(0, 8),
-      keyName: record.name,
+      keyName: nameForLog(record.name),
       scopes: record.scopes,
       idempotent: true,
       authMethod: 'session',
@@ -342,7 +338,7 @@ export async function handleAccountRevokeKey(request, env, ctx, match) {
       cip,
       tenantId,
       keyHashPrefix: keyHash.slice(0, 8),
-      keyName: record.name,
+      keyName: nameForLog(record.name),
       authMethod: 'session',
       responseStatus: 409,
     }) ?? Promise.resolve());
@@ -361,7 +357,7 @@ export async function handleAccountRevokeKey(request, env, ctx, match) {
     cip,
     tenantId,
     keyHashPrefix: keyHash.slice(0, 8),
-    keyName: result.record.name,
+    keyName: nameForLog(result.record.name),
     scopes: result.record.scopes,
     idempotent: false,
     authMethod: 'session',
@@ -568,6 +564,7 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
 
   return jsonResponse({
     tenantId,
+    keyScopes: env._session.keyScopes ?? null,
     period,
     billingStatus:    publicBillingStatus,
     hasPaymentMethod: Boolean(hasPaymentMethod),

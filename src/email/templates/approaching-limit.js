@@ -67,7 +67,7 @@ export function approachingLimitEmail({ resource = 'captures', used, limit, peri
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="background-color:${colors.warningBg};border-left:4px solid ${colors.warning};padding:20px 32px;">
-          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.warningText};line-height:1.2;">${title}</p>
+          <h1 style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.warningText};line-height:1.2;">${title}</h1>
         </td>
       </tr>
     </table>

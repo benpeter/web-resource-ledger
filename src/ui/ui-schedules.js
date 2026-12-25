@@ -142,6 +142,7 @@ function schedules_estimator(options) {
   var shown = {};
   var timer = null;
   var latest = 0;
+  var stale = false; // the form has changed since
 
   function currentValues() {
     var values = options.values();
@@ -151,6 +152,7 @@ function schedules_estimator(options) {
   function show(values, state) {
     shownFor = values;
     shown = state;
+    stale = false;
     options.show(shown);
   }
 
@@ -194,7 +196,12 @@ function schedules_estimator(options) {
     changed: function() {
       clearTimeout(timer);
       latest++; // an answer still on its way belongs to the values before
-      if (currentValues() === shownFor) { options.show(shown); return; }
+      if (currentValues() === shownFor) {
+        // Not on each letter of a name: a screen reader would read it all again
+        if (stale) show(shownFor, shown);
+        return;
+      }
+      stale = true;
       options.outdated();
       timer = setTimeout(load, options.delay);
     },
@@ -205,6 +212,11 @@ function schedules_estimator(options) {
       return load().then(function(result) { return result === 'free' || result === 'invalid'; });
     },
   };
+}
+
+// Writes a live region only when the text is another one, or it is read again
+function schedules_say(el, text) {
+  if (el.textContent !== text) el.textContent = text;
 }
 
 // The estimate of a schedule form. parts: the elements lines, nextRuns and button,
@@ -219,9 +231,9 @@ function schedules_costBox(parts) {
     show: function(state) {
       var estimate = state.estimate || null;
       var runs = estimate ? estimate.nextRuns.map(function(run) { return schedules_shortTime(run).replace(',', ''); }) : [];
-      parts.lines.textContent = estimate ? schedules_costLines(estimate, state.values.cron).join('\\n')
-        : state.failed ? 'The cost could not be calculated. Press the button again to save without it.' : '';
-      parts.nextRuns.textContent = runs.length ? 'Next runs: ' + runs.join(', ') : state.invalid ? crawls_errorText(state.invalid) : '';
+      schedules_say(parts.lines, estimate ? schedules_costLines(estimate, state.values.cron).join('\\n')
+        : state.failed ? 'The cost could not be calculated. Press the button again to save without it.' : '');
+      schedules_say(parts.nextRuns, runs.length ? 'Next runs: ' + runs.join(', ') : state.invalid ? crawls_errorText(state.invalid) : '');
       parts.button.textContent = schedules_buttonText(parts.verb, estimate);
     },
   });
@@ -737,6 +749,7 @@ function renderSchedules() {
   // --- List section ---
   var listSection = document.createElement('section');
   listSection.setAttribute('aria-label', 'Schedules list');
+  listSection.tabIndex = -1;
 
   // Column header row
   var headerRow = document.createElement('div');
@@ -1202,6 +1215,7 @@ function buildScheduleRow(schedule, listEl) {
           }
         }
 
+        focusBack(listEl.parentNode);
         schedulesAnnounce('Schedule deleted.');
         return;
       }
@@ -1210,11 +1224,13 @@ function buildScheduleRow(schedule, listEl) {
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'Delete';
       cancelBtn.disabled = false;
+      focusBack(confirmBtn);
       schedulesAnnounce('Could not delete schedule (HTTP ' + res.status + '). Try again.');
     }).catch(function() {
       confirmBtn.disabled = false;
       confirmBtn.textContent = 'Delete';
       cancelBtn.disabled = false;
+      focusBack(confirmBtn);
       schedulesAnnounce('Connection failed deleting schedule. Check your network.');
     });
   });
@@ -1428,6 +1444,7 @@ function schedules_create(form, createBody) {
   }).then(function(res) {
     createBtn.disabled = false;
     form._cost.paint();
+    focusBack(createBtn);
     if (!res) return; // 401 handled by apiFetch
 
     if (res.status === 201 || res.status === 200) {
@@ -1489,6 +1506,7 @@ function schedules_create(form, createBody) {
   }).catch(function() {
     createBtn.disabled = false;
     form._cost.paint();
+    focusBack(createBtn);
     formErrorEl.textContent = 'Connection failed. Check your network.';
     formErrorEl.style.display = '';
   });

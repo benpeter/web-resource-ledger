@@ -144,7 +144,7 @@ export function crawlFinishedEmail({ crawl, crawlUrl, unsubscribeUrl, wait = nul
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="background-color:${banner};border-left:4px solid ${line};padding:20px 32px;">
-          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${bannerText};line-height:1.2;">${title}</p>
+          <h1 style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${bannerText};line-height:1.2;">${title}</h1>
           ${about.map(([, value]) => `<p style="margin:4px 0 0 0;font-family:${fontSans};font-size:14px;color:${bannerText};">${escapeHtml(value)}</p>`).join('')}
         </td>
       </tr>

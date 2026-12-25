@@ -24,6 +24,7 @@
 
 import { problemResponse } from './responses.js';
 import { log } from './log.js';
+import { nameForLog } from './names.js';
 import { TENANT_ID_RE, getApiKeyRecord } from './db.js';
 
 /**
@@ -167,7 +168,7 @@ export async function verifyApiKey(request, env, { requiredScope = 'capture' } =
           ok: false,
           response: problemResponse(401, 'Invalid API key', { 'WWW-Authenticate': 'Bearer' }),
           reason: 'key_revoked',
-          keyName: record.name,
+          keyName: nameForLog(record.name),
           keyHashPrefix: sha256hex.slice(0, 8),
           tenantId: record.tenantId,
         };
@@ -190,7 +191,7 @@ export async function verifyApiKey(request, env, { requiredScope = 'capture' } =
           ok: false,
           response: problemResponse(403, `API key does not grant '${requiredScope}' scope`),
           reason: 'scope_insufficient',
-          keyName: record.name,
+          keyName: nameForLog(record.name),
           keyHashPrefix: sha256hex.slice(0, 8),
           tenantId: record.tenantId,
         };
@@ -200,7 +201,7 @@ export async function verifyApiKey(request, env, { requiredScope = 'capture' } =
         ok: true,
         tenantId: record.tenantId,
         scopes: record.scopes,
-        keyName: record.name,
+        keyName: nameForLog(record.name),
         keyHashPrefix: sha256hex.slice(0, 8),
         authMethod: 'kv',
       };

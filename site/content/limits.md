@@ -129,9 +129,9 @@ The MCP tools `capture_url`, `batch_capture` and `create_file_record` check the 
 An account that is blocked for non-payment, or that has a pending deletion, can't capture at all. Capture requests answer `403` instead of `429`, and the MCP capture tools return the same text as a tool error:
 
 - "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard."
-- "This account is scheduled for deletion on 2026-12-14 and can't capture. Contact support to cancel the deletion."
+- "This account is scheduled for deletion on 2026-12-14 and can't capture. To keep the account, sign in to the dashboard before that day."
 
-Retrying doesn't help. A blocked account captures again once the bill is paid. To cancel a deletion, write to [hello@webresourceledger.com](mailto:hello@webresourceledger.com) during the 30 days before it is carried out (see [Data Retention](/security/data-retention/)).
+Retrying doesn't help. A blocked account captures again once the bill is paid. An account that is scheduled for deletion you can [keep](/security/data-retention/#keep-the-account-after-all).
 
 ---
 
@@ -238,7 +238,7 @@ These apply to [sites](/sites/) that WRL keeps current through the [publish hook
 
 | What | Limit |
 |---|---|
-| Sites with settings per account | 10 |
+| Sites with settings per account | 10, or 100 with a payment method |
 | Pages named in one hook call or `POST /v1/sites/{host}/check` call | 100 |
 | Body of such a call | 256 KB |
 | Hook calls per site | 60 an hour, then `429` with `Retry-After` |

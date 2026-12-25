@@ -109,7 +109,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `stripe_invoice_amount_cents` | INTEGER | nullable | Cached Stripe upcoming invoice `amount_due` in cents. Updated hourly by meter reporter |
 | `stripe_invoice_currency` | TEXT | nullable | Cached Stripe invoice currency (e.g. `eur`). Updated with `stripe_invoice_amount_cents` |
 | `stripe_invoice_cached_at` | TEXT | nullable | ISO 8601. When the invoice cache was last refreshed |
-| `deletion_requested_at` | TEXT | nullable | ISO 8601. Pending account deletion: no captures, schedules skipped; the data may be purged 30 days later |
+| `deletion_requested_at` | TEXT | nullable | ISO 8601. Pending account deletion, asked for by the owner in Settings or by the operator: no captures, schedules skipped; the hourly job deletes the account 30 days later (`purgeDueAccounts`) |
 
 #### `captures`
 
@@ -129,7 +129,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `artifacts` | TEXT | nullable | JSON: `{ screenshot, screenshotBefore?, html, headers? }` — R2 key paths |
 | `wacz` | TEXT | nullable | JSON: `{ key, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus }`. Null without `SIGNING_KEY`, and on partial captures made before phase 0138 |
 | `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`, since 0329 `screenshotBlank`, since 0330 `moreScreenshots`, since 0331 `popup`) |
-| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser', browserVersion?, pageLoad?: { steps, server?, protocol?, tls? } }`. `pageLoad` (since phase 0343, `src/page-load.js`) is which server answered the browser. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
+| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser', browserVersion?, pageLoad?: { steps: [{ url, status }] } }`. `pageLoad` (since phase 0343, `src/page-load.js`) has the addresses the browser went through; `status` is null when the browser went to https by itself. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
 | `schedule_id` | TEXT | nullable, FK → `schedules(id)` | Added in 0007. NULL for on-demand captures |
 | `crawl_id` | TEXT | nullable, FK → `crawls(id)` | Added in 0031. The run that made the capture. NULL for on-demand captures, and 30 days after a run of a schedule ended |
 | `quarantined` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Artifact access gate; `1` blocks artifact retrieval |
@@ -140,6 +140,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `change_summary` | TEXT | nullable | JSON: change detection vs. the previous complete capture of the same URL in the account (any source since phase 0221; scheduled only before). NULL for a first capture. `text.changed` since 0221 |
 | `text_hash` | TEXT | nullable | Added in 0022 (phase 0221). `sha256:` + hex SHA-256 of the page text (`pageText` in `src/change-detection.js`) or of the file. Older captures get it when compared |
 | `text_changed` | INTEGER | nullable, 0/1 | Added in 0022. 1 when `text_hash` differs from the previous capture of the URL, NULL for a first capture |
+| `changed_places` | TEXT | nullable | Added in 0046. JSON: `{ previousCaptureId, addedWords, removedWords, before, after, places, placeCount }`, how the text differs from that capture. Written once by `detectChange`, read by the reports and the list of changes. Has words of another capture, so it is not in the public record, and it goes when that capture is deleted |
 | `host` | TEXT | nullable | Added in 0021 (phase 0220). The URL's host for sites: lower case, punycode, port only when not the default, no trailing dot (`hostOf` in `src/sites.js`). Index `(tenant_id, host, url, created_at)` |
 
 #### `api_keys`
@@ -397,6 +398,7 @@ A change that was reported for a watch (`src/change-notifications.js`). The newe
 | `kind` | TEXT | NOT NULL, CHECK IN `('text','error','back')` | |
 | `added_words`, `removed_words` | INTEGER | nullable | NULL for an error, a file and a text over 500 KB |
 | `before_text`, `after_text` | TEXT | nullable, at most 200 characters | The first place that differs, without web addresses |
+| `places` | TEXT | nullable | Added in 0046. JSON: `{ count, shown: [{ before, after }] }`, up to three places that differ, those with a price first (`src/changed-places.js`). NULL for an error, a file, a text over 500 KB and older rows |
 | `http_status`, `previous_status` | INTEGER | nullable | |
 | `created_at` | TEXT | NOT NULL | ISO 8601 |
 | `emailed_at` | TEXT | nullable | NULL: waits for an email. `src/change-emails.js` sets it before it sends, so a change is never sent twice. For a watch with `email = 'off'` the time of the change |
@@ -610,6 +612,11 @@ For request/response schemas, see `openapi.yaml`.
 | GET | `/v1/account/usage` | dual | auth / session | account |
 | GET | `/v1/account/settings` | session | auth / session | account |
 | PATCH | `/v1/account/settings` | session | auth | account |
+| GET | `/v1/account/export` | session | auth / session | account |
+| GET | `/v1/account/export/list.{format}` | session | auth / session | account |
+| GET | `/v1/account/export/bundles` | session | auth / session | account |
+| POST | `/v1/account/deletion` | session | auth | account |
+| DELETE | `/v1/account/deletion` | session | auth | account |
 | GET | `/v1/account/notifications` | session | auth / session | notification |
 | PUT | `/v1/account/notifications` | session | auth | notification |
 | POST | `/v1/account/notifications/resend-verification` | session | auth | notification |
@@ -689,7 +696,7 @@ Webhook and email deliveries work differently: they retry on a fixed schedule of
 
 | Expression | Handler | Purpose |
 |---|---|---|
-| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls`, `sendChangeEmails` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)), and send the emails about page changes that are due (see [Change emails](#change-emails)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), and delete expired sessions and sign-in links a day past their expiry |
+| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls`, `sendChangeEmails` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns`, `purgeDueAccounts` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)), and send the emails about page changes that are due (see [Change emails](#change-emails)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), delete expired sessions and sign-in links a day past their expiry, and delete the accounts whose owner asked for it 30 days ago (`src/account-deletion.js`), up to 1,000 captures an hour |
 | `0 3 * * *` | `handleRescanTick` | Nightly re-scan of complete non-quarantined captures for threat changes: each URL not checked in the last 12 hours, up to 500 a run (a 24-hour cutoff skipped most URLs every second night until phase 0170). Captures an operator released from quarantine (a `threat_checks` row with `source = 'operator'`) are neither checked nor quarantined again (phase 0206) |
 | `0 9 * * MON` | `handleWeeklyDigest`, `runRetentionJobs`, `sendOperatorReport` | Weekly email digest, retention jobs and the operator report (Monday 09:00 UTC). Cloudflare numbers weekdays from 1 = Sunday, so the day is named; until 2026-10-23 this was `0 9 * * 1` and ran on Sundays |
 

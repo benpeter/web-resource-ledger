@@ -49,6 +49,7 @@ async function change(at, body, options) {
 
 const watch = (scope, target, fields, tenantId = 'default') => saveWatch(env.DB, tenantId, scope, target, fields, new Date('2026-12-25T12:00:00.000Z'));
 const FIRST = '2026-12-25T10:00:00.000Z';
+const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
 
 async function run(id, createdAt, finishedAt, captured) {
   await env.DB.prepare(
@@ -106,6 +107,31 @@ describe('one page, as it happens', () => {
       '---',
       `Unsubscribe from all page change emails: ${sent[0].unsubscribeUrl}`,
     ].join('\n'));
+  });
+
+  const plans = (days, price, names = 'old') => [
+    `Sale ends in ${days} days`, `Team plan ${price} per month, billed yearly`, `${names} quote`, `${names} news`, `${names} jobs`,
+  ].join(' one two three four five six seven eight nine ten ');
+
+  it('shows three places that differ, those with a price first, and counts the others (phase 0360)', async () => {
+    await capture(day('08:00'), plans(8, '$49'));
+    await change(day('09:00'), plans(6, '$59', 'new'));
+    await tick('09:10');
+    const [, shown] = sent[0].text.split('Difference: 5 words added, 5 words removed\n\n');
+    const places = shown.split('\n\n');
+    expect(places[0]).toMatch(/^Before: .*Team plan \$49 per month.*\nNow: {4}.*Team plan \$59 per month/);
+    expect(places[1]).toMatch(/^Before: Sale ends in 8 days .*\nNow: {4}Sale ends in 6 days /);
+    expect(places[2]).toMatch(/^Before: .*old quote.*\nNow: {4}.*new quote/);
+    expect(places[3]).toBe('And 2 more places');
+    expect(sent[0].html).toContain('And 2 more places');
+  });
+
+  it('shows the one place of a change that was stored before phase 0360', async () => {
+    await capture(day('08:00'), 'Team plan $49');
+    const id = await change(day('09:00'), 'Team plan $59');
+    await env.DB.prepare('UPDATE change_events SET places = NULL WHERE capture_id = ?').bind(id).run();
+    await tick('09:10');
+    expect(sent[0].text).toContain('Before: Team plan $49\nNow:    Team plan $59\n\nCompare');
   });
 
   it('says when the page answers with an error, and when it is back', async () => {
@@ -254,6 +280,21 @@ describe('a run of a schedule, as it happens', () => {
     expect(text).not.toContain('more page');
     await tick('10:32');
     expect(sent).toHaveLength(1);
+  });
+
+  it('shows the places of each page that differ (phase 0360)', async () => {
+    await watchSchedule();
+    const [first, second] = pages(2);
+    const gap = words(12);
+    await capture(FIRST, `Sale 8 days ${gap} Team $49`, { url: first });
+    await capture(FIRST, 'one', { url: second });
+    await run(RUN, day('09:00'), null, 0);
+    await change(day('09:01'), `Sale 6 days ${gap} Team $59`, { url: first, scheduleId: TEST_SCHEDULE_ID, crawlId: RUN });
+    await change(day('09:02'), 'two', { url: second, scheduleId: TEST_SCHEDULE_ID, crawlId: RUN });
+    await run(RUN, day('09:00'), day('09:03'), 2);
+    await tick('09:05');
+    const [block] = sent[0].text.split(`${second}\n`);
+    expect(block).toMatch(/Before: .*Team \$49\n {2}Now: {4}.*Team \$59\n {2}Before: Sale 8 days.*\n {2}Now: {4}Sale 6 days/);
   });
 
   it('names the schedule in the email about a single page', async () => {
