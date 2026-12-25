@@ -115,7 +115,7 @@
         <p>Capture data is attributed to your tenant ID, not to your personal identity directly.</p>
 
         <h3>Cases</h3>
-        <p>You can group captures in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures are in it, and when it was changed. Only your account can read them, unless you turn on a link to share the case. Whoever has that link can then see the name of the case and its captures, and your description and notes if you choose to show them, until you turn the link off. We don't show who you are on that page. You can delete a case at any time; its captures stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
+        <p>You can group captures and file records in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures and file records are in it, and when it was changed. Only your account can read them, unless you turn on a link to share the case. Whoever has that link can then see the name of the case and its captures, what you said about its file records with the size and hash of each file, and your description and notes if you choose to show them, until you turn the link off. We don't show who you are on that page. You can delete a case at any time; its captures and file records stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
 
         <h3>File Records</h3>
         <p>You can have WRL sign and timestamp the SHA-256 hashes of files you have, such as a screenshot or a chat export. The files and their names stay on your device. For each file record we store:</p>
@@ -126,7 +126,7 @@
           <li>Your <strong>note</strong>, if you write one</li>
           <li>The time, and WRL&rsquo;s signature and timestamps</li>
         </ul>
-        <p>Only your account can read a file record. You can delete it at any time. Backups of our database can still hold a deleted record for up to 30 days.</p>
+        <p>Only your account can read a file record, unless you put it into a case and share the case. You can delete it at any time, and it leaves its cases then. Backups of our database can still hold a deleted record for up to 30 days.</p>
 
         <h3>Link Rot Checker</h3>
         <p>The free Link Rot Checker at <a href="/tools/link-rot-checker">/tools/link-rot-checker</a> needs no account. It keeps the URLs you submit and the results of checking them, with the time of the check, under a random run ID, so that the link to the results keeps working. Anyone who has that link can see the URLs in it. A run is not tied to you or to an account; your IP address is used for rate limiting as described above and is not stored with the run.</p>

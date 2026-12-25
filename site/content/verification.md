@@ -68,6 +68,8 @@ npx @w-r-l/verify@latest wrl-case-report.zip --origin https://api.webresourceled
 
 The bundles of the captures are separate files. Add `--captures` and a folder that has them, and the CLI finds each bundle by the hash in the report and checks it too. The exit code is `1` when a bundle fails or is missing.
 
+A report can also list files that the owner of the case supplied. The CLI counts them on the line `Captures` as "supplied by the case owner and not seen by WRL". That needs 0.10.0 or later. To check such a file, ask the owner for [its record](/chat-exports/#check-a-record).
+
 [Check a report](/cases/#check-a-report) shows the output, and [What a report shows](/cases/#what-a-report-shows) says what a report does not prove. This needs `@w-r-l/verify` 0.8.0 or later.
 
 ### The list of a crawl

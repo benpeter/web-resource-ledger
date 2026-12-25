@@ -10,7 +10,7 @@ Web Resource Ledger is a web capture API that produces cryptographically signed 
 - RFC 3161 independent timestamps (default)
 - eIDAS-qualified timestamps (optional, EU legal standard)
 - Public verification URLs (no account needed)
-- Cases: named groups of captures about one subject, with notes, one signed report, a link to share and a download of all bundles
+- Cases: named groups of captures and your own files about one subject, with notes, one signed report, a link to share and a download of all bundles
 - WACZ open archive format
 - REST API, MCP server, CLI verification tool
 - Batch captures (up to 20 URLs per request), captures of the URLs in a sitemap, and crawls that follow links (up to 10,000 pages, robots.txt respected, once or on a schedule) and end with a signed list of their captures

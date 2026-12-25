@@ -166,14 +166,14 @@ If a host refuses five pages in a row (HTTP 401, 403, 429 or 503, a bot check, o
 
 ## Case Limits
 
-A case is a named group of your captures with a note per capture. Cases are free and don't count toward any quota.
+A case is a named group of your captures, and of [files you recorded yourself](/cases/#add-your-own-files), with a note for each. Cases are free and don't count toward any quota.
 
 | What | Limit |
 |---|---|
 | Cases per account | 200 |
-| Captures per case | 500 |
+| Captures and file records per case | 500 together |
 | Case name | 120 characters, one line |
-| Case description, and the note of a capture | 2,000 characters each |
+| Case description, and the note of a capture or file record | 2,000 characters each |
 | Body of a request to `/v1/cases` | 64 KB |
 | Reports | 10 a minute per account |
 | ZIP file with bundles | 500 MB. A larger case is split, and `GET /v1/cases/{caseId}` lists the files under `export` |
@@ -182,11 +182,11 @@ One case or capture too many answers `409`. For a case, `limitType` is `"cases"`
 
 - "Your account can keep 200 cases. Delete one with DELETE /v1/cases/{caseId}, then try again."
 
-For captures it is `"case_captures"`, and none of the captures in the call is added:
+For captures and file records it is `"case_captures"`, and nothing in the call is added:
 
-- "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added."
+- "A case can hold 500 captures and file records. This one has 490, and you asked to add 34. Nothing was added."
 
-`POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
+`POST /v1/captures`, `POST /v1/captures/batch` and `POST /v1/records` with a `caseId` check this before they capture or sign anything, and the MCP tools return the same text as a tool error.
 
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 

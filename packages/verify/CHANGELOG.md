@@ -5,6 +5,7 @@
 - A file record that passes starts with `Unchanged since` and the date in place of `Verified`: WRL never saw the files, so all it can say is that they have not changed. Without all of its files (`--without-files`) it starts with `Signed on` and says what was not checked. Scripts should read `verified` in `--json` or the exit code, which are the same as before
 - The statement WRL signed comes right after the first line, and at the top of the `--legal` report. It is only shown when the signature is valid
 - File records of a web page the account holder saved (`tool` is `webpage`): the output names the page and when it was seen, as the statement of the account holder. `record.pageUrl` and `record.seenAt` in `--json` and `--legal --json`
+- A case report can list files the owner of the case supplied. The line `Captures` counts them as "supplied by the case owner and not seen by WRL", and `report.counts` has `fileRecords`, null in reports made before
 
 ## v0.9.0 (2026-12-24)
 

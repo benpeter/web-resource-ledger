@@ -144,6 +144,12 @@ zip -0 record.zip original/file-1.zip
 
 The [API reference](/api-reference/#createFileRecord) has all fields. AI agents can do the same with the [`create_file_record`](/mcp/#create-file-record) tool.
 
+## Put a record into a case
+
+A [case](/cases/) groups what you have about one subject. Choose it under **Case** before you create the record, or click **Add to case** in the row of a record you have. In the case, on its shared page and in its report, the file is marked as supplied by you, because WRL has not seen it. [Add your own files](/cases/#add-your-own-files) has the details.
+
+When you delete a record that is in a case, it leaves the case too. The dashboard asks first.
+
 ## Check a record
 
 Anyone who has the ZIP can check it on their own computer, without an account. It takes Node.js 20 or later:

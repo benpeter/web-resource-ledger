@@ -111,7 +111,7 @@ Verdict: This case report has not been modified since WRL signed it. Of its 2 bu
 
 The tool reads every `.wacz` file in the folder and its subfolders and finds the bundles by their hash, so their names don't matter. `FAIL` means that a bundle was changed, or that a file with the capture's ID in its name is another bundle. A failed or missing bundle makes the exit code `1`.
 
-With `--json` a case report has `report` in place of `capture`: `name`, `counts` (`captured`, `notCaptured`, `withheld`), `captures` (each with `itemNo`, `captureId`, `url` and `bundleHash`, and after `--captures` also `status` and `detail`), `signedAt`, `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey` and `timestamp`.
+With `--json` a case report has `report` in place of `capture`: `name`, `counts` (`captured`, `notCaptured`, `withheld`, and `fileRecords` for files the case owner supplied), `captures` (each with `itemNo`, `captureId`, `url` and `bundleHash`, and after `--captures` also `status` and `detail`), `signedAt`, `unlistedFiles`, `bundleHash`, `signature`, `embeddedPublicKey` and `timestamp`.
 
 ### Legal report
 
