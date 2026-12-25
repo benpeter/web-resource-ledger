@@ -399,6 +399,8 @@ function cases_buildPage(box, first) {
   page.emptyEl.appendChild(cases_el('p', 'sites-intro', 'Capture a page or a list of URLs into it. To add a capture you already made, open the capture and choose this case.'));
   page.emptyEl.appendChild(cases_link(cases_captureHash(first.id), 'Capture into this case', 'btn btn--primary'));
   box.appendChild(page.emptyEl);
+  page.findEl = cases_findBox(page);
+  box.appendChild(page.findEl);
   page.list = cases_el('ul', 'sites-rows');
   box.appendChild(page.list);
 
@@ -417,6 +419,7 @@ function cases_buildPage(box, first) {
     page.captureLink.hidden = empty;
     page.listHeading.hidden = empty;
     page.emptyEl.hidden = !empty;
+    page.findEl.hidden = empty;
     var seen = {};
     record.captures.forEach(function(item) {
       seen[item.id] = true;
@@ -468,6 +471,57 @@ function cases_buildPage(box, first) {
   return page;
 }
 
+// The search in a case (phase 0338). It hides the rows that don't match, so an
+// open note editor stays as it is, and a capture that comes later shows.
+function cases_findBox(page) {
+  var box = cases_el('div', 'cases-find');
+  var label = cases_el('label', 'sr-only', 'Find in this case');
+  label.htmlFor = 'case-find';
+  var input = cases_el('input', 'input sites-search');
+  input.id = 'case-find';
+  input.type = 'search';
+  input.placeholder = 'Find in this case';
+  input.maxLength = 2048;
+  input.autocomplete = 'off';
+  var result = cases_el('p', 'sites-meta');
+  result.hidden = true;
+  [label, input, result].forEach(function(el) { box.appendChild(el); });
+
+  // found: the captures that match, or null for all of them
+  function show(found, text) {
+    var byId = {};
+    (found || []).forEach(function(item) { byId[item.id] = item; });
+    Object.keys(page.rows).forEach(function(id) {
+      page.rows[id].el.hidden = found !== null && !byId[id];
+      page.rows[id].setSnippet(byId[id] && byId[id].snippet);
+    });
+    result.textContent = text;
+    result.hidden = !text;
+    if (text) cases_announce(text);
+  }
+
+  var timer = null;
+  var turn = 0;
+  var asked = '';
+  input.addEventListener('input', function() {
+    clearTimeout(timer);
+    timer = setTimeout(function() {
+      var q = input.value.trim();
+      if (!box.isConnected || q === asked) return;
+      asked = q;
+      var mine = ++turn;
+      if (!q) { show(null, ''); return; }
+      cases_send('GET', '/v1/cases/' + page.id + '?q=' + encodeURIComponent(q)).then(function(answer) {
+        if (mine !== turn || !box.isConnected) return;
+        if (!answer.ok) { asked = ''; show(null, cases_detailOf(answer, 'The search did not work. Try again.')); return; }
+        var found = answer.data.captures;
+        show(found, found.length + ' of ' + sites_plural(answer.data.counts.captures, 'capture') + (found.length === 1 ? ' matches.' : ' match.'));
+      });
+    }, SUBMIT_TYPING_MS);
+  });
+  return box;
+}
+
 // ---------------------------------------------------------------------------
 // One capture of a case
 // ---------------------------------------------------------------------------
@@ -488,6 +542,8 @@ function cases_buildRow(page, item) {
   li.appendChild(line);
   var statusEl = cases_el('div', 'cases-item__status sites-meta');
   li.appendChild(statusEl);
+  var snippetEl = cases_el('p', 'cases-item__snippet');
+  li.appendChild(snippetEl);
   var noteEl = cases_el('div', 'cases-note');
   li.appendChild(noteEl);
   var buttons = cases_el('div', 'cases-actions');
@@ -579,7 +635,11 @@ function cases_buildRow(page, item) {
 
   setStatus(item);
   setNote(item.note, item.quoteUrl);
-  return { el: li, setStatus: setStatus };
+  function setSnippet(snippet) {
+    snippetEl.textContent = '';
+    if (snippet) snippetEl.appendChild(submit_snippetEl(snippet));
+  }
+  return { el: li, setStatus: setStatus, setSnippet: setSnippet };
 }
 
 // The case without one capture, counts included.

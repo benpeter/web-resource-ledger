@@ -7,7 +7,8 @@ import { createCapture, completeCapture, deleteTenantRows, getCapture } from '..
 import { detectChange } from '../src/change-detection.js';
 import { purgeTenantCaptures } from '../src/retention.js';
 import { handleMcp } from '../src/mcp.js';
-import { MAX_SEARCH_TEXT, backfillSearch, snippetOf } from '../src/search.js';
+import { backfillSearch, snippetOf } from '../src/search.js';
+import { MAX_SEARCH_TEXT } from '../src/search-index.js';
 
 const KEY = 'wrl_live_' + 's'.repeat(43);
 const OTHER_KEY = 'wrl_live_' + 'o'.repeat(43);
@@ -93,7 +94,7 @@ describe('GET /v1/captures?q=', () => {
 
   it('takes any characters as words to look for', async () => {
     await captured(1, 'zeppelin');
-    for (const q of ['"', '*', 'text:zeppelin', 'zeppelin OR submarine', 'NEAR(zeppelin)', '(zeppelin', '^zeppelin AND', "'; DROP TABLE captures", '&', '%', '{tenant} : x', 'a '.repeat(1000)]) {
+    for (const q of ['"', '*', 'text:zeppelin', 'zeppelin OR submarine', 'NEAR(zeppelin)', '(zeppelin', '^zeppelin AND', "'; DROP TABLE captures", '&', '%', 'zep\0pelin', '\0', '{tenant} : x', 'a '.repeat(1000)]) {
       expect((await api(`/v1/captures?q=${encodeURIComponent(q)}`)).status, q).toBe(200);
       await env.KV.delete((await env.KV.list({ prefix: 'rl:' })).keys[0].name);
     }

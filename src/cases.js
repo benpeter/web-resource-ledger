@@ -28,6 +28,7 @@ import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-e
 import { resolveVerifyOrigin } from './admin.js';
 import { newShareToken, shareUrl } from './shared-case.js';
 import { quoteInNote, quoteUrl } from './quote.js';
+import { searchCase, searchError } from './search.js';
 import { readBodyCapped } from './sites.js';
 import {
   CASE_ID_RE, createCase, countCases, listCases, getCase, listCaseItems, updateCase, deleteCase,
@@ -342,14 +343,20 @@ export async function handleGetCase(request, env, _ctx, match) {
     listCaseItems(env.DB, auth.tenantId, match[1]),
   ]);
   if (!record) return problemResponse(404, NOT_FOUND);
-  const { origin } = new URL(request.url);
+  const { origin, searchParams } = new URL(request.url);
+  const q = searchParams.get('q');
+  if (q !== null && searchError(q)) return problemResponse(400, `Query parameter 'q' ${searchError(q)}`);
+  const found = q === null ? { items, snippets: new Map() } : await searchCase(env, auth.tenantId, record.id, items, q);
   return jsonResponse({
     ...publicCase(record, request),
     export: {
       bytes: bundleBytes(items),
       parts: exportParts(items, origin).map((part) => ({ ...part, url: `${origin}/v1/cases/${record.id}/export?from=${part.from}&to=${part.to}` })),
     },
-    captures: items.map((item) => publicCaseItem(item, origin)),
+    captures: found.items.map((item) => ({
+      ...publicCaseItem(item, origin),
+      ...(found.snippets.has(item.captureId) ? { snippet: found.snippets.get(item.captureId) } : {}),
+    })),
   }, 200, PRIVATE);
 }
 
