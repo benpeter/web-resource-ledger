@@ -95,7 +95,9 @@ function buildMetadataSection(data) {
     urlLink.target = '_blank';
     urlLink.rel = 'noopener noreferrer';
     urlLink.className = 'detail-url-link text-break';
-    urlLink.textContent = data.url || '';
+    urlLink.dir = 'ltr';
+    urlLink.title = data.url;
+    urlLink.textContent = submit_readableUrl(data.url);
     addDataRow(grid, 'URL', urlLink);
   } else {
     var urlText = document.createElement('span');
@@ -108,9 +110,14 @@ function buildMetadataSection(data) {
   if (data.render && data.render.finalUrl) {
     var finalUrlText = document.createElement('span');
     finalUrlText.className = 'text-break';
-    finalUrlText.textContent = data.render.finalUrl;
+    finalUrlText.dir = 'ltr';
+    finalUrlText.title = data.render.finalUrl;
+    finalUrlText.textContent = submit_readableUrl(data.render.finalUrl);
     addDataRow(grid, 'Final Address', finalUrlText);
   }
+
+  // What the page calls itself (phase 0322)
+  if (data.render && data.render.title) addDataRow(grid, 'Page Title', data.render.title);
 
   // Capture ID
   var idSpan = document.createElement('span');
@@ -120,6 +127,19 @@ function buildMetadataSection(data) {
 
   // Status
   addDataRow(grid, 'Status', data.status || '');
+
+  // What is wrong with a complete capture (phase 0322)
+  if (data.warnings && data.warnings.length) {
+    var warningList = document.createElement('ul');
+    warningList.className = 'detail-warnings';
+    data.warnings.forEach(function(warning) {
+      var entry = document.createElement('li');
+      submit_addWarnings(entry, [warning]);
+      entry.appendChild(document.createTextNode(' ' + warning.text));
+      warningList.appendChild(entry);
+    });
+    addDataRow(grid, 'Warnings', warningList);
+  }
 
   // Created at
   if (data.createdAt) {
@@ -155,18 +175,8 @@ function buildMetadataSection(data) {
 
   // Status of the page's own response as the browser got it (backlog #101)
   if (data.render && data.render.httpStatus) {
-    addDataRow(grid, 'HTTP Status', data.render.httpStatus >= 400
-      ? data.render.httpStatus + ' (the capture shows an error page or a block page)'
-      : String(data.render.httpStatus));
+    addDataRow(grid, 'HTTP Status', String(data.render.httpStatus));
   }
-
-  // The page asks the visitor to log in (phase 0307)
-  var loginText = detail_loginWallText(data.render);
-  if (loginText) addDataRow(grid, 'Login', loginText);
-
-  // Which screenshot stands in for the last one of the whole page (phase 0308)
-  var fallbackText = detail_screenshotFallbackText(data.render);
-  if (fallbackText) addDataRow(grid, 'Screenshot', fallbackText);
 
   // Where the browser went out to the web (backlog #108)
   var loc = data.captureSettings && data.captureSettings.browserLocation;
@@ -202,20 +212,6 @@ function buildMetadataSection(data) {
 // ---------------------------------------------------------------------------
 // Compare captures -- inline picker for arbitrary diff comparison
 // ---------------------------------------------------------------------------
-
-// What the visitor sees when a page asks for a login. null when it doesn't.
-function detail_loginWallText(render) {
-  if (render && render.loginWall === 'dialog') return 'A login dialog was open over the page';
-  if (render && render.loginWall === 'form') return 'The page is a login form';
-  return null;
-}
-
-// Why the screenshot isn't the last one of the whole page. null when it is.
-function detail_screenshotFallbackText(render) {
-  if (render && render.screenshotFallback === 'window') return 'Only the part in the window. The browser could not take the whole page';
-  if (render && render.screenshotFallback === 'earlier') return 'From before the cookie banner was answered or the page changed, as is the HTML. The page then stopped answering';
-  return null;
-}
 
 // The schedule nudge on a capture page: signed-in users (the schedules view
 // needs a session), for a capture made by hand rather than by a schedule.

@@ -20,8 +20,10 @@
 
 import { zipSync } from 'fflate';
 import { softwareId } from './build-info.js';
+import { captureFacts } from './capture-warnings.js';
 import { archiveSigningKey } from './db.js';
 import { NoBrowserError } from './pdf.js';
+import { readableUrl } from './readable-url.js';
 import { signDatapackage } from './sign-datapackage.js';
 import { getSigningKeys } from './signing.js';
 import { escapeHtml } from './verify-page.js';
@@ -105,6 +107,7 @@ export function buildReportRecord(caseRecord, items, { origin, generatedAt, note
   const captures = items.filter((item) => item.status === 'complete').map((item) => ({
     ...common(item),
     ...(item.render?.finalUrl ? { finalUrl: item.render.finalUrl } : {}),
+    ...captureFacts(item),
     requestedAt: item.createdAt,
     completedAt: item.completedAt,
     addedToCaseAt: item.addedAt,
@@ -222,7 +225,8 @@ function details(rows) {
 
 const ownerBox = (what, words) => `<div class="owner"><strong>Case owner: ${what}</strong><p dir="auto">${escapeHtml(words)}</p></div>`;
 const code = (value) => ({ html: `<code>${escapeHtml(value)}</code>` });
-const itemHeading = ({ itemNo, url }) => `<h3>${itemNo}. ${escapeHtml(url)}</h3>`;
+const address = (url) => ({ html: `<bdi dir="ltr">${escapeHtml(readableUrl(url))}</bdi>` });
+const itemHeading = ({ itemNo, url }) => `<h3>${itemNo}. ${address(url).html}</h3>`;
 
 function timestampsText({ standard, qualified }) {
   const names = [standard === 'present' && 'Standard (RFC 3161)', qualified === 'present' && 'qualified (eIDAS)'].filter(Boolean).join(' and ');
@@ -231,15 +235,17 @@ function timestampsText({ standard, qualified }) {
 
 function captureHtml(capture, note) {
   return `<div class="item">${itemHeading(capture)}${details([
-    ...(capture.finalUrl ? [['Final address', capture.finalUrl]] : []),
+    // The page wrote its own title, so the report says whose words they are
+    ...(capture.title ? [['Title of the page', { html: `<bdi>${escapeHtml(capture.title)}</bdi>` }]] : []),
+    ...(capture.finalUrl ? [['Final address', address(capture.finalUrl)]] : []),
     ['Captured', utc(capture.completedAt)],
+    ...(capture.capturedFrom ? [['Captured from', capture.capturedFrom]] : []),
     ['Page answer', capture.httpStatus === null ? 'Not recorded' : `HTTP ${capture.httpStatus}`],
     ['Timestamps', timestampsText(capture.timestamps)],
     ['Bundle hash', capture.bundleHash ? code(capture.bundleHash) : 'None. WRL could not make a signed bundle of this capture.'],
     ['Capture ID', code(capture.captureId)],
     ...(capture.verifyUrl ? [['Check this capture', { html: `<a href="${escapeHtml(capture.verifyUrl)}">${escapeHtml(capture.verifyUrl)}</a>` }]] : []),
-  ])}${capture.renderQuality === 'full' ? '' : '<p>This capture is partial. Some parts of the page did not load.</p>'
-  }${capture.httpStatus >= 400 ? '<p>The page answered with an error or a block page.</p>' : ''
+  ])}${capture.warnings.map(({ label, text }) => `<p><strong>${escapeHtml(label)}.</strong> ${escapeHtml(text)}</p>`).join('')
   }${note ? ownerBox('note', note) : ''}</div>`;
 }
 
@@ -263,6 +269,7 @@ ${details([
     ['Case ID', code(record.case.id)],
     ['Report made', utc(record.generatedAt)],
     ['Captures listed', counts.captured],
+    ['Captures with a warning', captures.filter((c) => c.warnings.length > 0).length],
     ['Not captured', counts.notCaptured],
     ['Withheld', counts.withheld],
     ['With a qualified timestamp (eIDAS)', `${qualified} of ${counts.captured}`],

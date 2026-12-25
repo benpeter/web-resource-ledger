@@ -43,6 +43,7 @@ import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
 import { siteNote } from './site-note.js';
+import { captureWarnings } from './capture-warnings.js';
 import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
@@ -1945,6 +1946,7 @@ async function handleListCaptures(request, env, ctx) {
       summary.completedAt = r.completedAt;
       summary.renderQuality = r.renderQuality ?? 'full';
       if (r.render?.httpStatus) summary.httpStatus = r.render.httpStatus;
+      summary.warnings = captureWarnings(r);
       if (r.scheduleId) summary.scheduleId = r.scheduleId;
       if (r.wacz) {
         summary.timestamps = {
@@ -2106,6 +2108,7 @@ async function handleGetCapture(request, env, ctx, match) {
     createdAt: record.createdAt,
     completedAt: record.completedAt,
     renderQuality: record.renderQuality ?? 'full',
+    warnings: captureWarnings(record),
     artifacts,
   };
 
@@ -2956,7 +2959,7 @@ async function handleCaptureStatus(request, env, ctx, match) {
   if (record.status === 'complete') {
     const captureUrl = new URL(`/v1/captures/${captureId}`, request.url).href;
     const httpStatus = record.render?.httpStatus;
-    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}) }, 200, headers);
+    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}), warnings: captureWarnings(record) }, 200, headers);
   }
 
   // failed

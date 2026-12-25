@@ -154,7 +154,7 @@ describe('the shared page', () => {
     const shown = plain(page);
     for (const words of [
       'Northwind Ltd', '2 captures, 1 with a warning. This page shows the case as it is now.',
-      '1 Pardon &lt;i&gt;our&lt;/i&gt; interruption https://example.com/1', 'Captured from DFW, US (Cloudflare data center)',
+      '1 Pardon <i>our</i> interruption https://example.com/1', 'Captured from DFW, US (Cloudflare data center)',
       'HTTP 403. The site answered with HTTP 403, so the capture can show an error page or a block page.', 'Captured 23 Dec 2026, 09:01 UTC · Qualified timestamp (eIDAS)',
       'Download bundle (WACZ, 0.2 MB)', '4 https://flagged.example/', 'Withheld. A security check flagged this page, so its files are closed.',
       '5 https://example.com/5 Captured 23 Dec 2026, 09:01 UTC · No independent timestamp WRL could not make a signed bundle of this capture.',

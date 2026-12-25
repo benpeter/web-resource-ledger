@@ -63,6 +63,7 @@ import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
+import { captureWarnings } from './capture-warnings.js';
 import { viewportText, screenshotFallbackText } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
@@ -803,6 +804,7 @@ function createMcpServer(env, ctx, auth, origin) {
           lines.push(`  Completed: ${r.completedAt}`);
           lines.push(`  Render quality: ${r.renderQuality ?? 'full'}`);
           if (r.render?.httpStatus) lines.push(`  HTTP status: ${r.render.httpStatus}`);
+          lines.push(...captureWarnings(r).map(warningLine));
         } else if (r.status === 'failed') {
           lines.push(`  Failed: ${r.failedAt}`);
           lines.push(`  Error: ${r.error}`);
@@ -2464,6 +2466,8 @@ const MAX_CASE_TEXT_ITEMS = 100;
 /** Somebody's words, with every line indented so that none passes for the text around it. */
 const quoted = (words) => words.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `    ${line}`);
 
+const warningLine = ({ label, text }) => `  Warning: ${label}. ${text}`;
+
 // A case as text. The items are as the API shows them (publicCaseItem).
 function caseText(record, items) {
   const state = (item) => ({
@@ -2482,6 +2486,9 @@ function caseText(record, items) {
       `${item.itemNo}. ${item.url}`,
       `  Capture ID: ${item.id}`,
       `  Status: ${state(item)}`,
+      ...(item.title ? [`  Page title: ${JSON.stringify(item.title)}`] : []),
+      ...(item.capturedFrom ? [`  Captured from: ${item.capturedFrom}`] : []),
+      ...(item.warnings ?? []).map(warningLine),
       ...(item.verifyUrl ? [`  Verification: ${item.verifyUrl}`] : []),
       ...(item.note ? ['  Note:', ...quoted(item.note)] : []),
     ]),

@@ -133,7 +133,7 @@ describe('GET /v1/cases/{caseId}/export', () => {
     expect(text(files['captures.csv'])).toBe([
       'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file,title,final_url,http_status,warnings,captured_from,verify_url',
       `1,${cap(1)},complete,https://Example.com/page-1,2026-12-23T09:01:38.544Z,${hash('b1')},${hash(1)},${names[0]},"'=HYPERLINK(""https://bad.test"")",https://example.com/%D0%B0,403,HTTP 403; Login asked for,"DFW, US (Cloudflare data center)",${ORIGIN}/v1/verify/${cap(1)}`,
-      `2,${cap(2)},failed,"https://shop.test/a,b",,,,,,,,,`,
+      `2,${cap(2)},failed,"https://shop.test/a,b",,,,,,,,,,`,
       `3,${cap(3)},complete,https://Example.com/page-3,2026-12-23T09:01:38.544Z,${hash('b3')},${hash(3)},${names[1]},,,,,,${ORIGIN}/v1/verify/${cap(3)}`,
       `4,${cap(4)},quarantined,https://Example.com/page-4,2026-12-23T09:01:38.544Z,,,,,,,,,`,
       '',

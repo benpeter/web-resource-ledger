@@ -17,9 +17,11 @@
 
 import { randomBytes } from 'node:crypto';
 import { wantsHtml } from './cache.js';
+import { captureFacts } from './capture-warnings.js';
 import { findSharedCase, getCase, listCaseItems } from './db.js';
 import { DESIGN_SYSTEM_CSS } from './design-system.js';
 import { FAVICON_SVG } from './favicon.js';
+import { readableUrl } from './readable-url.js';
 import { jsonResponse, problemResponse } from './responses.js';
 import { escapeHtml } from './verify-page.js';
 
@@ -75,6 +77,7 @@ function sharedCase(record, items, origin) {
       url: item.url,
       completedAt: item.completedAt,
       timestamps: { standard: item.wacz?.timestampStatus === 'present', qualified: item.wacz?.qualifiedTimestampStatus === 'present' },
+      ...captureFacts(item),
       ...(item.wacz ? {
         bundleHash: item.wacz.bundleHash,
         verifyUrl: `${origin}/v1/verify/${item.captureId}`,
@@ -106,6 +109,8 @@ a:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; 
 .items li { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-4); margin-bottom: var(--space-3); }
 .items h2 { font-size: var(--text-base); overflow-wrap: anywhere; margin-bottom: var(--space-1); }
 .items p { margin-bottom: var(--space-1); }
+.address { overflow-wrap: anywhere; }
+.warning { color: var(--color-warning-text); background: var(--color-warning-bg); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); }
 .no { color: var(--color-text-muted); margin-right: var(--space-2); }
 .links a { display: inline-block; padding: var(--space-1) 0; margin-right: var(--space-4); }
 .owner { background: var(--color-surface-muted); border-left: 3px solid var(--color-text-muted); padding: var(--space-3) var(--space-4); margin-top: var(--space-3); }
@@ -128,15 +133,18 @@ function ownerBox(what, words) {
 }
 
 function itemHtml(item, body) {
-  return `<li><h2><span class="no">${item.itemNo}</span> ${escapeHtml(item.url)}</h2>${body}${item.note ? ownerBox('note', item.note) : ''}</li>`;
+  const address = `<bdi dir="ltr">${escapeHtml(readableUrl(item.url))}</bdi>`;
+  return `<li><h2><span class="no">${item.itemNo}</span> ${item.title ? `<bdi>${escapeHtml(item.title)}</bdi></h2><p class="address">${address}</p>` : `${address}</h2>`}${body}${item.note ? ownerBox('note', item.note) : ''}</li>`;
 }
 
 function captureHtml(capture) {
-  const { itemNo, completedAt, timestamps, verifyUrl, waczUrl, waczBytes } = capture;
+  const { itemNo, completedAt, timestamps, capturedFrom, warnings, verifyUrl, waczUrl, waczBytes } = capture;
   // Links read out of their place in the page need to say which capture they are of
   const link = (url, text) => `<a href="${escapeHtml(url)}">${text}<span class="sr-only">, item ${itemNo}</span></a>`;
   const stamp = timestamps.qualified ? ' · Qualified timestamp (eIDAS)' : timestamps.standard ? '' : ' · No independent timestamp';
   return itemHtml(capture, `<p>Captured ${utc(completedAt)}${stamp}</p>
+${capturedFrom ? `<p>Captured from ${escapeHtml(capturedFrom)}</p>` : ''}
+${warnings.map((warning) => `<p class="warning"><strong>${escapeHtml(warning.label)}.</strong> ${escapeHtml(warning.text)}</p>`).join('\n')}
 ${waczUrl
     ? `<p class="links">${link(verifyUrl, 'Check this capture')} ${link(waczUrl, `Download bundle (WACZ, ${Math.max(0.1, waczBytes / 1e6).toFixed(1)} MB)`)}</p>`
     : '<p>WRL could not make a signed bundle of this capture.</p>'}`);
@@ -147,6 +155,7 @@ function sharedCasePage({ name, description, counts, captures, withheld }) {
     ...captures.map((capture) => [capture.itemNo, captureHtml(capture)]),
     ...withheld.map((item) => [item.itemNo, itemHtml(item, '<p>Withheld. A security check flagged this page, so its files are closed.</p>')]),
   ].sort(([a], [b]) => a - b).map(([, html]) => html);
+  const flagged = captures.filter((capture) => capture.warnings.length > 0).length;
   // The card and the title don't name the case: chat tools keep a card after
   // the link is turned off, and browsers keep the title
   const title = `Shared case with ${plural(counts.captures, 'capture')}`;
@@ -158,7 +167,7 @@ function sharedCasePage({ name, description, counts, captures, withheld }) {
 <meta property="og:image" content="${CARD_IMAGE}">
 <meta name="twitter:card" content="summary_large_image">
 `, `<h1 dir="auto">${escapeHtml(name)}</h1>
-${items.length > 0 ? `<p>${plural(counts.captures, 'capture')}. This page shows the case as it is now.</p>
+${items.length > 0 ? `<p>${plural(counts.captures, 'capture')}${flagged > 0 ? `, ${flagged} with a warning` : ''}. This page shows the case as it is now.</p>
 <p>Web Resource Ledger (WRL) captured, signed and timestamped each page below, unless it says otherwise. The owner of the case chose the pages and the name. WRL has not checked the owner's words.</p>` : ''}
 ${description ? ownerBox('description', description) : ''}
 ${items.length > 0 ? `<ul class="items">${items.join('\n')}</ul>` : '<p>This case has no captures to show.</p>'}

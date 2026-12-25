@@ -1,6 +1,7 @@
 // tva
 // Combined capture submission form + capture list view.
 // Exports a JS string constant for inline use in the HTML shell.
+import { readableUrl } from '../readable-url.js';
 import { siteNote } from '../site-note.js';
 
 export const SUBMIT_VIEW_JS = `
@@ -25,6 +26,9 @@ function safeUrl(urlStr) {
 
 // The rule the API uses too, from src/site-note.js
 var submit_siteNote = ${siteNote.toString()};
+
+// An address to read, from src/readable-url.js. Links keep the exact one.
+var submit_readableUrl = ${readableUrl.toString()};
 
 // What to know about the address in the URL field. '' when there is nothing.
 function submit_siteNoteFor(raw) {
@@ -125,7 +129,8 @@ function buildCaptureItem(capture) {
   urlCell.title = capture.url || '';
 
   var urlSpan = document.createElement('span');
-  urlSpan.textContent = capture.url || '(unknown URL)';
+  urlSpan.dir = 'ltr';
+  urlSpan.textContent = capture.url ? submit_readableUrl(capture.url) : '(unknown URL)';
   urlCell.appendChild(urlSpan);
 
   if (capture.scheduleId) {
@@ -190,7 +195,7 @@ function buildCaptureItem(capture) {
 
   item.appendChild(badgeCell);
 
-  submit_showErrorAnswer(badgeCell, capture);
+  submit_addWarnings(badgeCell, capture.warnings);
 
   var failReason = submit_failReason(capture);
   if (failReason) item.appendChild(submit_failReasonEl(failReason));
@@ -206,22 +211,16 @@ function pageChanged(cs) {
   return cs.text ? cs.text.changed : cs.changed;
 }
 
-// The status of an error answer the site gave, for the capture list: the
-// capture is complete, but it shows a "not found" or a block page. null when
-// there is nothing to say.
-function submit_errorAnswer(capture) {
-  if (!capture || capture.status !== 'complete' || !(capture.httpStatus >= 400)) return null;
-  return 'HTTP ' + capture.httpStatus;
-}
-
-function submit_showErrorAnswer(badgeCell, capture) {
-  var text = submit_errorAnswer(capture);
-  if (!text) return;
-  var badge = document.createElement('span');
-  badge.className = 'badge badge--fail';
-  badge.title = 'The site answered this capture with an error status, so it may show an error page.';
-  badge.textContent = text;
-  badgeCell.appendChild(badge);
+// What is wrong with a complete capture, as badges next to Complete. The API
+// sends the words (src/capture-warnings.js), and none for other captures.
+function submit_addWarnings(parent, warnings) {
+  (warnings || []).forEach(function(warning) {
+    var badge = document.createElement('span');
+    badge.className = 'badge badge--warn';
+    badge.title = warning.text;
+    badge.textContent = warning.label;
+    parent.appendChild(badge);
+  });
 }
 
 function submit_failReason(capture) {
@@ -258,9 +257,8 @@ function updateCaptureItem(captureId, statusData) {
       timeCell.textContent = relativeTime(new Date().toISOString());
       timeCell.title = new Date().toISOString();
     }
-    submit_showErrorAnswer(badge.parentNode, statusData);
-    var errorAnswer = submit_errorAnswer(statusData);
-    announce(errorAnswer ? 'Capture complete. The site answered ' + errorAnswer + '.' : 'Capture complete.');
+    submit_addWarnings(badge.parentNode, statusData.warnings);
+    announce(['Capture complete.'].concat((statusData.warnings || []).map(function(w) { return w.text; })).join(' '));
     submit_maybeShowScheduleNudge(captureId);
   } else if (statusData.status === 'failed') {
     badge.className = 'badge badge--fail';

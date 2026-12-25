@@ -166,7 +166,6 @@ describe('htmlDashboard -- view function markers', () => {
   it('shows the status the site answered with in the capture details', async () => {
     const html = await htmlDashboard().text();
     expect(html).toContain("addDataRow(grid, 'HTTP Status'");
-    expect(html).toContain('the capture shows an error page or a block page');
   });
 
   it('shows where a redirect ended in the capture details', async () => {

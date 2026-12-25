@@ -807,8 +807,8 @@ describe('the warnings of a capture outside a case', () => {
     const shown = ui.buildMetadataSection({
       id: cap(1), status: 'complete', url, warnings, renderQuality: 'full', render: { httpStatus: 403, title: 'Pardon <b>our</b> interruption' },
     });
-    expect(shown.textContent).toContain('HTTP 403The site answered with HTTP 403.');
-    expect(shown.textContent).toContain('Page coveredA popup covered it.');
+    expect(shown.textContent).toContain('HTTP 403 The site answered with HTTP 403.');
+    expect(shown.textContent).toContain('Page covered A popup covered it.');
     expect(shown.textContent).toContain('Pardon <b>our</b> interruption');
     const link = shown.querySelector('.detail-url-link');
     expect([link.textContent, link.href]).toEqual(['https://ru.example/Лед', url]);
