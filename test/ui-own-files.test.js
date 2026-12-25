@@ -84,6 +84,13 @@ describe('the page of a failed capture', () => {
     expect(page.text().toLowerCase()).not.toContain('embed');
   });
 
+  it('says what happened, in full', async () => {
+    const long = 'The browser tab crashed on this page, often because the page needs too much memory. The files of this page add up to 272 MB. WRL tried 4 times.';
+    const page = await openFailed({ error: long });
+    expect(page.view.querySelectorAll('h2').map((h) => h.textContent)).toContain('What happened');
+    expect(page.view.querySelectorAll('.alert--error').map((el) => el.textContent)).toEqual([long]);
+  });
+
   it('offers another try only when that can help', async () => {
     expect((await openFailed({ error: REFUSED })).button('Try again')).toBeUndefined();
     expect((await openFailed({ error: TIMED_OUT })).button('Try again')).toBeDefined();
