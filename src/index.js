@@ -906,7 +906,8 @@ export default {
       response.headers.set('X-RateLimit-Limit', String(rateLimitConfig.limit));
     }
 
-    response.headers.set('Referrer-Policy', 'no-referrer');
+    // The page of an emailed sign-in link has a policy of its own (email-login.js).
+    if (!response.headers.has('Referrer-Policy')) response.headers.set('Referrer-Policy', 'no-referrer');
     // Nothing this Worker serves belongs in search results: verification pages
     // and artifacts show pages tenants captured, often as evidence (backlog #64).
     // Docs and the landing page are separate Workers.
