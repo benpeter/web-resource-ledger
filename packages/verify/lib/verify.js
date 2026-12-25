@@ -170,6 +170,7 @@ function readCaseReport(datapackage, files) {
       captured:    count(raw?.counts?.captured),
       notCaptured: count(raw?.counts?.notCaptured),
       withheld:    count(raw?.counts?.withheld),
+      fileRecords: count(raw?.counts?.fileRecords), // null in reports from before 2026-12-25
     },
     captures: captures.filter(c => c !== null && typeof c === 'object').map(c => ({
       itemNo:     count(c.itemNo),

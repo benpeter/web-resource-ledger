@@ -326,13 +326,15 @@ export function recordVerdict(checks, record) {
 // ---------------------------------------------------------------------------
 
 /**
- * "12 captured, 2 not captured, 1 withheld", from the signed record.
+ * "12 captured, 2 not captured, 1 withheld", from the signed record, and how
+ * many items are files of the case owner, which WRL has not seen.
  *
- * @param {{ captured: number|null, notCaptured: number|null, withheld: number|null }} counts
+ * @param {{ captured: number|null, notCaptured: number|null, withheld: number|null, fileRecords?: number|null }} counts
  * @returns {string}
  */
 export function reportCountsText(counts) {
-  return `${counts.captured ?? '?'} captured, ${counts.notCaptured ?? '?'} not captured, ${counts.withheld ?? '?'} withheld`;
+  return `${counts.captured ?? '?'} captured, ${counts.notCaptured ?? '?'} not captured, ${counts.withheld ?? '?'} withheld${
+    counts.fileRecords ? `, ${counts.fileRecords} supplied by the case owner and not seen by WRL` : ''}`;
 }
 
 /**

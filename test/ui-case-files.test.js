@@ -94,10 +94,10 @@ async function openRecords(records, cases, hash = '#/records', more = {}) {
 describe('the counts', () => {
   const { ui } = open({}, '');
   it('name the files of the account apart from the captures', () => {
-    expect(ui.cases_countLine(counts({ captures: 2, complete: 2, fileRecords: 1 }))).toBe('2 captures: 2 complete. 1 item of your own files.');
-    expect(ui.cases_countLine(counts({ fileRecords: 3 }))).toBe('No captures yet. 3 items of your own files.');
+    expect(ui.cases_countLine(counts({ captures: 2, complete: 2, fileRecords: 1 }))).toBe('2 captures: 2 complete. 1 record of your own files.');
+    expect(ui.cases_countLine(counts({ fileRecords: 3 }))).toBe('No captures yet. 3 records of your own files.');
     expect(ui.cases_countLine(counts({ captures: 2, complete: 2 }))).toBe('2 captures: 2 complete.');
-    expect(ui.cases_rowLine(counts({ captures: 1, fileRecords: 2 }))).toBe('1 capture. 2 items of your own files.');
+    expect(ui.cases_rowLine(counts({ captures: 1, fileRecords: 2 }))).toBe('1 capture. 2 records of your own files.');
     expect(ui.cases_deleteText(0, null, 2)).toBe('Delete this case? Your notes are deleted. The 2 file records stay in your account.');
     expect(ui.cases_deleteText(1, null, 1)).toBe('Delete this case? Your notes are deleted. The capture stays in your account. The file record stays in your account.');
   });

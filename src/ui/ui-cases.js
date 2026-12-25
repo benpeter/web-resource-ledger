@@ -114,9 +114,9 @@ function cases_countLine(counts) {
     .map(function(p) { return p[0] + ' ' + p[1]; }).join(', ') + '.' + cases_fileCount(counts);
 }
 
-// ' 2 items of your own files.', '' without any
+// ' 2 records of your own files.', '' without any
 function cases_fileCount(counts) {
-  return counts.fileRecords ? ' ' + sites_plural(counts.fileRecords, 'item') + ' of your own files.' : '';
+  return counts.fileRecords ? ' ' + sites_plural(counts.fileRecords, 'record') + ' of your own files.' : '';
 }
 
 // '34 captures, 3 failed.' in the list

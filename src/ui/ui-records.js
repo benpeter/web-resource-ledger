@@ -682,7 +682,7 @@ function records_row(record, cases) {
   var remove = records_button('Delete', 'btn--ghost btn--sm');
   remove.setAttribute('aria-label', 'Delete' + which);
   var addToCase = records_addToCase(record, cases, which, function(fresh) { row.replaceWith(records_row(fresh, cases)); });
-  if (addToCase) cell.appendChild(addToCase);
+  if (addToCase) row.cells[1].appendChild(addToCase);
   cell.appendChild(signature);
   cell.appendChild(remove);
 

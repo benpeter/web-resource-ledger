@@ -72,7 +72,7 @@ export function sharedFileHtml(item, { ownerBox, utc }) {
 <p><span class="owner-badge">Supplied by the case owner</span></p>
 <p>${suppliedNotice(item.files)}</p>
 ${item.seenAt ? `<p>Seen ${utc(item.seenAt)}, as stated by the owner</p>` : ''}
-<p>WRL signed and timestamped the hash ${utc(item.createdAt)}. A file with this hash has not changed since. Ask the owner of the case for the file.</p>
+<p>${item.files.length === 1 ? 'WRL signed and timestamped its hash' : 'WRL signed and timestamped their hashes'} on ${utc(item.createdAt)}. A file with the same hash has not changed since. Ask the owner of the case for ${item.files.length === 1 ? 'the file' : 'the files'}.</p>
 ${hashList(item.files)}${item.note ? ownerBox('note', item.note) : ''}</li>`;
 }
 
@@ -130,10 +130,13 @@ const SOURCE = 'supplied by the owner of the case, WRL has not seen its content'
 export const downloadFilesReadme = (origin) => `
 owner-files.csv lists files the owner of the case supplied. They are not
 captures, and WRL has not seen their content. The folder files/ has WRL's
-signature on the hashes of each record, not the files. To check one, add the
-files to its ZIP under the names in the column "file" and run:
+signature on the hashes of each record, not the files. Check the signature and
+the timestamp of one with:
 
-  npx @w-r-l/verify@latest RECORD.zip --origin ${origin}
+  npx @w-r-l/verify@latest RECORD.zip --origin ${origin} --without-files
+
+To check a file too, add it to that ZIP under its name in the column "file" and
+leave out --without-files.
 `;
 
 /** The ZIP of a record's signature files in the download. */

@@ -3473,7 +3473,7 @@ span.sites-page-link:hover {
 }
 
 .cases-capture {
-  margin-bottom: var(--space-3);
+  margin: 0 var(--space-2) var(--space-3) 0;
 }
 
 .cases-item {
@@ -3537,6 +3537,7 @@ span.sites-page-link:hover {
 @media (max-width: 480px) {
   .cases-capture {
     display: flex;
+    margin-right: 0;
   }
 
   #case > .cases-actions .btn {
@@ -3589,6 +3590,8 @@ span.sites-page-link:hover {
 
 .records-cases {
   font-size: var(--text-sm);
+  white-space: normal;
+  max-width: 24rem;
 }
 
 .records-cases a {
@@ -3596,9 +3599,20 @@ span.sites-page-link:hover {
 }
 
 .records-add-case {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  max-width: 16rem;
+  margin-top: var(--space-1);
+}
+
+.records-add-case[hidden] {
+  display: none;
+}
+
+.records-add-case .cases-select {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 
 .records-add-case .btn[hidden] {
@@ -3694,6 +3708,8 @@ span.sites-page-link:hover {
     color: var(--color-text-muted);
   }
   .records-page-url { max-width: none; padding-left: 7rem; }
+  .records-table .records-cases,
+  .records-add-case { max-width: none; margin-left: 7rem; }
   .records-row-actions { text-align: left; }
   .records-row-actions .btn { margin: var(--space-1) var(--space-2) 0 0; }
   .records-confirm { max-width: none; }
