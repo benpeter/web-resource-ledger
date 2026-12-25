@@ -86,6 +86,8 @@ var _submitListId = 0;     // the list on screen; the browser history has it as 
 var _submitLastId = 0;
 var _submitWanted = 0;     // the list that a "Back to captures" link leads to
 var _submitHash = '';      // the address of the list on screen
+var _submitSinceEl = null;  // the line about the time since the last visit
+var _submitNews = {};      // time of a last visit -> how many captures are new, failed and changed since
 var _submitControlsEl = null;
 var _liveEl = null;    // aria-live region
 var _elapsedTimers = {}; // captureId -> intervalId for "Capturing... Ns" labels
@@ -324,7 +326,8 @@ function updateCount() {
   if (!_countEl) return;
   var shown = _captures.length;
   if (_totalCount > 0) {
-    _countEl.textContent = 'Showing ' + shown + ' of ' + _totalCount + ' capture' + (_totalCount !== 1 ? 's' : '');
+    _countEl.textContent = 'Showing ' + shown + ' of ' + _totalCount + ' capture' + (_totalCount !== 1 ? 's' : '') +
+      (submit_hasTime(_submitFilter.from) ? ' since ' + submit_timeText(_submitFilter.from) : '');
     _countEl.style.display = '';
   } else {
     _countEl.textContent = '';
@@ -517,11 +520,13 @@ function capturesScheduleFilter(query) {
 // ---------------------------------------------------------------------------
 // What the list shows (phase 0317). It is in the address of the page:
 // #/captures?show=failed&find=example.com&from=2026-11-01&to=2026-11-30
+// The line about the last visit puts its time into from (phase 0318).
 // ---------------------------------------------------------------------------
 
 var SUBMIT_ROWS = 100;       // rows per request, the most the API gives
 var SUBMIT_MAX_WAIT = 60;    // seconds to wait for the rate limit without asking
 var SUBMIT_TYPING_MS = 400;
+var SUBMIT_BREAK_MS = 4 * 3600000; // a visit after a longer break than this is a new one
 var SUBMIT_SHOWS = [['', 'All', ''], ['captured', 'Captured', '&status=complete'], ['failed', 'Failed', '&status=failed'], ['changed', 'Changed', '&changed=true']];
 
 function submit_params(hash) {
@@ -536,12 +541,17 @@ function submit_filterFrom(hash) {
     return /^\\d{4}-\\d{2}-\\d{2}$/.test(value) && !isNaN(Date.parse(value)) ? value : '';
   }
   var show = params.get('show') || '';
+  var from = params.get('from') || '';
   return {
     show: SUBMIT_SHOWS.some(function(s) { return s[0] === show; }) ? show : '',
     find: (params.get('find') || '').trim(),
-    from: day('from'),
+    from: /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$/.test(from) && !isNaN(Date.parse(from)) ? from : day('from'),
     to: day('to'),
   };
+}
+
+function submit_hasTime(from) {
+  return from.length > 10;
 }
 
 function submit_isFiltered(filter) {
@@ -562,7 +572,7 @@ function submit_filterHash(filter, hash) {
 function submit_filterQuery(filter) {
   return SUBMIT_SHOWS.filter(function(s) { return s[0] === filter.show; })[0][2] +
     (filter.find ? '&url_contains=' + encodeURIComponent(filter.find) : '') +
-    (filter.from ? '&created_after=' + filter.from + 'T00:00:00.000Z' : '') +
+    (filter.from ? '&created_after=' + (submit_hasTime(filter.from) ? filter.from : filter.from + 'T00:00:00.000Z') : '') +
     (filter.to ? '&created_before=' + new Date(Date.parse(filter.to) + 86400000).toISOString() : '');
 }
 
@@ -586,6 +596,77 @@ function submit_setFilter(filter) {
   }
   _submitFilter = filter;
   submit_loadList();
+}
+
+// ---------------------------------------------------------------------------
+// What is new since the last visit (phase 0318). The browser keeps the time.
+// ---------------------------------------------------------------------------
+
+// Notes that the captures are on screen now. Returns when they were before the
+// last long break, or '' when that is not known.
+function submit_lastVisit() {
+  if (_authMethod !== 'session' || !_wrlUser) return '';
+  var key = 'wrl-last-visit:' + _wrlUser.tenantId;
+  try {
+    var visit = JSON.parse(localStorage.getItem(key)) || {};
+    if (Date.now() - Date.parse(visit.seen) > SUBMIT_BREAK_MS) visit.since = visit.seen;
+    visit.seen = new Date().toISOString();
+    localStorage.setItem(key, JSON.stringify(visit));
+    return visit.since || '';
+  } catch (e) {
+    return ''; // the browser does not let the page keep anything
+  }
+}
+
+// In UTC, as the days of the filter are
+function submit_timeText(iso) {
+  var time = new Date(iso);
+  var options = { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'UTC' };
+  if (time.getUTCFullYear() !== new Date().getUTCFullYear()) options.year = 'numeric';
+  return time.toLocaleString(undefined, options) + ' UTC';
+}
+
+function submit_countSince(since, query) {
+  return apiFetch('/v1/captures?limit=1' + query + '&created_after=' + since, { own429: true }).then(function(res) {
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }).then(function(body) { return body.pagination.total; });
+}
+
+function submit_showNews(cameBack) {
+  var since = submit_lastVisit();
+  if (!since || _scheduleFilter) return;
+  var el = _submitSinceEl;
+  if (_submitNews[since]) submit_renderNews(el, since, _submitNews[since]);
+  if (_submitNews[since] && cameBack) return;
+  submit_countSince(since, '').then(function(total) {
+    return total === 0 ? [0, 0, 0] : Promise.all([total, submit_countSince(since, '&status=failed'), submit_countSince(since, '&changed=true')]);
+  }).then(function(counts) {
+    _submitNews[since] = counts;
+    submit_renderNews(el, since, counts);
+  }).catch(function() { /* the list says what is wrong, and the line is tried again with the next list */ });
+}
+
+function submit_renderNews(el, since, counts) {
+  if (counts[0] === 0) return;
+  el.textContent = 'Since ' + submit_timeText(since) + ': ';
+  [['', counts[0] === 1 ? ' new capture' : ' new captures'], ['failed', ' failed'], ['changed', ' changed']].forEach(function(entry, i) {
+    if (counts[i] === 0) return;
+    if (i > 0) el.appendChild(document.createTextNode(', '));
+    var filter = { show: entry[0], find: '', from: since, to: '' };
+    var link = document.createElement('a');
+    link.href = submit_filterHash(filter, '');
+    link.textContent = counts[i] + entry[1];
+    link.addEventListener('click', function(e) {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return; // it opens elsewhere
+      e.preventDefault();
+      submit_setFilter(filter);
+      _submitControlsEl.fill();
+    });
+    el.appendChild(link);
+  });
+  el.appendChild(document.createTextNode('.'));
+  el.hidden = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -649,7 +730,7 @@ function submit_loadList() {
   _listEl.textContent = '';
   updateCount();
   updateMoreBtn();
-  if (_submitFilter.from && _submitFilter.to && _submitFilter.from > _submitFilter.to) {
+  if (_submitFilter.from && _submitFilter.to && _submitFilter.from.slice(0, 10) > _submitFilter.to) {
     _submitNoteEl.textContent = 'The first day is after the last day.';
     return;
   }
@@ -756,10 +837,19 @@ function submit_controls() {
     clearTimeout(timer);
     if (!box.isConnected) return;
     var filter = { show: show === undefined ? _submitFilter.show : show, find: find.input.value.trim(), from: from.input.value, to: to.input.value };
+    if (filter.from === _submitFilter.from.slice(0, 10)) filter.from = _submitFilter.from; // the field has no time
     if (submit_filterHash(filter, '') === submit_filterHash(_submitFilter, '')) return;
     submit_setFilter(filter);
     press();
   }
+  // Shows the filter of the page, when something else than a field changed it
+  box.fill = function() {
+    clearTimeout(timer);
+    find.input.value = _submitFilter.find;
+    from.input.value = _submitFilter.from.slice(0, 10);
+    to.input.value = _submitFilter.to;
+    press();
+  };
   function changed() {
     clearTimeout(timer);
     timer = setTimeout(function() { apply(); }, SUBMIT_TYPING_MS);
@@ -770,7 +860,6 @@ function submit_controls() {
   find.input.placeholder = 'Find by address';
   find.input.maxLength = 2048;
   find.input.autocomplete = 'off';
-  find.input.value = _submitFilter.find;
   controls.appendChild(find.label);
   controls.appendChild(find.input);
 
@@ -790,7 +879,6 @@ function submit_controls() {
   function press() {
     buttons.forEach(function(button, i) { button.setAttribute('aria-pressed', String(SUBMIT_SHOWS[i][0] === _submitFilter.show)); });
   }
-  press();
   controls.appendChild(filters);
 
   var dates = document.createElement('div');
@@ -799,8 +887,7 @@ function submit_controls() {
   dates.setAttribute('aria-label', 'Days, in UTC');
   var from = field('date', 'captures-from', 'From', 'input');
   var to = field('date', 'captures-to', 'To', 'input');
-  from.input.value = _submitFilter.from;
-  to.input.value = _submitFilter.to;
+  box.fill();
   [from, to].forEach(function(day) {
     dates.appendChild(day.label);
     dates.appendChild(day.input);
@@ -1348,6 +1435,11 @@ function renderCaptures() {
     }).catch(function() {});
   }
 
+  _submitSinceEl = document.createElement('p');
+  _submitSinceEl.className = 'captures-since';
+  _submitSinceEl.hidden = true;
+  listSection.appendChild(_submitSinceEl);
+
   _submitControlsEl = submit_controls();
   listSection.appendChild(_submitControlsEl);
   listSection.appendChild(headerRow);
@@ -1414,10 +1506,12 @@ function mountCaptures() {
   var state = window.history.state;
   var id = _submitWanted || (state && state.list) || 0;
   _submitWanted = 0;
-  if (!submit_restoreList(id)) {
+  var restored = submit_restoreList(id);
+  if (!restored) {
     _submitListId = ++_submitLastId;
     submit_loadList();
   }
   window.history.replaceState({ list: _submitListId }, '');
+  submit_showNews(restored);
 }
 `;

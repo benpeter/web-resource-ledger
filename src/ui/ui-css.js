@@ -654,6 +654,15 @@ input, select, textarea {
   margin-bottom: var(--space-1);
 }
 
+.captures-since {
+  margin: 0 0 var(--space-4);
+}
+
+.captures-since a {
+  color: var(--color-accent);
+  white-space: nowrap;
+}
+
 /* The filters above the list (phase 0317); search and buttons use the Sites styles below */
 
 .captures-controls .sites-controls {

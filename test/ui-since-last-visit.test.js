@@ -92,6 +92,14 @@ describe('the line about the time since the last visit', () => {
     expect(counts(page)).toHaveLength(3);
   });
 
+  it('has new numbers when the captures are opened again', async () => {
+    let total = 5;
+    const page = await captures((path) => totals(total, 0, 0)(path), '#/captures', { tenant: 'nadia', stored: visited({ seen: BEFORE }) });
+    total = 8;
+    await page.follow('#/captures');
+    expect(since(page).textContent).toMatch(/: 8 new captures\.$/);
+  });
+
   it('belongs to one account and needs the storage of the browser', async () => {
     const other = await captures(totals(3, 0, 0), '#/captures', { tenant: 'someone', stored: visited({ seen: BEFORE }) });
     expect(since(other).hidden).toBe(true);
