@@ -343,6 +343,10 @@ var CASES_PANELS = [
   { label: 'Make report', build: cases_reportPanel },
   { label: 'Make exhibits', build: function(page, panel) { return exhibits_casePanel(page, panel); } }, // ui-exhibits.js
   { label: 'Download bundles', build: cases_downloadPanel },
+  // ui-many.js
+  { label: 'Download list', build: function(page, panel) { return many_listPanel(page, panel); } },
+  { label: 'Capture all again', build: function(page, panel) { return many_againPanel(page, panel); } },
+  { label: 'Watch these pages', go: function(page) { many_watch(page); } },
   { label: 'Share', build: cases_sharePanel },
   { label: 'Edit', build: cases_editPanel },
   { label: 'Delete', build: cases_deletePanel },
@@ -357,6 +361,8 @@ function cases_buildPage(box, first) {
   box.appendChild(page.description);
   page.countEl = cases_el('p', 'sites-summary');
   box.appendChild(page.countEl);
+  page.sourcesEl = cases_el('div');
+  box.appendChild(page.sourcesEl);
   page.captureLink = cases_link(cases_captureHash(first.id), 'Capture into this case', 'btn btn--primary cases-capture');
   box.appendChild(page.captureLink);
 
@@ -377,6 +383,7 @@ function cases_buildPage(box, first) {
   };
   CASES_PANELS.forEach(function(entry) {
     var button = cases_button(entry.label, 'btn--ghost', function() {
+      if (entry.go) { entry.go(page); return; }
       if (opened === button) { page.closePanel(); return; }
       page.closePanel(true);
       opened = button;
@@ -385,8 +392,10 @@ function cases_buildPage(box, first) {
       var focus = entry.build(page, panel);
       if (focus) focus.focus();
     });
-    button.setAttribute('aria-expanded', 'false');
-    button.setAttribute('aria-controls', panel.id);
+    if (!entry.go) {
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', panel.id);
+    }
     actions.appendChild(button);
   });
   panel.addEventListener('keydown', function(e) {
@@ -415,6 +424,8 @@ function cases_buildPage(box, first) {
     page.description.textContent = record.description;
     page.description.hidden = !record.description;
     page.countEl.textContent = cases_countLine(record.counts, record.captures);
+    many_sources(page.sourcesEl, record);
+    var repeats = many_repeats(record.captures);
     var empty = record.captures.length === 0;
     page.countEl.hidden = empty;
     page.captureLink.hidden = empty;
@@ -430,6 +441,7 @@ function cases_buildPage(box, first) {
         page.rows[item.id] = cases_buildRow(page, item);
         page.list.insertBefore(page.rows[item.id].el, page.list.firstChild);
       }
+      page.rows[item.id].setRepeat(repeats[item.id]);
     });
     Object.keys(page.rows).forEach(function(id) {
       if (seen[id]) return;
@@ -452,7 +464,7 @@ function cases_buildPage(box, first) {
     var tries = 0;
     var before = '';
     function next() {
-      if (waiting || !box.isConnected || !page.record.counts.pending) return;
+      if (waiting || !box.isConnected || !(page.record.counts.pending || (page.record.crawls || []).length)) return;
       waiting = true;
       setTimeout(function() {
         waiting = false;
@@ -492,6 +504,17 @@ function cases_buildRow(page, item) {
   link.title = item.url;
   line.appendChild(link);
   li.appendChild(line);
+  // '2nd capture of item 4', with a button to that item
+  var repeatEl = cases_el('p', 'cases-item__repeat sites-meta');
+  li.appendChild(repeatEl);
+  function setRepeat(repeat) {
+    repeatEl.hidden = !repeat;
+    if (!repeat || repeatEl.firstChild) return;
+    repeatEl.appendChild(document.createTextNode(repeat.nth + ' capture of '));
+    repeatEl.appendChild(cases_button('item ' + repeat.first, 'btn--ghost btn--sm', function() {
+      if (page.rows[repeat.firstId]) page.rows[repeat.firstId].link.focus();
+    }));
+  }
   var titleEl = cases_el('p', 'cases-item__title');
   titleEl.dir = 'auto';
   li.appendChild(titleEl);
@@ -587,7 +610,7 @@ function cases_buildRow(page, item) {
 
   setStatus(item);
   setNote(item.note);
-  return { el: li, setStatus: setStatus };
+  return { el: li, link: link, setStatus: setStatus, setRepeat: setRepeat };
 }
 
 // The case without one capture, counts included.

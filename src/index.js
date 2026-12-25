@@ -17,7 +17,7 @@ import { checkUrl, checkUrls } from './threat-check.js';
 import { parseViewport } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
-  checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
+  addWatchedCapture, checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
@@ -431,6 +431,13 @@ async function handleCaptureMessage(msg, env, ctx) {
       } catch (err) {
         // Graceful degradation: change_summary stays NULL, badge just does not show
         log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
+      }
+      if (scheduleId) {
+        try {
+          await addWatchedCapture(env, captureId);
+        } catch (err) {
+          log(env, 5, 'case', { event: 'case.watched_capture_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+        }
       }
       if (crawlId) {
         try {

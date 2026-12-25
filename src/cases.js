@@ -31,11 +31,12 @@ import { newShareToken, shareUrl } from './shared-case.js';
 import { readBodyCapped } from './sites.js';
 import {
   CASE_ID_RE, createCase, countCases, listCases, getCase, listCaseItems, updateCase, deleteCase,
+  MAX_CASE_CAPTURES, listCaseSources, findWatchedCase, addCaseItemIfRoom,
   findCapturesForCase, findCapturesBySpan, addCaseItems, setCaseItemNote, removeCaseItem, shareCase, unshareCase,
 } from './db.js';
 
+export { MAX_CASE_CAPTURES };
 export const MAX_CASES = 200;
-export const MAX_CASE_CAPTURES = 500;
 export const MAX_CASE_NAME_LENGTH = 120;
 export const MAX_CASE_TEXT_LENGTH = 2000;
 
@@ -121,20 +122,21 @@ const isCaptureIdList = (ids) => Array.isArray(ids) && ids.length >= 1 && ids.le
 
 /**
  * Checks the body of POST /v1/cases/{caseId}/captures: captures by ID, or the
- * account's captures of a time span.
+ * account's captures of a time span, a website or both.
  *
  * @returns {{ error: string } | { captureIds: string[], note?: string } | { span: object }}
  */
 export function parseCaseCaptures({ captureIds, note, createdAfter, createdBefore, host }) {
-  const byTime = createdAfter !== undefined || createdBefore !== undefined || host !== undefined;
-  if ((captureIds !== undefined) === byTime || (byTime && createdAfter === undefined)) {
-    return { error: "Give either 'captureIds' or 'createdAfter'" };
+  const bySpan = createdAfter !== undefined || createdBefore !== undefined || host !== undefined;
+  // An end alone would take everything the account has ever captured before it
+  if ((captureIds !== undefined) === bySpan || (bySpan && createdAfter === undefined && host === undefined)) {
+    return { error: "Give either 'captureIds', or 'createdAfter' or 'host'" };
   }
   if (note !== undefined) {
     const error = textError('note', note);
     if (error) return { error };
   }
-  if (!byTime) {
+  if (!bySpan) {
     if (!isCaptureIdList(captureIds)) return { error: `Field 'captureIds' must list 1 to ${MAX_CASE_CAPTURES} capture IDs` };
     const ids = [...new Set(captureIds)];
     if (note && ids.length !== 1) return { error: "Field 'note' needs exactly one capture ID" };
@@ -178,7 +180,7 @@ function fullCaseRefusal(present, adding) {
  * @param {unknown} caseId  As sent; null and undefined mean no case
  * @param {number} [adding]  Captures the request asks for
  * @param {string} [field]  How the caller names the value
- * @returns {Promise<{ ok: true, caseId: string|null } | { ok: false, status: number, detail: string, limitType?: string }>}
+ * @returns {Promise<{ ok: true, caseId: string|null, present?: number } | { ok: false, status: number, detail: string, limitType?: string }>}
  */
 export async function checkCaptureCase(env, tenantId, caseId, adding = 1, field = "Field 'caseId'") {
   if (caseId === undefined || caseId === null) return { ok: true, caseId: null };
@@ -188,7 +190,43 @@ export async function checkCaptureCase(env, tenantId, caseId, adding = 1, field 
   const record = await getCase(env.DB, tenantId, caseId);
   if (!record) return { ok: false, status: 404, detail: NOT_FOUND };
   const refusal = fullCaseRefusal(record.counts.captures, adding);
-  return refusal ? { ok: false, ...refusal } : { ok: true, caseId };
+  return refusal ? { ok: false, ...refusal } : { ok: true, caseId, present: record.counts.captures };
+}
+
+/**
+ * checkCaptureCase() for a crawl, whose pages all have to fit into the case.
+ *
+ * @param {number} pages  The most pages the crawl can have
+ */
+export async function checkCrawlCase(env, tenantId, caseId, pages) {
+  const check = await checkCaptureCase(env, tenantId, caseId);
+  if (!check.ok || !check.caseId) return check;
+  const { present } = check;
+  const room = MAX_CASE_CAPTURES - present;
+  if (pages <= room) return check;
+  return {
+    ok: false,
+    status: 409,
+    detail: `A case can hold ${MAX_CASE_CAPTURES} captures. This one has ${present}, so a crawl into it can have ${room} ${room === 1 ? 'page' : 'pages'} at most. This crawl can have ${pages}.`,
+    limitType: 'case_captures',
+  };
+}
+
+/**
+ * Puts the capture of a schedule into the case of the schedule, when the text of the
+ * page differs from the newest capture of the same address in the case. Without a
+ * text to compare it goes in too: one too many can be removed, a missing one can't
+ * be noticed. Runs after detectChange(), which makes the text hash.
+ *
+ * @param {object} env
+ * @param {string} captureId
+ */
+export async function addWatchedCapture(env, captureId) {
+  const found = await findWatchedCase(env.DB, captureId);
+  if (!found || found.sameText) return;
+  const { tenantId, caseId } = found;
+  const added = found.items < MAX_CASE_CAPTURES && await addCaseItemIfRoom(env.DB, tenantId, caseId, captureId);
+  await log(env, added ? 3 : 4, 'case', { event: added ? 'case.watched_capture_added' : 'case.full', tenantId, caseId, captureId });
 }
 
 /** The answer to a refused checkCaptureCase. */
@@ -335,14 +373,16 @@ export async function handleListCases(request, env, _ctx) {
 export async function handleGetCase(request, env, _ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
-  const [record, items] = await Promise.all([
+  const [record, items, sources] = await Promise.all([
     getCase(env.DB, auth.tenantId, match[1]),
     listCaseItems(env.DB, auth.tenantId, match[1]),
+    listCaseSources(env.DB, auth.tenantId, match[1]),
   ]);
   if (!record) return problemResponse(404, NOT_FOUND);
   const { origin } = new URL(request.url);
   return jsonResponse({
     ...publicCase(record, request),
+    ...sources,
     export: {
       bytes: bundleBytes(items),
       parts: exportParts(items, origin).map((part) => ({ ...part, url: `${origin}/v1/cases/${record.id}/export?from=${part.from}&to=${part.to}` })),

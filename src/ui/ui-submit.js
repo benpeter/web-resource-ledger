@@ -320,6 +320,7 @@ function announce(message) {
 // ---------------------------------------------------------------------------
 
 function updateCount() {
+  many_updateBar();
   if (!_countEl) return;
   var shown = _captures.length;
   if (_totalCount > 0) {
@@ -348,7 +349,7 @@ function prependPendingItem(captureId, url) {
     var guidance = _listEl.querySelector('.capture-empty');
     if (guidance) guidance.remove();
 
-    _listEl.insertBefore(item, _listEl.firstChild);
+    _listEl.insertBefore(many_row(item, fakeCapture), _listEl.firstChild);
   }
 
   updateCount();
@@ -373,7 +374,7 @@ function appendCaptures(items) {
   if (!_listEl) return;
   for (var i = 0; i < items.length; i++) {
     var item = buildCaptureItem(items[i]);
-    _listEl.appendChild(item);
+    _listEl.appendChild(many_row(item, items[i]));
 
     // Start polling for any pending items in the loaded list
     if (items[i].status === 'pending') {
@@ -1349,6 +1350,7 @@ function renderCaptures() {
 
   _submitControlsEl = submit_controls();
   listSection.appendChild(_submitControlsEl);
+  listSection.appendChild(many_bar());
   listSection.appendChild(headerRow);
 
   // Count line

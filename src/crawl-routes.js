@@ -23,6 +23,7 @@ import { readBodyCapped } from './sites.js';
 import { fetchRobots, parseRobots } from './robots.js';
 import { crawlScope } from './crawl-urls.js';
 import { validateCrawlSettings } from './crawl-settings.js';
+import { checkCrawlCase } from './cases.js';
 import { estimateCrawl } from './estimate.js';
 import { createCrawl, cancelCrawl } from './crawls.js';
 import { readSitemaps, sortLinks, startAllowed } from './crawl-discovery.js';
@@ -98,7 +99,7 @@ export async function handleEstimateCrawl(request, env, ctx, _match, deps = {}) 
   if (checked.response) return checked.response;
   const { tenantId, body } = checked;
   const { settings, refusal } = await checkSettings(body, env, tenantId, deps);
-  if (refusal) return problemResponse(refusal.status, refusal.detail);
+  if (refusal) return problemResponse(refusal.status, refusal.detail, {}, refusal.extra);
 
   const isList = settings.scope === 'list';
   const origins = new Map(isList ? [] : settings.startUrls.map((url) => [hostOf(url), new URL(url).origin]));
@@ -261,6 +262,11 @@ async function checkSettings(body, env, tenantId, deps) {
     if (foreign) {
       return { refusal: { status: 403, detail: `Field 'robots' can be 'ignore' only for hosts you have verified. ${foreign} is not verified.` } };
     }
+  }
+  const caseCheck = await checkCrawlCase(env, tenantId, settings.caseId, settings.maxPages);
+  if (!caseCheck.ok) {
+    const { status, detail, limitType } = caseCheck;
+    return { refusal: { status, detail, extra: limitType && { limitType } } };
   }
   return { settings };
 }

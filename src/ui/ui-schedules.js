@@ -14,6 +14,7 @@ var SCHEDULE_MAX_PAGES = 10000;
 var SCHEDULE_MAX_STARTS = 100; // of a crawl
 // Settings for the form, when the page of a crawl opens it
 var _schedulesPrefill = null;
+var SCHEDULE_CASE_HINT = 'The first capture of each page goes into the case, and after that each one whose text has changed. A case holds 500 captures. When it is full, the schedule goes on without it.';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -169,7 +170,7 @@ function schedules_estimator(options) {
       timeoutMs: options.timeoutMs,
     }).then(function(res) {
       if (!res) return 'unknown'; // 401 handled by apiFetch
-      if (!res.ok && res.status !== 400 && res.status !== 403) return unknown();
+      if (!res.ok && [400, 403, 409].indexOf(res.status) < 0) return unknown();
       return res.json().then(function(data) {
         if (request !== latest) return 'unknown'; // the form has changed since
         if (!res.ok) {
@@ -425,7 +426,46 @@ function schedules_sameCrawl(a, b) {
   return text(a) === text(b);
 }
 
-// Opens the create form with settings: urls, name, qualifiedTimestamp and crawl
+// The choice of a case for the captures. Hidden until the account has one.
+function schedules_caseField(id, chosen, hint, changed) {
+  var el = cases_el('div', 'schedule-case');
+  var label = cases_el('label', 'schedule-field-label', 'Put the captures into a case');
+  label.htmlFor = id;
+  el.appendChild(label);
+  var select = cases_el('select', 'input cases-select');
+  select.id = id;
+  el.appendChild(select);
+  var hintEl = cases_el('p', 'schedule-form-preview', hint);
+  hintEl.id = id + '-hint';
+  select.setAttribute('aria-describedby', hintEl.id);
+  el.appendChild(hintEl);
+  if (changed) select.addEventListener('change', changed);
+
+  var known = false;
+  function show(records) {
+    var value = known ? select.value : chosen || '';
+    known = true;
+    select.textContent = '';
+    [{ id: '', name: 'No case' }].concat(records).forEach(function(record) {
+      var option = cases_el('option', '', record.name);
+      option.value = record.id;
+      select.appendChild(option);
+    });
+    select.value = value;
+    el.hidden = records.length === 0;
+  }
+  show(chosen ? [{ id: chosen, name: 'The case you chose' }] : []);
+  return {
+    el: el,
+    load: function() {
+      return cases_send('GET', '/v1/cases').then(function(result) { if (result.ok) show(result.data.data); });
+    },
+    value: function() { return select.value || null; },
+    set: function(value) { select.value = value || ''; },
+  };
+}
+
+// Opens the create form with settings: urls, name, qualifiedTimestamp, crawl and caseId
 function schedules_openForm(settings) {
   _schedulesPrefill = settings;
   location.hash = '#/schedules';
@@ -436,7 +476,7 @@ function schedules_openForm(settings) {
 // values.url holds the URL field's text, one URL per line (backlog #59);
 // values.qualifiedTimestamp is true, false or null for the account setting;
 // values.changeNotifications is the body of changes_body(); values.crawl holds
-// the settings of a crawl or null.
+// the settings of a crawl or null; values.caseId is a case or null.
 function scheduleUpdateBody(schedule, values) {
   var body = {};
   var name = (values.name || '').trim();
@@ -457,6 +497,7 @@ function scheduleUpdateBody(schedule, values) {
     body.changeNotifications = values.changeNotifications;
   }
   if (values.crawl !== undefined && !schedules_sameCrawl(schedule.crawl, values.crawl)) body.crawl = values.crawl;
+  if (values.caseId !== undefined && values.caseId !== (schedule.caseId || null)) body.caseId = values.caseId;
   return body;
 }
 
@@ -645,6 +686,9 @@ function renderSchedules() {
   qualifiedPrice.textContent = QUALIFIED_PRICE;
   form.appendChild(qualifiedPrice);
 
+  var caseField = schedules_caseField('schedule-case', prefill.caseId, SCHEDULE_CASE_HINT);
+  form.appendChild(caseField.el);
+
   // What it costs, above the button
   var costEl = document.createElement('p');
   costEl.id = 'schedule-cost';
@@ -756,6 +800,7 @@ function renderSchedules() {
   form._nameInput = nameInput;
   form._qualifiedSelect = qualifiedSelect;
   form._changeFields = changeFields;
+  form._caseField = caseField;
   form._statusEl = statusEl;
   form._formErrorEl = formErrorEl;
   form._createBtn = createBtn;
@@ -826,6 +871,14 @@ function buildScheduleRow(schedule, listEl) {
   nextCell.className = 'schedule-col-next';
   nextCell.textContent = scheduleNextRunText(schedule);
   row.appendChild(nextCell);
+
+  if (schedule.caseId) {
+    var caseLine = document.createElement('span');
+    caseLine.className = 'schedule-name-text';
+    caseLine.appendChild(document.createTextNode('Changed pages go into '));
+    caseLine.appendChild(cases_link(cases_hash(schedule.caseId), 'a case'));
+    urlCell.insertBefore(caseLine, badges);
+  }
 
   // Second line of the row
   var lastRun = schedules_lastRunText(schedule);
@@ -940,6 +993,8 @@ function buildScheduleRow(schedule, listEl) {
   editForm.appendChild(qualified_row(editQualified));
   var editChanges = changes_fields('edit-changes-' + (schedule.id || ''), schedule.changeNotifications);
   editForm.appendChild(editChanges.el);
+  var editCase = schedules_caseField('edit-case-' + (schedule.id || ''), schedule.caseId, SCHEDULE_CASE_HINT);
+  editForm.appendChild(editCase.el);
 
   var editNextRuns = document.createElement('p');
   editNextRuns.className = 'schedule-cost';
@@ -972,7 +1027,7 @@ function buildScheduleRow(schedule, listEl) {
   function editValues() {
     return {
       name: nameInput.value, url: urlInput.value, cron: cronInput.value, qualifiedTimestamp: qualified_fromValue(editQualified.value),
-      changeNotifications: editChanges.read().body, crawl: editWhat.read(),
+      changeNotifications: editChanges.read().body, crawl: editWhat.read(), caseId: editCase.value(),
     };
   }
   var cost = schedules_costBox({
@@ -985,6 +1040,7 @@ function buildScheduleRow(schedule, listEl) {
       var changes = scheduleUpdateBody(schedule, editValues());
       delete changes.name;
       delete changes.changeNotifications;
+      delete changes.caseId;
       var pages = scheduleUrlLines(urlInput.value).length;
       if (Object.keys(changes).length === 0 || schedules_tooLongText(pages, editWhat.isCrawl())) return null;
       var values = { scheduleId: schedule.id, cron: changes.cron || schedule.cron };
@@ -1023,6 +1079,7 @@ function buildScheduleRow(schedule, listEl) {
     editForm.hidden = !opening;
     editBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
     if (opening) nameInput.focus();
+    if (opening) editCase.load();
     if (opening && schedule.urls && pageCount > schedule.urls.length) loadAllUrls();
   });
   cancelEditBtn.addEventListener('click', closeEdit);
@@ -1251,6 +1308,7 @@ function mountSchedules() {
   });
   form.addEventListener('input', form._cost.changed);
   form._cost.load();
+  form._caseField.load();
 
   // Wire form submission
   form.addEventListener('submit', function(e) {
@@ -1342,6 +1400,7 @@ function handleCreateSchedule(form) {
   if (qualified !== null) createBody.qualifiedTimestamp = qualified;
   if (changes.body.email !== 'off') createBody.changeNotifications = changes.body;
   if (form._what.isCrawl()) createBody.crawl = form._what.read();
+  if (form._caseField.value()) createBody.caseId = form._caseField.value();
 
   form._cost.ready().then(function(ready) {
     if (ready) schedules_create(form, createBody);
@@ -1391,6 +1450,7 @@ function schedules_create(form, createBody) {
         form._freqSelect.value = SCHEDULE_DEFAULT_CRON;
         form._qualifiedSelect.value = 'account';
         form._changeFields.set(null);
+        form._caseField.set(null);
         form._customCronWrap.style.display = 'none';
         form._customCronInput.value = '';
         form._cost.load();
