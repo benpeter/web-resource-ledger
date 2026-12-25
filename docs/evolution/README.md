@@ -332,6 +332,7 @@ software development.
 | [0325-paste-from-spreadsheet](0325-paste-from-spreadsheet/) | Rows pasted from Excel or Google Sheets keep their addresses, the other cells become notes, and a list says what sites show before it is sent |
 | [0326-certificate-forms](0326-certificate-forms/) | Two certification forms, for the person who ordered the capture and for another qualified person, with WRL's description attached, and the manifest hash and the file's SHA-256 told apart |
 | [0327-true-claims](0327-true-claims/) | Texts that weren't so: the terms at one address, what one has to take WRL's word for, what a bundle holds, where captures run, the SWGDE mapping, and how to check without WRL |
+| [0328-find-your-page](0328-find-your-page/) | The landing page shows a real record and links guides by what somebody needs to prove; a page for people an online shop took money from, and a table of what WRL gets from each marketplace |
 | [0332-own-files](0332-own-files/) | A web page the user saved is signed as a file record, and every failed capture leads there; "Chat exports" is "Your files" |
 | [0335-page-text](0335-page-text/) | The text of a captured page is an artifact, is in the signed bundle where ReplayWeb.page searches it, and a model reads it with `get_capture_text` |
 | [0336-quote-check](0336-quote-check/) | A verification link with `?quote=` says whether the words are in the captured page and shows them, for people, programs and agents, and the docs have a page on citing web pages |

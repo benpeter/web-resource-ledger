@@ -25,6 +25,8 @@ Web Resource Ledger is a web capture service that produces cryptographically sig
 
 ## Use Cases
 
+- An online shop took your money, for private people: https://docs.webresourceledger.com/use-cases/online-shop/
+- Sellers and listings, with what WRL can capture on each marketplace: https://docs.webresourceledger.com/use-cases/marketplace-evidence/
 - Legal evidence: FRE 901(b)(9), a certification form for FRE 902(13), hashes for FRE 902(14), eIDAS Art. 41(2) timestamps
 - Compliance archiving: timestamped, tamper-evident records for regulatory audits
 - AI agent grounding: MCP server for verifiable web observations

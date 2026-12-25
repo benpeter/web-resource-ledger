@@ -39,10 +39,11 @@ export default {
     {
       section: "Use Cases",
       children: [
+        { title: "If an Online Shop Took Your Money", url: "/use-cases/online-shop/" },
+        { title: "Seller and Listing Evidence", url: "/use-cases/marketplace-evidence/" },
         { title: "Preserve a Website", url: "/use-cases/preserve-a-site/" },
         { title: "A Record of Your Own Website", url: "/use-cases/website-record/" },
         { title: "Compliance Surveys", url: "/use-cases/compliance-survey/" },
-        { title: "Seller and Listing Evidence", url: "/use-cases/marketplace-evidence/" },
         { title: "Evidence for Takedowns", url: "/use-cases/takedown-evidence/" },
         { title: "SEC and FINRA Website Records", url: "/use-cases/sec-finra-website-records/" },
         { title: "FINRA Social Media Posts", url: "/use-cases/finra-social-media/" },
