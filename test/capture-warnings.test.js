@@ -35,6 +35,9 @@ describe('captureWarnings', () => {
       code: 'covered', label: 'Page covered', text: 'A popup or another fixed element covered 100% of the window in the screenshot.',
     }]);
     expect(labels({ render: { overlayCoverage: 0.3 } })).toEqual(['Page partly covered']);
+    const popup = { pressed: 'Escape', closed: true };
+    expect(texts({ render: { overlayCoverage: 1, popup: { ...popup, screenshotHeight: 8000 } } }))
+      .toEqual(['A popup or another fixed element covered 100% of the window in the screenshot. WRL then pressed Escape, and another screenshot shows the page without it.']);
     expect(labels({ render: { overlayCoverage: 0.29 } })).toEqual([]);
   });
 

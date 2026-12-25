@@ -64,7 +64,9 @@ export async function crawlVerifyResponse(request, env, ctx, id) {
   if (response) return html && response.status === 404 ? noRecordResponse() : response;
 
   const cache = getCache(env);
-  const cached = await cache?.match(buildCacheKey(request));
+  // With the hash: a list that was signed again is another page (phase 0355)
+  const cacheKey = new Request(`${buildCacheKey(request).url}&_list=${row.manifest_hash}`);
+  const cached = await cache?.match(cacheKey);
   if (cached) return new Response(cached.body, cached);
 
   const result = await verifyCrawlList(env, row);
@@ -100,7 +102,7 @@ export async function crawlVerifyResponse(request, env, ctx, id) {
       signing,
       checks,
     }, 200, { ...headers, 'Access-Control-Allow-Origin': '*' });
-  if (cache && verified) ctx.waitUntil(cache.put(buildCacheKey(request), answer.clone()));
+  if (cache && verified) ctx.waitUntil(cache.put(cacheKey, answer.clone()));
   return answer;
 }
 
@@ -233,7 +235,7 @@ function rows(entries, row) {
   return `${more}<ul class="pages">\n${entries.slice(0, ROWS).map((entry) => `<li>${row(entry)}</li>`).join('\n')}\n</ul>`;
 }
 
-function listHtml({ captures, failed, leftOut }) {
+function listHtml({ captures, failed, leftOut, deleted = [] }) {
   const captured = ({ url, finalUrl, captureId, capturedAt, httpStatus }) => `<a href="/v1/verify/${escapeHtml(captureId)}">${escapeHtml(url)}</a><span>${[
     ...(capturedAt ? [utc(capturedAt)] : []),
     ...(httpStatus ? [`HTTP ${Number(httpStatus)}`] : []),
@@ -242,13 +244,16 @@ function listHtml({ captures, failed, leftOut }) {
   const why = ({ url, reason, duplicateOf }) => (reason === 'duplicate' && duplicateOf
     ? `Same page as ${duplicateOf}`
     : PAGE_REASON_TEXT[reason]);
+  const removed = ({ captureId, capturedAt, deletedAt }) => `<a href="/v1/verify/${escapeHtml(captureId)}">${escapeHtml(captureId)}</a><span>${
+    capturedAt ? `Captured on ${utc(capturedAt)}. ` : ''}Its owner deleted it on ${utc(deletedAt)}.</span>`;
   const section = (title, entries, row) => (entries.length === 0 ? '' : `<section><details><summary>${title} (${number(entries.length)})</summary>
 ${rows(entries, row)}</details></section>`);
   return `${captures.length > 0 ? `<section><h2>Pages (${number(captures.length)})</h2>
 <p>Each address opens the verification page of its capture.</p>
 ${rows(captures, captured)}</section>` : ''}
 ${section('Failed', failed, (entry) => `${escapeHtml(entry.url)}<span>${escapeHtml(PAGE_REASON_TEXT[entry.error] ?? entry.error ?? '')}</span>`)}
-${section('Left out', leftOut, (entry) => `${escapeHtml(entry.url)}<span>${escapeHtml(why(entry))}</span>`)}`;
+${section('Left out', leftOut, (entry) => `${escapeHtml(entry.url)}<span>${escapeHtml(why(entry))}</span>`)}
+${section('Deleted', deleted, removed)}`;
 }
 
 function crawlPage(row, reasons, result, origin) {

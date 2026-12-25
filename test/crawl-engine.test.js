@@ -355,29 +355,40 @@ describe('sharing the starts', () => {
 
 describe('choosePages', () => {
   const page = (n, host = 'example.com') => ({ n, host });
+  const now = new Date(T0);
   const account = (tenantId, left, ...lists) => ({
     tenantId, left, crawls: lists.map((list, i) => ({ id: `${tenantId}-${i + 1}`, pages: list })),
   });
   const chosen = (result) => result.starts.map((s) => `${s.crawl.id}:${s.page.n}`);
 
   it('takes accounts, and the crawls of an account, in turn', () => {
-    const accounts = () => [
+    const accounts = [
       account('a', 10, [page(1), page(2), page(3)], [page(1, 'b.example')]),
       account('c', 10, [page(1, 'c.example'), page(2, 'c.example')]),
     ];
-    expect(chosen(choosePages({ accounts: accounts(), free: 4, turn: 0 }))).toEqual(['a-1:1', 'c-1:1', 'a-2:1', 'c-1:2']);
-    expect(chosen(choosePages({ accounts: accounts(), free: 1, turn: 1 }))).toEqual(['c-1:1']);
+    expect(chosen(choosePages({ accounts, free: 4, now }))).toEqual(['a-1:1', 'c-1:1', 'a-2:1', 'c-1:2']);
+  });
+
+  it('begins with the fewest captures in progress, then with the longest wait', () => {
+    const accounts = [
+      { ...account('a', 10, [page(1)]), running: 1, since: '2026-06-10T10:00' },
+      { ...account('b', 10, [page(1, 'b.example')], [page(1, 'b.example')]), running: 0, since: '2026-06-10T10:09' },
+      { ...account('c', 10, [page(1, 'c.example')]), running: 0, since: '2026-06-10T10:08' },
+    ];
+    Object.assign(accounts[1].crawls[0], { running: 0, since: '2026-06-10T10:09' });
+    Object.assign(accounts[1].crawls[1], { running: 0, since: '2026-06-10T10:05' });
+    expect(chosen(choosePages({ accounts, free: 4, now }))).toEqual(['c-1:1', 'b-2:1', 'a-1:1', 'b-1:1']);
   });
 
   it('stops at what is left for the account and at the free slots', () => {
-    expect(chosen(choosePages({ accounts: [account('a', 2, [page(1), page(2), page(3)])], free: 20, turn: 0 }))).toEqual(['a-1:1', 'a-1:2']);
-    expect(chosen(choosePages({ accounts: [account('a', 20, [page(1)])], free: 0, turn: 0 }))).toEqual([]);
+    expect(chosen(choosePages({ accounts: [account('a', 2, [page(1), page(2), page(3)])], free: 20, now }))).toEqual(['a-1:1', 'a-1:2']);
+    expect(chosen(choosePages({ accounts: [account('a', 20, [page(1)])], free: 0, now }))).toEqual([]);
   });
 
   it('takes the first page whose host has a free start', () => {
     const accounts = [account('a', 5, [page(1, 'full.example'), page(2, 'near.example'), page(3, 'near.example'), page(4, 'ok.example')])];
     const hostStarts = new Map([['full.example', 10], ['near.example', 9]]);
-    expect(chosen(choosePages({ accounts, free: 20, turn: 0, hostStarts }))).toEqual(['a-1:2', 'a-1:4']);
+    expect(chosen(choosePages({ accounts, free: 20, now, hostStarts }))).toEqual(['a-1:2', 'a-1:4']);
   });
 
   it('names the crawls that could have started a page if a slot had been free', () => {
@@ -386,7 +397,7 @@ describe('choosePages', () => {
       account('b', 5, [page(1, 'b.example')]),
       account('c', 0, [page(1, 'c.example')]),
     ];
-    const result = choosePages({ accounts, free: 1, turn: 0 });
+    const result = choosePages({ accounts, free: 1, now });
     expect(chosen(result)).toEqual(['a-1:1']);
     expect(result.held.map((c) => c.id)).toEqual(['b-1']);
   });

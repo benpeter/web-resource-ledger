@@ -68,7 +68,7 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
 import { pageLoadRows } from './page-load.js';
-import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText, popupText } from './viewport.js';
 import { unusualWindow } from './page-version.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
@@ -378,14 +378,16 @@ function mcpCrawlCostRefusal({ cost, captures, atMost, hasPaymentMethod, free },
   return toolError(`This crawl ${atMost ? 'can cost up to' : 'costs'} ${euros(cost.amount)} (${count(captures)} pages, ${count(Math.min(captures, free.leftThisMonth))} of them free). Ask the user. Then call start_crawl again with max_cost_eur set to at least ${cost.amount}.`);
 }
 
-function crawlStatusText({ status, endReason, estimatedEndAt, waitingUntil }) {
+function crawlStatusText({ status, endReason, estimatedEndAt, waitingForOthers, waitingUntil }) {
+  if (waitingForOthers) return `${status}, waits for other captures`;
   if (status === 'running' && estimatedEndAt) return `running, done at about ${estimatedEndAt}`;
   if (status === 'waiting') return `waiting for new captures, until ${waitingUntil}`;
   return endReason && !['all_pages_done', 'cancelled'].includes(endReason) ? `${status} (${endReason})` : status;
 }
 
-function crawlCountsText({ captured, failed, leftOut, queued, capturing }) {
-  const parts = [[failed, 'failed'], [leftOut, 'left out'], [queued + capturing, 'waiting']].filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`);
+function crawlCountsText({ maxPages, counts: { captured, failed, leftOut, queued, capturing } }) {
+  const over = Math.max(0, captured + failed + capturing + queued - maxPages);
+  const parts = [[failed, 'failed'], [leftOut, 'left out'], [queued + capturing - over, 'waiting'], [over, 'over the page limit']].filter(([n]) => n > 0).map(([n, word]) => `${count(n)} ${word}`);
   return [`${count(captured)} captured`, ...parts].join(', ');
 }
 
@@ -398,7 +400,7 @@ function crawlText(crawl) {
     `Status: ${crawlStatusText(crawl)}`,
     `Start: ${startText(crawl.startUrls, crawl.scope === 'list' ? crawl.maxPages : undefined)}`,
     `Scope: ${crawlScopeText(crawl)}`,
-    `Pages: ${crawlCountsText(crawl.counts)}`,
+    `Pages: ${crawlCountsText(crawl)}`,
     ...(reasons.length > 0 ? [`Left out: ${reasons.join('; ')}`] : []),
     ...(crawl.notListed > 0 ? [`Found but not listed: ${count(crawl.notListed)}`] : []),
     `Started: ${crawl.createdAt}`,
@@ -510,6 +512,7 @@ const ARTIFACT_PATHS = {
   screenshot4: 'screenshot-4',
   screenshot5: 'screenshot-5',
   screenshotBefore: 'screenshot-before',
+  screenshotUncovered: 'screenshot-uncovered',
   html: 'html',
   headers: 'headers',
   resource: 'resource',
@@ -608,7 +611,7 @@ function captureText(record, origin) {
       ? [`WRL held back ${record.render.requestsHeldBack} ${record.render.requestsHeldBack === 1 ? 'request' : 'requests'} the page started during the screenshots, mostly ads; an ad slot that would only have filled then is empty in the screenshot.`]
       : []),
     ...(record.render?.overlayCoverage >= 0.3
-      ? [`Elements fixed to the window, such as a popup, covered ${Math.round(record.render.overlayCoverage * 100)}% of it in the screenshot; WRL did not close them.`]
+      ? [`Elements fixed to the window, such as a popup, covered ${Math.round(record.render.overlayCoverage * 100)}% of it in the screenshot. ${popupText(record.render)}`]
       : []),
     ...(record.render?.paywallSignals?.length > 0
       ? [`Paywall signs: ${record.render.paywallSignals.map(paywallSignalText).join(', ')}.`]
@@ -634,6 +637,7 @@ function captureText(record, origin) {
       ? [`  File (${record.render?.contentType ?? 'unknown type'}): ${artifactBase}/resource`]
       : [
         `  Screenshot: ${artifactBase}/screenshot`,
+        ...(record.artifacts?.screenshotUncovered ? [`  Screenshot (after Escape): ${artifactBase}/screenshot-uncovered`] : []),
         ...moreScreenshots(record).map(({ name, from, to }) => `  Screenshot (${from} to ${to} px): ${artifactBase}/${name}`),
         `  HTML: ${artifactBase}/html`,
         `  Text: ${artifactBase}/text`,
@@ -2894,7 +2898,7 @@ function createMcpServer(env, ctx, auth, origin) {
           ...(crawl.name ? [`  Name: ${crawl.name}`] : []),
           `  Start: ${startText(crawl.startUrls, crawl.scope === 'list' ? crawl.maxPages : undefined)}`,
           `  Status: ${crawl.status === 'running' ? 'running' : crawlStatusText(crawl)}`,
-          `  Pages: ${crawlCountsText(crawl.counts)}`,
+          `  Pages: ${crawlCountsText(crawl)}`,
           ...(crawl.compared ? [`  Since the run before: ${comparedText(crawl.compared)}`] : []),
           `  Started: ${crawl.createdAt}`,
         ].join('\n')),

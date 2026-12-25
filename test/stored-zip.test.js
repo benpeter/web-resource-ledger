@@ -60,7 +60,7 @@ describe('a part that is read when it is needed', () => {
     const part = stored();
     const { waczParts, waczHash, bundleHash } = await buildWacz('https://example.com/', '2026-12-26T10:00:00.000Z', {
       screenshotBefore: enc.encode('png'), screenshotAfter: null, html: '<p>Hello</p>', headers: null, captureSettings: null,
-      moreScreenshots: [{ ...part, digest: await sha256(bytes) }],
+      moreScreenshots: [{ ...part, name: '2', digest: await sha256(bytes) }],
     }, { SIGNING_KEY: env.SIGNING_KEY });
     expect(bundleHash).toMatch(/^sha256:/);
     expect(waczParts.filter((p) => !(p instanceof Uint8Array))).toHaveLength(1);

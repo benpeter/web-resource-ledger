@@ -15,8 +15,9 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 | Data category | Where it lives | Retention |
 |---|---|---|
 | Tenant account record | D1 database | Until deletion request, plus 30-day grace period |
-| Capture metadata (URLs, timestamps, status) | D1 database | Indefinite while active; purged 30 days after account deletion |
+| Capture metadata (URLs, timestamps, status) | D1 database | Until you delete the capture, or 30 days after account deletion |
 | Capture artifacts (screenshot, HTML, headers, WACZ) | R2 object storage (wrl-captures) | Same as capture metadata |
+| What stays of a capture you deleted (ID, times, two hashes) | D1 database | Until 30 days after account deletion |
 | File records (hashes, sizes, app name, page address and time if entered, note, signature) | D1 database | Until you delete them, or 30 days after account deletion |
 | API key hashes | D1 database | Until individually revoked or account deletion |
 | Usage counters | D1 database | Current billing period plus 12 prior periods |
@@ -39,7 +40,16 @@ description: WRL data retention periods — how long capture data, ephemeral dat
 
 ### Notes on specific categories
 
-**Capture data is kept indefinitely by design.** WRL exists to create tamper-evident archival records. Deleting captures on a schedule would undermine that purpose. If you need to remove specific captures before account closure, contact support.
+**Capture data is kept indefinitely by design.** WRL exists to create tamper-evident archival records. Deleting captures on a schedule would undermine that purpose.
+
+**You can delete a single capture yourself**, with **Delete** at the end of its page in the dashboard or with [`DELETE /v1/captures/{captureId}`](/api-reference/#deleteCapture). This can't be undone:
+
+- The screenshot, the HTML, the text, the HTTP headers, the signed file and the address of the page are gone at once. So are the words in the search index, unless another of your captures has the same text, and the passages in reported page changes.
+- The capture leaves your list and its cases, with its notes there. A report you made before is a file you have, and stays as it is.
+- WRL keeps the ID, the time of the capture, the time of the deletion and two hashes: the manifest hash and the SHA-256 of the signed file. The link to the capture answers with them and says that its owner deleted it (HTTP 410). So nobody takes it for a capture that never was, and somebody who saved the signed file can still check it. The address isn't kept, because it can be the reason for the deletion.
+- If a crawl made the capture, the page leaves the crawl too. WRL signs the [list of the crawl](/crawls/#the-signed-list) again, and the new list says which capture was deleted.
+- What you used of your monthly quota, and what you pay, stays the same.
+- Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so the address can still be in those backups. The files can't be restored.
 
 **You can delete a case yourself.** Its name, description and notes are gone from the database at once. Cloudflare can restore the database to an earlier state for up to 30 days ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)), so a deleted case can still be in those backups.
 
@@ -121,11 +131,11 @@ The list has the ID, address, status and times of each capture. The address of a
 <details>
 <summary>Implementation details for infosec reviewers</summary>
 
-**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, cases with their notes, captures, the runs of schedules with their pages, schedules, change notifications with the changes that were reported, webhooks, API keys, usage counters, site settings, file records, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
+**Deletion ordering.** The D1 schema uses foreign key constraints, so rows are deleted children first, in one batch (a single transaction): threat checks (found through the tenant's captures), sign-in links (found through its email address), sessions, cases with their notes, captures, what stayed of deleted captures, the runs of schedules with their pages, schedules, change notifications with the changes that were reported, webhooks, API keys, usage counters, site settings, file records, notification records, the GitHub and email sign-in identities, and last the tenant row (`deleteTenantRows` in `src/db.js`).
 
 **R2 artifact resolution.** Artifact objects in R2 are keyed by capture ID (e.g., `captures/{captureId}/screenshot.png`); the WACZ bundle is stored under its content hash (`captures/{hash}.wacz`). The capture row lists both, so deletion reads the row first, deletes the R2 objects, then deletes the row. A WACZ object that another capture still references is kept.
 
-**Edge cache purge.** Artifacts are not cached at the edge, but verification responses for verified captures (they name the captured URL and its times) are kept in Cloudflare's per-location cache for up to 24 hours. Deletion ends with a call to the Cloudflare Cache Purge API so these responses stop being served once deletion completes; any that the purge misses expire within those 24 hours.
+**Edge cache purge.** Artifacts are not cached at the edge, but verification responses for verified captures (they name the captured URL and its times) are kept in Cloudflare's per-location cache for up to 24 hours. When an owner deletes a capture, WRL purges its responses, and doesn't serve one that is still there: it looks for the capture before it looks into the cache. Deletion of an account ends with a call to the Cloudflare Cache Purge API so these responses stop being served once deletion completes; any that the purge misses expire within those 24 hours.
 
 **Quarantine purge.** Quarantined captures are purged by a weekly scheduled job (Mondays 09:00 UTC, `0 9 * * MON` in `wrangler.toml`, code in `src/retention.js`). It deletes the R2 objects and D1 rows (the capture and its threat checks) of captures quarantined more than 90 days earlier, up to 100 per run. Quarantined artifacts are not served, so no cache purge is needed. This runs independently of the tenant deletion flow.
 

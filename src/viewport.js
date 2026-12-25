@@ -76,6 +76,21 @@ export function moreScreenshots({ artifacts, render }) {
 }
 
 /**
+ * What WRL did about a popup over the page (phase 0331): the sentence after
+ * "Elements fixed to the window, such as a popup, covered 58% of it."
+ *
+ * @param {{ popup?: { pressed: string, closed: boolean, screenshotHeight?: number } }} render
+ * @returns {string}
+ */
+export function popupText({ popup }) {
+  if (!popup) return 'WRL did not close them.';
+  if (!popup.closed) return 'WRL then pressed Escape, which did not close them.';
+  return popup.screenshotHeight
+    ? 'WRL then pressed Escape, and another screenshot shows the page without them.'
+    : 'WRL then pressed Escape, which closed them, but has no screenshot of that.';
+}
+
+/**
  * Where the screenshot shows nothing though the page has text (phase 0329), or null.
  *
  * @param {{ screenshotBlank?: Array<{ from: number, to: number }> }|null|undefined} render

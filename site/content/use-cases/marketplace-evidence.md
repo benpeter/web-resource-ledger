@@ -21,7 +21,7 @@ Many marketplaces refuse automated browsers or show them a login. WRL doesn't ge
 | Kaufland.de, listing | The product, price, seller, stock and delivery | Yes |
 | Amazon.de, seller page | The seller's business name, address and VAT number | Yes |
 | Amazon, listing | The product. The price, currency and seller depend on the country WRL's browser was in. From the United States, two listings showed "cannot be dispatched to your selected delivery location" and no seller | In part |
-| Shops made with Shopify | One of four showed the product and price. On three, a discount popup covered them | Depends on the shop |
+| Shops made with Shopify | One of four showed the product and price. On three, a discount popup covered them. WRL now presses Escape at such a popup and, if it closes, takes another screenshot without it | Depends on the shop |
 | Walmart.com, listing | "Robot or human?" over the page, with price and seller readable next to it | In part |
 | DHgate, search results | A readable list with a coupon popup over it | In part |
 | eBay (.com, .de, .co.uk) | An error page, HTTP 403, in all nine captures | No |

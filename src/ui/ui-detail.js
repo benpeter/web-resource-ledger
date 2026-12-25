@@ -241,14 +241,18 @@ function buildMetadataSection(data) {
   return section;
 }
 
-// The further screenshots of a page that is longer than one, and what part each shows.
+// The further screenshots of a capture and what each shows: the page without its
+// popup, and the parts of a page that is longer than one screenshot.
 function detail_moreScreenshots(id, render) {
-  return ((render && render.moreScreenshots) || []).map(function(part, i) {
+  var base = '/v1/captures/' + id + '/artifacts/screenshot-';
+  var uncovered = render && render.popup && render.popup.screenshotHeight
+    ? [{ src: base + 'uncovered', label: 'after WRL pressed Escape' }] : [];
+  return uncovered.concat(((render && render.moreScreenshots) || []).map(function(part, i) {
     return {
-      src: '/v1/captures/' + id + '/artifacts/screenshot-' + (i + 2),
+      src: base + (i + 2),
       label: Number(part.from).toLocaleString('en-US') + ' to ' + Number(part.to).toLocaleString('en-US') + ' px'
     };
-  });
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -532,13 +536,13 @@ function renderDetailComplete(view, id, data) {
       screenshotSection.appendChild(singleFigure);
     }
 
-    // A long page goes on in further screenshots (phase 0330)
+    // The page without its popup (phase 0331), and the rest of a long page (phase 0330)
     detail_moreScreenshots(id, data.render).forEach(function(more) {
       var moreFigure = document.createElement('figure');
       moreFigure.className = 'detail-screenshot-figure detail-screenshot-more';
       var moreCaption = document.createElement('figcaption');
       moreCaption.className = 'detail-screenshot-caption';
-      moreCaption.textContent = more.label;
+      moreCaption.textContent = more.label.charAt(0).toUpperCase() + more.label.slice(1);
       var moreImg = document.createElement('img');
       moreImg.loading = 'lazy';
       moreImg.src = more.src;
@@ -619,7 +623,95 @@ function renderDetailComplete(view, id, data) {
     card.appendChild(verifySection);
   }
 
+  if (data.status === 'complete') {
+    card.appendChild(detail_deleteSection(data, 'WRL deletes ' + (isFetchCapture ? 'the file' : 'the screenshot, the HTML, the text') +
+      (data.wacz ? ' and the signed file' : '') + '. This can\\u2019t be undone.' + (data.wacz ? ' If you may need the capture later, download the WACZ archive first.' : '')));
+  }
+
   view.appendChild(card);
+}
+
+// The owner deletes the capture (phase 0355). what: the files that go
+function detail_deleteSection(data, what) {
+  var section = cases_el('section', 'section detail-section detail-delete');
+  section.appendChild(cases_el('h2', '', 'Delete'));
+  var open = cases_button('Delete', 'btn--ghost', function() {
+    open.disabled = true;
+    cases_send('GET', '/v1/cases?capture_id=' + data.id).then(function(result) {
+      open.disabled = false;
+      inCases.textContent = result.ok ? detail_leavesCases(result.data.data) : 'If it is in a case, it leaves the case too, with its note there.';
+      asking(true);
+    });
+  });
+  section.appendChild(open);
+
+  var ask = cases_el('div');
+  ask.setAttribute('role', 'group');
+  ask.setAttribute('aria-label', 'Delete this capture');
+  ask.hidden = true;
+  var question = cases_el('div');
+  question.id = 'detail-delete-question';
+  question.appendChild(cases_el('p', '', 'Delete this capture? ' + what));
+  var inCases = cases_el('p');
+  question.appendChild(inCases);
+  if (data.wacz) question.appendChild(cases_el('p', '', 'Links to it stop working. They say that its owner deleted it, with its ID, its time and its hashes, but not the address of the page.'));
+  if (data.scheduleId) question.appendChild(cases_el('p', '', 'The schedule that made it goes on capturing the page.'));
+  ask.appendChild(question);
+  var confirm = cases_button('Delete capture', 'btn--primary', function() {
+    confirm.disabled = cancel.disabled = true;
+    problem.textContent = '';
+    cases_send('DELETE', '/v1/captures/' + data.id).then(function(result) {
+      // 410: deleted elsewhere, so it is gone as asked
+      if (result.ok || result.status === 410) { fetchAndRenderDetail(data.id); return; }
+      confirm.disabled = cancel.disabled = false;
+      problem.textContent = 'The capture was not deleted. ' + cases_detailOf(result, 'Try again.');
+    });
+  });
+  var cancel = cases_button('Cancel', 'btn--ghost', function() { asking(false); });
+  cancel.setAttribute('aria-describedby', question.id);
+  ask.appendChild(confirm);
+  ask.appendChild(cancel);
+  var problem = cases_el('p', 'detail-again-error');
+  problem.setAttribute('role', 'alert');
+  ask.appendChild(problem);
+  section.appendChild(ask);
+
+  function asking(on) {
+    ask.hidden = !on;
+    open.hidden = on;
+    problem.textContent = '';
+    (on ? cancel : open).focus();
+  }
+  return section;
+}
+
+function detail_leavesCases(cases) {
+  var names = cases.map(function(record) { return '\\u201c' + record.name + '\\u201d'; });
+  if (names.length === 0) return '';
+  if (names.length === 1) return 'It is in the case ' + names[0] + ' and leaves it too, with its note there.';
+  return 'It is in ' + names.length + ' cases, ' + names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] + ', and leaves them too, with its notes there.';
+}
+
+// What stays of a capture that was deleted. kept: the answer of the API, HTTP 410
+function detail_renderDeleted(view, kept) {
+  view.appendChild(buildBackLink());
+  var card = cases_el('div', 'card detail-card');
+  var section = cases_el('section', 'section detail-section detail-delete');
+  var heading = cases_el('h2', '', 'This capture was deleted');
+  heading.tabIndex = -1;
+  section.appendChild(heading);
+  section.appendChild(cases_el('p', '', 'WRL keeps what is below, so that a link to the capture says what happened to it.'));
+  var grid = cases_el('dl', 'data-grid detail-data-grid');
+  addDataRow(grid, 'Capture ID', cases_el('span', 'text-mono', kept.id));
+  if (kept.completedAt) addDataRow(grid, 'Captured', formatDatetime(kept.completedAt));
+  addDataRow(grid, 'Deleted', formatDatetime(kept.deletedAt));
+  if (kept.waczSha256) addDataRow(grid, 'SHA-256 of the signed file', cases_el('span', 'text-mono text-break', kept.waczSha256));
+  if (kept.bundleHash) addDataRow(grid, 'Manifest hash', cases_el('span', 'text-mono text-break', kept.bundleHash));
+  section.appendChild(grid);
+  card.appendChild(section);
+  view.appendChild(card);
+  document.title = 'Deleted capture - Web Resource Ledger';
+  heading.focus();
 }
 
 // The two forms of a certification for a US court (phase 0326): who signs decides
@@ -819,6 +911,7 @@ function renderDetailFailed(view, id, data) {
   }
 
   card.appendChild(detail_failedNextSection(data));
+  card.appendChild(detail_deleteSection(data, 'WRL deletes the address of the page and the error. This can\\u2019t be undone.'));
 
   view.appendChild(card);
 }
@@ -906,6 +999,16 @@ function fetchAndRenderDetail(id, news) {
         var v = detail_clear();
         if (!v) return;
         renderDetailError(v, 'Could not parse capture data.');
+      });
+      return;
+    }
+
+    if (res.status === 410) {
+      res.json().then(function(kept) {
+        var gone = document.getElementById('view');
+        // Safe: clearing the view container before re-render
+        gone.innerHTML = '';
+        detail_renderDeleted(gone, kept);
       });
       return;
     }

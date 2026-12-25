@@ -758,6 +758,13 @@ describe('verify page script -- overlays and paywall signals (#51)', () => {
     expect(out).not.toContain('Paywall');
   });
 
+  it('says what WRL pressed at a popup (phase 0331)', async () => {
+    const note = async (popup) => (await page({ overlayCoverage: 1, popup })).match(/id="screenshot-overlay-note">([^<]*)</)[1];
+    expect(await note({ pressed: 'Escape', closed: true, screenshotHeight: 8000 })).toContain('when the screenshot was taken. WRL then pressed Escape, and another screenshot shows the page without them.');
+    expect(await note({ pressed: 'Escape', closed: true })).toContain('WRL then pressed Escape, which closed them, but has no screenshot of that.');
+    expect(await note({ pressed: 'Escape', closed: false })).toContain('WRL then pressed Escape, which did not close them.');
+  });
+
   it('adds no caption below 30%', async () => {
     const out = await page({ overlayCoverage: 0.1, paywallSignals: [] });
     expect(out).not.toContain('id="screenshot-overlay-note"');

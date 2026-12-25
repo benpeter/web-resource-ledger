@@ -51,7 +51,7 @@ const START_WINDOW_MS = 50 * SECOND_MS;
 const SPREAD_SECONDS = 55;
 // All attempts of a capture are over within an hour (src/stale-captures.js)
 const CAPTURE_TIMEOUT_MS = 90 * MINUTE_MS;
-// Read per tick: the oldest crawls of an account, and the first pages of a crawl
+// Read per tick: the crawls of an account that have waited longest, and the first pages of a crawl
 const CRAWLS_PER_ACCOUNT = 50;
 const PAGES_PER_CRAWL = 200;
 const QUEUE_BATCH_SIZE = 100;
@@ -66,6 +66,9 @@ const CAPTURING = `(SELECT id, tenant_id FROM ${ACTIVE_CRAWLS}) c
   CROSS JOIN crawl_pages p INDEXED BY idx_crawl_pages_state ON p.crawl_id = c.id AND p.state = 'capturing'`;
 // What a crawl has used up of its page limit
 const STARTED = "(SELECT COUNT(*) FROM crawl_pages s INDEXED BY idx_crawl_pages_state WHERE s.crawl_id = crawls.id AND s.state IN ('capturing', 'captured', 'failed'))";
+// When a crawl last started a page. Its captures are the only index by time.
+const LAST_START = `(SELECT p.started_at FROM captures cap INDEXED BY idx_captures_crawl JOIN crawl_pages p ON p.capture_id = cap.id
+  WHERE cap.crawl_id = crawls.id ORDER BY cap.created_at DESC LIMIT 1)`;
 // Nothing more to find: all links and the sitemaps are read. Lists have neither.
 const ALL_READ = `(scope = 'list' OR (
   NOT EXISTS (SELECT 1 FROM crawl_pages r INDEXED BY idx_crawl_pages_state WHERE r.crawl_id = crawls.id AND r.state = 'captured' AND r.links_read = 0)
@@ -351,8 +354,7 @@ async function startPages(env, ctx, now, { resolvers }) {
   const { starts, held } = choosePages({
     accounts,
     free: slots - capturing,
-    // Which account goes first moves on each minute, so nothing has to be stored
-    turn: Math.floor(now.getTime() / MINUTE_MS),
+    now,
     hostStarts,
   });
 
@@ -373,7 +375,7 @@ async function startPages(env, ctx, now, { resolvers }) {
   for (const account of accounts) {
     if (account.room - account.started <= 0) await pauseWithoutRoom(env, ctx, account, now);
   }
-  if (held.length > 0) await reportBacklog(env, ctx, held, now);
+  if (held.length > 0) reportBacklog(env, ctx, held, now);
 }
 
 /**
@@ -412,21 +414,25 @@ async function failPage(env, ctx, crawl, page, err) {
  * first queued pages of its crawls, and the number of slots in use.
  */
 async function loadAccounts(env, ctx, now) {
-  const [crawls, running] = await env.DB.batch([
+  const [crawls, capturing] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT id, tenantId, scheduleId, caseId, scope, qualifiedTimestamp, hosts, left, createdAt FROM (
-         SELECT id, tenant_id AS tenantId, schedule_id AS scheduleId, case_id AS caseId, scope, qualified_timestamp AS qualifiedTimestamp, hosts,
-                max_pages - ${STARTED} AS left, created_at AS createdAt,
-                ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY created_at, id) AS rn
-         FROM ${ACTIVE_CRAWLS} AND status = 'running' AND max_pages > ${STARTED}
-           AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')
+      `SELECT * FROM (
+         SELECT *, COALESCE(lastStart, createdAt) AS since,
+                -- Of two that wait since the same tick, the one that got no start in it goes first
+                ROW_NUMBER() OVER (PARTITION BY tenantId ORDER BY COALESCE(lastStart, createdAt), lastStart IS NOT NULL, createdAt, id) AS rn
+         FROM (
+           SELECT id, tenant_id AS tenantId, schedule_id AS scheduleId, case_id AS caseId, scope, qualified_timestamp AS qualifiedTimestamp, hosts,
+                  max_pages - ${STARTED} AS left, created_at AS createdAt, ${LAST_START} AS lastStart
+           FROM ${ACTIVE_CRAWLS} AND status = 'running' AND max_pages > ${STARTED}
+             AND EXISTS (SELECT 1 FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state = 'queued')
+         )
        ) WHERE rn <= ${CRAWLS_PER_ACCOUNT}
-       ORDER BY createdAt, id`,
+       ORDER BY since, lastStart IS NOT NULL, createdAt, id`,
     ),
     env.DB.prepare(
-      `SELECT c.tenant_id AS tenantId, COUNT(*) AS n, SUM(p.started_at > ?) AS recent
+      `SELECT c.tenant_id AS tenantId, c.id AS crawlId, COUNT(*) AS n, SUM(p.started_at > ?) AS recent
        FROM ${CAPTURING}
-       GROUP BY c.tenant_id`,
+       GROUP BY c.tenant_id, c.id`,
     ).bind(new Date(now.getTime() - START_WINDOW_MS).toISOString()),
   ]);
 
@@ -435,7 +441,7 @@ async function loadAccounts(env, ctx, now) {
     if (!byTenant.has(crawl.tenantId)) byTenant.set(crawl.tenantId, []);
     byTenant.get(crawl.tenantId).push(crawl);
   }
-  const recentStarts = new Map(running.results.map((r) => [r.tenantId, r.recent]));
+  const sum = (rows, column) => rows.reduce((n, row) => n + row[column], 0);
 
   const accounts = [];
   for (const [tenantId, list] of byTenant) {
@@ -443,8 +449,12 @@ async function loadAccounts(env, ctx, now) {
       const { room, quota } = await quotaRoom(env.DB, tenantId);
       const pace = getEffectiveLimit(await getTenantConfig(env.DB, tenantId), 'capture');
       const pacePerMinute = Math.max(1, Math.floor((pace.limit * 60) / pace.period));
-      const left = Math.min(pacePerMinute - (recentStarts.get(tenantId) ?? 0), room);
-      accounts.push({ tenantId, room, quota, left, perTick: pacePerMinute, started: 0, crawls: left > 0 ? await loadPages(env.DB, tenantId, list) : [] });
+      const mine = capturing.results.filter((r) => r.tenantId === tenantId);
+      const left = Math.min(pacePerMinute - sum(mine, 'recent'), room);
+      accounts.push({
+        tenantId, room, quota, left, perTick: pacePerMinute, started: 0, running: sum(mine, 'n'),
+        ...(left > 0 ? await loadPages(env.DB, tenantId, list.map((crawl) => ({ ...crawl, running: sum(mine.filter((r) => r.crawlId === crawl.id), 'n') }))) : { crawls: [] }),
+      });
     } catch (err) {
       // The other accounts go on
       ctx.waitUntil(log(env, 5, 'crawl', {
@@ -452,22 +462,35 @@ async function loadAccounts(env, ctx, now) {
       }) ?? Promise.resolve());
     }
   }
-  return { accounts, capturing: running.results.reduce((n, r) => n + r.n, 0) };
+  return { accounts, capturing: sum(capturing.results, 'n') };
 }
 
-/** The first queued pages of each crawl that were checked, with whether the account has verified the host. */
+/**
+ * The first queued pages of each crawl that were checked, with whether the account has
+ * verified the host. And since when the account waits for a start: its last one can be
+ * of a run that has ended.
+ */
 async function loadPages(db, tenantId, crawls) {
-  const [owned, ...pages] = await db.batch([
+  const [owned, last, ...pages] = await db.batch([
     db.prepare('SELECT host FROM site_ownership WHERE tenant_id = ? AND confirmed_at IS NOT NULL AND ended_at IS NULL').bind(tenantId),
+    db.prepare(
+      `SELECT p.started_at AS at FROM captures cap INDEXED BY idx_captures_tenant_created JOIN crawl_pages p ON p.capture_id = cap.id
+       WHERE cap.tenant_id = ? AND cap.created_at > ? ORDER BY cap.created_at DESC LIMIT 1`,
+    ).bind(tenantId, new Date(Date.now() - HOUR_MS).toISOString()),
     ...crawls.map((crawl) => db.prepare(
       `SELECT n, url, host FROM crawl_pages WHERE crawl_id = ? AND state = 'queued' AND reason IS NOT '${UNCHECKED}' ORDER BY depth, n LIMIT ${PAGES_PER_CRAWL}`,
     ).bind(crawl.id)),
   ]);
   const ownHosts = new Set(owned.results.map((r) => r.host));
-  return crawls.map((crawl, i) => ({
-    ...crawl,
-    pages: pages[i].results.map((page) => ({ ...page, ownHost: ownHosts.has(page.host) })),
-  }));
+  const oldest = crawls.reduce((at, crawl) => (crawl.createdAt < at ? crawl.createdAt : at), crawls[0].createdAt);
+  const lastStart = last.results[0]?.at ?? '';
+  return {
+    since: lastStart > oldest ? lastStart : oldest,
+    crawls: crawls.map((crawl, i) => ({
+      ...crawl,
+      pages: pages[i].results.map((page) => ({ ...page, ownHost: ownHosts.has(page.host) })),
+    })),
+  };
 }
 
 /**
@@ -513,57 +536,56 @@ async function applyHostPace(db, accounts, now) {
 }
 
 /**
- * Chooses the pages that start now. Accounts take turns, one page at a time, and so
- * do the crawls of an account. Of a crawl it takes the first page whose host has a
- * free start.
+ * Who gets the next start: the one with the fewest captures in progress, then the one
+ * that has waited longest. So slow pages can't take all slots, and nobody is passed
+ * over for good, whatever the minute is and however few slots are free.
+ */
+const nextInTurn = (all) => all.reduce((a, b) => (b.running < a.running || (b.running === a.running && b.since < a.since) ? b : a));
+
+/**
+ * Chooses the pages that start now, one at a time: an account, one of its crawls, and
+ * of that crawl the first page whose host has a free start.
  *
  * @param {object} input
- * @param {{ tenantId: string, left: number, crawls: { id: string, left?: number, pages: { n: number, host: string, ownHost?: boolean, hostLimit?: number }[] }[] }[]} input.accounts
- *   left: pages the account, or the crawl, may start now. pages: the queued pages, first ones first.
+ * @param {{ tenantId: string, left: number, running?: number, since?: string, crawls: { id: string, left?: number, running?: number, since?: string, pages: { n: number, host: string, ownHost?: boolean, hostLimit?: number }[] }[] }[]} input.accounts
+ *   left: pages the account, or the crawl, may start now. running: its captures in progress.
+ *   since: its last start, or when it came. pages: the queued pages, first ones first.
  *   hostLimit: starts a minute the host takes.
  * @param {number} input.free  Free slots, for all accounts together
- * @param {number} input.turn  A number that grows by 1 each tick: who goes first
+ * @param {Date} input.now
  * @param {Map<string, number>} [input.hostStarts]  Starts in the last minute per host
  * @returns {{ starts: { account: object, crawl: object, page: object }[], held: object[] }}
  *   held: crawls that got no start and would have had one with more free slots
  */
-export function choosePages({ accounts, free, turn, hostStarts = new Map() }) {
+export function choosePages({ accounts, free, now, hostStarts = new Map() }) {
   const perHost = new Map(hostStarts);
   const startable = (page) => (perHost.get(page.host) ?? 0) < (page.hostLimit ?? (page.ownHost ? Infinity : HOST_STARTS_PER_MINUTE));
-  const queue = accounts.map((account) => ({
-    account,
-    left: account.left,
-    next: turn % Math.max(1, account.crawls.length),
-    crawls: account.crawls.map((crawl) => ({ crawl, pages: [...crawl.pages], started: 0 })),
-  }));
-
-  // The next page of an account, or null. The crawl after the one that had the last turn goes first.
-  const take = (entry) => {
-    for (let i = 0; i < entry.crawls.length; i++) {
-      const at = (entry.next + i) % entry.crawls.length;
-      const { crawl, pages, started } = entry.crawls[at];
-      const index = started < (crawl.left ?? Infinity) ? pages.findIndex(startable) : -1;
-      if (index === -1) continue;
-      entry.next = at + 1;
-      entry.crawls[at].started += 1;
-      return { account: entry.account, crawl, page: pages.splice(index, 1)[0] };
-    }
-    return null;
+  const turnOf = ({ running = 0, since = '' }) => ({ running, since });
+  const start = (entry) => {
+    entry.running += 1;
+    entry.started += 1;
+    entry.since = now.toISOString();
   };
+  let open = accounts.map((account) => ({
+    ...turnOf(account),
+    account,
+    started: 0,
+    crawls: account.crawls.map((crawl) => ({ ...turnOf(crawl), crawl, pages: [...crawl.pages], started: 0 })),
+  })).filter((entry) => entry.account.left > 0);
 
   const starts = [];
-  const open = queue.filter((entry) => entry.left > 0);
-  let at = turn % Math.max(1, open.length);
   while (starts.length < free && open.length > 0) {
-    at %= open.length;
-    const start = take(open[at]);
-    if (start) {
-      starts.push(start);
-      perHost.set(start.page.host, (perHost.get(start.page.host) ?? 0) + 1);
-      open[at].left -= 1;
+    const entry = nextInTurn(open);
+    const crawls = entry.crawls.filter(({ crawl, started, pages }) => started < (crawl.left ?? Infinity) && pages.some(startable));
+    if (crawls.length > 0) {
+      const chosen = nextInTurn(crawls);
+      const [page] = chosen.pages.splice(chosen.pages.findIndex(startable), 1);
+      starts.push({ account: entry.account, crawl: chosen.crawl, page });
+      perHost.set(page.host, (perHost.get(page.host) ?? 0) + 1);
+      start(entry);
+      start(chosen);
     }
-    if (start && open[at].left > 0) at += 1;
-    else open.splice(at, 1);
+    if (crawls.length === 0 || entry.started >= entry.account.left) open = open.filter((other) => other !== entry);
   }
 
   const held = open.flatMap((entry) => entry.crawls.filter((c) => c.started === 0 && c.pages.some(startable)).map((c) => c.crawl));
@@ -709,12 +731,8 @@ async function pauseWithoutRoom(env, ctx, account, now) {
 }
 
 /** Says when work waits for the system, not for the pace of an account: the sign to raise RUN_SLOTS. */
-async function reportBacklog(env, ctx, held, now) {
-  const { since } = await env.DB.prepare(
-    `SELECT MIN(COALESCE((SELECT MAX(started_at) FROM crawl_pages WHERE crawl_id = crawls.id), created_at)) AS since
-     FROM crawls WHERE id IN (SELECT value FROM json_each(?))`,
-  ).bind(JSON.stringify(held.map((c) => c.id))).first();
-  const waitedMs = now.getTime() - Date.parse(since);
+function reportBacklog(env, ctx, held, now) {
+  const waitedMs = now.getTime() - Math.min(...held.map((crawl) => Date.parse(crawl.since)));
   if (waitedMs <= BACKLOG_MS) return;
   ctx.waitUntil(log(env, 4, 'crawl', {
     event: 'crawl.backlog', waitedMinutes: Math.round(waitedMs / MINUTE_MS), crawls: held.length,

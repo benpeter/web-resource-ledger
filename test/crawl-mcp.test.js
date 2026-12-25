@@ -119,6 +119,18 @@ describe('get_crawl', () => {
     expect(text).toContain(`Dashboard: https://api.webresourceledger.com/ui#/crawls/${id}`);
   });
 
+  it('says when it waits for other captures, and how many pages are over its limit', async () => {
+    const id = await start({ max_pages: 3 });
+    await env.DB.prepare("UPDATE crawls SET created_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(id).run();
+    for (let n = 2; n <= 6; n++) {
+      await env.DB.prepare("INSERT INTO crawl_pages (crawl_id, n, url, url_key, host, found_by) VALUES (?1, ?2, ?3, ?3, 'example.com', 'link')").bind(id, n, `${SITE}/${n}`).run();
+    }
+    await env.DB.prepare("UPDATE crawl_pages SET state = 'captured', started_at = '2026-01-01T00:01:00.000Z' WHERE crawl_id = ? AND n = 1").bind(id).run();
+    const { text } = await tool('get_crawl', { crawl_id: id }, READ_KEY);
+    expect(text).toContain('Status: running, waits for other captures\n');
+    expect(text).toContain('Pages: 1 captured, 2 waiting, 3 over the page limit\n');
+  });
+
   it('says how it ended, with the reasons and the signed list', async () => {
     const id = await start();
     await finish(id, [['/', 'captured'], ['/map', 'failed'], ['/x', 'left_out', { reason: 'page_limit' }]], { endReason: 'page_limit' });

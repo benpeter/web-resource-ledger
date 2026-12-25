@@ -109,6 +109,10 @@ On hosts you have [verified as yours](/site-ownership/), WRL ignores `Crawl-dela
 
 You can close the page. When the crawl is done, WRL sends you an [email](/notifications/) if it took longer than 5 minutes. A [webhook](/webhooks/#crawl-complete) can tell your own system. At 10 pages a minute, the most WRL starts for an account, 300 pages take half an hour and 10,000 pages take about 17 hours. Crawls and [schedules](/schedules/) of one account share that pace.
 
+WRL captures up to 20 pages of crawls and schedules at the same time, over all accounts. The next page is one of the account with the fewest pages in progress, then of the one that has waited longest, and the crawls of an account take turns in the same way. When all places are taken, the page of the crawl says **Waiting for other captures**. The crawl goes on by itself.
+
+The time left comes from the pages the crawl has started so far. It gets longer when WRL finds more pages, and there is none while the crawl waits.
+
 The page of the crawl in the dashboard shows the progress and lists the pages. Over the API:
 
 ```bash
@@ -121,7 +125,7 @@ curl "https://api.webresourceledger.com/v1/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3
 
 | Status | Meaning |
 |---|---|
-| `running` | Pages are waiting or being captured |
+| `running` | Pages are waiting or being captured. `waitingForOthers` is `true` when none has started for a few minutes, because other captures are running |
 | `waiting` | The captures of this month are used up |
 | `complete` | All pages have been tried, or the page limit is reached |
 | `cancelled` | You cancelled it |
@@ -152,6 +156,8 @@ When a crawl ends, WRL signs a list of its pages. Each capture shows what one pa
 
 If WRL withholds a capture later, because the page was found to be unsafe, the last check says how many are no longer available, and the list stays valid.
 
+When you delete a capture of the crawl, WRL takes the address of its page out of the crawl and signs the list again, usually within a few minutes. The new list has the capture under `deleted`, with its ID, its hashes and the day. A ZIP that somebody downloaded before still has the address.
+
 That page also has the list as a ZIP file. With Node.js you can check the file on your own computer:
 
 ```bash
@@ -169,6 +175,7 @@ In the ZIP, `crawl.json` is the list:
 | `captures` | For each captured page the address, the address after a redirect (`finalUrl`), the time, the HTTP status, the page that linked to it, `captureId`, `verifyUrl`, the `bundleHash` of the capture and the hash of its WACZ file (`waczSha256`) |
 | `failed` | The address and the error |
 | `leftOut` | The address and the reason, as in `GET /v1/crawls/{crawlId}/pages` |
+| `deleted` | Only if you deleted captures of the crawl: `captureId`, `capturedAt`, `bundleHash`, `waczSha256` and `deletedAt` of each. `counts` stays as it was when the crawl ended |
 
 This command checks the list and not the captures behind it. To check one of them, run it with the `verifyUrl` of the capture.
 
