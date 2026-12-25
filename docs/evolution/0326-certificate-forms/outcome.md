@@ -13,6 +13,14 @@
 The usual form fits on three pages, with the signature on the first. A long address pushes the
 signature block to a second page as a whole, and its heading names the capture.
 
+## After a second expert had read the old certificate
+
+A second tester, in the role of a court-appointed expert, checked each sentence of the old
+certificate. The new text already had the HTTP status, the separate request for the headers
+and no "hardware-backed secrets" or "stored immutably". Added: the time and the authority of
+each timestamp, which the route reads from the bundle, what the person who orders a capture
+can choose, and that captures can be deleted.
+
 ## Surprises
 
 - The old certificate made the signer an officer of WRL while `docs/legal-evidence` said that

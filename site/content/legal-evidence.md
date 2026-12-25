@@ -79,9 +79,9 @@ Both forms end with Attachment A. WRL wrote it, and it says so on every page, so
 |------|-------------|
 | The capture | Address, final address after redirects, capture ID, when it was ordered and finished, the site's HTTP status, where WRL's browser went out to the web, and the size of its window |
 | What this capture shows and what it does not show | The same notes as on the verification page: how much of the page the screenshot shows, what WRL did with a cookie banner, what covered the page, whether the site answered with an error |
-| How WRL makes a capture | The automatic steps, from checking the address to storing the signed file |
+| How WRL makes a capture | What the person who orders it can choose, and the automatic steps, from checking the address to storing the signed file |
 | Hashes and signature | The SHA-256 of the WACZ file, the manifest hash, and the ID of the key that signed it |
-| Timestamps | The RFC 3161 timestamp and, if there is one, the eIDAS qualified timestamp |
+| Timestamps | The time and the authority of the RFC 3161 timestamp and, if there is one, of the eIDAS qualified timestamp |
 | Who runs WRL | The operator's name, postal address and email, and the source code |
 | How to check this capture | The verification page, the command for the CLI tool, and the address of the public key |
 
