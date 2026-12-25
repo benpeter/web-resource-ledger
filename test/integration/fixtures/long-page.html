@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html><head><title>WRL Integration Test - Long Page</title>
+<style>
+  body { margin: 0; }
+  section { height: 1000px; opacity: 0; }
+  section.in { opacity: 1; }
+  #bar { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: rgb(255, 0, 0); }
+  #menu { position: sticky; top: 60px; height: 60px; background: rgb(0, 0, 255); }
+</style>
+</head>
+<body>
+<!--
+  Sections of 1000 px, each drawn only while it is in the window. Section n has the
+  colour rgb(n, 100, 0). A red bar is fixed to the window, a blue one sticks below it.
+  ?18        eighteen sections, 18,060 px with the blue bar
+  ?50        fifty
+  ?18-above  eighteen, and 700 px of older posts above them while WRL takes the second
+             screenshot, as in a Telegram channel
+-->
+<div id="bar"></div>
+<div id="menu"></div>
+<main id="main"></main>
+<script>
+  const [count, variant] = location.search.slice(1).split('-');
+  const main = document.getElementById('main');
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) entry.target.classList.toggle('in', entry.isIntersecting);
+  });
+  for (let n = 1; n <= Number(count); n++) {
+    const section = document.createElement('section');
+    section.style.background = `rgb(${n}, 100, 0)`;
+    section.textContent = `Section ${n}`;
+    main.append(section);
+    observer.observe(section);
+  }
+  if (variant === 'above') {
+    addEventListener('scroll', function older() {
+      if (scrollY < 7000 || innerHeight === 720) return;
+      removeEventListener('scroll', older);
+      const posts = document.createElement('div');
+      posts.style.height = '700px';
+      main.prepend(posts);
+    });
+  }
+</script>
+</body></html>

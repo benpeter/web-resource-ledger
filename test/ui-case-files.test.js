@@ -12,6 +12,7 @@ import { SITES_JS } from '../src/ui/ui-sites.js';
 import { POLL_JS } from '../src/ui/ui-poll.js';
 import { SETTINGS_JS } from '../src/ui/ui-settings.js';
 import { CASES_JS } from '../src/ui/ui-cases.js';
+import { MANY_JS } from '../src/ui/ui-many.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { RECORDS_JS } from '../src/ui/ui-records.js';
@@ -23,7 +24,7 @@ const cap = (n) => 'cap_' + String(n).padStart(32, '0');
 const rec = (n) => 'rec_' + String(n).padStart(32, '0');
 const NOTICE = 'File supplied by the owner of the case. WRL has not seen its content.';
 const MADE = '2026-12-24T09:01:00.000Z';
-const SOURCE = [AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS, RECORDS_JS].join('\n');
+const SOURCE = [AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, MANY_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS, RECORDS_JS].join('\n');
 const EXPOSED = ['renderCase', 'mountCase', 'renderRecords', 'mountRecords', 'renderCaptures', 'mountCaptures', 'cases_countLine', 'cases_rowLine', 'cases_deleteText', 'records_create'];
 
 const counts = (c = {}) => ({ captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0, fileRecords: 0, ...c });

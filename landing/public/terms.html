@@ -92,16 +92,16 @@
         <p><strong>What WRL stores for each capture:</strong></p>
         <ul>
           <li>The submitted URL</li>
-          <li>Screenshots (PNG) of the page from its top down to a height limit &mdash; up to two per capture (before and after cookie consent dismissal)</li>
+          <li>Screenshots (PNG) of the page from its top down to a height limit (several for a long page), and one from before a cookie banner was answered</li>
           <li>Rendered HTML (the DOM after JavaScript execution)</li>
           <li>HTTP response headers from the target server</li>
           <li>Timestamps (creation and completion)</li>
           <li>A signed WACZ bundle containing all of the above</li>
         </ul>
         <p><strong>What WRL stores for each file record:</strong> what you say the files are, the number, size, type and SHA-256 hash of your files, your note, the address of a web page and when you saw it if you enter them, the time, and WRL&rsquo;s signature and timestamps. You can delete a file record at any time.</p>
+        <p><strong>What WRL stores about your account:</strong> how you sign in (your GitHub user ID and username, or your email address), the email address for notifications, hashes of your API keys, and how much you use. The <a href="/privacy">Privacy Policy</a> has the full list.</p>
         <p><strong>What WRL does not store:</strong></p>
         <ul>
-          <li>Your identity beyond the API key used for submission</li>
           <li>Cookies or session data from the target site</li>
           <li>Credentials or authentication tokens from the target site</li>
           <li>Your IP address in the capture record (rate limiting uses IP transiently)</li>

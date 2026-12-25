@@ -224,6 +224,23 @@ curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b
 
 ---
 
+## Collect the changes in a case
+
+A schedule can fill a [case](/cases/). Choose it under **Put the captures into a case** in the form, or click **Watch these pages** on the page of the case. With the API, send `caseId` when you create or change the schedule:
+
+```bash
+curl -X PATCH https://api.webresourceledger.com/v1/schedules/sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4 \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"caseId": "case_0f1e2d3c4b5a69788796a5b4c3d2e1f0"}'
+```
+
+The case gets the first capture of each page, and after that each one whose text differs from the newest capture of the page in the case. It compares the text as [Sites](/sites/#how-wrl-decides-the-text-changed) does, so the rules for change emails don't apply. A failed capture is not added.
+
+A case holds 500 captures and file records. A full one gets no more, and the schedule goes on without it. A schedule can't be saved with a case that is full already. `null` takes the schedule off the case, and what is in the case stays there.
+
+---
+
 ## List schedules
 
 ```bash

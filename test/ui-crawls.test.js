@@ -25,6 +25,7 @@ import * as submit from '../src/ui/ui-submit.js';
 import * as tos from '../src/ui/ui-tos.js';
 import * as welcome from '../src/ui/ui-welcome.js';
 import { CRAWLS_JS } from '../src/ui/ui-crawls.js';
+import { MANY_JS } from '../src/ui/ui-many.js';
 import { htmlDashboard } from '../src/ui/ui-shell.js';
 import { PAGE_REASONS } from '../src/crawl-reasons.js';
 import { miniDocument } from './mini-dom.js';
@@ -33,7 +34,7 @@ const ID = 'crl_' + 'a'.repeat(32);
 const CAP = 'cap_' + '1'.repeat(32);
 const NOW = Date.parse('2026-12-28T09:22:10.000Z');
 
-const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, changes.CHANGES_JS, schedules.SCHEDULES_JS, sites.SITES_JS, cases.CASES_JS, poll.POLL_JS, submit.SUBMIT_VIEW_JS, CRAWLS_JS].join('\n');
+const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, changes.CHANGES_JS, schedules.SCHEDULES_JS, sites.SITES_JS, cases.CASES_JS, MANY_JS, poll.POLL_JS, submit.SUBMIT_VIEW_JS, CRAWLS_JS].join('\n');
 const EXPOSED = [...CRAWLS_JS.matchAll(/^function ([\w$]+)/gm)].map((m) => m[1]).concat('renderCaptures', 'sites_addSiteForm', 'renderSchedules', 'mountSchedules');
 
 /** The views with a document and an API that answers from `answers`, as in ui-cases.test.js. */

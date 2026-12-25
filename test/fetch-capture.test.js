@@ -255,7 +255,7 @@ describe('pickFileAnswer', () => {
 describe('readBrowserFile', () => {
   const file = new Uint8Array(7 * 1024 * 1024).map((_, i) => i % 251);
   const page = { evaluateHandle: async () => ({ evaluate: async (fn, arg) => fn(file, arg) }) };
-  const answer = (body) => ({ body });
+  const answer = (body, type = 'application/pdf') => ({ body, headers: () => ({ 'content-type': type }) });
 
   it.each([
     'response.body: Protocol error (Network.getResponseBody): Request content was evicted from inspector cache',
@@ -269,6 +269,20 @@ describe('readBrowserFile', () => {
   it('takes the body of the answer when it is the file', async () => {
     const body = new TextEncoder().encode('%PDF-1.7');
     expect(await readBrowserFile(answer(async () => body), page, 'https://example.com/a.pdf')).toBe(body);
+  });
+
+  // Chromium decodes a text file and hands it over in UTF-8 (phase 0342)
+  it('reads the bytes of a text file in the page', async () => {
+    const bytes = await readBrowserFile(answer(async () => new Uint8Array([1]), 'text/plain; charset=iso-8859-1'), page, 'https://example.com/a');
+    expect(bytes.byteLength).toBe(file.byteLength);
+  });
+
+  it('takes the body of a text file when the site does not let the page read it', async () => {
+    const refused = { evaluateHandle: async () => { throw new Error('page.evaluateHandle: TypeError: Failed to fetch'); } };
+    const body = new TextEncoder().encode('{"a":1}');
+    const lines = [];
+    expect(await readBrowserFile(answer(async () => body, 'application/json'), refused, 'https://example.com/a', (severity, data) => lines.push(data.event))).toBe(body);
+    expect(lines).toEqual(['render.default.file_reread_fail']);
   });
 
   it('passes on any other error', async () => {

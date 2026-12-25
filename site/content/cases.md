@@ -17,15 +17,33 @@ A capture can be in several cases, with its own note in each. When you take a ca
 3. If you made captures in the last 24 hours, you can tick the box that adds them all.
 4. Click **Create case**.
 
-There are three ways to add more captures:
+Then add captures:
 
-- **New captures**: click **Capture into this case** on the page of the case. The forms for a single page, a list of URLs and a sitemap have a field **Case** too.
+- **New captures**: click **Capture into this case** on the page of the case. The forms for a single page, a list of URLs, a sitemap and a [crawl](/crawls/) have a field for the case too.
 - **Rows of a spreadsheet**: copy them in Excel or Google Sheets and paste them into **Capture a list of URLs or a sitemap** with the case chosen. WRL captures the address in each row, and the other cells become the note of that capture.
-- **Captures you already made**: open the capture, choose the case in the row **Cases** and click **Add**.
+- **Captures from your list**: tick them under [Captures](https://api.webresourceledger.com/ui?from=docs#/captures), choose a case above the list and click **Add**. Your ticks stay when you filter the list or load more.
+- **All captures of a website or a crawl**: click **Add all captures to a case** on its page. For a website you can give a day, and only captures since then are added.
+- **One capture you have open**: choose the case in the row **Cases** and click **Add**.
+
+From the list, a website or a crawl, you can also add them to a new case. Captures that are in the case already stay as they are. When the others don't all fit, none is added.
 
 Each capture gets an item number. It never changes, so "item 12" in a letter means the same capture next year. When you remove item 12, the number is not used again.
 
 A page that could not be captured is in the case as well, with the reason. **Capture again** tries it once more, as a new item.
+
+## Capture all pages again
+
+**Capture all again** captures each address of the case once more. You see the number of pages and the cost before anything starts. The new captures become new items and the old ones stay. An item says "2nd capture of item 4" when the case has an earlier capture of the same address.
+
+The pages run as a [crawl](/crawls/) at about 10 a minute, and you can close the page of the case while it runs.
+
+## Watch the pages
+
+**Watch these pages** opens the form for a [schedule](/schedules/) with the addresses of the case filled in. Choose how often to capture them, look at the cost, and save.
+
+The case then gets a new item when the text of a page has changed since its newest capture in the case. Captures without a change stay in your account and under the schedule, and they count like any other capture. A run in which a page fails adds nothing for that page.
+
+When the case has 500 captures and file records, it gets no more, and its page says so. The schedule goes on, so nothing is lost: make a new case and choose it under **Edit** in the schedule.
 
 ## Look at the warnings
 
@@ -36,6 +54,7 @@ A capture is complete when WRL recorded and signed what the site sent. That can 
 | **HTTP 403**, **HTTP 404** and other numbers from 400 | The site answered with an error status. The capture can show an error page or a block page |
 | **Login asked for** | A login dialog was open over the page, or the page is a login form |
 | **Page covered**, **Page partly covered** | A popup or another fixed element covered 90% of the window or more, or from 30% |
+| **Blank part** | A part of the screenshot is blank where the page has text. The HTML has that text |
 | **Top of the page only** | The page is longer than the screenshot. The HTML has the whole page |
 | **Partial** | The page did not load completely |
 
@@ -120,7 +139,7 @@ Verified  wrl-case-report.zip
   Case      Northwind Ltd, website and job ads
   Captures  2 captured, 1 not captured, 0 withheld
   Signed    2026-12-24T14:12:38.000Z
-  TSA       http://timestamp.digicert.com
+  TSA       DigiCert SHA256 RSA4096 Timestamp Responder 2026 1 at 2026-12-24T14:12:40.000Z
   Key       ab487612 (from api.webresourceledger.com)
   Hash      sha256:678487e5f9459233...
 
@@ -136,7 +155,7 @@ When a note has at least three words in quotation marks, WRL adds the link **Che
 
 ## Make exhibits
 
-**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
+**Make exhibits** turns the screenshots of a case into a PDF you can print, file or send. Each screenshot is cut into pages, and each page repeats the last 48 px of the one before, so no line is lost. The screenshots of a page of more than 8,000 px follow each other, one below the other. At the bottom of each page are the address, the time in UTC, the capture ID and "Page 2 of 6".
 
 1. Type a label if you need one, such as "Exhibit A". The number after it is the item number of the case, so item 3 becomes "Exhibit A-3".
 2. Choose US letter or A4.
@@ -179,11 +198,15 @@ The page always shows the case as it is now, so captures you add later appear to
 
 **Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`, with address, title, HTTP status, warnings, time, place, hashes and verification link. Your notes are not in it. If the case has files of your own, there is also a list of those, `owner-files.csv`, and a folder `files` with WRL's signature on each record. The files are not in it, because WRL doesn't have them. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
 
+If you only need the list, use **Download list**. **Download CSV** saves item, title, address, final address, HTTP status, warnings, time, place and verification link, and your notes if you tick the box. **Copy list** copies the same rows, ready to paste into a spreadsheet.
+
+Each bundle has the page as HTML, the HTTP response headers, the screenshots, and the signature with its timestamps. The pictures, videos, style sheets and scripts of the page are not in it as files. You see them in the screenshots. If you need a photo in its original size, or its camera data where the site kept it, capture the address of the picture as well. WRL then signs the file.
+
 You can open a bundle in [ReplayWeb.page](https://replayweb.page), and check it with the [verify tool](/verification/).
 
 ## With the API
 
-Making and changing a case takes an [API key](/authentication/) with the `capture` scope. The first command makes a case, the second captures a page into it, and the third adds the captures you made of one host on one day:
+Making and changing a case takes an [API key](/authentication/) with the `capture` scope. The first command makes a case, the second captures a page into it, and the third adds the captures you made of one host on one day. Without `createdAfter` and `createdBefore`, it adds all you have of the host:
 
 ```bash
 API=https://api.webresourceledger.com
@@ -227,4 +250,4 @@ The [API reference](/api-reference/#createCase) has all routes and fields. AI ag
 
 An account can keep 200 cases, and a case can hold 500 captures and file records. You can make 10 reports a minute. [Case Limits](/limits/#case-limits) has the rest.
 
-Captures that a crawl, a schedule or a site check makes don't go into a case by themselves. Add them as you would any other capture.
+A crawl or a schedule puts its captures into a case when you choose one in its form, or send `caseId` with `POST /v1/crawls` or `POST /v1/schedules`. The captures of a [site check](/capture-on-publish/) go into no case by themselves.

@@ -15,6 +15,7 @@ A field name has one type across all events. Coralogix fixes the type of a field
 | 5 | `security.invalid_tenant_id` | API key maps to a non-existent tenant |
 | 5 | `security.kv_error` | Key-value store error during auth lookup |
 | 5 | `signing.key_unavailable` | Signing key not configured (MCP endpoint) |
+| 5 | `signing.compromised_keys_invalid` | `COMPROMISED_KEYS` can't be read, names a key that is not in the list or has no time (`errorMessage`). `/.well-known/signing-keys` answers 503 until it is right |
 | 4 | `security.rate_limit` | Request rate-limited (per-IP, per-tenant, admin, verify, or signing key limiter; keyless capture routes log `limiter` as `capture_public`, `status_public`, `artifact_public` or `certificate_public`; `via: mcp` for keyless MCP discovery) |
 | 4 | `security.capacity_limit` | Global browser capacity full, 503 returned |
 | 4 | `security.quota_exceeded` | Monthly capture or storage quota exceeded |
@@ -42,7 +43,7 @@ A field name has one type across all events. Coralogix fixes the type of a field
 | 2 | `capture.list` | Captures list query (telemetry) |
 | 4 | `capture.retry` | Capture being retried after failure |
 | 4 | `capture.consent_error` | Cookie consent dismissal threw an error, or its setup (the message binding and the script in the main frame) was not done within 15 seconds (errorClass, errorMessage). The capture goes on with `consent.result: failed` |
-| 4 | `capture.header_fail` | HTTP header fetch failed (parallel fetch) |
+| 4 | `capture.header_fail` | The browser reported no response for the page; the capture has no headers artifact. Until phase 0342: the Worker's request for the headers failed |
 | 4 | `capture.wacz_fail` | WACZ bundle creation failed |
 | 4 | `capture.key_archive_fail` | Public key archival to R2 failed |
 | 4 | `capture.tsa_fail` | RFC 3161 timestamp request failed (3s timeout) |
@@ -86,21 +87,30 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.settle_complete` | Network settlement finished (settleMs, settleReason, pendingAtCap) |
 | 3 | `render.default.nav_refused` | The navigation ended at Chromium's error page and WRL can say why: an empty answer of 400 or higher, or a site without https (navigationMs, httpStatus, networkError) |
 | 3 | `render.default.file` | The browser received a file, not a page; its bytes are signed (contentType, bytes) |
+| 4 | `render.default.file_reread_fail` | A text file could not be read in the page as bytes (Content-Security-Policy, for example); the browser's decoded copy is signed (errorMessage) |
+| 4 | `render.default.all_headers_fail` | The browser's full list of response headers did not come within 2 s; the capture has the headers without the cookie ones (errorMessage) |
+| 4 | `render.default.page_load_watch_fail` | The browser refused the session or a command WRL reads the certificate with; the capture has the certificate without names and fingerprint (method, errorMessage) |
+| 4 | `render.default.page_load_fail` | The browser did not say within 2 s which server answered, or its certificate could not be read; `pageLoad` has only the steps (errorMessage) |
 | 4 | `render.default.file_body_fail` | The browser received a file, but its bytes did not arrive; the capture goes on with what the page shows (errorMessage) |
 | 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |
-| 3 | `render.default.screenshot_capped` | Page taller than 8000 px; the screenshot covers the top 8000 px (originalHeight, cappedHeight). Logged after the screenshot succeeds. Called `viewport_capped` before phase 0117 |
+| 3 | `render.default.screenshot_capped` | Page taller than 8000 px; this screenshot covers the top 8000 px (originalHeight, cappedHeight). Logged after the screenshot succeeds. Called `viewport_capped` before phase 0117 |
 | 3 | `render.default.screenshot_before` | Pre-consent screenshot taken and the HTML read (screenshotMs, contentMs, screenshotBytes, windowHeight) |
 | 3 | `render.default.html_before_fail` | The HTML could not be read after the pre-consent screenshot; it is read after the consent step instead (errorMessage) |
 | 4 | `render.default.screenshot_fail` | The browser could not take a screenshot of the whole page; WRL tries the part in the window next, for 10 s (errorMessage) |
 | 4 | `render.default.window_screenshot_fail` | That failed too, and the error of the first try is thrown (errorMessage) |
+| 4 | `render.default.release_fail` | What WRL did to hold a popup in its place during a screenshot could not be undone, because the page stopped answering; the capture goes on (errorMessage) |
 | 4 | `render.default.window_reset_fail` | The window could not be set back to its usual height after a screenshot; the capture goes on (errorMessage) |
 | 3 | `render.default.consent_wall` | A cookie wall autoconsent didn't decline, and what WRL's own step did with it (status, route, button, clicks, wallMs, errorName). `clicks` lists every click in order as `kind:label`, for example `settings:Manage`, `save:Save preferences`. `close:Escape` and `close:<label>` mean that WRL opened the settings, couldn't save them and closed them again; status is `failed` then |
 | 3 | `render.default.consent_result` | Cookie consent outcome (colo, status, cmp, popupFound, consentMs, errorName); `colo` is the session's data center, which changes what banners show (backlog #108). `status: timeout` with `popupFound: false` means a consent tool was detected but showed no banner within 5 s (the capture says `notDetected`); with `popupFound: true` the banner showed and declining it took longer than 10 s (`failed`) |
-| 3 | `render.default.post_consent` | After a banner was dismissed the page came to rest before the second screenshot (postConsentMs, reloaded, pass). reloaded is true when the site reloaded itself on the choice, in the 2 seconds WRL watches for it or during the settle after them; the page then got the load wait, the settle and the scroll again. `pass: 2` means the reload came while the second screenshot was taken or the HTML was read, and both were done over |
+| 3 | `render.default.post_consent` | After a banner was dismissed the page came to rest before the second screenshot (postConsentMs, reloaded, pass, bannerMs, bannerClosed). bannerMs is how long WRL waited for the banner to close after that rest, bannerClosed is false when it still showed after 4 s. reloaded is true when the site reloaded itself on the choice, in the 2 seconds WRL watches for it or during the settle after them; the page then got the load wait, the settle and the scroll again. `pass: 2` means the reload came while the second screenshot was taken or the HTML was read, and both were done over |
 | 4 | `render.default.post_consent_fail` | That wait threw; the capture goes on to the second screenshot (errorMessage) |
 | 4 | `render.default.earlier_kept` | The page stopped answering after the consent step or after it changed; the capture keeps the screenshot and the HTML from before and ends as partial (errorMessage, consentResult, button). `button` is what the wall step clicked last |
+| 3 | `render.default.more_screenshots` | Further screenshots of a page of more than 8000 px (screenshots, moreScreenshotsMs, screenshotBytes). `screenshots` counts the further ones, 0 to 4; screenshotBytes is the size of all screenshots of the capture so far |
+| 4 | `render.default.more_screenshots_fail` | A further screenshot failed; those before it are in the capture (screenshots, errorMessage) |
 | 3 | `render.default.screenshot_after` | Post-consent screenshot taken or reused (screenshotMs, tookAfterScreenshot, screenshotBytes, windowHeight, fallback). `fallback` is `window` or `earlier` when another screenshot stands in for the last one, else null |
+| 3 | `render.default.blank_check` | WRL looked for blank stretches in the last screenshot (blankCheckMs, blankPx). blankPx is their height in CSS pixels where the page has text; above 0 the capture is partial |
+| 4 | `render.default.blank_check_fail` | That check failed; the capture goes on without it (errorMessage) |
 | 3 | `render.default.content_extracted` | HTML content extracted (contentMs, htmlLength) |
 | 3 | `render.default.complete` | Full render pipeline finished (durationMs, partial, httpStatus, subresourceCount, blockedRequests, totalBytes). blockedRequests counts requests refused past the 2000-request cap |
 | 4 | `render.default.cleanup_fail` | Browser context/session cleanup failed (errorMessage) |

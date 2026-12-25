@@ -14,11 +14,12 @@ import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-w
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary, diffText } from './diff.js';
 import { checkUrl, checkUrls } from './threat-check.js';
-import { parseViewport } from './viewport.js';
+import { parseViewport, moreScreenshots } from './viewport.js';
+import { parseReuseWithin, reuseCapture } from './reuse.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
-  checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
+  addWatchedCapture, checkCaptureCase, caseRefusalResponse, handleCreateCase, handleListCases, handleGetCase, handleUpdateCase, handleDeleteCase,
   handleAddCaseCaptures, handleUpdateCaseCapture, handleRemoveCaseCapture,
   handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
@@ -29,7 +30,7 @@ import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
 import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture.js';
 import { performVerification } from './verify.js';
-import { getSigningKeys } from './signing.js';
+import { getSigningKeys, publishedKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
 import { backfillSearch, searchError, snippets } from './search.js';
@@ -125,7 +126,7 @@ const routes = [
   ['GET',    /^\/v1\/captures$/, handleListCaptures],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/status$/, handleCaptureStatus],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleGetCapture],
-  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
+  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
@@ -268,7 +269,7 @@ const HEAD_PATHS = [
   /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
   /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
   /^\/v1\/shared-cases\/[^/]+$/,
-  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource))?$/,
+  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
 ];
@@ -465,6 +466,13 @@ async function handleCaptureMessage(msg, env, ctx) {
       } catch (err) {
         // Graceful degradation: change_summary stays NULL, badge just does not show
         log(env, 4, 'diff', { event: 'diff.summary_error', captureId, scheduleId, error: err?.message });
+      }
+      if (scheduleId) {
+        try {
+          await addWatchedCapture(env, captureId);
+        } catch (err) {
+          log(env, 5, 'case', { event: 'case.watched_capture_error', captureId, tenantId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+        }
       }
       if (crawlId) {
         try {
@@ -720,7 +728,7 @@ export default {
         /^\/\.well-known\/security\.txt$/,
         /^\/health$/,
         /^\/favicon\.ico$/,
-        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/,
+        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot-2|screenshot-3|screenshot-4|screenshot-5|screenshot|html|text|headers|wacz|resource)$/,
       ];
       const allowed = VERIFY_ALLOWLIST.some(p => p.test(pathname));
       if (!allowed) {
@@ -1182,6 +1190,23 @@ async function handleCreateCapture(request, env, ctx) {
   // Optional caseId (phase 0299)
   const caseCheck = await checkCaptureCase(env, tenantId, body.caseId);
   if (!caseCheck.ok) return caseRefusalResponse(caseCheck);
+  // Optional reuseWithin (phase 0339): the capture of the last hour instead of a new one
+  const reuseCheck = parseReuseWithin(body.reuseWithin);
+  if (!reuseCheck.ok) return problemResponse(400, reuseCheck.detail);
+  const recent = await reuseCapture(env, tenantId, body.url, {
+    seconds: reuseCheck.seconds, viewport: viewportCheck.viewport, qualified: qualifiedCheck.value, caseId: caseCheck.caseId,
+  });
+  if (recent) {
+    ctx.waitUntil(log(env, 3, 'capture', { event: 'capture.reused', captureId: recent.captureId, tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 200, cip }) ?? Promise.resolve());
+    return jsonResponse({
+      id: recent.captureId,
+      statusUrl: new URL(`/v1/captures/${recent.captureId}/status`, request.url).href,
+      note: 'This page was captured within the time you gave, so there is no new capture.',
+      reused: true,
+      createdAt: recent.createdAt,
+      ...(caseCheck.caseId ? { caseId: caseCheck.caseId } : {}),
+    }, 200, { ...(recent.status === 'pending' ? { 'Retry-After': '10' } : {}), ...rlHeaders, ...buildQuotaHeaders(quotaCheck) });
+  }
 
   // Step 6: URL validation (SSRF prevention)
   const result = await validateUrl(body.url);
@@ -1220,7 +1245,7 @@ async function handleCreateCapture(request, env, ctx) {
 
   // Step 8: Write pending record to KV (synchronously before returning 202)
   try {
-    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId);
+    await createCapture(env.DB, captureId, result.url, result.ip, tenantId, null, null, caseCheck.caseId, body.viewport ? viewportCheck.viewport : null);
   } catch (err) {
     ctx.waitUntil(log(env, 5, 'capture', {
       event: 'capture.kv_create_fail',
@@ -2148,6 +2173,10 @@ async function handleGetCapture(request, env, ctx, match) {
   if (record.artifacts?.screenshotBefore) {
     artifacts.screenshotBefore = `${artifactBase}/screenshot-before`;
   }
+  const more = moreScreenshots(record);
+  if (more.length > 0) {
+    artifacts.moreScreenshots = more.map(({ name, from, to }) => ({ url: `${artifactBase}/${name}`, from, to }));
+  }
 
   const body = {
     id: record.captureId,
@@ -2216,15 +2245,13 @@ const RESOURCE_EXTENSIONS = {
 
 function buildArtifactFilename(record, artifactName, contentType) {
   const extensions = {
-    'screenshot-before': 'png',
-    screenshot: 'png',
     html:       'html',
     text:       'txt',
     headers:    'json',
     wacz:       'wacz',
     resource:   RESOURCE_EXTENSIONS[String(contentType ?? '').split(';')[0].trim().toLowerCase()] ?? 'bin',
   };
-  const ext = extensions[artifactName] ?? 'bin';
+  const ext = extensions[artifactName] ?? 'png'; // the screenshots
 
   try {
     const hostname = new URL(record.url).hostname
@@ -2236,19 +2263,17 @@ function buildArtifactFilename(record, artifactName, contentType) {
     // SECURITY: sanitize raw DB value before embedding in HTTP header
     const date = (record.createdAt ?? '').slice(0, 10).replace(/[^0-9-]/g, '');
 
-    const suffix = artifactName === 'screenshot-before' ? '-before' : '';
+    const suffix = artifactName.match(/^screenshot(-.+)$/)?.[1] ?? '';
     return `capture-${hostname}-${date}${suffix}.${ext}`;
   } catch (_) {
     // URL parse failure or other unexpected error -- use safe generic names
     const generics = {
-      'screenshot-before': 'screenshot-before.png',
-      screenshot: 'screenshot.png',
       html:       'rendered.html',
       text:       'text.txt',
       headers:    'headers.json',
       wacz:       'bundle.wacz',
     };
-    return generics[artifactName] ?? `artifact.${ext}`;
+    return generics[artifactName] ?? `${artifactName}.${ext}`;
   }
 }
 
@@ -2324,8 +2349,8 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
     });
   }
 
-  // Map kebab artifact names to camelCase KV keys
-  const artifactKey = artifactName === 'screenshot-before' ? 'screenshotBefore' : artifactName;
+  // Map kebab artifact names to camelCase KV keys: screenshotBefore, screenshot2
+  const artifactKey = artifactName.replace(/-(\w)/, (_, c) => c.toUpperCase());
 
   const r2Key = artifactName === 'wacz'
     ? record.wacz?.key
@@ -2342,8 +2367,6 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
   }
 
   const contentTypes = {
-    'screenshot-before': 'image/png',
-    screenshot: 'image/png',
     html:       'text/plain',       // CRITICAL: never text/html (XSS)
     headers:    'application/json',
     wacz:       'application/wacz+zip',
@@ -2353,12 +2376,11 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
 
   const filename = buildArtifactFilename(record, artifactName, obj.httpMetadata?.contentType);
 
-  const buffer = await obj.arrayBuffer();
-
-  return new Response(buffer, {
+  // Passed on as it comes: a bundle can have 80 MB
+  return new Response(obj.body, {
     status: 200,
     headers: {
-      'Content-Type': contentTypes[artifactName],
+      'Content-Type': contentTypes[artifactName] ?? 'image/png', // the screenshots
       'Content-Disposition': `attachment; filename="${filename}"`,
       'Content-Length': String(obj.size),
       'Cache-Control': 'public, max-age=31536000, immutable',
@@ -2887,7 +2909,19 @@ async function handleVerifyCapture(request, env, ctx, match) {
 
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
-    const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
+    // An authority's time is there only when its timestamp passed the check
+    const { signedAt, timestamp, qualifiedTimestamp } = result.capture ?? {};
+    const confirmedTime = (timestamp ?? qualifiedTimestamp)?.genTime;
+    const card = {
+      url: record.url,
+      completedAt: record.completedAt,
+      verified: result.verified,
+      since: confirmedTime ?? signedAt ?? record.completedAt,
+      timeConfirmed: Boolean(confirmedTime),
+      httpStatus: record.render?.httpStatus,
+      fileHash: waczFileHash(record.wacz),
+      keyId: record.wacz.keyId,
+    };
     const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });
@@ -3019,11 +3053,22 @@ async function handleGetSigningKeys(request, env, ctx) {
   const archived = await listArchivedSigningKeys(env.DB);
   const originDur = Date.now() - originStart;
 
+  let keys;
+  try {
+    keys = publishedKeys(archived, (await getSigningKeys(env))?.keyId, env.COMPROMISED_KEYS);
+  } catch (err) {
+    // Rather no list than one that hides a compromised key
+    ctx.waitUntil(log(env, 5, 'security', { event: 'signing.compromised_keys_invalid', errorMessage: String(err?.message ?? '').slice(0, 200), cip }) ?? Promise.resolve());
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 5, 'verify', { event: 'signing_keys.request', responseStatus: 503, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withTimingHeader(problemResponse(503, 'The list of signing keys is not configured correctly'));
+  }
+
   cacheStatus = 'miss';
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'signing_keys.request', responseStatus: 200, durationMs, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
 
-  const resp = jsonResponse({ keys: archived }, 200, {
+  const resp = jsonResponse({ keys }, 200, {
     'Cache-Control': 'public, max-age=3600, stale-while-revalidate=300',
     'Access-Control-Allow-Origin': '*',
   });

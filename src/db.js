@@ -109,14 +109,16 @@ function rowToCapture(row) {
  * @param {string|null} [source]  'publish' or 'check' for captures a site started (phase 0224)
  * @param {string|null} [caseId]  Case the capture goes into; ignored when the
  *   tenant has no such case (any more)
+ * @param {{ width: number, height: number }|null} [viewport]  When the call names
+ *   one, so that findRecentCapture knows it before the capture is complete
  */
-export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null, source = null, caseId = null) {
+export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null, source = null, caseId = null, viewport = null) {
   const createdAt = new Date().toISOString();
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId, source),
+      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source, capture_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId, source, viewport ? JSON.stringify({ viewport }) : null),
     ...(caseId ? addCaseItemStatements(db, tenantId, caseId, [captureId], createdAt) : []),
   ]);
 }
@@ -286,6 +288,32 @@ export async function getCapture(db, captureId) {
 }
 
 /**
+ * The latest capture of a page since a time that can stand in for a new one
+ * (phase 0339): it still runs, or it shows the whole page and the site answered
+ * without an error.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} url  as checkUrlForm gives it
+ * @param {{ since: string, viewport: { width: number, height: number }, qualified: boolean }} wanted
+ *   qualified: only with a qualified timestamp
+ * @returns {Promise<object|null>}
+ */
+export async function findRecentCapture(db, tenantId, url, { since, viewport, qualified }) {
+  const row = await db.prepare(
+    `SELECT * FROM captures
+     WHERE tenant_id = ? AND host = ? AND url = ? AND created_at >= ? AND quarantined = 0
+       AND (status = 'pending' OR (status = 'complete' AND render_quality = 'full'
+         AND COALESCE(json_extract(render, '$.httpStatus'), 200) < 400))
+       AND COALESCE(json_extract(capture_settings, '$.viewport.width'), 1280) = ?
+       AND COALESCE(json_extract(capture_settings, '$.viewport.height'), 720) = ?
+       ${qualified ? "AND json_extract(wacz, '$.qualifiedTimestampStatus') = 'present'" : ''}
+     ORDER BY created_at DESC LIMIT 1`,
+  ).bind(tenantId, hostOf(url), url, since, viewport.width, viewport.height).first();
+  return row ? rowToCapture(row) : null;
+}
+
+/**
  * List captures for a tenant with optional filtering, sorting, and offset pagination.
  *
  * @param {D1Database} db
@@ -449,6 +477,9 @@ function rowToCase(row) {
   };
 }
 
+/** Most captures a case can hold. */
+export const MAX_CASE_CAPTURES = 500;
+
 /**
  * Statements that put captures into a case, in the order of the list. Captures
  * and cases of another tenant and captures the case holds already are skipped.
@@ -469,6 +500,27 @@ function addCaseItemStatements(db, tenantId, caseId, captureIds, now) {
          next_item_no = MAX(next_item_no, (SELECT COALESCE(MAX(item_no), 0) + 1 FROM case_items WHERE case_id = ?1))
        WHERE id = ?1 AND tenant_id = ?2`,
     ).bind(caseId, tenantId, now),
+  ];
+}
+
+/**
+ * The same for one capture, if the case has room. For captures that arrive one by
+ * one: other captures can fill the case after the size of a crawl was checked.
+ */
+export function addCaseItemIfRoomStatements(db, tenantId, caseId, captureId, now) {
+  return [
+    db.prepare(
+      `INSERT INTO case_items (case_id, capture_id, item_no, added_at)
+       SELECT c.id, cap.id, c.next_item_no, ?3
+       FROM cases c JOIN captures cap ON cap.id = ?2 AND cap.tenant_id = c.tenant_id
+       WHERE c.id = ?1 AND c.tenant_id = ?4
+         AND NOT EXISTS (SELECT 1 FROM case_items x WHERE x.case_id = c.id AND x.capture_id = cap.id)
+         AND (SELECT COUNT(*) FROM case_items n WHERE n.case_id = c.id) + (SELECT COUNT(*) FROM case_records n WHERE n.case_id = c.id) < ${MAX_CASE_CAPTURES}`,
+    ).bind(caseId, captureId, now, tenantId),
+    db.prepare(
+      `UPDATE cases SET updated_at = ?1, next_item_no = next_item_no + 1
+       WHERE id = ?2 AND EXISTS (SELECT 1 FROM case_items i WHERE i.case_id = cases.id AND i.item_no = cases.next_item_no)`,
+    ).bind(now, caseId),
   ];
 }
 
@@ -641,17 +693,66 @@ export async function findCapturesForCase(db, tenantId, caseId, captureIds) {
 }
 
 /**
- * The tenant's captures of a time span, oldest first, for adding them to a
- * case. The bounds work as in listCaptures.
+ * What puts captures into a case: the schedules that watch pages for it, and the
+ * crawls that are running.
  *
- * @param {{ createdAfter: string, createdBefore?: string, host?: string }} span
+ * @returns {Promise<{ schedules: { id: string, name: string, cron: string, paused: boolean }[],
+ *   crawls: { id: string, name: string|null, pagesLeft: number }[] }>}
+ */
+export async function listCaseSources(db, tenantId, caseId) {
+  const [schedules, crawls] = await db.batch([
+    db.prepare('SELECT id, name, cron, paused FROM schedules WHERE case_id = ? AND tenant_id = ? ORDER BY created_at, id').bind(caseId, tenantId),
+    db.prepare(
+      `SELECT id, name, (SELECT COUNT(*) FROM crawl_pages p WHERE p.crawl_id = crawls.id AND p.state IN ('queued', 'capturing')) AS pages_left
+       FROM crawls WHERE case_id = ? AND tenant_id = ? AND schedule_id IS NULL AND finished_at IS NULL ORDER BY created_at, id`,
+    ).bind(caseId, tenantId),
+  ]);
+  return {
+    schedules: schedules.results.map((row) => ({ ...row, paused: row.paused === 1 })),
+    crawls: crawls.results.map((row) => ({ id: row.id, name: row.name, pagesLeft: row.pages_left })),
+  };
+}
+
+/**
+ * The case that a capture of a schedule may go into, or null when it has none or
+ * the capture didn't finish. sameText: the newest finished capture of the address
+ * in the case has the same text.
+ *
+ * @returns {Promise<{ tenantId: string, caseId: string, items: number, sameText: boolean } | null>}
+ */
+export async function findWatchedCase(db, captureId) {
+  const row = await db.prepare(
+    `SELECT cap.tenant_id, r.case_id,
+            (SELECT COUNT(*) FROM case_items WHERE case_id = r.case_id) + (SELECT COUNT(*) FROM case_records WHERE case_id = r.case_id) AS items,
+            cap.text_hash = (
+              SELECT old.text_hash FROM case_items i JOIN captures old ON old.id = i.capture_id
+              WHERE i.case_id = r.case_id AND old.url = cap.url AND old.status = 'complete'
+              ORDER BY old.created_at DESC, i.item_no DESC LIMIT 1
+            ) AS same_text
+     FROM captures cap JOIN crawls r ON r.id = cap.crawl_id
+     WHERE cap.id = ? AND cap.status = 'complete' AND r.schedule_id IS NOT NULL AND r.case_id IS NOT NULL`,
+  ).bind(captureId).first();
+  return row && { tenantId: row.tenant_id, caseId: row.case_id, items: row.items, sameText: row.same_text === 1 };
+}
+
+/** Puts one capture into a case that has room. @returns {Promise<boolean>} false when it was full or had it */
+export async function addCaseItemIfRoom(db, tenantId, caseId, captureId) {
+  const [added] = await db.batch(addCaseItemIfRoomStatements(db, tenantId, caseId, captureId, new Date().toISOString()));
+  return added.meta.changes > 0;
+}
+
+/**
+ * The tenant's captures of a time span, a website or both, oldest first, for
+ * adding them to a case. The bounds work as in listCaptures.
+ *
+ * @param {{ createdAfter?: string, createdBefore?: string, host?: string }} span
  * @param {number} limit  Most IDs to read; newCount counts all
  * @returns {Promise<{ newIds: string[], newCount: number, inCaseCount: number }>}
  */
 export async function findCapturesBySpan(db, tenantId, caseId, { createdAfter, createdBefore, host }, limit) {
-  const where = `cap.tenant_id = ? AND cap.created_at >= ?
+  const where = `cap.tenant_id = ? ${createdAfter ? 'AND cap.created_at >= ?' : ''}
     ${createdBefore ? 'AND cap.created_at < ?' : ''} ${host ? 'AND cap.host = ?' : ''}`;
-  const params = [tenantId, createdAfter, ...(createdBefore ? [createdBefore] : []), ...(host ? [host] : [])];
+  const params = [tenantId, createdAfter, createdBefore, host].filter(Boolean);
   const inCase = 'EXISTS (SELECT 1 FROM case_items x WHERE x.case_id = ? AND x.capture_id = cap.id)';
   const [counts, ids] = await db.batch([
     db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(${inCase}), 0) AS in_case FROM captures cap WHERE ${where}`).bind(caseId, ...params),
@@ -2329,6 +2430,7 @@ function rowToSchedule(row) {
     paused: Boolean(row.paused),
     qualifiedTimestamp: choiceFromRow(row.qualified_timestamp),
     crawl: row.crawl ? JSON.parse(row.crawl) : null,
+    caseId: row.case_id ?? null,
     nextRunAt: row.next_run_at,
     lastRunAt: row.last_run_at ?? null,
     lastCaptureId: row.last_capture_id ?? null,
@@ -2423,15 +2525,16 @@ function cancelRunStatements(db, scheduleId) {
  *                               null or one entry for a single-URL schedule
  * @param {boolean|null} [qualifiedTimestamp]  null follows the account setting
  * @param {object|null} [crawl]  The crawl that starts at the URLs (crawl-settings.js); null captures them only
+ * @param {string|null} [caseId]  The case that changed pages go into; the caller has checked it
  * @returns {Promise<object>}  The created schedule record
  */
-export async function createSchedule(db, id, tenantId, url, name, cron, nextRunAt, urls = null, qualifiedTimestamp = null, crawl = null) {
+export async function createSchedule(db, id, tenantId, url, name, cron, nextRunAt, urls = null, qualifiedTimestamp = null, crawl = null, caseId = null) {
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      `INSERT INTO schedules (id, tenant_id, url, urls, name, cron, next_run_at, qualified_timestamp, crawl)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, tenantId, url, urls && urls.length > 1 ? JSON.stringify(urls) : null, name, cron, nextRunAt, choiceToRow(qualifiedTimestamp), crawl && JSON.stringify(crawl)),
+      `INSERT INTO schedules (id, tenant_id, url, urls, name, cron, next_run_at, qualified_timestamp, crawl, case_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, tenantId, url, urls && urls.length > 1 ? JSON.stringify(urls) : null, name, cron, nextRunAt, choiceToRow(qualifiedTimestamp), crawl && JSON.stringify(crawl), caseId),
   ]);
 
   const row = await db.prepare(`SELECT *, ${URL_COUNT} FROM schedules s WHERE id = ?`).bind(id).first();
@@ -2465,7 +2568,7 @@ export async function getSchedule(db, id, tenantId) {
  */
 export async function listSchedules(db, tenantId) {
   const rows = await db.prepare(
-    `SELECT s.id, s.tenant_id, s.url, s.name, s.cron, s.paused, s.qualified_timestamp, s.crawl, s.next_run_at, s.last_run_at,
+    `SELECT s.id, s.tenant_id, s.url, s.name, s.cron, s.paused, s.qualified_timestamp, s.crawl, s.case_id, s.next_run_at, s.last_run_at,
             s.last_capture_id, s.last_capture_status, s.created_at, s.updated_at, c.change_summary, ${URL_COUNT},
             IIF(json_array_length(s.urls) > ${LISTED_URLS},
                 (SELECT json_group_array(value) FROM (SELECT value FROM json_each(s.urls) LIMIT ${LISTED_URLS})),
@@ -2537,7 +2640,7 @@ export function deleteWatchStatements(db, tenantId, scope, target) {
 
 /**
  * Update a schedule's name, url, urls, cron, paused flag, qualified timestamp choice,
- * crawl and/or next run time, scoped to tenantId (IDOR protection). Only the fields present
+ * crawl, case and/or next run time, scoped to tenantId (IDOR protection). Only the fields present
  * in `fields` change. Pausing also cancels the run that is going: with a long list,
  * pages could go on starting for hours.
  * Returns the updated record, or null if not found or wrong tenant.
@@ -2545,11 +2648,11 @@ export function deleteWatchStatements(db, tenantId, scope, target) {
  * @param {D1Database} db
  * @param {string} id
  * @param {string} tenantId
- * @param {{ name?: string, url?: string, urls?: string[]|null, cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, crawl?: object|null, nextRunAt?: string }} fields
+ * @param {{ name?: string, url?: string, urls?: string[]|null, cron?: string, paused?: boolean, qualifiedTimestamp?: boolean|null, crawl?: object|null, caseId?: string|null, nextRunAt?: string }} fields
  * @returns {Promise<object|null>}
  */
 export async function updateSchedule(db, id, tenantId, fields) {
-  const columns = { name: 'name', url: 'url', urls: 'urls', cron: 'cron', paused: 'paused', qualifiedTimestamp: 'qualified_timestamp', crawl: 'crawl', nextRunAt: 'next_run_at' };
+  const columns = { name: 'name', url: 'url', urls: 'urls', cron: 'cron', paused: 'paused', qualifiedTimestamp: 'qualified_timestamp', crawl: 'crawl', caseId: 'case_id', nextRunAt: 'next_run_at' };
   const sets = [];
   const params = [];
   for (const [key, column] of Object.entries(columns)) {
@@ -2597,11 +2700,11 @@ export async function countSchedules(db, tenantId) {
  * @param {D1Database} db
  * @param {string} asOf  ISO 8601 timestamp (e.g. new Date().toISOString())
  * @param {number} [limit]
- * @returns {Promise<{ id: string, tenant_id: string, url: string, name: string, cron: string, nextRunAt: string, qualifiedTimestamp: boolean|null, crawl: object|null }[]>}
+ * @returns {Promise<{ id: string, tenant_id: string, url: string, name: string, cron: string, nextRunAt: string, qualifiedTimestamp: boolean|null, crawl: object|null, caseId: string|null }[]>}
  */
 export async function getDueSchedules(db, asOf, limit = 500) {
   const rows = await db.prepare(
-    `SELECT id, tenant_id, url, name, cron, next_run_at, qualified_timestamp, crawl FROM schedules
+    `SELECT id, tenant_id, url, name, cron, next_run_at, qualified_timestamp, crawl, case_id FROM schedules
      WHERE paused = 0 AND next_run_at <= ?
      ORDER BY ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY next_run_at, id), next_run_at, id LIMIT ?`,
   ).bind(asOf, limit).all();
@@ -2614,6 +2717,7 @@ export async function getDueSchedules(db, asOf, limit = 500) {
     nextRunAt: row.next_run_at,
     qualifiedTimestamp: choiceFromRow(row.qualified_timestamp),
     crawl: row.crawl ? JSON.parse(row.crawl) : null,
+    caseId: row.case_id ?? null,
   }));
 }
 

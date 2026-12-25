@@ -232,6 +232,7 @@ function renderAppShell() {
     var usernameSpan = document.createElement('span');
     usernameSpan.className = 'site-header__username';
     usernameSpan.textContent = _wrlUser.githubLogin || _wrlUser.displayName || _wrlUser.email || '';
+    usernameSpan.title = usernameSpan.textContent;
     headerNav.appendChild(usernameSpan);
 
     var signOutBtn = document.createElement('button');

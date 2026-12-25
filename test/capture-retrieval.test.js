@@ -501,6 +501,39 @@ describe('GET /v1/captures/{id}/artifacts -- Content-Disposition filenames', () 
   });
 });
 
+// Phase 0330: a page of more than 8,000 px has further screenshots
+describe('GET /v1/captures/{id} -- further screenshots of a long page', () => {
+  const base = `https://worker.test/v1/captures/${CAP_A}`;
+
+  it('lists them with the part of the page they show, and serves them', async () => {
+    const second = `captures/${CAP_A}/screenshot-2.png`;
+    await env.BUCKET.put(second, new Uint8Array([137, 80, 78, 71, 2]));
+    await completeCapture(env.DB, CAP_A, { ...CAP_A_ARTIFACTS, screenshot2: second }, CAP_A_WACZ, 'full', {
+      pageHeight: 9157, screenshotHeight: 9157, screenshotClipped: false, moreScreenshots: [{ from: 8000, to: 9157 }],
+    });
+
+    const { artifacts } = await (await SELF.fetch(base)).json();
+    expect(artifacts.screenshot).toBe(`${base}/artifacts/screenshot`);
+    expect(artifacts.moreScreenshots).toEqual([{ url: `${base}/artifacts/screenshot-2`, from: 8000, to: 9157 }]);
+
+    const res = await SELF.fetch(artifacts.moreScreenshots[0].url);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('image/png');
+    expect(res.headers.get('Content-Disposition')).toMatch(/^attachment; filename="capture-example\.com-\d{4}-\d{2}-\d{2}-2\.png"$/);
+    expect(new Uint8Array(await res.arrayBuffer())[4]).toBe(2);
+  });
+
+  it('has no list on a page that one screenshot shows, and no such file', async () => {
+    await completeCapture(env.DB, CAP_A, CAP_A_ARTIFACTS, CAP_A_WACZ);
+    expect((await (await SELF.fetch(base)).json()).artifacts.moreScreenshots).toBeUndefined();
+    for (const name of ['screenshot-2', 'screenshot-6', 'screenshot-1']) {
+      const res = await SELF.fetch(`${base}/artifacts/${name}`);
+      expect(res.status).toBe(404);
+      await res.arrayBuffer();
+    }
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Backlog #64: the public capture routes. Artifacts and the certificate had a
 // per-IP limit for requests without a key; the capture record and its status

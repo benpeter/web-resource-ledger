@@ -60,3 +60,32 @@ export function screenshotFallbackText(render) {
   }
   return null;
 }
+
+/**
+ * The further screenshots of a page that is longer than one (phase 0330), from the top
+ * of the page down: the artifact name and storage key of each, and the part of the page
+ * it shows in CSS pixels. Each begins where the one before ends.
+ *
+ * @param {{ artifacts?: object|null, render?: { moreScreenshots?: Array<{ from: number, to: number }> }|null }} record
+ * @returns {Array<{ name: string, key: string, from: number, to: number }>}
+ */
+export function moreScreenshots({ artifacts, render }) {
+  return (render?.moreScreenshots ?? []).map(({ from, to }, i) => (
+    { name: `screenshot-${i + 2}`, key: artifacts?.[`screenshot${i + 2}`], from, to }
+  ));
+}
+
+/**
+ * Where the screenshot shows nothing though the page has text (phase 0329), or null.
+ *
+ * @param {{ screenshotBlank?: Array<{ from: number, to: number }> }|null|undefined} render
+ * @returns {string|null}
+ */
+export function screenshotBlankText(render) {
+  if (!Array.isArray(render?.screenshotBlank)) return null;
+  const parts = render.screenshotBlank
+    .filter(({ from, to }) => Number.isInteger(from) && Number.isInteger(to))
+    .map(({ from, to }) => `from ${from.toLocaleString('en-US')} to ${to.toLocaleString('en-US')} px`);
+  if (parts.length === 0) return null;
+  return `The screenshot is blank ${parts.join(' and ')}, although the page has text there. The HTML has that text.`;
+}

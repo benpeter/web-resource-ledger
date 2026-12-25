@@ -9,7 +9,8 @@
  * Tests: test/certificate.test.js
  */
 
-import { screenshotFallbackText } from './viewport.js';
+import { partialBecauseBlank } from './capture-warnings.js';
+import { screenshotBlankText, screenshotFallbackText } from './viewport.js';
 
 const PAYWALL_SIGNALS = {
   isAccessibleForFree: 'schema.org isAccessibleForFree false',
@@ -34,7 +35,8 @@ export function captureNotes(capture) {
   return [
     screenshotNote(render),
     screenshotFallbackText(render),
-    capture.renderQuality === 'partial' && !render.screenshotFallback ? partialNote(render) : null,
+    screenshotBlankText(render),
+    capture.renderQuality === 'partial' && !render.screenshotFallback && !partialBecauseBlank(render) ? partialNote(render) : null,
     consentNote(capture.captureSettings?.consent, render.screenshotFallback === 'earlier'),
     render.overlayCoverage >= 0.3
       ? `Elements fixed to the window, such as a popup, covered ${Math.round(render.overlayCoverage * 100)}% of it when the screenshot was taken. WRL did not close them.`
