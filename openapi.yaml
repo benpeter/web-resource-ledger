@@ -1983,7 +1983,12 @@ components:
           description: Complete captures.
         versions:
           type: integer
-          description: Versions of the page, the same number as in its history. The oldest complete capture starts version 1, and each later one whose text changed starts another. 0 without a complete capture.
+          description: >
+            Versions of the page, as in its history. The oldest capture that
+            shows the page starts version 1, and each later one whose text
+            changed starts another. With captures in windows of several sizes,
+            the highest number of one size. 0 without a capture that shows the
+            page.
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
@@ -2046,7 +2051,7 @@ components:
 
     PageHistory:
       type: object
-      required: [url, host, captures, versions, attempts, truncated]
+      required: [url, host, captures, versions, withoutPage, attempts, truncated]
       properties:
         url:
           type: string
@@ -2054,17 +2059,21 @@ components:
           type: string
         captures:
           type: integer
-          description: Complete captures of the page.
+          description: Complete captures of the page, with those in `withoutPage`.
         versions:
           type: array
-          description: Newest first.
+          description: >
+            Newest first. Only captures in a window of the same size are
+            compared, so each size has its own versions, counted from 1.
           items:
             type: object
-            required: [number, textHash, firstSeenAt, lastSeenAt, changeFromPrevious, captures]
+            required: [number, viewport, textHash, firstSeenAt, lastSeenAt, changeFromPrevious, captures]
             properties:
               number:
                 type: integer
-                description: 1 for the oldest version.
+                description: 1 for the oldest version in a window of this size.
+              viewport:
+                $ref: '#/components/schemas/Viewport'
               textHash:
                 type: ['string', 'null']
                 description: The text hash of the version. Null for captures made before November 2026 until WRL has computed their hash in the background.
@@ -2093,6 +2102,24 @@ components:
                 description: Newest first.
                 items:
                   $ref: '#/components/schemas/PageHistoryCapture'
+        withoutPage:
+          type: array
+          description: >
+            Complete captures on which the site refused WRL (HTTP 401, 403, 429
+            or 503) or showed only a login form, newest first. They are no
+            version of the page, and nothing is compared with them.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PageHistoryCapture'
+              - type: object
+                required: [viewport, warnings]
+                properties:
+                  viewport:
+                    $ref: '#/components/schemas/Viewport'
+                  warnings:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CaptureWarning'
         attempts:
           type: array
           description: Captures that are not complete (pending or failed), newest first.
@@ -2125,11 +2152,16 @@ components:
               format: date-time
             before:
               $ref: '#/components/schemas/PageHistoryPoint'
+              description: The last capture made by that time. Null when there is none.
             after:
               $ref: '#/components/schemas/PageHistoryPoint'
+              description: >
+                The first capture after it in a window of the same size as
+                `before`. Without one, the first of any size. Null when there is
+                no later capture.
             sameText:
               type: ['boolean', 'null']
-              description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
+              description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, or when their windows have different sizes, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
       required: [id, createdAt, completedAt, version]
@@ -2149,6 +2181,8 @@ components:
         httpStatus:
           type: ['integer', 'null']
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
+        viewport:
+          $ref: '#/components/schemas/Viewport'
     PageHistoryCapture:
       type: object
       required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
@@ -2360,7 +2394,7 @@ components:
           type: array
           items:
             type: object
-            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl, httpStatus]
+            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl, httpStatus, viewport]
             properties:
               url:
                 type: string
@@ -2391,6 +2425,8 @@ components:
                 description: >
                   The HTTP status the site answered this capture with. 400 or
                   above means the new text is an error answer, not the page.
+              viewport:
+                $ref: '#/components/schemas/Viewport'
         nextBefore:
           type: ['string', 'null']
           format: date-time
@@ -14751,7 +14787,9 @@ paths:
         The captures of the site whose page text differs from the complete
         capture of the same page before them, newest first, across all pages.
         Each has its version number as in the page history and the comparison
-        with the last capture of the version before. A site without captures
+        with the last capture of the version before. Only captures in a window
+        of the same size are compared, and those on which the site refused WRL
+        or showed only a login form are left out. A site without captures
         or without changes answers with an empty list.
       tags: [sites]
       security:

@@ -608,11 +608,11 @@ Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.00
   2026-11-29T06:00:41.000Z  cap_...  check  https://api.webresourceledger.com/v1/verify/cap_...
 ```
 
-A version with more than 10 captures lists the 10 latest, then `... N more`. Captures that did not complete are counted in one line at the end, which names the latest of them. For a page with more than 5,000 captures the output ends with "Only the latest 5,000 captures are included." When one of the two captures around `at` has no text hash yet, the output says that WRL has not compared them and points to `diff_captures`.
+A version with more than 10 captures lists the 10 latest, then `... N more`. A version of captures in another window than 1,280 by 720 names it, as in `Version 1 (window 390 x 844)`, and each size has its own versions. Captures on which the site refused WRL or showed only a login form are counted in a line of their own. Captures that did not complete are counted in one line at the end, which names the latest of them. For a page with more than 5,000 captures the output ends with "Only the latest 5,000 captures are included." When one of the two captures around `at` has no text hash yet, the output says that WRL has not compared them and points to `diff_captures`.
 
 #### `list_site_changes`
 
-What changed on a site lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages, each with its version number and a comparison link. A change to an error answer of the site (HTTP 400 or above) carries its status, such as `HTTP 429`: the site failed, the page wasn't edited.
+What changed on a site lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages, each with its version number and a comparison link. A change to an error answer of the site (HTTP 400 or above) carries its status, such as `HTTP 404`: the site failed, the page wasn't edited.
 
 **Requires:** `read` scope
 
@@ -627,7 +627,7 @@ What changed on a site lately: the captures whose page text differs from the cap
 
 ```
 3 text change(s) on example.com, newest first:
-2026-11-28T09:14:03.000Z  /blog/launch  version 3  HTTP 503  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
+2026-11-28T09:14:03.000Z  /blog/launch  version 3  HTTP 500  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 2026-11-27T15:02:10.000Z  /pricing  version 4  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 2026-11-20T06:00:12.000Z  /terms  version 2  cap_...  https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...
 ```
