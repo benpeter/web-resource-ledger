@@ -1706,6 +1706,8 @@ async function handleBatchCapture(request, env, ctx) {
         source: authMethod === 'session' ? 'dashboard' : 'api',
         ua: request.headers.get('User-Agent')?.slice(0, 256) || undefined,
       },
+      // Above the account's captures of this minute (phase 0337)
+      delaySeconds: rl.delays?.[queueMessages.length] ?? 0,
     });
 
     const statusUrl = new URL(`/v1/captures/${captureId}/status`, request.url).href;

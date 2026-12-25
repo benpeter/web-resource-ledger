@@ -125,7 +125,8 @@ async function isKeylessDiscovery(request) {
 
 // The tenant's capture rate limit, as on the REST capture endpoints: the CF rate
 // limiter once per call, then the KV counter (respects custom overrides), charged
-// one slot per URL. Returns a tool error result, or null when the call may go ahead.
+// one slot per URL. Returns { refusal } with a tool error result, or { refusal: null }
+// and how many seconds each URL waits (rateLimitCounter()).
 // batchSize is the number of URLs for batch_capture; leave it out for one.
 async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
   const refuse = (resetIn) => {
@@ -140,7 +141,7 @@ async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
       ...(batchSize ? { batchSize } : {}),
       via: 'mcp',
     }) ?? Promise.resolve());
-    return { isError: true, content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${resetIn} seconds.` }] };
+    return { refusal: { isError: true, content: [{ type: 'text', text: `Rate limit exceeded. Try again in ${resetIn} seconds.` }] } };
   };
   if (env.CAPTURE_RATE_LIMITER) {
     const { success } = await env.CAPTURE_RATE_LIMITER.limit({ key: auth.tenantId });
@@ -150,7 +151,7 @@ async function mcpCaptureRateLimit(env, ctx, auth, batchSize) {
   const effective = getEffectiveLimit(tenantConfig, 'capture');
   const counter = await rateLimitCounter(env.KV, auth.tenantId, 'capture', effective.limit, effective.period, batchSize ?? 1);
   ctx.waitUntil(counter.writePromise);
-  return counter.exceeded ? refuse(counter.resetIn) : null;
+  return counter.exceeded ? refuse(counter.resetIn) : { refusal: null, delays: counter.delays, limit: effective };
 }
 
 // Monthly quota and account state, checked as on the REST capture endpoints.
@@ -317,8 +318,8 @@ const comparedText = ({ newPages, changedPages, gonePages }) => `${count(newPage
 /** The input fields of a crawl that follows links. robots.txt is not one of them: an agent has to follow it. */
 const crawlFields = {
   path_prefix: z.string().optional().describe('Only follow links to addresses that start with this path, such as /blog/.'),
-  max_depth: z.number().int().optional().describe('How many links deep to go from the start address, 1 or more. Leave out for no limit.'),
-  max_pages: z.number().int().optional().describe(`At most this many pages, 1 to ${count(MAX_CRAWL_PAGES)}. Default ${DEFAULT_CRAWL_PAGES}. Each page counts as one capture.`),
+  max_depth: z.number().int().min(1).optional().describe('How many links deep to go from the start address, 1 or more. Leave out for no limit.'),
+  max_pages: z.number().int().min(1).max(MAX_CRAWL_PAGES).optional().describe(`At most this many pages, 1 to ${count(MAX_CRAWL_PAGES)}. Default ${DEFAULT_CRAWL_PAGES}. Each page counts as one capture.`),
   sitemap: z.boolean().optional().describe('false: do not use the sitemap of the site. By default WRL captures the pages it lists too.'),
 };
 
@@ -417,6 +418,199 @@ function scheduleCrawlLines({ crawl, url, urls, urlCount }, pad = 0) {
 }
 
 // ---------------------------------------------------------------------------
+// What a client gets besides the text (phase 0337)
+// ---------------------------------------------------------------------------
+
+// Hints for the client, which may ask the user before a call. "Destructive" is
+// anything that replaces or ends something; captures and cases only add.
+const hints = (readOnlyHint, destructiveHint, idempotentHint, openWorldHint) => ({ readOnlyHint, destructiveHint, idempotentHint, openWorldHint });
+const READS = hints(true, false, true, false);
+const ADDS = hints(false, false, false, false);
+const CAPTURES = hints(false, false, false, true);
+const REPLACES = hints(false, true, true, false);
+
+// The official MCP clients give up on a call after 60 seconds, so the wait ends before.
+const MAX_WAIT_SECONDS = 50;
+const WAIT_POLL_MS = 2000;
+const waitParam = (what) => z.number().int().min(0).max(MAX_WAIT_SECONDS).optional().describe(`Wait up to this many seconds for ${what} to finish, 0 to ${MAX_WAIT_SECONDS}. The answer comes as soon as it has. Default 0.`);
+
+/** The capture as soon as it is no longer pending, or as it is after `seconds`. */
+async function waitForCapture(db, captureId, seconds) {
+  const until = Date.now() + seconds * 1000;
+  let record = await getCapture(db, captureId);
+  while (record?.status === 'pending' && Date.now() < until) {
+    await new Promise((resolve) => { setTimeout(resolve, Math.min(WAIT_POLL_MS, until - Date.now())); });
+    record = await getCapture(db, captureId);
+  }
+  return record;
+}
+
+// Structured answers have the field names of the REST API.
+const captureOutput = {
+  id: z.string(),
+  url: z.string(),
+  status: z.enum(['pending', 'complete', 'failed', 'quarantined']),
+  createdAt: z.string(),
+  completedAt: z.string().optional(),
+  failedAt: z.string().optional(),
+  error: z.string().optional(),
+  retryable: z.boolean().optional(),
+  finalUrl: z.string().optional(),
+  httpStatus: z.number().optional(),
+  renderQuality: z.string().optional(),
+  verifyUrl: z.string().optional(),
+};
+const captureDetailOutput = {
+  ...captureOutput,
+  statusUrl: z.string(),
+  artifacts: z.record(z.string(), z.string()).optional().describe('Name and address of each file.'),
+};
+
+/** A capture for captureOutput. Fields that are not there are left out. */
+function captureFacts(record, origin) {
+  const complete = record.status === 'complete';
+  const failed = record.status === 'failed';
+  const facts = {
+    id: record.captureId,
+    url: record.url,
+    status: record.status,
+    createdAt: record.createdAt,
+    completedAt: complete ? record.completedAt : undefined,
+    failedAt: failed ? record.failedAt : undefined,
+    error: failed ? record.error : undefined,
+    retryable: failed ? Boolean(record.retryable) : undefined,
+    finalUrl: record.render?.finalUrl,
+    httpStatus: record.render?.httpStatus,
+    renderQuality: complete ? record.renderQuality ?? 'full' : undefined,
+    verifyUrl: complete && record.wacz ? `${origin}/v1/verify/${record.captureId}` : undefined,
+  };
+  return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined && value !== null));
+}
+
+const ARTIFACT_PATHS = { screenshot: 'screenshot', screenshotBefore: 'screenshot-before', html: 'html', headers: 'headers', resource: 'resource' };
+
+/** A capture for captureDetailOutput: with the addresses of its files. */
+function captureDetailFacts(record, origin) {
+  const base = `${origin}/v1/captures/${record.captureId}`;
+  const names = Object.keys(ARTIFACT_PATHS).filter((name) => record.artifacts?.[name]);
+  return {
+    ...captureFacts(record, origin),
+    statusUrl: `${base}/status`,
+    ...(record.status === 'complete' ? {
+      artifacts: {
+        ...Object.fromEntries(names.map((name) => [name, `${base}/artifacts/${ARTIFACT_PATHS[name]}`])),
+        ...(record.wacz ? { wacz: `${base}/artifacts/wacz` } : {}),
+      },
+    } : {}),
+  };
+}
+
+/** A capture as text, one fact a line. */
+function captureText(record, origin) {
+  const { captureId } = record;
+  if (record.status === 'pending') {
+    return [
+      `Capture ${captureId} is pending.`,
+      `URL: ${record.url}`,
+      `Created: ${record.createdAt}`,
+      '',
+      'Check again in a few seconds, or pass wait_seconds.',
+    ].join('\n');
+  }
+
+  if (record.status === 'failed') {
+    return [
+      `Capture ${captureId} failed.`,
+      `URL: ${record.url}`,
+      `Created: ${record.createdAt}`,
+      `Failed: ${record.failedAt}`,
+      `Error: ${record.error}`,
+      `Retryable: ${record.retryable}`,
+    ].join('\n');
+  }
+
+  if (record.status === 'quarantined') {
+    return [
+      `Capture ${captureId} is quarantined.`,
+      `URL: ${record.url}`,
+      `Created: ${record.createdAt}`,
+      'A security check flagged this page, so its files are closed.',
+    ].join('\n');
+  }
+
+  // complete
+  const artifactBase = `${origin}/v1/captures/${captureId}/artifacts`;
+  const lines = [
+    `Capture ${captureId} is complete.`,
+    `URL: ${record.url}`,
+    ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
+    `Created: ${record.createdAt}`,
+    `Completed: ${record.completedAt}`,
+    `Render quality: ${record.renderQuality ?? 'full'}`,
+    ...(browserLocationText(record.captureSettings?.browserLocation)
+      ? [`Captured from: ${browserLocationText(record.captureSettings.browserLocation)}`]
+      : []),
+    ...(viewportText(record.captureSettings?.viewport)
+      ? [`Viewport: ${viewportText(record.captureSettings.viewport)}`]
+      : []),
+    ...(record.render?.httpStatus !== undefined ? [`HTTP status: ${record.render.httpStatus}`] : []),
+    ...(record.render?.httpStatus >= 400
+      ? ['The site answered with an error status; the capture shows that answer, which can be an error page or a block page.']
+      : []),
+    ...(record.render?.subresourceLimitReached
+      ? ['The page made more requests than WRL allows for one capture; WRL blocked the rest.']
+      : []),
+    ...(record.render?.sizeLimitReached
+      ? ['The page loaded more data than WRL allows for one capture; WRL blocked the rest.']
+      : []),
+    ...(record.render?.requestsHeldBack > 0
+      ? [`WRL held back ${record.render.requestsHeldBack} ${record.render.requestsHeldBack === 1 ? 'request' : 'requests'} the page started during the screenshots, mostly ads; an ad slot that would only have filled then is empty in the screenshot.`]
+      : []),
+    ...(record.render?.overlayCoverage >= 0.3
+      ? [`Elements fixed to the window, such as a popup, covered ${Math.round(record.render.overlayCoverage * 100)}% of it in the screenshot; WRL did not close them.`]
+      : []),
+    ...(record.render?.paywallSignals?.length > 0
+      ? [`Paywall signs: ${record.render.paywallSignals.map(paywallSignalText).join(', ')}.`]
+      : []),
+    ...(record.render?.loginWall === 'dialog'
+      ? ['A login dialog was open over the page; WRL does not sign in and did not close it.']
+      : []),
+    ...(record.render?.loginWall === 'form'
+      ? ['The page is a login form; WRL does not sign in.']
+      : []),
+    ...(record.captureSettings?.consent?.result === 'paywall'
+      ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
+      : []),
+    ...(screenshotFallbackText(record.render) ? [screenshotFallbackText(record.render)] : []),
+    ...(record.render?.screenshotClipped
+      ? [`Screenshot covers the top ${record.render.screenshotHeight} px of ${record.render.pageHeight ? `a ${record.render.pageHeight} px page` : 'the page'}; the HTML has the whole page.`]
+      : []),
+    '',
+    'Artifacts:',
+    // A fetch capture (backlog #58) has the fetched file instead
+    ...(record.artifacts?.resource
+      ? [`  File (${record.render?.contentType ?? 'unknown type'}): ${artifactBase}/resource`]
+      : [`  Screenshot: ${artifactBase}/screenshot`, `  HTML: ${artifactBase}/html`]),
+  ];
+
+  if (record.artifacts?.headers) {
+    lines.push(`  Headers: ${artifactBase}/headers`);
+  }
+  if (record.artifacts?.screenshotBefore) {
+    lines.push(`  Screenshot (before consent): ${artifactBase}/screenshot-before`);
+  }
+
+  if (record.wacz) {
+    lines.push(`  WACZ bundle: ${artifactBase}/wacz (${record.wacz.size} bytes)`);
+    lines.push('');
+    lines.push(`Verify integrity: ${origin}/v1/verify/${captureId}`);
+    lines.push('  Or use the verify_capture tool with this capture ID.');
+  }
+
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
 // MCP server factory
 // ---------------------------------------------------------------------------
 
@@ -444,15 +638,21 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: capture_url
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'capture_url',
-    'Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendered HTML and HTTP headers, and creates a cryptographically signed WACZ bundle with Ed25519 signature and RFC 3161 timestamp. Returns a capture ID — use get_capture to check progress. Typically completes in 20-60 seconds. Failed attempts are retried, so a capture can stay pending for a few minutes; one still pending after 24 hours is marked failed.',
     {
-      url: z.string().describe('The URL to capture (http:// or https://).'),
-      qualified_timestamp: qualifiedTimestampParam('the account setting'),
-      case_id: caseIdParam('the capture'),
+      title: 'Capture a web page',
+      annotations: CAPTURES,
+      description: 'Capture a web page as tamper-evident evidence. Takes a screenshot, saves rendered HTML and HTTP headers, and creates a cryptographically signed WACZ bundle with Ed25519 signature and RFC 3161 timestamp. Returns a capture ID. Pass wait_seconds to get the result in the same answer, or use get_capture to check progress. Typically completes in 20-60 seconds. Failed attempts are retried, so a capture can stay pending for a few minutes; one still pending after 24 hours is marked failed.',
+      inputSchema: z.strictObject({
+        url: z.string().describe('The URL to capture (http:// or https://).'),
+        qualified_timestamp: qualifiedTimestampParam('the account setting'),
+        case_id: caseIdParam('the capture'),
+        wait_seconds: waitParam('the capture'),
+      }),
+      outputSchema: captureDetailOutput,
     },
-    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId }) => {
+    async ({ url, qualified_timestamp: qualifiedTimestamp, case_id: caseId, wait_seconds: waitSeconds = 0 }) => {
       // Step 1: Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -467,8 +667,8 @@ function createMcpServer(env, ctx, auth, origin) {
 
       // Step 2: Rate limit check -- before DNS resolution
       // MCP requests don't carry CF-Connecting-IP; skip IP guard
-      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
-      if (rateLimitRefusal) return rateLimitRefusal;
+      const rateLimit = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimit.refusal) return rateLimit.refusal;
       // Monthly quota and account state
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
@@ -578,6 +778,7 @@ function createMcpServer(env, ctx, auth, origin) {
       // URL sanitization: strip fragment, truncate to 200 chars
       const displayUrl = result.url.replace(/#.*$/, '').slice(0, 200);
       const knownOutcome = siteNote(result.url);
+      const record = await waitForCapture(env.DB, captureId, waitSeconds);
 
       return {
         content: [{
@@ -588,10 +789,13 @@ function createMcpServer(env, ctx, auth, origin) {
             ...(knownOutcome ? [`Note: ${knownOutcome}`] : []),
             ...(caseId ? [`Case: ${caseId}`] : []),
             '',
-            'Use get_capture to check status. Captures typically complete in 20-60 seconds.',
-            `Status URL: ${origin}/v1/captures/${captureId}/status`,
+            ...(record.status === 'pending' ? [
+              'Use get_capture to check status. Captures typically complete in 20-60 seconds.',
+              `Status URL: ${origin}/v1/captures/${captureId}/status`,
+            ] : [captureText(record, origin)]),
           ].join('\n'),
         }],
+        structuredContent: captureDetailFacts(record, origin),
       };
     },
   );
@@ -600,12 +804,17 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: get_capture
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'get_capture',
-    'Get the status and details of a capture by ID. Returns status (pending, complete, failed) and when complete includes artifact URLs for screenshot, HTML, WACZ bundle, and a verification link. No additional auth scope needed beyond the route-level read scope.',
-    { capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).') },
-    async ({ capture_id: captureId }) => {
-      const record = await getCapture(env.DB, captureId);
+    {
+      title: 'Get a capture',
+      annotations: READS,
+      description: 'Get the status and details of a capture by ID. Returns status (pending, complete, failed) and when complete includes artifact URLs for screenshot, HTML, WACZ bundle, and a verification link.',
+      inputSchema: z.strictObject({ capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).'), wait_seconds: waitParam('a pending capture') }),
+      outputSchema: captureDetailOutput,
+    },
+    async ({ capture_id: captureId, wait_seconds: waitSeconds = 0 }) => {
+      let record = await getCapture(env.DB, captureId);
 
       if (!record || record.tenantId !== auth.tenantId) {
         return {
@@ -614,108 +823,13 @@ function createMcpServer(env, ctx, auth, origin) {
         };
       }
 
-      if (record.status === 'pending') {
-        return {
-          content: [{
-            type: 'text',
-            text: [
-              `Capture ${captureId} is pending.`,
-              `URL: ${record.url}`,
-              `Created: ${record.createdAt}`,
-              '',
-              'Check again in a few seconds.',
-            ].join('\n'),
-          }],
-        };
-      }
-
-      if (record.status === 'failed') {
-        return {
-          content: [{
-            type: 'text',
-            text: [
-              `Capture ${captureId} failed.`,
-              `URL: ${record.url}`,
-              `Created: ${record.createdAt}`,
-              `Failed: ${record.failedAt}`,
-              `Error: ${record.error}`,
-              `Retryable: ${record.retryable}`,
-            ].join('\n'),
-          }],
-        };
-      }
-
-      // complete
-      const artifactBase = `${origin}/v1/captures/${captureId}/artifacts`;
-      const lines = [
-        `Capture ${captureId} is complete.`,
-        `URL: ${record.url}`,
-        ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
-        `Created: ${record.createdAt}`,
-        `Completed: ${record.completedAt}`,
-        `Render quality: ${record.renderQuality ?? 'full'}`,
-        ...(browserLocationText(record.captureSettings?.browserLocation)
-          ? [`Captured from: ${browserLocationText(record.captureSettings.browserLocation)}`]
-          : []),
-        ...(viewportText(record.captureSettings?.viewport)
-          ? [`Viewport: ${viewportText(record.captureSettings.viewport)}`]
-          : []),
-        ...(record.render?.httpStatus !== undefined ? [`HTTP status: ${record.render.httpStatus}`] : []),
-        ...(record.render?.httpStatus >= 400
-          ? ['The site answered with an error status; the capture shows that answer, which can be an error page or a block page.']
-          : []),
-        ...(record.render?.subresourceLimitReached
-          ? ['The page made more requests than WRL allows for one capture; WRL blocked the rest.']
-          : []),
-        ...(record.render?.sizeLimitReached
-          ? ['The page loaded more data than WRL allows for one capture; WRL blocked the rest.']
-          : []),
-        ...(record.render?.requestsHeldBack > 0
-          ? [`WRL held back ${record.render.requestsHeldBack} ${record.render.requestsHeldBack === 1 ? 'request' : 'requests'} the page started during the screenshots, mostly ads; an ad slot that would only have filled then is empty in the screenshot.`]
-          : []),
-        ...(record.render?.overlayCoverage >= 0.3
-          ? [`Elements fixed to the window, such as a popup, covered ${Math.round(record.render.overlayCoverage * 100)}% of it in the screenshot; WRL did not close them.`]
-          : []),
-        ...(record.render?.paywallSignals?.length > 0
-          ? [`Paywall signs: ${record.render.paywallSignals.map(paywallSignalText).join(', ')}.`]
-          : []),
-        ...(record.render?.loginWall === 'dialog'
-          ? ['A login dialog was open over the page; WRL does not sign in and did not close it.']
-          : []),
-        ...(record.render?.loginWall === 'form'
-          ? ['The page is a login form; WRL does not sign in.']
-          : []),
-        ...(record.captureSettings?.consent?.result === 'paywall'
-          ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
-          : []),
-        ...(screenshotFallbackText(record.render) ? [screenshotFallbackText(record.render)] : []),
-        ...(record.render?.screenshotClipped
-          ? [`Screenshot covers the top ${record.render.screenshotHeight} px of ${record.render.pageHeight ? `a ${record.render.pageHeight} px page` : 'the page'}; the HTML has the whole page.`]
-          : []),
-        '',
-        'Artifacts:',
-        // A fetch capture (backlog #58) has the fetched file instead
-        ...(record.artifacts?.resource
-          ? [`  File (${record.render?.contentType ?? 'unknown type'}): ${artifactBase}/resource`]
-          : [`  Screenshot: ${artifactBase}/screenshot`, `  HTML: ${artifactBase}/html`]),
-      ];
-
-      if (record.artifacts?.headers) {
-        lines.push(`  Headers: ${artifactBase}/headers`);
-      }
-      if (record.artifacts?.screenshotBefore) {
-        lines.push(`  Screenshot (before consent): ${artifactBase}/screenshot-before`);
-      }
-
-      if (record.wacz) {
-        lines.push(`  WACZ bundle: ${artifactBase}/wacz (${record.wacz.size} bytes)`);
-        lines.push('');
-        lines.push(`Verify integrity: ${origin}/v1/verify/${captureId}`);
-        lines.push('  Or use the verify_capture tool with this capture ID.');
-      }
+      // The capture can be deleted while the call waits
+      if (record.status === 'pending' && waitSeconds > 0) record = await waitForCapture(env.DB, captureId, waitSeconds);
+      if (!record) return toolError(`Capture not found: ${captureId}`);
 
       return {
-        content: [{ type: 'text', text: lines.join('\n') }],
+        content: [{ type: 'text', text: captureText(record, origin) }],
+        structuredContent: captureDetailFacts(record, origin),
       };
     },
   );
@@ -724,21 +838,26 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: list_captures
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'list_captures',
-    'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, host, date range, schedule, crawl, changed text, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
     {
-      status: z.enum(['pending', 'complete', 'failed']).optional().describe('Filter by capture status.'),
-      limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of captures to return (1-100, default 20).'),
-      offset: z.number().int().min(0).optional().describe('Number of captures to skip for pagination (default 0).'),
-      url: z.string().optional().describe('Filter captures whose URL starts with this prefix (min 4 characters).'),
-      created_after: z.string().optional().describe('Filter captures created after this ISO 8601 timestamp.'),
-      created_before: z.string().optional().describe('Filter captures created before this ISO 8601 timestamp.'),
-      sort: z.enum(['created_at', '-created_at']).optional().describe('Sort order: -created_at (newest first, default) or created_at (oldest first).'),
-      schedule_id: z.string().optional().describe('Only captures made by this schedule (sch_ followed by 32 hex characters). Use list_schedules to find schedule IDs.'),
-      host: z.string().optional().describe("Only captures of this host, http and https together, such as 'example.com' or 'example.com:8443'."),
-      crawl_id: z.string().optional().describe('Only the captures of this crawl (crl_ followed by 32 hex characters). Use list_crawls to find crawl IDs.'),
-      changed: z.boolean().optional().describe('true: only captures whose text differs from the previous capture of the same page.'),
+      title: 'List captures',
+      annotations: READS,
+      description: 'List your recent captures with optional filters. Returns summaries in reverse chronological order (newest first by default). Supports filtering by status, URL prefix, host, date range, schedule, crawl, changed text, and custom sort. Use offset for pagination. Use get_capture with a specific ID for full details.',
+      inputSchema: z.strictObject({
+        status: z.enum(['pending', 'complete', 'failed']).optional().describe('Filter by capture status.'),
+        limit: z.number().int().min(1).max(100).optional().default(20).describe('Maximum number of captures to return (1-100, default 20).'),
+        offset: z.number().int().min(0).optional().describe('Number of captures to skip for pagination (default 0).'),
+        url: z.string().optional().describe('Filter captures whose URL starts with this prefix (min 4 characters).'),
+        created_after: z.string().optional().describe('Filter captures created after this ISO 8601 timestamp.'),
+        created_before: z.string().optional().describe('Filter captures created before this ISO 8601 timestamp.'),
+        sort: z.enum(['created_at', '-created_at']).optional().describe('Sort order: -created_at (newest first, default) or created_at (oldest first).'),
+        schedule_id: z.string().optional().describe('Only captures made by this schedule (sch_ followed by 32 hex characters). Use list_schedules to find schedule IDs.'),
+        host: z.string().optional().describe("Only captures of this host, http and https together, such as 'example.com' or 'example.com:8443'."),
+        crawl_id: z.string().optional().describe('Only the captures of this crawl (crl_ followed by 32 hex characters). Use list_crawls to find crawl IDs.'),
+        changed: z.boolean().optional().describe('true: only captures whose text differs from the previous capture of the same page.'),
+      }),
+      outputSchema: { captures: z.array(z.object(captureOutput)), total: z.number(), nextOffset: z.number().optional() },
     },
     async ({ status, limit = 20, offset = 0, url, created_after, created_before, sort = '-created_at', schedule_id, host, crawl_id, changed }) => {
       let hostKey;
@@ -779,11 +898,17 @@ function createMcpServer(env, ctx, auth, origin) {
       }
 
       const { data, pagination } = result;
+      const structuredContent = {
+        captures: data.map((record) => captureFacts(record, origin)),
+        total: pagination.total,
+        ...(pagination.hasMore ? { nextOffset: offset + data.length } : {}),
+      };
 
       if (data.length === 0) {
         const filterDesc = status ? ` with status '${status}'` : '';
         return {
           content: [{ type: 'text', text: `No captures found${filterDesc}.` }],
+          structuredContent,
         };
       }
 
@@ -816,6 +941,7 @@ function createMcpServer(env, ctx, auth, origin) {
 
       return {
         content: [{ type: 'text', text: lines.join('\n') }],
+        structuredContent,
       };
     },
   );
@@ -824,10 +950,23 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: verify_capture
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'verify_capture',
-    'Verify the cryptographic integrity of a captured web page. Checks artifact hashes, WACZ bundle hash, Ed25519 signature, and RFC 3161 timestamp, plus the eIDAS-qualified timestamp when the capture has one. Confirms the evidence has not been tampered with since capture.',
-    { capture_id: z.string().describe('The capture ID to verify.') },
+    {
+      title: 'Verify a capture',
+      annotations: READS,
+      description: 'Verify the cryptographic integrity of a captured web page. Checks artifact hashes, WACZ bundle hash, Ed25519 signature, and RFC 3161 timestamp, plus the eIDAS-qualified timestamp when the capture has one. Confirms the evidence has not been tampered with since capture.',
+      inputSchema: z.strictObject({ capture_id: z.string().describe('The capture ID to verify.') }),
+      outputSchema: {
+        id: z.string(),
+        url: z.string(),
+        verified: z.boolean(),
+        checks: z.array(z.object({ name: z.string(), status: z.enum(['pass', 'fail', 'skip']), detail: z.string().optional() })),
+        verifyUrl: z.string(),
+        signedAt: z.string().optional(),
+        timestamp: z.string().optional().describe('The time the timestamp authority confirmed.'),
+      },
+    },
     async ({ capture_id: captureId }) => {
       // Rate limit (verify has its own limiter)
       if (env.VERIFY_RATE_LIMITER) {
@@ -848,12 +987,11 @@ function createMcpServer(env, ctx, auth, origin) {
 
       // Tenant isolation: verify caller owns the capture before running verification
       const preCheck = await getCapture(env.DB, captureId);
-      if (!preCheck || preCheck.tenantId !== auth.tenantId) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `Capture not found or not yet complete: ${captureId}` }],
-        };
-      }
+      if (!preCheck || preCheck.tenantId !== auth.tenantId) return toolError(`Capture not found: ${captureId}`);
+      if (preCheck.status === 'pending') return toolError(`Capture ${captureId} is still running, so there is nothing to verify yet. Call get_capture with wait_seconds, then verify it.`);
+      if (preCheck.status === 'failed') return toolError(`Capture ${captureId} failed, so there is nothing to verify: ${preCheck.error}`);
+      if (preCheck.status === 'quarantined') return toolError('Capture artifacts restricted due to content security policy.');
+      if (!preCheck.wacz) return toolError(`Capture ${captureId} has no signed bundle, so it can't be verified.`);
 
       const verification = await performVerification(
         { DB: env.DB, BUCKET: env.BUCKET, SIGNING_KEY: env.SIGNING_KEY },
@@ -864,7 +1002,7 @@ function createMcpServer(env, ctx, auth, origin) {
         if (verification.reason === 'not_found') {
           return {
             isError: true,
-            content: [{ type: 'text', text: `Capture not found or not yet complete: ${captureId}` }],
+            content: [{ type: 'text', text: `Capture not found: ${captureId}` }],
           };
         }
         if (verification.reason === 'key_unavailable') {
@@ -881,7 +1019,9 @@ function createMcpServer(env, ctx, auth, origin) {
         }
         if (verification.reason === 'r2_missing') {
           const { record } = verification;
+          const checks = ['artifactHashes', 'bundleHash', 'signature'].map((name) => ({ name, status: 'fail', detail: 'WACZ bundle not found in storage' }));
           return {
+            structuredContent: { id: captureId, url: record.url, verified: false, checks, verifyUrl: `${origin}/v1/verify/${captureId}` },
             content: [{
               type: 'text',
               text: [
@@ -952,6 +1092,15 @@ function createMcpServer(env, ctx, auth, origin) {
 
       return {
         content: [{ type: 'text', text: lines.join('\n') }],
+        structuredContent: {
+          id: captureId,
+          url: record.url,
+          verified: result.verified,
+          checks: result.checks,
+          verifyUrl: `${origin}/v1/verify/${captureId}`,
+          ...(result.capture?.signedAt ? { signedAt: result.capture.signedAt } : {}),
+          ...(result.capture?.timestamp ? { timestamp: result.capture.timestamp.genTime } : {}),
+        },
       };
     },
   );
@@ -960,13 +1109,22 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: batch_capture
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'batch_capture',
-    'Submit up to 20 URLs for capture in a single call. Returns a per-item status report showing accepted captures and any rejected URLs with reasons. Typically enqueues in under 2 seconds; each capture then typically completes in 20-60 seconds. Use get_capture with each returned ID to track progress.',
     {
-      urls: z.array(z.string()).min(1).max(20).describe('Array of URLs to capture (http:// or https://, max 20).'),
-      qualified_timestamp: qualifiedTimestampParam('the account setting'),
-      case_id: caseIdParam('the captures'),
+      title: 'Capture several web pages',
+      annotations: CAPTURES,
+      description: 'Submit up to 20 URLs for capture in a single call. Returns a per-item status report showing accepted captures and any rejected URLs with reasons. An account starts 10 captures a minute unless it has another limit, and WRL starts the rest of the batch in the minutes after. Each capture then typically completes in 20-60 seconds. For more pages use start_crawl with scope list. Use get_capture with each returned ID to track progress.',
+      inputSchema: z.strictObject({
+        urls: z.array(z.string()).min(1).max(20).describe('Array of URLs to capture (http:// or https://, max 20).'),
+        qualified_timestamp: qualifiedTimestampParam('the account setting'),
+        case_id: caseIdParam('the captures'),
+      }),
+      outputSchema: {
+        accepted: z.number(),
+        rejected: z.number(),
+        items: z.array(z.object({ status: z.enum(['accepted', 'rejected']), url: z.string(), id: z.string().optional(), reason: z.string().optional() })).describe('One entry for each of the urls, in the same order.'),
+      },
     },
     async ({ urls, qualified_timestamp: qualifiedTimestamp, case_id: caseId }) => {
       // Step 1: Scope check
@@ -984,8 +1142,8 @@ function createMcpServer(env, ctx, auth, origin) {
       if (caseRefusal) return caseRefusal;
 
       // Step 2: Tenant rate limit, as in the HTTP batch handler
-      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth, batchSize);
-      if (rateLimitRefusal) return rateLimitRefusal;
+      const rateLimit = await mcpCaptureRateLimit(env, ctx, auth, batchSize);
+      if (rateLimit.refusal) return rateLimit.refusal;
       // Monthly quota and account state, for the whole batch
       const quota = await mcpQuotaCheck(env, ctx, auth, batchSize);
       if (quota.refusal) return quota.refusal;
@@ -1012,6 +1170,11 @@ function createMcpServer(env, ctx, auth, origin) {
       // Step 3: Validate each URL and enqueue accepted ones
       const results = [];
       let accepted = 0;
+      const items = []; // the results with the whole address, for structuredContent
+      const reject = (url, reason) => {
+        results.push({ status: 'rejected', reason });
+        items.push({ status: 'rejected', url, reason });
+      };
 
       // SSRF validation for every URL first, then one Web Risk fan-out
       const validations = [];
@@ -1020,7 +1183,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       const threats = await checkUrls(validations.filter(v => v.ok).map(v => v.url), env);
 
-      for (const validation of validations) {
+      for (const [i, validation] of validations.entries()) {
         if (!validation.ok) {
           ctx.waitUntil(log(env, 5, 'security', {
             event: 'security.ssrf_block',
@@ -1032,13 +1195,13 @@ function createMcpServer(env, ctx, auth, origin) {
             reason: validation.detail.startsWith('URL scheme') ? 'url_scheme_not_allowed' : validation.detail,
             via: 'mcp',
           }) ?? Promise.resolve());
-          results.push({ status: 'rejected', reason: validation.detail });
+          reject(urls[i], validation.detail);
           continue;
         }
 
         const threat = threats.get(validation.url) ?? { safe: true };
         if (mcpThreatBlocked(env, ctx, auth, threat)) {
-          results.push({ status: 'rejected', reason: 'URL flagged by content security screening' });
+          reject(urls[i], 'URL flagged by content security screening');
           continue;
         }
 
@@ -1058,7 +1221,7 @@ function createMcpServer(env, ctx, auth, origin) {
             errorMessage: String(err?.message ?? '').slice(0, 256),
             via: 'mcp',
           }) ?? Promise.resolve());
-          results.push({ status: 'rejected', reason: 'Could not create capture record.' });
+          reject(urls[i], 'Could not create capture record.');
           continue;
         }
         mcpRecordThreatCheck(env, ctx, captureId, threat);
@@ -1069,14 +1232,14 @@ function createMcpServer(env, ctx, auth, origin) {
             captureId, url: validation.url, ip: validation.ip,
             tenantId: auth.tenantId, cip: 'mcp', enqueuedAt: Date.now(),
             qualifiedTimestamps: qualifiedTimestamp ?? quota.eidasQualified,
-          });
+          }, { delaySeconds: rateLimit.delays[accepted] });
         } catch (err) {
           await failCapture(env.DB, captureId, 'Queue dispatch failed', true);
           ctx.waitUntil(log(env, 5, 'capture', {
             event: 'capture.enqueue_fail', captureId, tenantId: auth.tenantId, cip: 'mcp',
             errorMessage: String(err?.message ?? '').slice(0, 256),
           }) ?? Promise.resolve());
-          results.push({ status: 'rejected', reason: 'Could not dispatch capture.' });
+          reject(urls[i], 'Could not dispatch capture.');
           continue;
         }
 
@@ -1095,6 +1258,7 @@ function createMcpServer(env, ctx, auth, origin) {
         const displayUrl = validation.url.replace(/#.*$/, '').slice(0, 80);
         const urlSuffix = validation.url.replace(/#.*$/, '').length > 80 ? '...' : '';
         results.push({ status: 'accepted', captureId, url: `${displayUrl}${urlSuffix}` });
+        items.push({ status: 'accepted', url: validation.url, id: captureId });
         accepted++;
       }
 
@@ -1110,11 +1274,17 @@ function createMcpServer(env, ctx, auth, origin) {
       if (accepted > 0) {
         lines.push('');
         if (caseId) lines.push(`Case: ${caseId}`);
+        const later = rateLimit.delays.slice(0, accepted).filter((delay) => delay > 0);
+        if (later.length > 0) {
+          const { limit, period } = rateLimit.limit;
+          lines.push(`Your account starts ${limit} captures ${period === 60 ? 'a minute' : `every ${period} seconds`}, so ${later.length === 1 ? '1 of them starts' : `${later.length} of them start`} within ${later.at(-1)} seconds.`);
+        }
         lines.push('Use get_capture with each capture ID to check progress.');
       }
 
       return {
         content: [{ type: 'text', text: lines.join('\n') }],
+        structuredContent: { accepted, rejected: items.length - accepted, items },
       };
     },
   );
@@ -1123,12 +1293,16 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: diff_captures
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'diff_captures',
-    'Compare two complete captures owned by this account and return a structured diff of HTML, page text (word by word, without markup), screenshot, and HTTP headers. Both captures must be in complete status; pending or failed captures are not eligible. Use the summary to quickly see whether the page changed, then inspect the html or headers sections for details.',
     {
-      base_id: z.string().describe('Capture ID of the base (earlier) capture (format: cap_ followed by 32 hex characters).'),
-      target_id: z.string().describe('Capture ID of the target (later) capture to compare against the base.'),
+      title: 'Compare two captures',
+      annotations: READS,
+      description: 'Compare two complete captures owned by this account. The first line says whether the text of the page changed. Then come the differences in the HTML, the page text (word by word, without markup), the screenshot and the HTTP headers. Headers such as the date differ in nearly every capture, also when nothing on the page changed. Both captures must be in complete status; pending or failed captures are not eligible.',
+      inputSchema: z.strictObject({
+        base_id: z.string().describe('Capture ID of the base (earlier) capture (format: cap_ followed by 32 hex characters).'),
+        target_id: z.string().describe('Capture ID of the target (later) capture to compare against the base.'),
+      }),
     },
     async ({ base_id: baseId, target_id: targetId }) => {
       if (baseId === targetId) {
@@ -1243,12 +1417,16 @@ function createMcpServer(env, ctx, auth, origin) {
         ? null
         : diffText(pageText(baseHtml), pageText(targetHtml));
 
+      const textResult = textDiff
+        ? (textDiff.changed ? `changed (+${textDiff.stats.addedWords} word(s) -${textDiff.stats.removedWords} word(s)${textDiff.truncated ? ', truncated' : ''})` : 'unchanged')
+        : `not compared, because ${htmlTruncated ? 'the HTML is larger than 2 MB' : 'one of the captures has no HTML'}`;
+
       // Format text output
       const lines = [
+        `Page text: ${textResult}`,
         `Diff: ${baseId} → ${targetId}`,
         `Base URL:   ${base.url}`,
         `Target URL: ${target.url}`,
-        `Overall changed: ${summary.changed ? 'YES' : 'NO'}`,
         '',
         'Summary:',
         `  HTML:       ${summary.html.changed ? `changed (+${summary.html.additions} -${summary.html.deletions}${htmlTruncated ? ', truncated -- files too large' : ''})` : 'unchanged'}`,
@@ -1256,7 +1434,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `  Headers:    ${summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
       ];
       if (textDiff) {
-        lines.push(`  Text:       ${textDiff.changed ? `changed (+${textDiff.stats.addedWords} word(s) -${textDiff.stats.removedWords} word(s)${textDiff.truncated ? ', truncated' : ''})` : 'unchanged'}`);
+        lines.push(`  Text:       ${textResult}`);
       }
 
       if (headersDiff.statusChanged) {
@@ -1331,10 +1509,14 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: read_sitemap
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'read_sitemap',
-    'Read a sitemap (or a sitemap index and up to 10 of its child sitemaps) and return up to 200 page URLs. Nothing is captured; pass the URLs to batch_capture in groups no larger than your per-minute rate limit (10 by default). Private addresses, compressed (.xml.gz) sitemaps and sitemaps over 5 MB are refused. Requires the capture scope; 10 reads per minute.',
-    { url: z.string().min(1).describe('URL of the sitemap, for example https://example.com/sitemap.xml') },
+    {
+      title: 'Read a sitemap',
+      annotations: { ...READS, openWorldHint: true },
+      description: 'Read a sitemap (or a sitemap index and up to 10 of its child sitemaps) and return up to 200 page URLs. Nothing is captured; pass up to 20 of the URLs to batch_capture, or all of them to start_crawl with scope list. Private addresses, compressed (.xml.gz) sitemaps and sitemaps over 5 MB are refused. Requires the capture scope; 10 reads per minute.',
+      inputSchema: z.strictObject({ url: z.string().min(1).describe('URL of the sitemap, for example https://example.com/sitemap.xml') }),
+    },
     async ({ url }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -1369,10 +1551,14 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: get_usage
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'get_usage',
-    'Return current-period quota usage for this account, including capture count, storage bytes, billing status, and reset date. No additional scope is required beyond the read scope used for MCP access. Use this to check remaining quota before submitting large batches.',
-    {},
+    {
+      title: 'Get the usage of this month',
+      annotations: READS,
+      description: 'Return current-period quota usage for this account, including capture count, storage bytes, billing status, and reset date. Use it to see what is left before you submit many captures.',
+      inputSchema: z.strictObject({}),
+    },
     async () => {
       const result = await checkQuota(env.DB, auth.tenantId, 0);
 
@@ -1437,10 +1623,14 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tools: list_sites, list_site_pages (phase 0222)
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'list_sites',
-    'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
-    {},
+    {
+      title: 'List captured websites',
+      annotations: READS,
+      description: 'List the websites (hosts) this account has captures of, with how many pages and captures each has and when it was last captured. Sites with settings come first, with how they are kept current, how many pages need attention and the ownership status. Use list_site_pages to see the pages of one site.',
+      inputSchema: z.strictObject({}),
+    },
     async () => {
       let sites;
       try {
@@ -1466,15 +1656,19 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'list_site_pages',
-    "List the pages of one site (host) this account has captured: per page the number of captures and versions (a version is a run of captures with the same page text), when its text last changed, and the state of its latest capture (on_record, capturing, failed, error_status, partial, quarantined) with its verification link. Filter with state ('attention' = failed, error_status or partial; 'changed' = pages whose text changed at least once) and prefix (a path such as '/blog/').",
     {
-      host: z.string().describe("The site's host, such as 'example.com' (http and https together)."),
-      state: z.enum([...SITE_PAGE_STATES, 'attention', 'changed']).optional().describe('Only pages in this state.'),
-      prefix: z.string().optional().describe("Only pages whose path starts with this, such as '/blog/'."),
-      limit: z.number().int().min(1).max(500).optional().default(100).describe('Maximum pages to return (1-500, default 100).'),
-      after: z.string().optional().describe('Return pages after this URL (the next cursor from the previous answer).'),
+      title: 'List the pages of a website',
+      annotations: READS,
+      description: "List the pages of one site (host) this account has captured: per page the number of captures and versions (a version is a run of captures with the same page text), when its text last changed, and the state of its latest capture (on_record, capturing, failed, error_status, partial, quarantined) with its verification link. Filter with state ('attention' = failed, error_status or partial; 'changed' = pages whose text changed at least once) and prefix (a path such as '/blog/').",
+      inputSchema: z.strictObject({
+        host: z.string().describe("The site's host, such as 'example.com' (http and https together)."),
+        state: z.enum([...SITE_PAGE_STATES, 'attention', 'changed']).optional().describe('Only pages in this state.'),
+        prefix: z.string().optional().describe("Only pages whose path starts with this, such as '/blog/'."),
+        limit: z.number().int().min(1).max(500).optional().default(100).describe('Maximum pages to return (1-500, default 100).'),
+        after: z.string().optional().describe('Return pages after this URL (the next cursor from the previous answer).'),
+      }),
     },
     async ({ host, state, prefix, limit = 100, after }) => {
       const key = parseHost(host);
@@ -1526,12 +1720,16 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'get_page_history',
-    "The history of one page this account has captured: its versions (a version is a run of captures with the same page text), newest first, each with when it was first and last seen, its captures with their verification links and how they were started (publish, check, schedule, crawl, request), and a comparison link to the version before. Give at (a date such as '2026-03-03', meaning the end of that day in UTC, or a time) to ask what the page said then: you get the last capture at or before it and the first after it, and whether both show the same text.",
     {
-      url: z.string().describe("The page's full URL, as captured, such as 'https://example.com/pricing'."),
-      at: z.string().optional().describe("A date (2026-03-03) or ISO 8601 time to ask what the page said then."),
+      title: 'Get the history of a page',
+      annotations: READS,
+      description: "The history of one page this account has captured: its versions (a version is a run of captures with the same page text), newest first, each with when it was first and last seen, its captures with their verification links and how they were started (publish, check, schedule, crawl, request), and a comparison link to the version before. Give at (a date such as '2026-03-03', meaning the end of that day in UTC, or a time) to ask what the page said then: you get the last capture at or before it and the first after it, and whether both show the same text.",
+      inputSchema: z.strictObject({
+        url: z.string().describe("The page's full URL, as captured, such as 'https://example.com/pricing'."),
+        at: z.string().optional().describe("A date (2026-03-03) or ISO 8601 time to ask what the page said then."),
+      }),
     },
     async ({ url, at }) => {
       const host = hostOf(url);
@@ -1570,14 +1768,18 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'list_site_changes',
-    "What changed on one of your sites (host) lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages. Each has the page, when WRL captured it, its version number (as in get_page_history), the capture ID and a comparison link (diffUrl, add ?include=text for a word-by-word text diff). Give since (a date such as '2026-03-01', meaning the start of that day in UTC, or a time) to see only recent changes.",
     {
-      host: z.string().describe("The site's host, such as 'example.com'."),
-      since: z.string().optional().describe('A date (2026-03-01) or ISO 8601 time: only changes from then on.'),
-      limit: z.number().int().min(1).max(200).optional().describe('How many changes, 1 to 200 (default 50).'),
-      before: z.string().optional().describe('An ISO 8601 time from nextBefore, for the next page of older changes.'),
+      title: 'List the changes on a website',
+      annotations: READS,
+      description: "What changed on one of your sites (host) lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages. Each has the page, when WRL captured it, its version number (as in get_page_history), the capture ID and a comparison link (diffUrl, add ?include=text for a word-by-word text diff). Give since (a date such as '2026-03-01', meaning the start of that day in UTC, or a time) to see only recent changes.",
+      inputSchema: z.strictObject({
+        host: z.string().describe("The site's host, such as 'example.com'."),
+        since: z.string().optional().describe('A date (2026-03-01) or ISO 8601 time: only changes from then on.'),
+        limit: z.number().int().min(1).max(200).optional().describe('How many changes, 1 to 200 (default 50).'),
+        before: z.string().optional().describe('An ISO 8601 time from nextBefore, for the next page of older changes.'),
+      }),
     },
     async ({ host, since, limit, before }) => {
       const key = parseHost(host);
@@ -1604,13 +1806,17 @@ function createMcpServer(env, ctx, auth, origin) {
     },
   );
 
-  server.tool(
+  server.registerTool(
     'check_site',
-    "Capture pages of one of your sites (host) now, or ask WRL to check the site's sitemap and capture the pages that have no capture yet or whose sitemap lastmod is later than their latest capture. Give urls to capture those pages (up to 100, all on the site; paths like '/pricing' work). Without urls WRL runs a check within about a minute, at most one per site per 5 minutes. Use it after you publish or deploy. Requires capture scope.",
     {
-      host: z.string().describe("The site's host, such as 'example.com'."),
-      urls: z.array(z.string()).max(100).optional().describe('Pages to capture now, on the site. Leave out to ask for a check of the sitemap.'),
-      qualified_timestamp: qualifiedTimestampParam("the site's setting, then the account's"),
+      title: 'Capture or check a website',
+      annotations: CAPTURES,
+      description: "Capture pages of one of your sites (host) now, or ask WRL to check the site's sitemap and capture the pages that have no capture yet or whose sitemap lastmod is later than their latest capture. Give urls to capture those pages (up to 100, all on the site; paths like '/pricing' work). Without urls WRL runs a check within about a minute, at most one per site per 5 minutes. Use it after you publish or deploy. Requires capture scope.",
+      inputSchema: z.strictObject({
+        host: z.string().describe("The site's host, such as 'example.com'."),
+        urls: z.array(z.string()).max(100).optional().describe('Pages to capture now, on the site. Leave out to ask for a check of the sitemap.'),
+        qualified_timestamp: qualifiedTimestampParam("the site's setting, then the account's"),
+      }),
     },
     async ({ host, urls, qualified_timestamp: qualifiedTimestamp }) => {
       if (!hasScope(auth.scopes, 'capture')) {
@@ -1646,10 +1852,14 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: list_schedules
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'list_schedules',
-    'List all scheduled captures registered for this account, including their URL, cron expression, next scheduled run time, how the last run went and whether change emails are on. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
-    {},
+    {
+      title: 'List schedules',
+      annotations: READS,
+      description: 'List all scheduled captures registered for this account, including their URL, cron expression, next scheduled run time, how the last run went and whether change emails are on. Requires capture scope. Use create_schedule to add a new schedule or delete_schedule to remove one.',
+      inputSchema: z.strictObject({}),
+    },
     async () => {
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -1721,18 +1931,22 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: create_schedule
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'create_schedule',
-    'Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs (urls), using a cron expression. Requires capture scope. A schedule runs at most once a minute, and WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. With crawl, each run captures a whole website instead: it starts at url and follows the links. If the schedule costs money, the tool names the cost and asks for max_cost_eur. Returns the new schedule ID, the next scheduled run time and the cost. Use list_schedules to see all schedules or delete_schedule to remove one.',
     {
-      url: z.string().optional().describe('The URL to capture on each scheduled run (http:// or https://). Give url or urls, not both.'),
-      urls: z.array(z.string()).optional().describe('A watch list: 1 to 10,000 URLs, each captured on every run. Every URL counts against the monthly capture limit on each run. A call can have 256 KB, about 2,500 URLs. For longer lists use the REST API.'),
-      name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
-      cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
-      crawl: scheduleCrawlParam('Capture a website by following its links, starting at url (or at up to 100 urls). {} takes the defaults.'),
-      qualified_timestamp: qualifiedTimestampParam('the account setting'),
-      change_emails: changeEmailsParam,
-      max_cost_eur: maxCostParam,
+      title: 'Create a schedule',
+      annotations: CAPTURES,
+      description: 'Register a recurring capture schedule for a URL, or for a watch list of up to 10,000 URLs (urls), using a cron expression. Requires capture scope. A schedule runs at most once a minute, and WRL captures about 10 pages a minute per account, so a list of 100 pages takes about 10 minutes. With crawl, each run captures a whole website instead: it starts at url and follows the links. If the schedule costs money, the tool names the cost and asks for max_cost_eur. Returns the new schedule ID, the next scheduled run time and the cost. Use list_schedules to see all schedules or delete_schedule to remove one.',
+      inputSchema: z.strictObject({
+        url: z.string().optional().describe('The URL to capture on each scheduled run (http:// or https://). Give url or urls, not both.'),
+        urls: z.array(z.string()).optional().describe('A watch list: 1 to 10,000 URLs, each captured on every run. Every URL counts against the monthly capture limit on each run. A call can have 256 KB, about 2,500 URLs. For longer lists use the REST API.'),
+        name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
+        cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
+        crawl: scheduleCrawlParam('Capture a website by following its links, starting at url (or at up to 100 urls). {} takes the defaults.'),
+        qualified_timestamp: qualifiedTimestampParam('the account setting'),
+        change_emails: changeEmailsParam,
+        max_cost_eur: maxCostParam,
+      }),
     },
     async ({ url, urls, name, cron, crawl: crawlInput, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
       // Scope check
@@ -1884,10 +2098,14 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: delete_schedule
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'delete_schedule',
-    'Delete a scheduled capture by ID. Requires capture scope. Answers "Schedule not found." both for an ID that doesn\'t exist and for another account\'s schedule, without telling them apart. Deletion is immediate and irreversible. Use list_schedules to find schedule IDs.',
-    { schedule_id: z.string().describe('The schedule ID to delete (format: sch_ followed by 32 hex characters).') },
+    {
+      title: 'Delete a schedule',
+      annotations: REPLACES,
+      description: 'Delete a scheduled capture by ID. Requires capture scope. Answers "Schedule not found." both for an ID that doesn\'t exist and for another account\'s schedule, without telling them apart. Deletion is immediate and irreversible. Use list_schedules to find schedule IDs.',
+      inputSchema: z.strictObject({ schedule_id: z.string().describe('The schedule ID to delete (format: sch_ followed by 32 hex characters).') }),
+    },
     async ({ schedule_id: scheduleId }) => {
       // Scope check: DELETE /v1/schedules/:id requires capture scope (matches HTTP handler)
       if (!hasScope(auth.scopes, 'capture')) {
@@ -1963,20 +2181,24 @@ function createMcpServer(env, ctx, auth, origin) {
   // -------------------------------------------------------------------------
   // Tool: update_schedule (phase 0132)
   // -------------------------------------------------------------------------
-  server.tool(
+  server.registerTool(
     'update_schedule',
-    'Change a schedule: rename it, point it at a different URL or list of URLs, let it crawl a website or stop that, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, turn emails about page changes on or off, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
     {
-      schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
-      name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
-      url: z.string().optional().describe('New URL to capture (http or https, public address). Replaces a watch list with this one URL.'),
-      urls: z.array(z.string()).optional().describe('New watch list: 1 to 10,000 URLs, replacing the current URL or list. Give url or urls, not both. For lists over 256 KB use the REST API.'),
-      cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
-      crawl: scheduleCrawlParam('Capture a website by following its links. Replaces all crawl settings there are. null: capture only the URL or the list again.'),
-      paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
-      qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
-      change_emails: changeEmailsParam,
-      max_cost_eur: maxCostParam,
+      title: 'Change a schedule',
+      annotations: { ...REPLACES, openWorldHint: true },
+      description: 'Change a schedule: rename it, point it at a different URL or list of URLs, let it crawl a website or stop that, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, turn emails about page changes on or off, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
+      inputSchema: z.strictObject({
+        schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
+        name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
+        url: z.string().optional().describe('New URL to capture (http or https, public address). Replaces a watch list with this one URL.'),
+        urls: z.array(z.string()).optional().describe('New watch list: 1 to 10,000 URLs, replacing the current URL or list. Give url or urls, not both. For lists over 256 KB use the REST API.'),
+        cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
+        crawl: scheduleCrawlParam('Capture a website by following its links. Replaces all crawl settings there are. null: capture only the URL or the list again.'),
+        paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
+        qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
+        change_emails: changeEmailsParam,
+        max_cost_eur: maxCostParam,
+      }),
     },
     async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, crawl, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
@@ -2041,17 +2263,21 @@ function createMcpServer(env, ctx, auth, origin) {
   // -------------------------------------------------------------------------
   // Tool: set_change_notifications (phase 0311)
   // -------------------------------------------------------------------------
-  server.tool(
+  server.registerTool(
     'set_change_notifications',
-    "Turn emails about page changes on or off for a schedule, a site or one page. Emails go to the account's verified address only. Pass only the fields to change. For one capture the most specific setting applies: page, then schedule, then site. A page is compared when it is captured again, so it needs a schedule or a site check. The same rules apply to the webhook event capture.changed. Requires capture scope.",
     {
-      scope: z.enum(['schedule', 'site', 'page']).describe('What the setting is for: the captures of a schedule, all pages of a site, or one page.'),
-      target: z.string().describe('The schedule ID (sch_ followed by 32 hex characters), the host (example.com), or the address of the page exactly as it is captured.'),
-      email: z.enum(EMAIL_CHOICES).optional().describe('"daily": one email a day at 07:00 UTC with all changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
-      min_words: z.number().int().optional().describe('Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1.'),
-      ignore_numbers: z.boolean().optional().describe('true: numbers do not count, for counters, clocks and dates. Price changes are then ignored too.'),
-      ignore_selectors: z.array(z.string()).optional().describe('Up to 10 CSS selectors of parts of the page to leave out, such as ".cookie-banner". Replaces the list there is.'),
-      muted: z.boolean().optional().describe('For a page only. true: no emails and no webhook events about this page, whatever its schedule or site says.'),
+      title: 'Set change notifications',
+      annotations: REPLACES,
+      description: "Turn emails about page changes on or off for a schedule, a site or one page. Emails go to the account's verified address only. Pass only the fields to change. For one capture the most specific setting applies: page, then schedule, then site. A page is compared when it is captured again, so it needs a schedule or a site check. The same rules apply to the webhook event capture.changed. Requires capture scope.",
+      inputSchema: z.strictObject({
+        scope: z.enum(['schedule', 'site', 'page']).describe('What the setting is for: the captures of a schedule, all pages of a site, or one page.'),
+        target: z.string().describe('The schedule ID (sch_ followed by 32 hex characters), the host (example.com), or the address of the page exactly as it is captured.'),
+        email: z.enum(EMAIL_CHOICES).optional().describe('"daily": one email a day at 07:00 UTC with all changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
+        min_words: z.number().int().min(1).max(10_000).optional().describe('Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1.'),
+        ignore_numbers: z.boolean().optional().describe('true: numbers do not count, for counters, clocks and dates. Price changes are then ignored too.'),
+        ignore_selectors: z.array(z.string()).optional().describe('Up to 10 CSS selectors of parts of the page to leave out, such as ".cookie-banner". Replaces the list there is.'),
+        muted: z.boolean().optional().describe('For a page only. true: no emails and no webhook events about this page, whatever its schedule or site says.'),
+      }),
     },
     async ({ scope, target: rawTarget, email, min_words: minWords, ignore_numbers: ignoreNumbers, ignore_selectors: ignoreSelectors, muted }) => {
       const fail = (text) => ({ isError: true, content: [{ type: 'text', text }] });
@@ -2087,10 +2313,14 @@ function createMcpServer(env, ctx, auth, origin) {
   // Tool: get_certificate
   // -------------------------------------------------------------------------
 
-  server.tool(
+  server.registerTool(
     'get_certificate',
-    'Retrieve certificate metadata for a complete capture, summarizing the FRE 902(13) attestation details, bundle hash, Ed25519 key ID, and timestamp status. Returns formatted text, not a binary PDF; use the certificate URL to download the actual PDF. Useful for programmatic verification of signing metadata before presenting evidence.',
-    { capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).') },
+    {
+      title: 'Get a certificate',
+      annotations: READS,
+      description: 'Retrieve certificate metadata for a complete capture, summarizing the FRE 902(13) attestation details, bundle hash, Ed25519 key ID, and timestamp status. Returns formatted text, not a binary PDF; use the certificate URL to download the actual PDF. Useful for programmatic verification of signing metadata before presenting evidence.',
+      inputSchema: z.strictObject({ capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).') }),
+    },
     async ({ capture_id: captureId }) => {
       const record = await getCapture(env.DB, captureId);
 
@@ -2172,13 +2402,15 @@ function createMcpServer(env, ctx, auth, origin) {
 
   // -------------------------------------------------------------------------
   // Tools: create_file_record and get_file_record (phase 0298)
-  // registerTool with strict objects: server.tool drops a field it doesn't
-  // know, and a file name sent by mistake has to be refused, not ignored.
+  // A file name sent by mistake has to be refused, not ignored, so the objects in
+  // the list are strict too.
   // -------------------------------------------------------------------------
 
   server.registerTool(
     'create_file_record',
     {
+      title: 'Record file hashes',
+      annotations: ADDS,
       description: 'Sign and timestamp the SHA-256 hashes of files the user already has, such as a chat export from Slack, Teams or WhatsApp. WRL never gets the files: work out hashes and sizes on the machine that has them, and send no file names and no content. The record shows that files with these hashes existed at this time. It does not show who wrote them or where they come from. Returns the record ID and the commands that put the files and the signature into one ZIP anyone can check. Counts as one capture.',
       inputSchema: z.strictObject({
         tool: z.enum(RECORD_TOOLS).describe('The app the files come from, as the user says. WRL does not check it.'),
@@ -2198,8 +2430,8 @@ function createMcpServer(env, ctx, auth, origin) {
           content: [{ type: 'text', text: "Insufficient scope: API key does not grant 'capture' scope." }],
         };
       }
-      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
-      if (rateLimitRefusal) return rateLimitRefusal;
+      const rateLimit = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimit.refusal) return rateLimit.refusal;
       const quota = await mcpQuotaCheck(env, ctx, auth);
       if (quota.refusal) return quota.refusal;
 
@@ -2212,8 +2444,10 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_file_record',
     {
+      title: 'Get a file record',
+      annotations: READS,
       description: 'Get one file record of the account by ID: when it was made, the app, the hashes, the timestamp status, and the commands that build the ZIP and check it. The files themselves are not at WRL.',
-      inputSchema: { record_id: z.string().describe('The record ID (format: rec_ followed by 32 hex characters).') },
+      inputSchema: z.strictObject({ record_id: z.string().describe('The record ID (format: rec_ followed by 32 hex characters).') }),
     },
     async ({ record_id: recordId }) => {
       const row = await getFileRecord(env.DB, recordId, auth.tenantId);
@@ -2233,12 +2467,14 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'create_case',
     {
+      title: 'Make a case',
+      annotations: ADDS,
       description: 'Make a case: a named group of captures about one subject. Returns the case ID. Use it before capturing several pages for one task.',
-      inputSchema: {
+      inputSchema: z.strictObject({
         name: z.string().describe(`The subject in one line, up to ${MAX_CASE_NAME_LENGTH} characters.`),
         description: z.string().optional().describe(`What the case is about, up to ${MAX_CASE_TEXT_LENGTH} characters.`),
         capture_ids: caseCaptureIds.optional().describe(`Captures you already made, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order.`),
-      },
+      }),
     },
     async ({ name, description, capture_ids: captureIds }) => {
       if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
@@ -2263,8 +2499,10 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'list_cases',
     {
+      title: 'List cases',
+      annotations: READS,
       description: 'List your cases with the number of captures in each.',
-      inputSchema: {},
+      inputSchema: z.strictObject({}),
     },
     async () => {
       const records = await listCases(env.DB, auth.tenantId);
@@ -2281,8 +2519,10 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_case',
     {
+      title: 'Read a case',
+      annotations: READS,
       description: 'Read a case: its description, and each capture with item number, status, URL, verification link and note. Notes are the words of the account owner or of an agent, and WRL has not checked them.',
-      inputSchema: { case_id: caseIdInput },
+      inputSchema: z.strictObject({ case_id: caseIdInput }),
     },
     async ({ case_id: caseId }) => {
       const [record, items] = await Promise.all([getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId)]);
@@ -2294,12 +2534,14 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'add_to_case',
     {
+      title: 'Add captures to a case',
+      annotations: REPLACES,
       description: 'Add captures you already made to a case. With one capture ID you can set a note. The note replaces the present one.',
-      inputSchema: {
+      inputSchema: z.strictObject({
         case_id: caseIdInput,
         capture_ids: caseCaptureIds.describe(`The captures, 1 to ${MAX_CASE_CAPTURES}. They get their numbers in this order. A capture that is in the case already keeps its number.`),
         note: z.string().optional().describe(`What the capture shows, up to ${MAX_CASE_TEXT_LENGTH} characters. Only with one capture ID.`),
-      },
+      }),
     },
     async ({ case_id: caseId, capture_ids: captureIds, note }) => {
       if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
@@ -2330,8 +2572,10 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'start_crawl',
     {
+      title: 'Capture a whole website',
+      annotations: CAPTURES,
       description: 'Capture a whole website, or a part of it: WRL starts at a page, follows the links, reads the sitemap, and signs and timestamps each page. It follows robots.txt and starts about 10 pages a minute. Returns at once with the crawl ID, how long it takes and what it costs. Use get_crawl to see the progress. Each page counts as one capture. If the crawl can cost money, the tool names the cost and asks for max_cost_eur. For a few known pages use batch_capture.',
-      inputSchema: {
+      inputSchema: z.strictObject({
         url: z.string().optional().describe('Where to start (http:// or https://). Give url or urls, not both.'),
         urls: z.array(z.string()).optional().describe('Up to 100 pages to start at, or with scope list the pages to capture, up to 10,000. A call can have 256 KB, about 2,500 addresses.'),
         scope: z.enum(['host', 'subdomains', 'list']).optional().describe('host (default): the pages of the same host. subdomains: also those of its subdomains. list: only the given urls, without following links.'),
@@ -2339,13 +2583,13 @@ function createMcpServer(env, ctx, auth, origin) {
         name: z.string().optional().describe('A name for your own list: 1-128 characters, letters, digits, spaces and _ . : -'),
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         max_cost_eur: z.number().optional().describe('The highest cost in euros that the user has agreed to. Needed only when the account has a payment method and the crawl can cost something.'),
-      },
+      }),
     },
     async ({ qualified_timestamp: qualifiedTimestamp, max_cost_eur: maxCostEur, ...input }) => {
       if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
       if (input.url === undefined && input.urls === undefined) return toolError("Give 'url' or 'urls'.");
-      const rateLimitRefusal = await mcpCaptureRateLimit(env, ctx, auth);
-      if (rateLimitRefusal) return rateLimitRefusal;
+      const rateLimit = await mcpCaptureRateLimit(env, ctx, auth);
+      if (rateLimit.refusal) return rateLimit.refusal;
 
       const { settings, estimate, refusal } = await prepareCrawl(env, ctx, auth.tenantId, toApiCrawl({ ...input, qualifiedTimestamp }));
       if (refusal) return toolError(toolDetail(refusal.detail));
@@ -2371,14 +2615,16 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_crawl',
     {
+      title: 'Get a crawl',
+      annotations: READS,
       description: 'How far a crawl is, how it ended, and its pages. Pass state or change to list pages: each with its address, HTTP status and capture ID, or the reason it was left out or failed. change is for the crawls of a schedule, which are compared with the run before.',
-      inputSchema: {
+      inputSchema: z.strictObject({
         crawl_id: crawlIdInput,
         state: z.enum(PAGE_STATES).optional().describe('List the pages in this state.'),
         change: z.enum(PAGE_CHANGES).optional().describe('List the pages that are new, changed or gone since the run before.'),
         limit: z.number().int().min(1).max(500).optional().describe('Pages to list, 1 to 500. Default 100.'),
         after: z.number().int().min(0).optional().describe('The value the answer before gave, for the next pages.'),
-      },
+      }),
     },
     async ({ crawl_id: crawlId, state, change, limit = 100, after = 0 }) => {
       const row = await findCrawl(crawlId);
@@ -2398,12 +2644,14 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'list_crawls',
     {
+      title: 'List crawls',
+      annotations: READS,
       description: 'List your crawls, newest first, each with its status and the number of pages. With schedule_id: the runs of that schedule.',
-      inputSchema: {
+      inputSchema: z.strictObject({
         limit: z.number().int().min(1).max(100).optional().describe('Crawls to list, 1 to 100. Default 20.'),
         before: z.string().optional().describe('The value the answer before gave, for older crawls.'),
         schedule_id: z.string().optional().describe('Only the runs of this schedule (sch_ and 32 hex characters).'),
-      },
+      }),
     },
     async ({ limit = 20, before, schedule_id: scheduleId }) => {
       if (scheduleId !== undefined && !SCHEDULE_ID_RE.test(scheduleId)) return toolError('Invalid schedule ID format (sch_ followed by 32 hex characters).');
@@ -2431,8 +2679,10 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'cancel_crawl',
     {
+      title: 'Stop a crawl',
+      annotations: REPLACES,
       description: 'Stop a crawl. Pages that wait are left out, captures that have started finish, and the captures made so far stay. It cannot go on later.',
-      inputSchema: { crawl_id: crawlIdInput },
+      inputSchema: z.strictObject({ crawl_id: crawlIdInput }),
     },
     async ({ crawl_id: crawlId }) => {
       if (!hasScope(auth.scopes, 'capture')) return toolError("Insufficient scope: API key does not grant 'capture' scope.");
