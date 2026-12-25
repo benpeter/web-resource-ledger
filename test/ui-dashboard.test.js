@@ -178,6 +178,12 @@ describe('htmlDashboard -- view function markers', () => {
     expect(html).toContain("addDataRow(grid, 'Captured From'");
     expect(html).toContain('(Cloudflare data center)');
   });
+
+  it('shows the redirects and the browser in the capture details (phase 0343)', async () => {
+    const html = await htmlDashboard().text();
+    expect(html).toContain('function pageLoad_rows(');
+    expect(html).toContain('pageLoad_rows(data.captureSettings)');
+  });
 });
 
 // ---------------------------------------------------------------------------

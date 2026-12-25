@@ -67,6 +67,7 @@ import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
+import { pageLoadRows } from './page-load.js';
 import { viewportText, screenshotFallbackText, screenshotBlankText } from './viewport.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
@@ -578,6 +579,7 @@ function captureText(record, origin) {
     ...(viewportText(record.captureSettings?.viewport)
       ? [`Viewport: ${viewportText(record.captureSettings.viewport)}`]
       : []),
+    ...pageLoadRows(record.captureSettings).map(([label, text]) => `${label}: ${text}`),
     ...(record.render?.httpStatus !== undefined ? [`HTTP status: ${record.render.httpStatus}`] : []),
     ...(record.render?.httpStatus >= 400
       ? ['The site answered with an error status; the capture shows that answer, which can be an error page or a block page.']
@@ -1224,6 +1226,7 @@ function createMcpServer(env, ctx, auth, origin) {
         ...(viewportText(record.captureSettings?.viewport)
           ? [`Viewport: ${viewportText(record.captureSettings.viewport)}`]
           : []),
+        ...pageLoadRows(record.captureSettings).map(([label, text]) => `${label}: ${text}`),
         ...(record.render?.httpStatus !== undefined ? [`HTTP status: ${record.render.httpStatus}`] : []),
         ...(record.render?.httpStatus >= 400
           ? ['The site answered with an error status; the capture shows that answer, which can be an error page or a block page.']

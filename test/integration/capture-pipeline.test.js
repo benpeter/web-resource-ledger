@@ -22,6 +22,7 @@ import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
 import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
+import { watchPageLoad } from '../../src/page-load.js';
 
 // ---------------------------------------------------------------------------
 // Browser session pre-acquisition
@@ -1332,6 +1333,60 @@ describe('integration: response headers', () => {
   it('are those of the page a redirect ended at', async () => {
     const { headers } = await headersOf('/moved-to-court');
     expect(headers).toMatchObject({ url: `${origin}/court.html`, status: 404 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The way to the page (phase 0343)
+// ---------------------------------------------------------------------------
+
+describe('integration: the way to the page', () => {
+  const captureId = 'cap_0000000000000000000000000000e5d2';
+  const origin = `http://127.0.0.1:${inject('testServerPort')}`;
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function settingsOf(path) {
+    await createCapture(env.DB, captureId, origin + path, '127.0.0.1', 'default');
+    await performCapture(env, origin + path, '127.0.0.1', captureId, 'default', undefined, (rendererEnv, url, id, options) =>
+      defaultRenderer(rendererEnv, url, id, { ...options, checkMove: async () => ({ ok: true }) }));
+    return (await getCapture(env.DB, captureId)).captureSettings;
+  }
+
+  it('records the redirects and the version of the browser', async () => {
+    const { pageLoad, browserVersion } = await settingsOf('/moved');
+    expect(pageLoad).toEqual({
+      steps: [{ url: `${origin}/moved`, status: 301 }, { url: `${origin}/fast.html?from=moved`, status: 200 }],
+    });
+    expect(browserVersion).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+  });
+
+  it('records where the page went on to by itself', async () => {
+    const { pageLoad } = await settingsOf('/script-to-other-host.html?after=1000');
+    expect(pageLoad.steps).toEqual([
+      { url: `${origin}/script-to-other-host.html?after=1000`, status: 200 },
+      { url: `http://localhost:${inject('testServerPort')}/fast.html`, status: 200 },
+    ]);
+  });
+
+  // Chromium goes to https by itself for every .dev address. The host doesn't
+  // exist, so there is no page after that step, and no renderer needed
+  it('knows the step to https that the browser made itself', async () => {
+    const session = await acquire(env.BROWSER);
+    const browser = await connect(env.BROWSER, session.sessionId);
+    try {
+      const page = await (await browser.newContext()).newPage();
+      const load = watchPageLoad(page);
+      const step = page.waitForEvent('response');
+      await page.goto('http://no-such-host.wrl-test.dev/').catch((err) => expect(err.message).toContain('net::ERR'));
+      expect(load.record(await step)).toEqual({ steps: [{ url: 'http://no-such-host.wrl-test.dev/', status: null }] });
+    } finally {
+      await browser.close();
+    }
   });
 });
 

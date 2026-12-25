@@ -530,6 +530,25 @@ describe('verify page script -- where the capture was made from', () => {
   });
 });
 
+describe('verify page script -- the way to the page (phase 0343)', () => {
+  it('has a row for each fact and writes nothing from the server into the markup', async () => {
+    const pageLoad = {
+      steps: [{ url: 'http://a.example/<img src=x>', status: 301 }, { url: 'https://b.example/', status: 200 }],
+    };
+    const out = await renderVerifyPage({
+      verified: true,
+      capture: { id: TEST_ID, completedAt: '2026-12-25T10:00:00.000Z', renderQuality: 'full' },
+      signing: {},
+      checks: PASSING_CHECKS,
+      captureSettings: { version: 1, pageLoad, browserVersion: '159.0.8154.112' },
+    });
+    for (const label of ['Redirects', 'Browser']) {
+      expect(out).toMatch(new RegExp(`<div class="crypto-label">${label}</div><div class="crypto-value crypto-value--text" id="page-load-\\d"></div>`));
+    }
+    expect(out).not.toContain('<img src=x>');
+  });
+});
+
 describe('verify page script -- where the response headers come from (phase 0342)', () => {
   const data = (captureSettings) => ({
     verified: true,

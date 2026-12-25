@@ -266,6 +266,7 @@ Created: 2026-03-22T10:30:00.000Z
 Completed: 2026-03-22T10:30:12.481Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Artifacts:
@@ -684,6 +685,7 @@ Captured: 2026-03-22T10:30:12.481Z
 Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
+Browser: Chromium 159.0.8154.6
 HTTP status: 200
 
 Checks:

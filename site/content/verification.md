@@ -314,6 +314,14 @@ Until late December 2026 WRL fetched the headers of a page in a separate request
 
 You can tell the two apart. When the headers came with the page, the file has `"source": "browser"` and `captureSettings.headersSource` is `browser`. For older captures the verification page says under "Capture details" that the headers are from a separate request, and so does the certification form. When you compare an older capture with a newer one, WRL leaves the headers out of the comparison (`"compared": false`), because the difference would come from WRL and not from the site.
 
+### Redirects and the browser version
+
+`captureSettings.pageLoad.steps` lists the addresses WRL's browser went through, in order, each with the HTTP status of its answer. A redirect is a step with a status such as `301`. The last step is the page the capture shows, also when the page's own script went there. A step whose `status` is `null` had no answer from a server: Chromium knows some hosts that want `https` only, and goes there from `http` by itself.
+
+`captureSettings.browserVersion` is the version of Chromium. Both are signed into the WACZ bundle. The verification page, the dashboard and MCP `get_capture` and `verify_capture` show the version, and the steps when there is more than one, for example "HTTP 301 from http://example.com/, then HTTP 200 from https://www.example.com/".
+
+A record doesn't show [which server answered](/what-a-record-cant-show/#what-the-record-leaves-open). A file WRL fetched without its browser has neither field, and neither do captures made before late December 2026.
+
 ### Ed25519 signatures
 
 When WRL completes a capture, it signs the WACZ bundle using an Ed25519 private key held by the operator. The signature covers the SHA-256 hash of the bundle manifest. Ed25519 is a modern elliptic-curve signing algorithm; the signature is 64 bytes and the public key is 32 bytes.

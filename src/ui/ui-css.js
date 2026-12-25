@@ -2026,6 +2026,7 @@ input, select, textarea {
 
 .detail-data-grid {
   grid-template-columns: 8rem 1fr;
+  overflow-wrap: anywhere;
 }
 
 .detail-url-link {

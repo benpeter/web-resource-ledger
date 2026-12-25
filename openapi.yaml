@@ -276,6 +276,15 @@ components:
           $ref: '#/components/schemas/Viewport'
         browserLocation:
           $ref: '#/components/schemas/BrowserLocation'
+        browserVersion:
+          type: string
+          description: >
+            Version of the Chromium that loaded the page. Absent when WRL
+            fetched a file itself, and on captures made before late December
+            2026.
+          example: 159.0.8154.6
+        pageLoad:
+          $ref: '#/components/schemas/PageLoad'
 
     Viewport:
       type: object
@@ -338,6 +347,44 @@ components:
       example:
         colo: LAX
         country: US
+
+    PageLoad:
+      type: object
+      description: >
+        By which way WRL's browser came to the page, signed into the WACZ
+        bundle. It doesn't say which server answered, because Cloudflare's
+        browser reports neither its IP address nor its certificate. Absent when
+        WRL fetched a file itself, and on captures made before late December
+        2026.
+      required: [steps]
+      properties:
+        steps:
+          type: array
+          maxItems: 40
+          description: >
+            The addresses the browser went through, in order. The last one is
+            the page the capture shows. The one before it can be a redirect or a
+            page whose own script went on. A page that loaded again with the
+            same status is listed once.
+          items:
+            type: object
+            required: [url, status]
+            properties:
+              url:
+                type: ['string', 'null']
+                description: Address without user name, password and the part after `#`. null when it is longer than 2048 characters.
+              status:
+                type: ['integer', 'null']
+                description: >
+                  HTTP status of the server's answer. null when no server
+                  answered, because the browser itself went from http to https
+                  for a host that wants https only (HSTS).
+      example:
+        steps:
+          - url: http://example.com/
+            status: 301
+          - url: https://www.example.com/
+            status: 200
 
     ProblemDetail:
       type: object
