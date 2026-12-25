@@ -49,6 +49,8 @@ The answer is `202 Accepted` with the crawl and an estimate. These are its main 
 
 The first pages start within a minute. AI agents can use the MCP tool [`start_crawl`](/mcp/#start-crawl). To see the estimate before you start, send the same body to `POST /v1/crawls/estimate`. It captures nothing.
 
+To put every capture of the crawl into a [case](/cases/), choose the case in the form or send `caseId`. A case holds 500 captures, so the page limit has to fit into the room it has left. Pages that fail are in the case too, with the reason. After the crawl, **Add all captures to a case** on its page does the same for up to 500 captures.
+
 Don't use this to monitor people. The [terms](https://webresourceledger.com/terms) don't allow it.
 
 ## What a crawl captures

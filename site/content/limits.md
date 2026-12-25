@@ -188,6 +188,12 @@ For captures it is `"case_captures"`, and none of the captures in the call is ad
 
 `POST /v1/captures` and `POST /v1/captures/batch` with a `caseId` check this before they capture anything, and the MCP capture tools return the same text as a tool error.
 
+`POST /v1/crawls` with a `caseId` answers `409` too when the case has less room than the crawl can have pages:
+
+- "A case can hold 500 captures. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100."
+
+A schedule can't be saved with a full case. When its case fills up later, the schedule goes on and the case gets no more.
+
 Reports have a limit of their own, so they never use up your captures. The eleventh in a minute answers `429` with a `Retry-After` header.
 
 ---
