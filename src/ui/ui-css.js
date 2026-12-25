@@ -1993,6 +1993,14 @@ input, select, textarea {
   margin: 0;
 }
 
+.detail-screenshot-more {
+  margin-top: var(--space-4);
+}
+
+.detail-screenshot-more .detail-screenshot-caption {
+  margin: 0 0 var(--space-2);
+}
+
 .detail-screenshot-img {
   display: block;
   max-width: 100%;

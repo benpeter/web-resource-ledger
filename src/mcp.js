@@ -63,7 +63,7 @@ import { getSigningKeys } from './signing.js';
 import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
-import { viewportText, screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText } from './viewport.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import {
   checkCaptureCase, parseCaseFields, parseCaseCaptures, makeCase, addCaptures, publicCaseItem, logCase,
@@ -698,7 +698,11 @@ function createMcpServer(env, ctx, auth, origin) {
         // A fetch capture (backlog #58) has the fetched file instead
         ...(record.artifacts?.resource
           ? [`  File (${record.render?.contentType ?? 'unknown type'}): ${artifactBase}/resource`]
-          : [`  Screenshot: ${artifactBase}/screenshot`, `  HTML: ${artifactBase}/html`]),
+          : [
+            `  Screenshot: ${artifactBase}/screenshot`,
+            ...moreScreenshots(record).map(({ name, from, to }) => `  Screenshot (${from} to ${to} px): ${artifactBase}/${name}`),
+            `  HTML: ${artifactBase}/html`,
+          ]),
       ];
 
       if (record.artifacts?.headers) {

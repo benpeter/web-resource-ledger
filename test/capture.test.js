@@ -77,7 +77,7 @@ describe('performCapture -- resolution of the screenshot', () => {
     const renderer = (...args) => { options = args[3]; return stubRenderer(...args); };
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer, attempt);
 
-    expect(options).toEqual({ viewport: { width: 1280, height: 720 }, ...scale });
+    expect(options).toEqual({ viewport: { width: 1280, height: 720 }, keepScreenshot: expect.any(Function), ...scale });
   });
 });
 
@@ -1373,7 +1373,7 @@ describe('performCapture -- caller-chosen viewport (backlog #66)', () => {
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer, 1, false, { width: 390, height: 844 });
 
-    expect(seen).toEqual({ viewport: { width: 390, height: 844 } });
+    expect(seen).toEqual({ viewport: { width: 390, height: 844 }, keepScreenshot: expect.any(Function) });
     const record = await getCapture(env.DB, TEST_ID);
     expect(record.captureSettings.viewport).toEqual({ width: 390, height: 844 });
     const obj = await env.BUCKET.get(record.wacz.key);

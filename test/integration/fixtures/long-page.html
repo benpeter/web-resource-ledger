@@ -14,8 +14,8 @@
   colour rgb(n, 100, 0). A red bar is fixed to the window, a blue one sticks below it.
   ?18        eighteen sections, 18,060 px with the blue bar
   ?50        fifty
-  ?18-above  eighteen, and 700 px of older posts above them once a visitor scrolls past
-             7,000 px, as in a Telegram channel
+  ?18-above  eighteen, and 700 px of older posts above them while WRL takes the second
+             screenshot, as in a Telegram channel
 -->
 <div id="bar"></div>
 <div id="menu"></div>
@@ -35,7 +35,7 @@
   }
   if (variant === 'above') {
     addEventListener('scroll', function older() {
-      if (scrollY < 7000) return;
+      if (scrollY < 7000 || innerHeight === 720) return;
       removeEventListener('scroll', older);
       const posts = document.createElement('div');
       posts.style.height = '700px';

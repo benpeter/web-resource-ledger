@@ -1014,8 +1014,8 @@ describe('integration: page longer than one picture', () => {
     const record = await capture('18');
     expect(record.render).toMatchObject({ pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false });
     expect(record.render.moreScreenshots).toEqual([{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }]);
-    // Section 8 begins at 7060 px, 9 at 8060, 16 at 15060, 17 at 16060, 18 at 17060
-    expect(await screenshotColors(record.artifacts.screenshot, [30, 90, 7990])).toEqual([[255, 0, 0], [0, 0, 255], section(8)]);
+    // Section 4 begins at 3060 px, 8 at 7060, 9 at 8060, 16 at 15060, 17 at 16060, 18 at 17060
+    expect(await screenshotColors(record.artifacts.screenshot, [30, 90, 3990])).toEqual([[255, 0, 0], [0, 0, 255], section(4)]);
     expect(await screenshotColors(record.artifacts.screenshot2, [5, 50, 100, 7990])).toEqual([section(8), section(8), section(9), section(16)]);
     expect(await screenshotColors(record.artifacts.screenshot3, [5, 100, 2050])).toEqual([section(16), section(17), section(18)]);
   });
@@ -1043,6 +1043,7 @@ describe('integration: page longer than one picture', () => {
 
   it('follows a page that loads older entries above', async () => {
     const record = await capture('18-above');
+    expect(record.render.pageHeight).toBe(18060);
     expect(await screenshotColors(record.artifacts.screenshot2, [5, 100, 7990])).toEqual([section(8), section(9), section(16)]);
     expect(await screenshotColors(record.artifacts.screenshot3, [5, 100])).toEqual([section(16), section(17)]);
   });
