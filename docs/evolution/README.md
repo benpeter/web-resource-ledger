@@ -359,3 +359,4 @@ software development.
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |
 | [0360-every-difference](0360-every-difference/) | A change report shows up to three places that differ, those with a price first, and says how many more there are; the word comparison has a limit that works on Workers |
 | [0361-false-alarms](0361-false-alarms/) | A change in the notice of a consent tool such as OneTrust is no change of the page; the text hash stays, and hidden text still counts |
+| [0362-monday-email](0362-monday-email/) | Change emails can come once a week, on Monday, also when nothing changed; the weekly and the daily email name the pages that could not be compared, with the reason |
