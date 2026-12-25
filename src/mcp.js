@@ -1223,6 +1223,10 @@ function createMcpServer(env, ctx, auth, origin) {
           lines.push(`  Timestamp: ${result.capture.timestamp.genTime}`);
           lines.push(`  TSA: ${result.capture.timestamp.tsa}`);
         }
+        if (result.capture.qualifiedTimestamp) {
+          lines.push(`  Qualified timestamp: ${result.capture.qualifiedTimestamp.genTime}`);
+          lines.push(`  Qualified TSA: ${result.capture.qualifiedTimestamp.tsa}`);
+        }
       }
 
       return {

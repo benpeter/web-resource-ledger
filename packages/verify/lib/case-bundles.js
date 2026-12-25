@@ -71,8 +71,9 @@ async function checkBundle(bytes, signedData, keys, keyOptions, options) {
   try {
     const self = signedData.signatures?.find(s => s.type === 'self') ?? signedData;
     const signer = `${self.keyId} ${self.publicKey}`;
-    if (!keys.has(signer)) keys.set(signer, (await resolveKey({ ...keyOptions, signedData })).publicKeyBytes);
-    const { verified, checks } = await verifyWacz(bytes, keys.get(signer), options);
+    if (!keys.has(signer)) keys.set(signer, await resolveKey({ ...keyOptions, signedData }));
+    const { publicKeyBytes, compromisedSince } = keys.get(signer);
+    const { verified, checks } = await verifyWacz(bytes, publicKeyBytes, { ...options, compromisedSince });
     if (!verified) return { status: 'fail', detail: checks.find(check => check.status === 'fail').detail };
     return { status: 'pass', detail: hasNoTimestamp(checks) ? 'No timestamp: the date is stated by WRL only' : null };
   } catch (err) {

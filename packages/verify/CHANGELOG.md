@@ -10,6 +10,7 @@
 - A timestamp from before the time WRL signed fails. One that is more than an hour later gets a note with both times, and `warnings` in `--json`
 - A file without a timestamp starts with `Unchanged since it was signed, date stated by WRL only`, and the verdict and the `--legal` report say so too. The exit code is still 0. `--require-timestamp` makes it 1
 - The output shows the time of each timestamp, and the name of the authority from its certificate. A time that failed the checks is not shown. In `--json`, `timestamp` and `qualifiedTimestamp` have `authority` and `checked`, and there is `timeConfirmed`
+- When WRL's list of keys says that others may have a key (`compromisedSince`), a file signed with it passes only with a timestamp from before that time. The new check is `signingKey`. No key has this mark today
 - Unknown digest algorithms and SHA-1 fail. An unknown one was treated as SHA-256
 - A file record that passes starts with `Unchanged since` and the date in place of `Verified`: WRL never saw the files, so all it can say is that they have not changed. Without all of its files (`--without-files`) it starts with `Signed on` and says what was not checked. Scripts should read `verified` in `--json` or the exit code, which are the same as before
 - The statement WRL signed comes right after the first line, and at the top of the `--legal` report. It is only shown when the signature is valid

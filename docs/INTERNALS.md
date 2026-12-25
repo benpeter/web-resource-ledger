@@ -80,6 +80,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `MAX_BATCH_SIZE` | _(unset)_ | URLs allowed per `POST /v1/captures/batch`; unset = 20, never more than 100 |
 | `CAPTURE_RETENTION_DAYS` | _(unset)_ | Captures created more than this many days ago are deleted on the hour, 100 per run, with their R2 objects and threat checks (`src/retention.js`); unset = captures are kept. Staging sets `"30"` |
 | `RUN_SLOTS` | _(unset)_ | Captures that runs of schedules and crawls may have in progress at the same time, for all accounts (`src/crawls.js`); unset = 20. Must stay below the `max_concurrency` of the capture queue, so that captures started by a person find a free consumer. Staging sets `"2"` |
+| `COMPROMISED_KEYS` | _(unset)_ | JSON of signing key IDs with the time from which others may have had the key, such as `{"ab487612":"2027-01-02T08:00:00Z"}`. `/.well-known/signing-keys` shows it as `compromisedSince`. With an unknown key or no time the list answers 503 (see the key rotation runbook) |
 | `CRAWLS_PAUSED` | _(unset)_ | `"1"` stops runs of schedules and crawls from starting pages, and crawls from reading robots.txt and sitemaps; captures in progress finish and all of them go on when it is removed (see OPERATIONS.md) |
 
 ---
