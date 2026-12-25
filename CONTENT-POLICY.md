@@ -9,8 +9,8 @@ a screenshot of the page from its top down to a height limit, rendered
 HTML, HTTP response headers, and a cryptographically signed WACZ bundle.
 These artifacts are retained indefinitely unless removed by the operator.
 
-File records hold hashes of files that stay with the user. They hold no
-content.
+File records hold hashes of files that stay with the user, and for a saved web
+page the address the user typed in. They hold no content.
 
 WRL does not crawl the web on its own. Each capture and each crawl is
 started by an account holder. For a crawl, the account holder gives the

@@ -6,10 +6,11 @@
 import { describe, it, expect } from 'vitest';
 import { CHANGES_JS } from '../src/ui/ui-changes.js';
 import { SCHEDULES_JS } from '../src/ui/ui-schedules.js';
+import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 
 const names = ['changes_howOften', 'changes_body', 'changes_differs', 'changes_isEmpty', 'changes_cover', 'changes_sentence', 'changes_editHref', 'changes_restless', 'changes_blockedText', 'scheduleUpdateBody'];
 // eslint-disable-next-line no-new-func
-const ui = new Function(`${CHANGES_JS}\n${SCHEDULES_JS}\nreturn { ${names.join(', ')} };`)();
+const ui = new Function(`${CHANGES_JS}\n${SCHEDULES_JS}\n${SUBMIT_VIEW_JS}\nreturn { ${names.join(', ')} };`)();
 
 const URL_ = 'https://example.com/news?page=2';
 const SCHEDULE = 'sch_' + 'a'.repeat(32);

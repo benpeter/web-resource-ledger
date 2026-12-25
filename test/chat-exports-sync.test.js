@@ -1,5 +1,5 @@
 // tva
-// The docs page on chat exports (phase 0298) says what a file record shows and
+// The docs page on your own files, such as chat exports (phase 0298), says what a file record shows and
 // what it doesn't. This holds its sentences on evidence and on other people's
 // data, checks that the dashboard's "How to export from ..." links have a
 // heading to land on, and that no public text claims more than WRL does.
@@ -39,10 +39,26 @@ describe('docs page on chat exports', () => {
 
   it('has a heading for every app the dashboard links to', () => {
     const apps = read('src/ui/ui-records.js').match(/var RECORDS_APPS = \{([\s\S]*?)\};/)[1];
-    const names = [...apps.matchAll(/: '([^']+)'/g)].map((m) => m[1]).filter((name) => name !== 'Other');
+    const names = [...apps.matchAll(/: '([^']+)'/g)].map((m) => m[1]).filter((name) => !['Other', 'Web page'].includes(name));
     expect(names).toHaveLength(9);
     const headings = [...page().matchAll(/^#+ (.+)$/gm)].map((m) => m[1]);
     expect(names.filter((name) => !headings.includes(name))).toEqual([]);
+  });
+});
+
+// Phase 0332: the page has what the form links to, and the words WRL signs
+describe('docs on a saved web page', () => {
+  it('has the section the form links to, and quotes the signed statement', () => {
+    expect(read('src/ui/ui-records.js')).toContain("'save-a-web-page'");
+    expect(page()).toMatch(/^## Save a web page$/m);
+    const statement = read('src/records.js').match(/const WEBPAGE_STATEMENT = ([\s\S]*?);\n/)[1].split('\n').map((line) => line.match(/'(.*)'/)[1]).join('');
+    expect(statement).toContain('WRL did not open the page');
+    expect(statement.length).toBeLessThan(500); // what @w-r-l/verify prints
+    expect(oneLine(page())).toContain(statement);
+  });
+
+  it('never calls it a capture', () => {
+    expect(read('src/records.js').match(/const WEBPAGE_STATEMENT = ([\s\S]*?);\n/)[1]).not.toMatch(/captur/i);
   });
 });
 

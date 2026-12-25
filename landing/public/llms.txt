@@ -16,7 +16,7 @@ Web Resource Ledger is a web capture service that produces cryptographically sig
 - Batch captures (up to 20 URLs per request), captures of the URLs in a sitemap, and crawls that follow links (up to 10,000 pages, robots.txt respected, once or on a schedule) and end with a signed list of their captures
 - Scheduled captures (up to every minute, lists of up to 10,000 URLs or a crawl of a whole website), each with a summary of what changed since the previous one
 - Change notifications (off by default): an email or a webhook event when the text of a captured page changes
-- Records for chat exports: WRL signs and timestamps the SHA-256 hash of a file you have, such as an export from WhatsApp, Slack or Teams. The file stays on your device: https://docs.webresourceledger.com/chat-exports/
+- Records for your own files: WRL signs and timestamps the SHA-256 hash of a file you have, such as a screenshot or PDF of a page on a site that refuses WRL, or a chat export from WhatsApp, Slack or Teams. The file stays on your device: https://docs.webresourceledger.com/chat-exports/
 - Chrome extension: capture the current page, a link or all tabs of a window: https://docs.webresourceledger.com/chrome-extension/
 - Sites: your captures grouped by website and page, each page's history of versions, a daily sitemap check for new pages, and a publish hook that captures pages when you deploy or publish
 - Captures a public page as a visitor without an account sees it. Public Telegram channels (https://t.me/s/name), subreddits and Bluesky profiles work. X refuses WRL's browser, and Instagram, Facebook and TikTok show a login instead of posts: https://docs.webresourceledger.com/limits/#sites-that-refuse-wrl-or-ask-for-a-login
@@ -34,8 +34,9 @@ Web Resource Ledger is a web capture service that produces cryptographically sig
 ## Connect
 
 - Sign in with GitHub or an emailed link, and get an API key: https://api.webresourceledger.com/ui
-- REST API: https://api.webresourceledger.com/v1/ with `Authorization: Bearer <API key>`. OpenAPI: https://raw.githubusercontent.com/benpeter/web-resource-ledger/main/openapi.yaml
+- REST API: https://api.webresourceledger.com/v1/ with `Authorization: Bearer <API key>`. OpenAPI: https://docs.webresourceledger.com/openapi.yaml
 - MCP server: https://api.webresourceledger.com/mcp (Streamable HTTP). `initialize` and `tools/list` answer without a key; tool calls need `Authorization: Bearer <API key>`. Setup: https://docs.webresourceledger.com/mcp/
+- Cite a web page: https://api.webresourceledger.com/v1/verify/{captureId}?quote=... shows whether the quoted words are in the captured page. How: https://docs.webresourceledger.com/cite-a-web-page/
 - Verify a capture without an account: https://api.webresourceledger.com/v1/verify/{captureId}, or on your own machine with `npx @w-r-l/verify`. How to check without a network and without WRL: https://docs.webresourceledger.com/verification/#check-without-wrl
 - Every docs page, for agents: https://docs.webresourceledger.com/llms.txt
 

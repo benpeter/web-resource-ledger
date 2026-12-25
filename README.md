@@ -21,6 +21,7 @@ A single API call produces:
 - **Dual screenshots** (PNG): before and after cookie consent dismissal, so both
   the banner presence and the underlying page content are preserved
 - **Rendered HTML**: the DOM after JavaScript execution
+- **Page text**: the words of the page without markup, for quoting and searching
 - **HTTP response headers**: the server's response at capture time
 - **Signed WACZ bundle**: all artifacts packaged, hashed, and signed with Ed25519
 - **Verification URL**: a shareable link anyone can use to confirm authenticity
@@ -132,7 +133,7 @@ curl https://api.webresourceledger.com/v1/captures \
 }
 ```
 
-Optional query parameters: `limit` (1-100, default 20), `offset` (for paging), `status` (`pending`, `complete`, `failed`, or `quarantined`), `url`, `created_after`, `created_before`, `sort` (`created_at` or `-created_at`, the default) and `schedule_id`.
+Optional query parameters: `limit` (1-100, default 20), `offset` (for paging), `status` (`pending`, `complete`, `failed`, or `quarantined`), `url` (start of the URL), `url_contains` (any part of it), `created_after`, `created_before`, `sort` (`created_at` or `-created_at`, the default) and `schedule_id`.
 
 Captures are rate-limited to 10 a minute per tenant by default; each URL in a batch counts. Verification is limited to 60 a minute per IP address. See [Limits](https://docs.webresourceledger.com/limits/) for the rest. Error responses use RFC 9457 `application/problem+json` format. For full details, see [`openapi.yaml`](openapi.yaml).
 
@@ -346,7 +347,7 @@ Steps 1-9 are one-time setup. After initial deployment, the CD pipeline handles 
 
 ## MCP Server
 
-WRL's MCP tools capture pages (one URL, a batch, or the URLs in a sitemap), crawl websites, retrieve, list, verify and compare captures, return certificate details and usage, manage schedules, turn emails about page changes on and off, and sign the hashes of files you have, such as a chat export. Any MCP-compatible agent or IDE can capture web pages and verify evidence without writing HTTP client code.
+WRL's MCP tools capture pages (one URL, a batch, or the URLs in a sitemap), crawl websites, retrieve, list, verify and compare captures, return certificate details and usage, manage schedules, turn emails about page changes on and off, and sign the hashes of files you have, such as a screenshot or a chat export. Any MCP-compatible agent or IDE can capture web pages and verify evidence without writing HTTP client code.
 
 Glama lists WRL twice: as an [MCP server](https://glama.ai/mcp/servers/benpeter/web-resource-ledger) for this repository, and as a [connector](https://glama.ai/mcp/connectors/io.github.benpeter/web-resource-ledger) for the hosted endpoint at `https://api.webresourceledger.com/mcp`.
 

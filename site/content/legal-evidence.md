@@ -63,7 +63,7 @@ WRL computes SHA-256 hashes for every artifact at capture time and embeds them i
 
 Rule 902(14) still requires a written certification from a qualified person. WRL provides the hashes and the tool that compares them, but no form for this rule. The certification must come from the party introducing the evidence or a qualified expert.
 
-WRL can also sign and timestamp the hash of a file you already have, such as a [chat export](/chat-exports/). That record is about the file's hash and the time only: WRL doesn't receive the file and doesn't check where it comes from.
+WRL can also sign and timestamp the hash of a file you already have, such as a [screenshot or a chat export](/chat-exports/). That record is about the file's hash and the time only: WRL doesn't receive the file and doesn't check where it comes from.
 
 ### Rule 902(13): Certified records
 

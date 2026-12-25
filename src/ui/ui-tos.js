@@ -173,17 +173,14 @@ function mountTos() {
     cancelBtn.disabled = true;
     cancelBtn.textContent = 'Signing out...';
 
-    apiFetch('/auth/logout', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'X-WRL-CSRF': '1' }
-    }).then(function() {
-      renderLogin();
-      mountLogin();
-    }).catch(function() {
-      // If logout request fails, still return to login screen
-      renderLogin();
-      mountLogin();
+    auth_signOut(function(message) {
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = 'Cancel';
+      if (tosErrorEl) {
+        tosErrorEl.textContent = message;
+        tosErrorEl.style.display = '';
+        tosErrorEl.focus();
+      }
     });
   });
 }

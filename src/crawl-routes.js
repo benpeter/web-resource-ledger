@@ -46,6 +46,7 @@ async function verifyAuth(request, env, options) {
   if (request.headers.get('Cookie')?.includes('__Host-wrl_session')) {
     const session = await verifySession(request, env);
     if (session.ok) return { ok: true, tenantId: session.tenantId, authMethod: 'session', keyHashPrefix: null };
+    if (session.response.status >= 500) return session;
   }
   return verifyApiKey(request, env, options);
 }

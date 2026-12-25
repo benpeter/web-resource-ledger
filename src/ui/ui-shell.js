@@ -133,7 +133,8 @@ function route() {
     return;
   }
 
-  // /captures, optionally ?schedule=sch_... (phase 0132) or ?case=case_... (phase 0300)
+  // /captures, optionally ?schedule=sch_... (phase 0132), ?case=case_... (phase 0300)
+  // or a filter such as ?show=failed&find=example.com (phase 0317)
   if (path === '/captures' || path.indexOf('/captures?') === 0) {
     updateNavCurrent('/captures');
     renderCaptures();
@@ -210,8 +211,9 @@ function route() {
     mountCrawl(crawlMatch[1]);
     return;
   }
-  // /records (phase 0297); read scope, so API-key sign-ins too
-  if (path === '/records') {
+  // /records (phase 0297); read scope, so API-key sign-ins too. ?page=... opens
+  // the form for a web page the user saved, with the address filled in
+  if (path === '/records' || path.indexOf('/records?') === 0) {
     updateNavCurrent('/records');
     renderRecords();
     mountRecords();
@@ -318,6 +320,7 @@ window.addEventListener('hashchange', function () {
   // Clear global error on navigation
   var ge = document.getElementById('global-error');
   if (ge) ge.remove();
+  submit_keepList();
   route();
 });
 

@@ -14,7 +14,7 @@ By using this API, you agree to these terms. If you do not agree, do not use the
 
 WRL is provided for lawful archival purposes only. You may use WRL to create verifiable records of publicly accessible web content for documentation, research, legal evidence, journalism, or personal reference.
 
-You may also record the SHA-256 hashes of files you lawfully hold, such as a chat export. WRL does not receive those files.
+You may also record the SHA-256 hashes of files you lawfully hold, such as a screenshot or a chat export. WRL does not receive those files.
 
 ## Prohibited Uses
 
@@ -54,7 +54,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 - Timestamps (creation and completion)
 - A signed WACZ bundle containing all of the above
 
-**What WRL stores for each file record:** the app you select, the number, size, type and SHA-256 hash of your files, your note, the time, and WRL's signature and timestamps. You can delete a file record at any time.
+**What WRL stores for each file record:** what you say the files are, the number, size, type and SHA-256 hash of your files, your note, the address of a web page and when you saw it if you enter them, the time, and WRL's signature and timestamps. You can delete a file record at any time.
 
 **What WRL does not store:**
 - Your identity beyond the API key used for submission

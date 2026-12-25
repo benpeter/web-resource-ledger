@@ -159,7 +159,7 @@ WRL captures produce WACZ (Web Archive Collection Zipped) bundles. WACZ is an op
 
 - a WARC file with the page's HTML as the browser held it after the page had loaded, a record of the HTTP response headers, and one or two screenshots (PNG)
 - CDXJ index files referencing the archived resources
-- `pages/pages.jsonl` with page-level metadata
+- `pages/pages.jsonl` with page-level metadata and the text of the page
 - `datapackage.json` manifest with SHA-256 hashes for every artifact
 - `datapackage-digest.json` with the Ed25519 signature, RFC 3161 timestamp, and signing metadata
 

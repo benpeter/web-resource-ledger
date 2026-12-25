@@ -5,9 +5,11 @@
 // tva
 export const RATE_LIMITS = {
   capture: { limit: 10, period: 60 },   // per-tenant default (all authenticated endpoints)
+  list:    { limit: 30, period: 60 },   // per-tenant (GET /v1/captures); below CAPTURE_IP_GUARD, so captures still get through
   verify:  { limit: 60, period: 60 },    // per-IP (unauthenticated)
   admin:   { limit: 30, period: 60 },    // per-IP (admin)
   auth:    { limit: 10, period: 60 },    // per-IP (sign-in, account, billing, unsubscribe, verify-email)
+  session: { limit: 60, period: 60 },    // per session (reading the own session and account, signing out)
   sitemap: { limit: 10, period: 60 },    // per-tenant (POST /v1/sitemap, read_sitemap)
   estimate: { limit: 60, period: 60 },   // per-tenant (POST /v1/schedules/estimate, called while the form is filled in)
   crawl_estimate: { limit: 10, period: 60 }, // per-tenant (POST /v1/crawls/estimate)

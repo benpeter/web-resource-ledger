@@ -1,5 +1,5 @@
 import { problemResponse, jsonResponse, batchItemSuccess, batchItemError } from './responses.js';
-import { verifyApiKey, verifyAdminKey } from './auth.js';
+import { verifyApiKey, verifyAdminKey, hashApiKey } from './auth.js';
 import { validateUrl, UNRESOLVED_HOST } from './url-validation.js';
 import {
   parseHost, handleListSites, handleGetSite, handleListSitePages, handleSiteHistory, handleSiteChanges, handlePutSite, handleDeleteSite,
@@ -8,7 +8,7 @@ import {
 } from './sites.js';
 import { runDueSiteChecks, runSiteRunReports } from './site-check.js';
 import { runDueOwnershipRechecks } from './ownership.js';
-import { detectChange, pageText, backfillTextHashes } from './change-detection.js';
+import { detectChange, pageText, storedText, backfillTextHashes } from './change-detection.js';
 import { reportChange } from './change-notifications.js';
 import { handleListWatches, handlePutWatch, handleDeleteWatch } from './change-watches.js';
 import { createCapture, getCapture, failCapture, failCaptureAfterRetries, recordAttemptError, listCaptures, listArchivedSigningKeys, TENANT_ID_RE, SCHEDULE_ID_RE, getTenantConfig, setTenantConfig, incrementUsage, setCaptureThreatCheck, checkNotificationSent } from './db.js';
@@ -30,6 +30,7 @@ import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture
 import { performVerification } from './verify.js';
 import { getSigningKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
+import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
@@ -44,6 +45,7 @@ import { readSitemap } from './sitemap.js';
 import { checkLinks, parseLinkCheckRequest, newRunId, saveBatch, batchExists, readRun, countByStatus } from './link-check.js';
 import { htmlLinkCheckPage } from './link-check-page.js';
 import { siteNote } from './site-note.js';
+import { captureWarnings } from './capture-warnings.js';
 import { trackEvent } from './pirsch.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { checkQuota, FREE_CAPTURE_LIMIT, limitReachedEmailData, batchRefusedEmailData, approachingStorageEmailData, accountRefusalDetail, quotaLimitDetail } from './quotas.js';
@@ -66,7 +68,7 @@ import { handleGetUnsubscribe, handlePostUnsubscribe } from './unsubscribe.js';
 import { handleGetVerifyEmail, handlePostVerifyEmail } from './email-verify.js';
 import { handleBillingCheckout, handleBillingPortal, handleStripeWebhook } from './billing.js';
 import { handleResendWebhook } from './resend-webhook.js';
-import { verifySession } from './session.js';
+import { verifySession, readSignedSessionId } from './session.js';
 import { handleScheduledTick } from './scheduler.js';
 import { reportPendingMeterEvents } from './meter-reporter.js';
 import { CERTIFICATE_FORMS, generateCertificate } from './certificate.js';
@@ -94,6 +96,7 @@ async function verifyAuth(request, env, options) {
         keyHashPrefix: null,
       };
     }
+    if (session.response.status >= 500) return session;
   }
   // Fall back to API key
   return verifyApiKey(request, env, options);
@@ -120,7 +123,7 @@ const routes = [
   ['GET',    /^\/v1\/captures$/, handleListCaptures],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/status$/, handleCaptureStatus],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})$/, handleGetCapture],
-  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource)$/, handleGetCaptureArtifact],
+  ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/, handleGetCaptureArtifact],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/certificate$/, handleGetCertificate],
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
@@ -259,7 +262,7 @@ const HEAD_PATHS = [
   /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
   /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
   /^\/v1\/shared-cases\/[^/]+$/,
-  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource))?$/,
+  /^\/v1\/captures\/cap_[a-f0-9]{32}(\/status|\/certificate|\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource))?$/,
   /^\/\.well-known\/signing-keys?$/,
   /^\/\.well-known\/security\.txt$/,
 ];
@@ -276,6 +279,7 @@ function getAllowedOrigin(request, env) {
 
 function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/admin/')) return 'admin';
+  if (method === 'GET' && pathname === '/v1/captures') return 'list';
   if (pathname === '/v1/captures' || pathname === '/v1/captures/batch') return 'capture';
   if (pathname === '/v1/schedules/estimate') return 'estimate';
   if (pathname.startsWith('/v1/schedules')) return 'capture';
@@ -289,6 +293,31 @@ function getRateLimitGroup(method, pathname) {
   if (pathname.startsWith('/v1/notifications/unsubscribe')) return 'auth';
   if (pathname.startsWith('/v1/notifications/verify-email')) return 'auth';
   return null;
+}
+
+/**
+ * The rate limit of the sign-in, account, billing and emailed-link routes.
+ *
+ * AUTH_RATE_LIMITER is for sign-in attempts, mail and changes: 10 a minute per
+ * IP address, so an office shares them. A signed-in browser reads its own
+ * session and account with every page of the dashboard. These requests, and
+ * signing out, are counted per session instead (phase 0319). Only a cookie with
+ * WRL's signature counts as one: it can't be made up, and a new one needs a
+ * sign-in, which AUTH_RATE_LIMITER limits.
+ *
+ * @returns {Promise<{ allowed: boolean, group: 'auth'|'session' }>}
+ */
+async function checkAuthRateLimit(request, env, pathname) {
+  const isOwnSession = !request.headers.has('Authorization') && (request.method === 'GET'
+    ? pathname === '/auth/session' || pathname.startsWith('/v1/account/')
+    : request.method === 'POST' && pathname === '/auth/logout');
+  const signed = isOwnSession ? await readSignedSessionId(request, env) : { ok: false };
+  const group = signed.ok ? 'session' : 'auth';
+  const limiter = signed.ok ? env.VERIFY_RATE_LIMITER : env.AUTH_RATE_LIMITER;
+  if (!limiter) return { allowed: true, group };
+  const key = signed.ok ? `session:${await hashApiKey(signed.sessionId)}` : request.headers.get('CF-Connecting-IP') || 'unknown';
+  const { success } = await limiter.limit({ key });
+  return { allowed: success, group };
 }
 
 // ---------------------------------------------------------------------------
@@ -664,6 +693,7 @@ export default {
     if (isHead) request = new Request(request, { method: 'GET' });
 
     let response;
+    let rateLimitGroup = getRateLimitGroup(request.method, pathname);
 
     // Host-based route restriction for verify subdomains.
     // verify.webresourceledger.com and verify-staging.webresourceledger.com only
@@ -679,7 +709,7 @@ export default {
         /^\/\.well-known\/security\.txt$/,
         /^\/health$/,
         /^\/favicon\.ico$/,
-        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|headers|wacz|resource)$/,
+        /^\/v1\/captures\/cap_[a-f0-9]{32}\/artifacts\/(screenshot-before|screenshot|html|text|headers|wacz|resource)$/,
       ];
       const allowed = VERIFY_ALLOWLIST.some(p => p.test(pathname));
       if (!allowed) {
@@ -747,30 +777,21 @@ export default {
         }
       }
 
-      // Auth rate limit for /auth/* routes, /v1/notifications/unsubscribe, and /v1/notifications/verify-email
+      // Auth rate limit for /auth/*, /v1/account/*, /v1/billing/*, /v1/notifications/unsubscribe and /v1/notifications/verify-email
       const isAuthRoute = pathname.startsWith('/auth/');
       const isUnsubscribeRoute = pathname.startsWith('/v1/notifications/unsubscribe');
       const isVerifyEmailRoute = pathname.startsWith('/v1/notifications/verify-email');
-      if (!response && (isAuthRoute || isUnsubscribeRoute || isVerifyEmailRoute) && env.AUTH_RATE_LIMITER) {
-        const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-        const { success } = await env.AUTH_RATE_LIMITER.limit({ key: clientIp });
-        if (!success) {
+      const isAccountRoute = pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/');
+      if (!response && (isAuthRoute || isUnsubscribeRoute || isVerifyEmailRoute || isAccountRoute)) {
+        const { allowed, group } = await checkAuthRateLimit(request, env, pathname);
+        rateLimitGroup = group;
+        if (!allowed) {
           response = problemResponse(429, 'Rate limit exceeded. Try again later.', { 'Retry-After': '60' });
         }
       }
 
       // Session auth gate for /v1/account/* and /v1/billing/* routes
-      const isAccountRoute = pathname.startsWith('/v1/account/') || pathname.startsWith('/v1/billing/');
       if (!response && isAccountRoute) {
-        // Rate limit: per-IP using AUTH_RATE_LIMITER
-        if (env.AUTH_RATE_LIMITER) {
-          const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-          const { success } = await env.AUTH_RATE_LIMITER.limit({ key: clientIp });
-          if (!success) {
-            response = problemResponse(429, 'Rate limit exceeded. Try again later.', { 'Retry-After': '60' });
-          }
-        }
-
         // GET /v1/account/usage also takes an API key with the read scope, like MCP get_usage
         const isUsageKeyRequest = request.method === 'GET'
           && pathname === '/v1/account/usage'
@@ -901,7 +922,6 @@ export default {
 
     // X-RateLimit headers: authenticated handlers set their own (Limit/Remaining/Reset);
     // fall back to static Limit for unauthenticated endpoints (verify, admin)
-    const rateLimitGroup = getRateLimitGroup(request.method, pathname);
     const rateLimitConfig = RATE_LIMITS[rateLimitGroup];
     if (rateLimitConfig && response.status !== 503 && !response.headers.has('X-RateLimit-Limit')) {
       response.headers.set('X-RateLimit-Limit', String(rateLimitConfig.limit));
@@ -1707,6 +1727,8 @@ async function handleBatchCapture(request, env, ctx) {
         source: authMethod === 'session' ? 'dashboard' : 'api',
         ua: request.headers.get('User-Agent')?.slice(0, 256) || undefined,
       },
+      // Above the account's captures of this minute (phase 0337)
+      delaySeconds: rl.delays?.[queueMessages.length] ?? 0,
     });
 
     const statusUrl = new URL(`/v1/captures/${captureId}/status`, request.url).href;
@@ -1776,9 +1798,9 @@ async function handleListCaptures(request, env, ctx) {
   );
 
   // Step 2: Per-tenant rate limit (dual-layer for KV auth, IP-only for legacy)
-  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'capture');
+  const rl = await checkCaptureRateLimit(env, auth, clientIp, 'list');
   if (rl.exceeded) {
-    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'capture_per_tenant';
+    const limiter = rl.type === 'ip_guard' ? 'capture_per_ip_guard' : rl.type === 'ip' ? 'capture_per_ip' : 'list_per_tenant';
     ctx.waitUntil(log(env, 4, 'security', { event: 'security.rate_limit', limiter, tenantId: auth.tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 429, cip }) ?? Promise.resolve());
     if (rl.writePromise) ctx.waitUntil(rl.writePromise);
     const retryAfter = String(rl.resetIn || 60);
@@ -1838,20 +1860,23 @@ async function handleListCaptures(request, env, ctx) {
     return problemResponse(400, "Query parameter 'status' must be 'pending', 'complete', or 'failed'.");
   }
 
-  // url: optional prefix filter, min 4 chars, max 200, no % or _ wildcards
+  // url: optional prefix filter, min 4 chars, max 2048 like a captured URL
   let urlParam;
   const urlRaw = params.get('url');
   if (urlRaw !== null) {
     if (urlRaw.length < 4) {
       return problemResponse(400, "Query parameter 'url' must be at least 4 characters.");
     }
-    if (urlRaw.length > 200) {
-      return problemResponse(400, "Query parameter 'url' must be 200 characters or fewer.");
-    }
-    if (urlRaw.indexOf('%') !== -1 || urlRaw.indexOf('_') !== -1) {
-      return problemResponse(400, "Query parameter 'url' must not contain '%' or '_' characters.");
+    if (urlRaw.length > 2048) {
+      return problemResponse(400, "Query parameter 'url' must be 2048 characters or fewer.");
     }
     urlParam = urlRaw;
+  }
+
+  // url_contains: a part of the host or the path (phase 0317)
+  const urlContains = params.get('url_contains') ?? undefined;
+  if (urlContains !== undefined && (urlContains.trim() === '' || urlContains.length > 2048)) {
+    return problemResponse(400, "Query parameter 'url_contains' must be 1 to 2048 characters.");
   }
 
   // created_after / created_before: ISO 8601 strings
@@ -1920,6 +1945,7 @@ async function handleListCaptures(request, env, ctx) {
       limit,
       status: statusParam,
       url: urlParam,
+      url_contains: urlContains,
       created_after: createdAfter,
       created_before: createdBefore,
       sort,
@@ -1946,6 +1972,7 @@ async function handleListCaptures(request, env, ctx) {
       summary.completedAt = r.completedAt;
       summary.renderQuality = r.renderQuality ?? 'full';
       if (r.render?.httpStatus) summary.httpStatus = r.render.httpStatus;
+      summary.warnings = captureWarnings(r);
       if (r.scheduleId) summary.scheduleId = r.scheduleId;
       if (r.wacz) {
         summary.timestamps = {
@@ -2092,7 +2119,7 @@ async function handleGetCapture(request, env, ctx, match) {
   // A fetch capture (backlog #58) has the fetched file and no screenshot or HTML
   const artifacts = record.artifacts?.resource
     ? { resource: `${artifactBase}/resource` }
-    : { screenshot: `${artifactBase}/screenshot`, html: `${artifactBase}/html` };
+    : { screenshot: `${artifactBase}/screenshot`, html: `${artifactBase}/html`, text: `${artifactBase}/text` };
   if (record.artifacts?.headers) {
     artifacts.headers = `${artifactBase}/headers`;
   }
@@ -2107,6 +2134,7 @@ async function handleGetCapture(request, env, ctx, match) {
     createdAt: record.createdAt,
     completedAt: record.completedAt,
     renderQuality: record.renderQuality ?? 'full',
+    warnings: captureWarnings(record),
     artifacts,
   };
 
@@ -2169,6 +2197,7 @@ function buildArtifactFilename(record, artifactName, contentType) {
     'screenshot-before': 'png',
     screenshot: 'png',
     html:       'html',
+    text:       'txt',
     headers:    'json',
     wacz:       'wacz',
     resource:   RESOURCE_EXTENSIONS[String(contentType ?? '').split(';')[0].trim().toLowerCase()] ?? 'bin',
@@ -2193,6 +2222,7 @@ function buildArtifactFilename(record, artifactName, contentType) {
       'screenshot-before': 'screenshot-before.png',
       screenshot: 'screenshot.png',
       html:       'rendered.html',
+      text:       'text.txt',
       headers:    'headers.json',
       wacz:       'bundle.wacz',
     };
@@ -2250,6 +2280,26 @@ async function handleGetCaptureArtifact(request, env, ctx, match) {
   // SECURITY ADVISORY: check status === 'complete' same as metadata endpoint
   if (record.status !== 'complete') {
     return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+  }
+
+  // The text of a capture from before phase 0335 is worked out from its HTML
+  if (artifactName === 'text') {
+    if (record.artifacts?.resource) {
+      return problemResponse(404, `This capture is a file, so it has no page text. The file is at /v1/captures/${captureId}/artifacts/resource.`, { 'Cache-Control': 'no-store' });
+    }
+    const text = await storedText(env, record.artifacts);
+    if (text === null) return problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' });
+    const bytes = new TextEncoder().encode(text);
+    return new Response(bytes, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${buildArtifactFilename(record, artifactName)}"`,
+        'Content-Length': String(bytes.byteLength),
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
   }
 
   // Map kebab artifact names to camelCase KV keys
@@ -2598,11 +2648,13 @@ async function handleDiffCaptures(request, env, ctx, match) {
       id: base.captureId,
       url: base.url,
       createdAt: base.createdAt,
+      completedAt: base.completedAt,
     },
     target: {
       id: target.captureId,
       url: target.url,
       createdAt: target.createdAt,
+      completedAt: target.completedAt,
     },
     summary: {
       changed: changeSummary.changed,
@@ -2704,9 +2756,20 @@ async function handleVerifyCapture(request, env, ctx, match) {
     }));
   }
 
+  // A quote to look for in the text of the page (phase 0336)
+  const quote = (new URL(request.url).searchParams.get('quote') ?? '').trim();
+  if (quote.length > MAX_QUOTE || (quote && isEmptyQuote(quote))) {
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 400, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withInstrumentHeaders(problemResponse(400, quote.length > MAX_QUOTE
+      ? 'A quote can have up to 1,000 characters. Check a longer one in parts.'
+      : 'The quote has nothing but white space and quotation marks.', { 'Cache-Control': 'no-store' }));
+  }
+
   // Step 1c: Cache check -- after quarantine to prevent serving cached verified
-  // responses for quarantined captures. Workers Cache API per-colo.
-  const cache = getCache(env);
+  // responses for quarantined captures. Workers Cache API per-colo. An answer
+  // with words of the page isn't cached, so it is gone when the capture is.
+  const cache = quote ? null : getCache(env);
   const cacheKey = buildCacheKey(request);
   const cached = cache ? await cache.match(cacheKey) : undefined;
   if (cached) {
@@ -2784,12 +2847,18 @@ async function handleVerifyCapture(request, env, ctx, match) {
     body.captureSettings = record.captureSettings;
   }
 
+  if (quote) {
+    const text = await storedText(env, record.artifacts);
+    const place = text === null ? null : findQuote(text, quote);
+    body.quote = { text: quote, found: text === null ? null : place !== null, ...place };
+  }
+
   // Step 8: Cache-Control -- only cache verified results
-  const cacheControl = result.verified
+  const cacheControl = result.verified && !quote
     ? 'public, max-age=86400, stale-while-revalidate=604800'
     : 'no-store';
 
-  cacheStatus = result.verified ? 'miss' : 'bypass';
+  cacheStatus = result.verified && !quote ? 'miss' : 'bypass';
   const originDurationMs = Date.now() - originStart;
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 200, durationMs, originDurationMs, verified: result.verified, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
@@ -2797,7 +2866,7 @@ async function handleVerifyCapture(request, env, ctx, match) {
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
     const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
-    const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card), originDurationMs);
+    const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });
       if (cache) ctx.waitUntil(cache.put(cacheKey, toCache.clone()));
@@ -2961,9 +3030,12 @@ async function handleCaptureStatus(request, env, ctx, match) {
   }
 
   const headers = { 'Cache-Control': 'no-store' };
+  // A capture that is not complete has no public record, so only its owner
+  // gets the address back (phase 0332)
+  const asked = captureAuth ? { url: record.url, createdAt: record.createdAt } : {};
 
   if (record.status === 'pending') {
-    return jsonResponse({ id: captureId, status: 'pending' }, 200, {
+    return jsonResponse({ id: captureId, status: 'pending', ...asked }, 200, {
       ...headers,
       'Retry-After': '10',
     });
@@ -2981,7 +3053,7 @@ async function handleCaptureStatus(request, env, ctx, match) {
   if (record.status === 'complete') {
     const captureUrl = new URL(`/v1/captures/${captureId}`, request.url).href;
     const httpStatus = record.render?.httpStatus;
-    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}) }, 200, headers);
+    return jsonResponse({ id: captureId, status: 'complete', captureUrl, ...(httpStatus ? { httpStatus } : {}), warnings: captureWarnings(record) }, 200, headers);
   }
 
   // failed
@@ -2990,6 +3062,8 @@ async function handleCaptureStatus(request, env, ctx, match) {
     status: 'failed',
     error: record.error,
     retryable: record.retryable,
+    ...asked,
+    ...(captureAuth ? { failedAt: record.failedAt } : {}),
   }, 200, headers);
 }
 

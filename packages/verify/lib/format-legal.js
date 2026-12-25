@@ -11,8 +11,8 @@
  */ // tva
 
 import {
-  checkLabel, captureQualityNotes, browserLocationText, recordAppText, recordVerdict, reportCountsText, reportVerdict,
-  unlistedFilesNote,
+  checkLabel, captureQualityNotes, browserLocationText, recordLines, recordVerdict, reportCountsText, reportVerdict,
+  signedStatement, unlistedFilesNote,
 } from './format.js';
 
 // ---------------------------------------------------------------------------
@@ -463,6 +463,12 @@ export function formatLegal(result, opts = {}) {
   const applicable = reportedChecks.filter(c => c.status !== 'skip');
   const failed = applicable.filter(c => c.status === 'fail');
 
+  const statement = record && signedStatement(result);
+  if (statement) {
+    out.push('Statement by WRL, covered by the signature:');
+    out.push(wrap(`"${statement}"`));
+    out.push('');
+  }
   if (record) {
     out.push(wrap(`Result: ${recordVerdict(reportedChecks, record)}`));
   } else if (report) {
@@ -480,7 +486,7 @@ export function formatLegal(result, opts = {}) {
   }
   out.push('');
   if (record) {
-    out.push(`App:       ${recordAppText(record)}`);
+    for (const [label, text] of recordLines(record)) out.push(`${`${label}:`.padEnd(11)}${text}`);
   }
   if (report) {
     out.push(`Case:      ${report.name ?? 'unknown'}`);
@@ -501,7 +507,7 @@ export function formatLegal(result, opts = {}) {
 
   const capture = record ?? report ?? result.capture ?? {};
   if (record) {
-    out.push(`App:           ${recordAppText(record)}`);
+    for (const [label, text] of recordLines(record)) out.push(`${`${label}:`.padEnd(15)}${text}`);
     out.push(`Record ID:     ${record.id ?? 'unknown'}`);
   }
   if (report) {
@@ -537,11 +543,6 @@ export function formatLegal(result, opts = {}) {
       out.push(`  ${file.hash}`);
     }
     out.push('');
-    if (record.statement) {
-      out.push('Statement by WRL, covered by the signature:');
-      out.push(wrap(`"${record.statement}"`));
-      out.push('');
-    }
   }
 
   if (report && report.captures.length > 0) {
@@ -975,6 +976,8 @@ export function formatLegalJson(result, opts = {}) {
             id: record.id,
             tool: record.tool,
             toolStatedBy: record.toolStatedBy,
+            pageUrl: record.pageUrl,
+            seenAt: record.seenAt,
             statement: record.statement,
             files: record.files,
           }

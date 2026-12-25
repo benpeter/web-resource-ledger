@@ -72,7 +72,7 @@ Exit code `0` means all checks passed. Exit code `1` means one or more checks fa
 
 For machine-readable output, add `--json`. For a legal report, add `--legal` (see below). For full CLI options, see the [verify package README](https://github.com/benpeter/web-resource-ledger/tree/main/packages/verify).
 
-The CLI also checks file records: ZIPs with files of your own, such as a chat export, whose hashes WRL signed and timestamped. See [Record a Chat Export](/chat-exports/#check-a-record).
+The CLI also checks file records: ZIPs with files of your own, such as a screenshot or a chat export, whose hashes WRL signed and timestamped. Their output starts with "Unchanged since" and a date. See [Record Your Own Files](/chat-exports/#check-a-record).
 
 ### Case reports
 
@@ -237,7 +237,7 @@ WRL captures what the site answers, also when that is an error. A page that answ
 
 The headers artifact can show a different status. WRL fetches the headers in a request of its own, without a browser and without following redirects, so a site may answer that request with a redirect and the browser with a block page.
 
-The captures list of the dashboard shows an error status as a badge. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
+The captures list of the dashboard shows an error status as a badge, next to other [warnings](/cases/#look-at-the-warnings) such as a login form. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
 
 An error answer with an empty page fails instead, with a reason such as "The site refused WRL's browser (HTTP 403)". So does Cloudflare's block page ("Sorry, you have been blocked"), like its bot check. [Why captures fail](/limits/#why-captures-fail) lists the reasons.
 
@@ -292,6 +292,10 @@ Why this matters: a capture signed only by the operator could theoretically be b
 
 The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI performs full CMS/PKCS#7 certificate chain validation to confirm the TSA certificate is legitimate.
 
+### Is a quote in the capture?
+
+Add `?quote=` and a text to the address of a verification page, or open **Check a quote** on it. The page then says whether the text is in the captured page and shows the words around it. As JSON it is the field `quote`. [Cite a Web Page](/cite-a-web-page/) says what counts as the same text.
+
 ### WACZ bundle structure
 
 A WRL WACZ bundle is a ZIP archive containing:
@@ -299,11 +303,19 @@ A WRL WACZ bundle is a ZIP archive containing:
 ```
 datapackage.json           Manifest: file list with SHA-256 hashes for each artifact
 datapackage-digest.json    Signing metadata: bundle hash, Ed25519 signature, RFC 3161 timestamp
-pages/pages.jsonl          Page records
+pages/pages.jsonl          Page records, with the text of the page
 archive/                   WARC file(s) containing the captured content
 ```
 
 The hash chain works bottom-up: each artifact file is hashed individually and recorded in `datapackage.json`. The canonical JSON of `datapackage.json` is then hashed to produce the bundle hash. The bundle hash is what gets signed and timestamped. Verification runs the chain in reverse: verify individual files against the manifest, verify the manifest hash, verify the signature over the manifest hash, verify the timestamp over the same hash.
+
+`pages/pages.jsonl` follows the [WACZ format](https://specs.webrecorder.net/wacz/1.1.1/), so [ReplayWeb.page](https://replayweb.page) finds words of the page in a bundle you open there. To print the text yourself:
+
+```bash
+unzip -p capture.wacz pages/pages.jsonl | tail -n 1 | jq -r .text
+```
+
+The bundles of older captures have no text in this file. Their text is at `/v1/captures/{id}/artifacts/text`, worked out from the signed HTML.
 
 ### Key rotation
 

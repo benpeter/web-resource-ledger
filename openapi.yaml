@@ -41,7 +41,7 @@ tags:
   - name: cases
     description: Named groups of your captures about one subject, with a note per capture
   - name: records
-    description: Signed and timestamped hashes of files you have, such as a chat export
+    description: Signed and timestamped hashes of files you have, such as a screenshot or a chat export
 
 components:
   securitySchemes:
@@ -435,9 +435,11 @@ components:
           type: string
           description: >
             What is known about this site before the capture runs, for people to
-            read. Present for addresses of X (x.com, twitter.com), which refuses
-            WRL's browser, and for the address of a single Telegram post
-            (t.me/channel/123), which shows only a card. The capture runs anyway.
+            read. Present for sites that refuse WRL's browser (X) or show it a
+            login (Instagram, Facebook, TikTok, YouTube, LinkedIn, Threads,
+            old.reddit.com), and for addresses of a single Telegram post that
+            don't show the post alone. With another address that works, the text
+            names it. The capture runs anyway.
           examples:
             - X refuses WRL's browser, so this capture will probably fail. Failed captures are not counted or billed.
 
@@ -544,6 +546,33 @@ components:
           $ref: '#/components/schemas/CaseId'
           description: The case the accepted captures are in. Only when the request named one.
 
+    CaptureWarning:
+      type: object
+      description: >
+        Something that is wrong with a complete capture. The capture is signed
+        like any other, but may not show what you wanted to keep.
+      required: [code, label, text]
+      properties:
+        code:
+          type: string
+          enum: [http_error, login, covered, top_only, partial]
+          description: >
+            `http_error`, the site answered with status 400 or higher. `login`,
+            the page asked for a login. `covered`, a popup or another fixed
+            element covered at least 30% of the window. `top_only`, the page is
+            longer than the screenshot. `partial`, the page did not load
+            completely.
+        label:
+          type: string
+          description: A few words, as the dashboard shows them next to "Complete".
+        text:
+          type: string
+          description: The same in a sentence.
+      examples:
+        - code: http_error
+          label: HTTP 403
+          text: The site answered with HTTP 403, so the capture can show an error page or a block page.
+
     CaptureStatus:
       type: object
       description: Current state of a capture. Fields depend on status value.
@@ -555,6 +584,23 @@ components:
           type: string
           enum: [pending, complete, failed, quarantined]
           description: Lifecycle state of the capture.
+        url:
+          type: string
+          format: uri
+          description: >
+            The address the capture was asked for. Present when status is
+            "pending" or "failed" and the request is signed in as the account
+            that made the capture.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the capture was asked for. Present in the same cases as `url`.
+        failedAt:
+          type: string
+          format: date-time
+          description: >
+            When the capture failed. Present when status is "failed" and the
+            request is signed in as the account that made the capture.
         captureUrl:
           type: string
           format: uri
@@ -568,6 +614,13 @@ components:
             the same as `render.httpStatus` on the capture. With 400 or higher
             the capture shows the site's error answer. Absent on captures made
             before 15 November 2026.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         error:
           type: string
           description: Present when status is "failed". Human-readable failure reason.
@@ -594,7 +647,7 @@ components:
 
         A fetch capture (`captureSettings.method` is `fetch`: the URL answered
         with a file, not a web page) has `resource` and `headers` instead of
-        `screenshot` and `html`.
+        `screenshot`, `html` and `text`.
       properties:
         resource:
           type: string
@@ -636,6 +689,18 @@ components:
             prevent stored XSS.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+        text:
+          type: string
+          format: uri
+          description: >
+            The text of the page: what a reader sees, without markup, with each run
+            of white space as one space. It is worked out from the HTML with the rule
+            of the page history, so its SHA-256 is the `textHash` of the capture.
+            Served as text/plain; charset=utf-8 with Content-Disposition: attachment.
+            The signed bundle has it too, as `text` in `pages/pages.jsonl`. Bundles of
+            older captures don't; WRL works their text out when it is asked for.
+          examples:
+            - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
         headers:
           type: string
           format: uri
@@ -848,6 +913,17 @@ components:
             captures made before 24 December 2026.
           examples:
             - https://example.com/blog/descaling-guide/
+        title:
+          type: string
+          maxLength: 300
+          description: >
+            What the page calls itself, from the title element of its HTML, on one
+            line. Cut after 300 characters. The site wrote it, and WRL has not
+            checked it. Not in the bundle's captureQuality, because the signed HTML
+            has it. Absent when the page has no title, on file captures and on
+            captures made before 26 December 2026.
+          examples:
+            - Descaling guide
         durationMs:
           type: integer
           minimum: 0
@@ -1098,6 +1174,13 @@ components:
             timestamped WACZ bundle like full ones, and the bundle's
             datapackage.json records the render quality in `captureQuality`.
             Defaults to 'full' for captures created before this feature.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         render:
           $ref: '#/components/schemas/RenderInfo'
           description: >
@@ -1319,9 +1402,9 @@ components:
       type: object
       description: >
         A capture in a case. The fields after `createdAt` depend on its status.
-        A complete capture has `completedAt`, `renderQuality` and `httpStatus`,
-        and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps` and
-        `verifyUrl`. A failed one has `failedAt`, `error` and `retryable`, a
+        A complete capture has `completedAt`, `renderQuality`, `httpStatus` and
+        `warnings`, `title` and `capturedFrom` when they were recorded, and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps`,
+        `verifyUrl` and, when the note has a quote, `quoteUrl`. A failed one has `failedAt`, `error` and `retryable`, a
         quarantined one `quarantinedAt`.
       required: [itemNo, note, addedAt, id, status, url, createdAt]
       properties:
@@ -1368,6 +1451,21 @@ components:
           description: >
             Address of the page the capture shows. Only when it was recorded
             and is not `url`, for example after a redirect.
+        title:
+          type: string
+          maxLength: 300
+          description: As `title` in `RenderInfo`. Absent when the page had none.
+        capturedFrom:
+          type: string
+          description: Where WRL's browser went out to the web, as text.
+          examples: ['DFW, US (Cloudflare data center)']
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         bundleHash:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
@@ -1382,6 +1480,13 @@ components:
           type: string
           format: uri
           description: The public page that checks this capture.
+        quoteUrl:
+          type: string
+          format: uri
+          description: >
+            The same page with the first quote of the note. It says whether these words
+            are in the captured page. Only when the note has at least three words in
+            quotation marks and the capture is not a file.
         failedAt:
           type: string
           format: date-time
@@ -1500,7 +1605,7 @@ components:
           description: The finished captures by item number.
           items:
             type: object
-            required: [itemNo, id, url, completedAt, timestamps]
+            required: [itemNo, id, url, completedAt, timestamps, warnings]
             properties:
               itemNo:
                 type: integer
@@ -1512,6 +1617,21 @@ components:
                 type: string
                 format: uri
                 description: The URL that was captured.
+              title:
+                type: string
+                maxLength: 300
+                description: As `title` in `RenderInfo`. Absent when the page had none.
+              capturedFrom:
+                type: string
+                description: Where WRL's browser went out to the web, as text.
+                examples: ['DFW, US (Cloudflare data center)']
+              warnings:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaptureWarning'
+                description: >
+                  What is wrong with the capture,
+                  empty when nothing is.
               completedAt:
                 type: string
                 format: date-time
@@ -1521,11 +1641,15 @@ components:
               bundleHash:
                 type: string
                 pattern: '^sha256:[a-f0-9]{64}$'
-                description: The hash of the signed bundle. This and the next three fields are absent when the capture has no bundle.
+                description: The hash of the signed bundle. This and the next fields, except `note`, are absent when the capture has no bundle.
               verifyUrl:
                 type: string
                 format: uri
                 description: The public page that checks this capture.
+              quoteUrl:
+                type: string
+                format: uri
+                description: The same page with the first quote of the note. Only when the owner shows the notes and this one has at least three words in quotation marks.
               waczUrl:
                 type: string
                 format: uri
@@ -1601,6 +1725,7 @@ components:
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         keptCurrent:
           type: ['object', 'null']
           description: >
@@ -1639,9 +1764,11 @@ components:
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1685,13 +1812,15 @@ components:
           description: Complete captures.
         versions:
           type: integer
-          description: 1 plus the complete captures whose text differed from the capture before; 0 without a complete capture.
+          description: Versions of the page, the same number as in its history. The oldest complete capture starts version 1, and each later one whose text changed starts another. 0 without a complete capture.
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1771,10 +1900,11 @@ components:
               firstSeenAt:
                 type: string
                 format: date-time
-                description: Time of the version's first capture. WRL knows nothing about the time between two captures.
+                description: When WRL made the version's first capture (its `completedAt`). WRL knows nothing about the time between two captures.
               lastSeenAt:
                 type: string
                 format: date-time
+                description: When WRL made the version's last capture (its `completedAt`).
               changeFromPrevious:
                 type: ['object', 'null']
                 description: The last capture of the version before and the first of this one, with their comparison. Null for version 1.
@@ -1831,13 +1961,18 @@ components:
               description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
-      required: [id, createdAt, version]
+      required: [id, createdAt, completedAt, version]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         version:
           type: integer
         httpStatus:
@@ -1845,13 +1980,18 @@ components:
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         source:
           $ref: '#/components/schemas/CaptureSource'
         scheduleId:
@@ -2060,7 +2200,7 @@ components:
               at:
                 type: string
                 format: date-time
-                description: When WRL made the capture with the new text.
+                description: When WRL made the capture with the new text (its `completedAt`).
               captureId:
                 $ref: '#/components/schemas/CaptureId'
               version:
@@ -2214,7 +2354,7 @@ components:
 
         Always present: id, status, url, createdAt.
         Additional fields when status is "complete": completedAt, renderQuality,
-        httpStatus.
+        httpStatus, warnings.
         Additional fields when status is "failed": failedAt, error, retryable.
         No additional fields when status is "pending".
 
@@ -2256,6 +2396,13 @@ components:
             the same as `render.httpStatus` on the capture. With 400 or higher
             the capture shows the site's error answer. Absent on captures made
             before 15 November 2026.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         failedAt:
           type: string
           format: date-time
@@ -2329,6 +2476,20 @@ components:
                 description: >
                   File name extension without the dot. It names the file in the
                   record, for example `original/file-1.zip`.
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+          maxLength: 2048
+          description: >
+            Only with the tool `webpage`. The http or https address of the page
+            you saved, without a user name or password. It is signed as your
+            statement. WRL doesn't open it.
+        seenAt:
+          type: ['string', 'null']
+          format: date-time
+          description: >
+            Only with the tool `webpage`. When you saw the page, as a past date
+            and time with a time zone. It is signed as your statement.
         note:
           type: ['string', 'null']
           maxLength: 200
@@ -2344,14 +2505,16 @@ components:
 
     FileRecordTool:
       type: string
-      enum: [slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
+      enum: [webpage, slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
       description: >
-        The app the files come from, as the account holder states it. WRL does
-        not check it.
+        What the files are, as the account holder states it. `webpage` is a web
+        page they saved in their own browser, as a screenshot, a PDF or HTML.
+        The others name the app an export comes from. WRL does not check it.
+        More values can follow.
 
     FileRecordSummary:
       type: object
-      required: [id, createdAt, tool, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl]
+      required: [id, createdAt, tool, pageUrl, seenAt, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl]
       description: >
         WRL's signature and timestamp on the hashes of files you have. Only your
         account can read it.
@@ -2366,6 +2529,14 @@ components:
           description: When WRL signed the hashes.
         tool:
           $ref: '#/components/schemas/FileRecordTool'
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+          description: The address of the saved web page as you stated it, or null.
+        seenAt:
+          type: ['string', 'null']
+          format: date-time
+          description: When you saw the web page as you stated it, in UTC, or null.
         note:
           type: ['string', 'null']
           description: Your note, or null without one.
@@ -2920,6 +3091,9 @@ components:
             capture.complete includes captureId, status, url, verificationUrl,
             completedAt, and artifacts (screenshot/html/headers URLs).
             If change detection ran, it also includes a changeDetection object.
+            Its `changed` is true when the HTML, the screenshot or a response header
+            differs, which is so for nearly every capture. `summary.textChanged` says
+            whether the text of the page changed.
             capture.failed includes captureId, status, url, verificationUrl,
             failedAt, error, and retryable. capture.quarantined includes
             captureId, status, url, verificationUrl, quarantineReason, and
@@ -2949,6 +3123,7 @@ components:
             artifacts:
               screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
               html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+              text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
               headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
         - id: evt_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
           type: capture.failed
@@ -4720,6 +4895,26 @@ components:
           description: >
             Settings and metadata about how the capture was performed. Present when
             capture settings were recorded.
+        quote:
+          type: object
+          description: Whether the text of the `quote` parameter is in the captured page. Only when the request has one.
+          required: [text, found]
+          properties:
+            text:
+              type: string
+              description: The text that was looked for.
+            found:
+              type: ['boolean', 'null']
+              description: Null when the capture is a file, which has no page text.
+            before:
+              type: string
+              description: Up to 150 characters of the page before the quote. This and the next two fields are there only when it was found.
+            match:
+              type: string
+              description: The quote as the page has it.
+            after:
+              type: string
+              description: Up to 150 characters of the page after the quote.
 
     CrawlVerification:
       type: object
@@ -5696,11 +5891,14 @@ paths:
       description: >
         Returns a paginated list of captures for the authenticated tenant in
         descending chronological order (newest first by default). Supports
-        filtering by status, URL prefix, and date range, with configurable
-        sort order.
+        filtering by status, URL prefix, a part of the address, and date range,
+        with configurable sort order.
 
         Pagination is offset-based. Use `offset` and `limit` to navigate
         pages. The response includes a `total` count for the matched query.
+
+        Up to 30 requests a minute per account. They don't count toward the limit for
+        captures.
       tags: [captures]
       security:
         - bearerAuth: []
@@ -5739,11 +5937,24 @@ paths:
           schema:
             type: string
             minLength: 4
-            maxLength: 200
+            maxLength: 2048
           description: >
-            Filter by URL prefix match. Minimum 4 characters. Must not contain
-            `%` or `_` wildcard characters. Returns captures whose URL starts
-            with the given string.
+            Only captures whose URL starts with this text, at least 4 characters.
+            Upper and lower case are the same, and there are no wildcards.
+        - name: url_contains
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+            example: example.com/news
+          description: >
+            Only captures whose URL contains this text in the host, the port, the path
+            or the query. Upper and lower case are the same, and there are no
+            wildcards. `http://` or `https://` at the start is ignored, so a pasted
+            address finds captures of both. Letters that a URL stores encoded, such as
+            in `münchen.de`, are found too.
         - name: created_after
           in: query
           required: false
@@ -6314,9 +6525,11 @@ paths:
 
         Each URL is validated independently. A URL that fails validation does
         not affect other items in the batch. Rate-limit tokens are consumed per
-        URL, not per request, and are checked for the whole batch before any URL
-        is accepted: a batch with more URLs than the tenant has left this minute
-        gets a top-level 429 with `limitType: 'tenant'`. Only a self-hosted
+        URL, not per request. A batch takes what the tenant has left of this
+        minute, and WRL starts its other URLs in the next minutes; they are
+        pending until then. When nothing is left of this minute, no URL is
+        accepted and the answer is a top-level 429 with `limitType: 'tenant'`,
+        whose `Retry-After` names the seconds until there is room again. Only a self-hosted
         operator's legacy single key is rate-limited URL by URL, with per-item
         429 or 503 results for the URLs after the limit.
 
@@ -6726,7 +6939,9 @@ paths:
       operationId: getCaptureStatus
       summary: Poll capture status
       description: >
-        Returns the current state of a capture. No authentication required.
+        Returns the current state of a capture. No authentication required. With
+        the API key of the account, a capture that is pending or failed also has
+        its address.
         Poll until status is "complete" or "failed". Failed attempts are retried
         up to four times, so a capture can stay pending for several minutes. A
         capture still pending 24 hours after it was created is marked failed with
@@ -6793,6 +7008,16 @@ paths:
                     status: failed
                     error: Page did not finish loading within 20 seconds. WRL tried 4 times.
                     retryable: false
+                failedOwner:
+                  summary: The same, asked with the API key of the account
+                  value:
+                    id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    status: failed
+                    error: Page did not finish loading within 20 seconds. WRL tried 4 times.
+                    retryable: false
+                    url: https://example.com/offer
+                    createdAt: '2026-12-25T09:30:00.000Z'
+                    failedAt: '2026-12-25T09:33:12.000Z'
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -6861,6 +7086,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
                     wacz:
                       url: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/wacz
@@ -6883,6 +7109,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
                 partialCapture:
                   summary: Partial capture after navigation timeout
@@ -6900,6 +7127,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
         '401':
           $ref: '#/components/responses/Problem401'
@@ -6929,8 +7157,10 @@ paths:
           required: true
           schema:
             type: string
-            enum: [screenshot-before, screenshot, html, headers, wacz, resource]
-          description: Artifact name to retrieve. `resource` is the file of a fetch capture.
+            enum: [screenshot-before, screenshot, html, text, headers, wacz, resource]
+          description: >
+            Artifact name to retrieve. `text` is the text of the page without markup.
+            `resource` is the file of a fetch capture, which has no `text`.
       responses:
         '200':
           description: Artifact found. Content-Type depends on artifact name.
@@ -6972,7 +7202,7 @@ paths:
             text/plain:
               schema:
                 type: string
-                description: Rendered HTML served as plain text (artifact name "html").
+                description: Rendered HTML served as plain text (artifact name "html"), or the text of the page in UTF-8 (artifact name "text").
             application/json:
               schema:
                 type: object
@@ -7224,7 +7454,7 @@ paths:
                 properties:
                   base:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7234,9 +7464,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   target:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7246,6 +7481,11 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   summary:
                     type: object
                     required: [changed, sections]
@@ -7491,6 +7731,9 @@ paths:
         compares the hash of each capture in it with the capture WRL has now. The JSON
         is a `CrawlVerification`, and the page needs no JavaScript. This check runs at
         most every 5 minutes, so a capture that WRL withholds can still count until then.
+
+        With `quote` it also says whether a text is in the captured page. The page says
+        it without JavaScript, the JSON has it as `quote`, and the answer isn't cached.
       tags: [verification]
       security: []
       parameters:
@@ -7502,7 +7745,20 @@ paths:
             pattern: '^(cap|crl)_[a-f0-9]{32}$'
           description: ID of the capture, or of the crawl whose signed list to verify.
           example: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        - name: quote
+          in: query
+          schema:
+            type: string
+            maxLength: 1000
+          description: >
+            A text to look for in the captured page. White space, line breaks, invisible
+            characters, quotation marks and apostrophes are ignored; everything else
+            counts, upper and lower case too. A quote starts and ends between words.
+            Ignored for a crawl.
+          example: Avoid use in operations
       responses:
+        '400':
+          $ref: '#/components/responses/Problem400'
         '200':
           description: >
             Verification result. Check the `verified` boolean field; a 200 status
@@ -7524,7 +7780,7 @@ paths:
               description: >
                 "public, max-age=86400, stale-while-revalidate=604800" for verified captures,
                 "public, max-age=300" for the verified list of a crawl, and "no-store" when
-                the check failed.
+                the check failed or the request has a `quote`.
               schema:
                 type: string
             Access-Control-Allow-Origin:
@@ -9933,8 +10189,9 @@ paths:
         key includes it) or a dashboard session; it is the only `/v1/account/` route that
         takes an API key. MCP's `get_usage` tool returns the same numbers.
 
-        It allows 10 requests a minute per IP address, shared with sign-in and the
-        dashboard's account routes.
+        With an API key it allows 10 requests a minute per IP address, shared with
+        sign-in and changes to the account in the dashboard. With a dashboard session
+        it allows 60 a minute per session.
       tags: [account]
       security:
         - bearerAuth: []
@@ -12342,8 +12599,14 @@ paths:
       summary: Record the hashes of your files
       description: >
         Signs and timestamps the SHA-256 hashes of files you already have, such
-        as a chat export. The files stay with you. WRL gets their hashes, sizes
-        and types, and the app you pick.
+        as a chat export, or a web page you saved yourself because the site
+        refuses WRL. The files stay with you. WRL gets their hashes, sizes and
+        types, and what you say they are.
+
+
+        A saved web page is not a capture. WRL did not open the page, and the
+        signed statement says that it could have been changed before it was
+        saved.
 
 
         Put the two `signatureFiles` into a ZIP together with your files, at the
@@ -12373,6 +12636,16 @@ paths:
                       bytes: 481223
                       extension: zip
                   note: Rent dispute, export of 24 December
+              webpage:
+                summary: A screenshot of a page that refuses WRL
+                value:
+                  tool: webpage
+                  pageUrl: https://example.com/offer
+                  seenAt: '2026-12-25T09:30:00Z'
+                  files:
+                    - sha256: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752
+                      bytes: 482113
+                      extension: png
       responses:
         '201':
           description: >
@@ -12416,6 +12689,8 @@ paths:
                     id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     createdAt: '2026-12-24T13:51:54.353Z'
                     tool: slack
+                    pageUrl: null
+                    seenAt: null
                     note: Rent dispute, export of 24 December
                     files:
                       - path: original/file-1.zip
@@ -12723,6 +12998,8 @@ paths:
                       - id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                         createdAt: '2026-12-24T13:51:54.353Z'
                         tool: slack
+                        pageUrl: null
+                        seenAt: null
                         note: Rent dispute, export of 24 December
                         files:
                           - path: original/file-1.zip
@@ -12822,6 +13099,8 @@ paths:
                     id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     createdAt: '2026-12-24T13:51:54.353Z'
                     tool: slack
+                    pageUrl: null
+                    seenAt: null
                     note: Rent dispute, export of 24 December
                     files:
                       - path: original/file-1.zip
@@ -13132,8 +13411,10 @@ paths:
 
         In the ZIP are the bundles as `captures/001-example.com-cap_….wacz`,
         `captures.csv` with every capture of the range (item, capture ID, status,
-        URL, capture time, bundle hash, SHA-256 of the WACZ file, file name) and
-        `README.txt`. Notes are not in it. Captures without a bundle are in the
+        URL, capture time, bundle hash, SHA-256 of the WACZ file, file name, page
+        title, final address, HTTP status, warnings, place, verification link) and
+        `README.txt`. Notes are not in it. A title that starts with a character a
+        spreadsheet program reads as a formula has a `'` in front. Captures without a bundle are in the
         CSV without a file name.
 
 
@@ -13383,6 +13664,9 @@ paths:
                     url: https://shop-x.example/products/winter-jacket
                     completedAt: '2026-12-24T09:02:41.000Z'
                     timestamps: {standard: true, qualified: false}
+                    title: Northwind Ltd - Offices
+                    capturedFrom: DFW, US (Cloudflare data center)
+                    warnings: []
                     bundleHash: sha256:3991aef73e8bdefd72d2f7cc27e59125932e9f874cb9481a3dbbdfc4e2f8719d
                     verifyUrl: https://verify.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     waczUrl: https://verify.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/wacz
@@ -13899,7 +14183,8 @@ paths:
         the count matches `versions` in the pages list. Captures that are not
         complete are listed under `attempts` and belong to no version. With
         `at`, the answer also names the last complete capture at or before
-        that time and the first after it. Covers the latest 5,000 captures of
+        that time and the first after it, by the time WRL made them
+        (`completedAt`). Covers the latest 5,000 captures of
         the page.
       tags: [sites]
       security:
