@@ -737,7 +737,6 @@ describe('performCapture -- full capture quality in the WACZ', () => {
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, render: { ...result.render, pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false, moreScreenshots } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const { storedBytes } = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, longRenderer);
 
