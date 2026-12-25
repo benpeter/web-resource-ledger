@@ -4,9 +4,9 @@
 // sitemap says nothing only a few a day.
 
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { upsertSiteSettings, getSiteSettings } from '../src/db.js';
-import { runSiteCheck } from '../src/site-check.js';
+import { runDueSiteChecks, runSiteCheck } from '../src/site-check.js';
 import { cleanDb } from './fixtures.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -16,15 +16,21 @@ const DNS = { resolve4: async () => ['93.184.216.34'], resolve6: async () => [] 
 const url = (path) => `https://shop.example${path}`;
 const products = (count) => Array.from({ length: count }, (_, i) => url(`/products/p${String(i + 1).padStart(3, '0')}`));
 
-const sitemap = (entries) => async () => new Response(
+const urlset = (entries) => new Response(
   `<urlset>${entries.map(([loc, lastmod]) => `<url><loc>${loc}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}</url>`).join('')}</urlset>`,
 );
+const sitemap = (entries) => async () => urlset(entries);
+// files: [address, entries]
+const sitemapIndex = (files) => async (address) => {
+  const file = files.find(([loc]) => loc === String(address));
+  return file ? urlset(file[1]) : new Response(`<sitemapindex>${files.map(([loc]) => `<sitemap><loc>${loc}</loc></sitemap>`).join('')}</sitemapindex>`);
+};
 
-async function check(entries, day, cap = 100) {
+async function check(entries, day, cap = 100, isIndex = false) {
   await upsertSiteSettings(env.DB, 'default', 'shop.example', { maxCapturesPerCheck: cap });
   const ctx = createExecutionContext();
   const before = await captured();
-  const result = await runSiteCheck(env, ctx, await getSiteSettings(env.DB, 'default', 'shop.example'), { resolvers: DNS, fetchImpl: sitemap(entries) }, at(day));
+  const result = await runSiteCheck(env, ctx, await getSiteSettings(env.DB, 'default', 'shop.example'), { resolvers: DNS, fetchImpl: (isIndex ? sitemapIndex : sitemap)(entries) }, at(day));
   await waitOnExecutionContext(ctx);
   const added = (await captured()).slice(before.length);
   // The captures are made at the time of the check, and done before the next one
@@ -86,13 +92,24 @@ describe('pages that have one time in the sitemap', () => {
     expect(result).toMatchObject({ newPages: 1, changedPages: 1, stampedPages: 90 });
   });
 
-  it('count also when they are fewer than half, as the products of a large shop', async () => {
+  it('count also when they are most of one sitemap file, as the products of a shop', async () => {
+    const pages = products(12);
+    const others = Array.from({ length: 30 }, (_, i) => url(`/pages/${i}`));
+    await seed([...pages, ...others], 0);
+    const dated = others.map((u, i) => [u, at(-i - 1)]);
+    const files = [[url('/sitemap_products_1.xml'), [[url('/'), null], ...stamped(1, pages)]], [url('/sitemap_pages_1.xml'), dated]];
+    const { result, urls } = await check(files, 1, 100, true);
+    expect(result).toMatchObject({ newPages: 1, stampedPages: 12, allStamped: false, changedPages: 0 });
+    expect(urls).toEqual([url('/'), pages[0]]);
+  });
+
+  it('are not the pages of one commit, which a sitemap with dates from git gives the same second', async () => {
     const pages = products(12);
     const others = Array.from({ length: 30 }, (_, i) => url(`/pages/${i}`));
     await seed([...pages, ...others], 0);
     const { result, urls } = await check([...stamped(1, pages), ...others.map((u, i) => [u, at(-i - 1)])], 1);
-    expect(result).toMatchObject({ stampedPages: 12, allStamped: false, changedPages: 0 });
-    expect(urls).toEqual([pages[0]]);
+    expect(result).toMatchObject({ stampedPages: 0, changedPages: 12 });
+    expect(urls).toHaveLength(12);
   });
 
   it('are not a few pages edited in one go, or pages of one day when most have another', async () => {
@@ -108,9 +125,29 @@ describe('pages that have one time in the sitemap', () => {
     expect((await check(edited, 1.5)).result).toMatchObject({ stampedPages: 0, changedPages: 10, captured: 10 });
   });
 
+  it('that keep failing do not take the turn of the others', async () => {
+    const pages = products(20);
+    await seed(pages, 0);
+    expect((await check(stamped(1, pages), 1)).urls).toEqual([pages[0]]);
+    await env.DB.prepare("UPDATE captures SET status = 'failed' WHERE created_at > ?").bind(at(1)).run();
+    expect((await check(stamped(2, pages), 2)).urls).toEqual([pages[1]]);
+  });
+
   it('are the pages of one day when that is most of them', async () => {
     const pages = products(30);
     await seed(pages, 0);
     expect((await check(pages.map((u) => [u, at(2).slice(0, 10)]), 2.5)).result).toMatchObject({ stampedPages: 30, captured: 1 });
   });
+});
+
+it('a tick that takes long leaves the other checks to the next one', async () => {
+  for (const host of ['a.example', 'b.example', 'c.example']) await upsertSiteSettings(env.DB, 'default', host, { dailyCheck: true });
+  let clock = T0;
+  const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+  const slow = async () => { clock += 20_000; return new Response('<urlset></urlset>'); };
+  const ctx = createExecutionContext();
+  expect(await runDueSiteChecks(env, ctx, new Date(T0), { resolvers: DNS, fetchImpl: slow })).toEqual(['a.example', 'b.example']);
+  expect(await runDueSiteChecks(env, ctx, new Date(T0 + 60_000), { resolvers: DNS, fetchImpl: slow })).toEqual(['c.example']);
+  now.mockRestore();
+  await waitOnExecutionContext(ctx);
 });

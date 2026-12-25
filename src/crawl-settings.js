@@ -9,7 +9,7 @@
 import { checkUrlForm, checkHost } from './url-validation.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
 import { urlKey, cleanPathPrefix } from './crawl-urls.js';
-import { NAME_RE } from './schedules.js';
+import { isName, NAME_ERROR } from './names.js';
 
 export const MAX_CRAWL_PAGES = 10_000;
 export const DEFAULT_CRAWL_PAGES = 100;
@@ -59,8 +59,8 @@ export async function validateCrawlSettings(body, env, { resolvers } = {}) {
   if (extra) return fail(`Field '${extra}' does not apply when scope is 'list'`);
   const links = checkLinkFields(body);
   if (!links.ok) return links;
-  if (name !== null && (typeof name !== 'string' || !NAME_RE.test(name))) {
-    return fail("Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+  if (name !== null && !isName(name)) {
+    return fail(NAME_ERROR);
   }
   const qualified = parseQualifiedTimestamp(body.qualifiedTimestamp, env);
   if (!qualified.ok) return qualified;

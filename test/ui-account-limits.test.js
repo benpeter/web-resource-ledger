@@ -113,7 +113,7 @@ describe('the Sites page', () => {
     const page = await open(7, 10);
     expect(room(page)).toBe('7 of 10 sites are set up. With a payment method you can set up 100.');
     const text = page.text();
-    expect(text.indexOf('7 of 10 sites')).toBeLessThan(text.indexOf('Add a site'));
+    expect(text.indexOf('7 of 10 sites')).toBeLessThan(text.indexOf('Enter your website'));
     expect(room(await open(12, 100))).toBe('12 of 100 sites are set up.');
     expect(room(await open(0, 10))).toBe('');
   });

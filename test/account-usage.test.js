@@ -163,7 +163,7 @@ describe('GET /v1/account/usage -- response shape', () => {
     });
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(
-      ['billing', 'billingStatus', 'captures', 'gracePeriodEnd', 'hasPaymentMethod', 'period', 'qualifiedTimestamps', 'resetsAt', 'storageBytes', 'tenantId'].sort(),
+      ['billing', 'billingStatus', 'captures', 'gracePeriodEnd', 'hasPaymentMethod', 'keyScopes', 'period', 'qualifiedTimestamps', 'resetsAt', 'storageBytes', 'tenantId'].sort(),
     );
   });
 

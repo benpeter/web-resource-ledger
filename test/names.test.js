@@ -4,7 +4,7 @@
 
 import { env, SELF } from 'cloudflare:test';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { isName, NAME_ERROR } from '../src/names.js';
+import { isName, nameForLog, NAME_ERROR } from '../src/names.js';
 import { validateCrawlSettings } from '../src/crawl-settings.js';
 import { crawlFinishedEmail } from '../src/email/templates/crawl-finished.js';
 import { pageChangesEmail } from '../src/email/templates/page-changes.js';
@@ -29,6 +29,14 @@ describe('isName', () => {
 
   it.each(['', '   ', 'two\nlines', 'tab\there', 'zero\u0000', 'sep\u2028arator', 'x'.repeat(129), 7, null, ['x']])('refuses %j', (name) => {
     expect(isName(name)).toBe(false);
+  });
+});
+
+describe('nameForLog', () => {
+  it('leaves only the characters the logs take', () => {
+    expect(nameForLog('CI key 1.2_a:b')).toBe('CI key 1.2_a:b');
+    expect(nameForLog('<b>"Üb\\')).toBe('_b___b_');
+    expect(nameForLog(null)).toBeNull();
   });
 });
 
@@ -78,7 +86,7 @@ describe('a name with HTML in it', () => {
       changesEachTime: false, capturedAt: '2026-12-25T10:00:00.000Z', comparedAt: '2026-12-24T10:00:00.000Z', compareUrl: 'https://x.test/d', verifyUrl: 'https://x.test/v', settingsUrl: 'https://x.test/s',
     });
     const { html } = pageChangesEmail({
-      unsubscribeUrl: 'https://x.test/u', settingsUrl: 'https://x.test/s', from: '2026-12-25T10:00:00.000Z', to: '2026-12-25T10:00:00.000Z', more: 0,
+      unsubscribeUrl: 'https://x.test/u', settingsUrl: 'https://x.test/s', summary: { from: '2026-12-24T10:00:00.000Z', to: '2026-12-25T10:00:00.000Z' }, pageCount: 2, more: 0,
       sections: [{ scope: 'schedule', name: NAME, run: null, from: '2026-12-25T10:00:00.000Z', to: '2026-12-25T10:00:00.000Z', pages: [page(1), page(2)], size: 2, added: null, gone: null }],
     });
     expect(html).toContain('&lt;img src=x');

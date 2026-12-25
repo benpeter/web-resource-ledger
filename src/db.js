@@ -3442,9 +3442,13 @@ export async function listSites(db, tenantId) {
       ownership: ownership.get(r.host) ?? null,
     };
   });
-  // At most MAX_SITES_WITH_SETTINGS sites have settings, so this is a few queries.
-  for (const site of sites) {
-    if (site.keptCurrent && site.pages > 0) site.attention = (await getSiteSummary(db, tenantId, site.host))?.attention ?? 0;
+  // One query for each site that is set up (at most 100), in one round trip
+  const counted = sites.filter((site) => site.keptCurrent && site.pages > 0);
+  if (counted.length > 0) {
+    const counts = await db.batch(counted.map((site) => db.prepare(
+      `${SITE_PAGES_CTE} SELECT COUNT(*) AS n FROM pages WHERE state IN ${ATTENTION_STATES}`,
+    ).bind(tenantId, site.host)));
+    counted.forEach((site, i) => { site.attention = counts[i].results[0].n; });
   }
   return sites.sort((a, b) => (Number(Boolean(b.keptCurrent)) - Number(Boolean(a.keptCurrent)))
     || (b.pages - a.pages) || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0));
@@ -3552,9 +3556,13 @@ export async function getSiteSettings(db, tenantId, host) {
   return rowToSite(await db.prepare('SELECT * FROM sites WHERE tenant_id = ? AND host = ?').bind(tenantId, host).first());
 }
 
+/** How many sites an account has set up, and whether it has a payment method. */
 export async function countSiteSettings(db, tenantId) {
-  const r = await db.prepare('SELECT COUNT(*) AS n FROM sites WHERE tenant_id = ?').bind(tenantId).first();
-  return r?.n ?? 0;
+  const row = await db.prepare(
+    `SELECT (SELECT COUNT(*) FROM sites WHERE tenant_id = ?1) AS used,
+            (SELECT payment_method_added_at FROM tenants WHERE id = ?1) IS NOT NULL AS paying`,
+  ).bind(tenantId).first();
+  return { used: row.used, hasPaymentMethod: row.paying === 1 };
 }
 
 /**
@@ -3638,19 +3646,22 @@ export async function requestSiteCheck(db, tenantId, host, at, maxCaptures = nul
 /**
  * Sites with a check due at `now`: a check was requested after the last one
  * and the last one is at least 5 minutes old, or the daily check is on and the
- * last check is at least 24 hours old.
+ * last check is at least 24 hours old. Up to `limit` of each kind, so that 100
+ * daily checks of one account don't hold up a check somebody asked for, or the
+ * other way round (phase 0353). First those that waited longest.
  */
 export async function listSitesDueForCheck(db, now, limit = 5) {
   const fiveMinAgo = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
   const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
-  const { results } = await db.prepare(
-    `SELECT * FROM sites
-     WHERE (check_requested_at IS NOT NULL
-            AND (last_check_at IS NULL OR (check_requested_at > last_check_at AND last_check_at <= ?)))
-        OR (daily_check = 1 AND (last_check_at IS NULL OR last_check_at <= ?))
-     ORDER BY COALESCE(last_check_at, '') ASC LIMIT ?`,
-  ).bind(fiveMinAgo, dayAgo, limit).all();
-  return (results ?? []).map(rowToSite);
+  const requested = `check_requested_at IS NOT NULL
+    AND (last_check_at IS NULL OR (check_requested_at > last_check_at AND last_check_at <= ?1))`;
+  const daily = `daily_check = 1 AND (last_check_at IS NULL OR last_check_at <= ?2)
+    AND NOT COALESCE((${requested}), 0)`;
+  const kinds = await db.batch([
+    db.prepare(`SELECT * FROM sites WHERE ${requested} ORDER BY COALESCE(last_check_at, '') ASC LIMIT ?2`).bind(fiveMinAgo, limit),
+    db.prepare(`SELECT * FROM sites WHERE ${daily} ORDER BY COALESCE(last_check_at, '') ASC LIMIT ?3`).bind(fiveMinAgo, dayAgo, limit),
+  ]);
+  return kinds.flatMap(({ results }) => (results ?? []).map(rowToSite));
 }
 
 /**
@@ -3719,12 +3730,16 @@ export async function listLatestCaptureTimes(db, tenantId, host) {
   return new Map((results ?? []).map((r) => [r.url, r.at]));
 }
 
-/** Every URL of a host with a capture of any status (sites PR 37). */
-export async function listSiteUrls(db, tenantId, host) {
+/**
+ * Every URL of a host with a capture of any status (sites PR 37), and when the
+ * last one was started.
+ * @returns {Promise<Map<string, string>>}
+ */
+export async function listLastTries(db, tenantId, host) {
   const { results } = await db.prepare(
-    'SELECT DISTINCT url FROM captures WHERE tenant_id = ? AND host = ?',
+    'SELECT url, MAX(created_at) AS at FROM captures WHERE tenant_id = ? AND host = ? GROUP BY url',
   ).bind(tenantId, host).all();
-  return (results ?? []).map((r) => r.url);
+  return new Map((results ?? []).map((r) => [r.url, r.at]));
 }
 
 /** Of `urls`, the ones with a pending capture or one created since `sinceIso`. */

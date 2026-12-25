@@ -1593,7 +1593,7 @@ function renderCaptures() {
   });
 
   formSection.appendChild(bulk);
-  view.appendChild(formSection);
+  view.appendChild(auth_canCapture() ? formSection : auth_lookOnly());
 
   // --- List section ---
   var listSection = document.createElement('section');
@@ -1693,15 +1693,16 @@ function renderCaptures() {
 // ---------------------------------------------------------------------------
 
 function mountCaptures() {
+  if (!document.getElementById('captures-live')) return;
   var form = document.getElementById('capture-form');
-  if (!form) return;
-
-  form.addEventListener('submit', function(e) {
-    e.preventDefault();
-    handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl, qualified_fromValue(form._qualifiedSelect.value), cases_chosen('capture-case'));
-  });
-  qualified_loadAccount();
-  cases_mountChoices();
+  if (form) {
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+      handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl, qualified_fromValue(form._qualifiedSelect.value), cases_chosen('capture-case'));
+    });
+    qualified_loadAccount();
+    cases_mountChoices();
+  }
 
   if (_moreBtn) {
     _moreBtn.addEventListener('click', submit_loadRows);

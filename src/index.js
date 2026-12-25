@@ -812,7 +812,7 @@ export default {
           if (!auth.ok) {
             response = auth.response;
           } else {
-            env._session = { tenantId: auth.tenantId, authMethod: auth.authMethod };
+            env._session = { tenantId: auth.tenantId, authMethod: auth.authMethod, keyScopes: auth.scopes };
           }
         }
 

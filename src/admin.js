@@ -13,16 +13,16 @@
  *   - Raw key is NEVER logged; only returned in the 201 response body.
  *   - keyHash in path is validated by route regex before reaching handler.
  *   - All responses set Cache-Control: private, no-store.
- *   - keyName is INVARIANT-safe: validated by NAME_RE at key creation.
+ *   - keyName goes through nameForLog before it is logged.
  */ // tva
 
 import { jsonResponse, problemResponse } from './responses.js';
 import { hashApiKey } from './auth.js';
 import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRecord, TENANT_ID_RE, getUsage, computePeriod, tenantExists, requestTenantDeletion, cancelTenantDeletion, getTenantDeletion, releaseQuarantine, listTenantObjectKeys, deleteTenantRows, DELETION_GRACE_DAYS } from './db.js';
 import { log } from './log.js';
+import { isName, NAME_ERROR, nameForLog } from './names.js';
 import { purgeTenantCaptures, CAPTURE_PURGE_BATCH } from './retention.js';
 import { computeCip } from './ip-hash.js';
-const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const VALID_SCOPES = ['capture', 'read', 'admin'];
 const ALLOWED_CREATE_FIELDS = new Set(['tenantId', 'scopes', 'name']);
 
@@ -95,11 +95,8 @@ export async function handleAdminCreateKey(request, env, ctx) {
   if (!Object.prototype.hasOwnProperty.call(body, 'name')) {
     return problemResponse(400, "Field 'name' is required");
   }
-  if (typeof body.name !== 'string') {
-    return problemResponse(400, "Field 'name' must be a string");
-  }
-  if (!NAME_RE.test(body.name)) {
-    return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+  if (!isName(body.name)) {
+    return problemResponse(400, NAME_ERROR);
   }
 
   // Generate key
@@ -135,7 +132,7 @@ export async function handleAdminCreateKey(request, env, ctx) {
     keyHashPrefix: keyHash.slice(0, 8),
     tenantId: body.tenantId,
     scopes: body.scopes,
-    name: body.name,
+    name: nameForLog(body.name),
     authMethod: 'admin_key',
     responseStatus: 201,
     cip,
@@ -235,7 +232,7 @@ export async function handleAdminRevokeKey(request, env, ctx, match) {
       event: 'admin.key_revoke',
       keyHashPrefix: keyHash.slice(0, 8),
       tenantId: record.tenantId,
-      keyName: record.name,
+      keyName: nameForLog(record.name),
       scopes: record.scopes,
       idempotent: true,
       authMethod: 'admin_key',
@@ -266,7 +263,7 @@ export async function handleAdminRevokeKey(request, env, ctx, match) {
         event: 'admin.key_revoke_blocked',
         keyHashPrefix: keyHash.slice(0, 8),
         tenantId: record.tenantId,
-        keyName: record.name,
+        keyName: nameForLog(record.name),
         authMethod: 'admin_key',
         responseStatus: 409,
         cip,
@@ -286,7 +283,7 @@ export async function handleAdminRevokeKey(request, env, ctx, match) {
     event: 'admin.key_revoke',
     keyHashPrefix: keyHash.slice(0, 8),
     tenantId: result.record.tenantId,
-    keyName: result.record.name,
+    keyName: nameForLog(result.record.name),
     scopes: result.record.scopes,
     idempotent: false,
     authMethod: 'admin_key',
