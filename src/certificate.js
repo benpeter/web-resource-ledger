@@ -267,6 +267,14 @@ function furtherScreenshots(render) {
   return ` This page is longer, so WRL scrolled down and took ${count} further ${count === 1 ? 'screenshot' : 'screenshots'}. Each begins where the one before ends.`;
 }
 
+/** The step for a popup over the page (phase 0331), or none. */
+function popupStep(popup) {
+  if (!popup) return [];
+  const result = !popup.closed ? 'It did not close.'
+    : popup.screenshotHeight ? 'It closed, and WRL took another screenshot of the top of the page.' : 'It closed.';
+  return [`A popup or something else fixed to the window covered the page. After the first screenshot and the HTML were recorded, WRL pressed the Escape key once. ${result}`];
+}
+
 function processSteps(capture) {
   const settings = capture.captureSettings ?? {};
   const loading = settings.method === 'fetch'
@@ -282,6 +290,7 @@ function processSteps(capture) {
       `WRL takes a screenshot (PNG) from the top of the page down to a fixed limit, which is 8,000 CSS pixels in a window up to 1,280 pixels wide.${furtherScreenshots(capture.render)} If a banner was answered, there is a second screenshot from before that. WRL also records the HTML of the page as the browser had it${headersFetchedSeparately(capture)
         ? '. For this capture it fetched the HTTP response headers in a separate request, which did not follow redirects, so they can differ from what the browser received.'
         : ' and the HTTP response headers the browser received with the page.'}`,
+      ...popupStep(capture.render?.popup),
     ];
   return [
     'The person who orders a capture chooses the address, the moment and, if they want, the size of the window. They have no part in the steps that follow.',

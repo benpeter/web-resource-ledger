@@ -393,22 +393,16 @@ describe('certificate generation -- further screenshots (phase 0330)', () => {
 });
 
 describe('certificate generation -- a popup over the page (phase 0331)', () => {
-  const text = async (popup) => {
-    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200, overlayCoverage: 1, popup } }), await getSigningKeys(env));
-    return (words) => pdfContains(streams, words);
-  };
+  const words = (popup) => pdfWords(mockCapture({ render: { httpStatus: 200, overlayCoverage: 1, popup } }));
+  const PRESSED = 'After the first screenshot and the HTML were recorded, WRL pressed the Escape key once.';
 
   it('says that WRL pressed Escape, and what came of it', async () => {
-    const closed = await text({ pressed: 'Escape', closed: true, screenshotHeight: 8000 });
-    expect(closed('pressed the Escape key')).toBe(true);
-    expect(closed('took another screenshot')).toBe(true);
-    const open = await text({ pressed: 'Escape', closed: false });
-    expect(open('pressed the Escape key')).toBe(true);
-    expect(open('took another screenshot')).toBe(false);
+    expect(await words({ pressed: 'Escape', closed: true, screenshotHeight: 8000 })).toContain(`${PRESSED} It closed, and WRL took another screenshot of the top of the page.`);
+    expect(await words({ pressed: 'Escape', closed: false })).toContain(`${PRESSED} It did not close.`);
   });
 
   it('says nothing about it when WRL pressed nothing', async () => {
-    expect((await text(undefined))('Escape')).toBe(false);
+    expect(await words(undefined)).not.toContain('Escape');
   });
 });
 
