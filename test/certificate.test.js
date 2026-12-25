@@ -14,13 +14,17 @@
 //     PDFDocument.create({ updateMetadata: false }) and fixed creation dates.
 
 import { env, SELF } from 'cloudflare:test';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { unzlibSync } from 'fflate';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { createCapture, completeCapture, failCapture, getCapture } from '../src/db.js';
 import { generateCertificate } from '../src/certificate.js';
 import { getSigningKeys, verifySignature } from '../src/signing.js';
 import { htmlVerifyResponse } from '../src/verify-page.js';
+import { performVerification } from '../src/verify.js';
+import { buildWacz } from '../src/wacz.js';
+import { fetchMock } from './fetch-mock.js';
+import { stubTsa } from './tsa-stub.js';
 import {
   cleanDb,
   seedApiKey,
@@ -641,6 +645,31 @@ describe('certificate generation -- timestamp variations', () => {
     expect(pdfContains(streams, 'eIDAS')).toBe(true);
   });
 
+  // A person who signs has to see what the timestamps say, not only that there are some (phase 0326)
+  it('names the time and the authority of each timestamp', async () => {
+    const capture = mockCapture({ wacz: { ...WACZ_WITH_TS, qualifiedTimestampStatus: 'present' } });
+    const { pdfBytes } = await generateCertificate(capture, signingKeys, 'https://worker.test', {
+      timestamps: {
+        timestamp: { genTime: '2026-01-15T10:05:03.000Z', tsa: 'http://timestamp.digicert.com' },
+        qualifiedTimestamp: { genTime: '2026-01-15T10:05:04.000Z', tsa: 'https://timestamp.sectigo.com/qualified' },
+      },
+    });
+    const words = pdfLines(pdfAllText(pdfBytes)).map((line) => line.text).join(' ').replace(/\s+/g, ' ');
+    expect(words).toContain('the timestamp authority at http://timestamp.digicert.com signed the manifest hash on 2026-01-15 10:05:03 UTC');
+    expect(words).toContain('the qualified trust service provider at https://timestamp.sectigo.com/qualified signed the manifest hash on 2026-01-15 10:05:04 UTC');
+  });
+
+  it('says where the time is when it could not be read', async () => {
+    expect(await pdfWords(mockCapture())).toContain('Its time is in the WACZ file and on the verification page.');
+  });
+
+  it('says what the person who orders a capture can choose, and that a capture can be deleted', async () => {
+    const words = await pdfWords(mockCapture());
+    expect(words).toContain('chooses the address, the moment and, if they want, the size of the window');
+    expect(words).toContain('Captures can be deleted, so keep a copy of the file.');
+    expect(words).not.toMatch(/hardware|immutabl/i);
+  });
+
   it('no qualified timestamp: PDF does not contain eIDAS section text', async () => {
     const capture = mockCapture({
       wacz: { ...WACZ_WITH_TS, qualifiedTimestampStatus: null },
@@ -695,6 +724,29 @@ describe('certificate generation -- signature', () => {
 // ---------------------------------------------------------------------------
 
 describe('GET /v1/captures/{id}/certificate -- happy path', () => {
+  afterEach(() => fetchMock.deactivate());
+
+  it('reads the time of the timestamp from the bundle', async () => {
+    fetchMock.activate();
+    stubTsa(fetchMock, env.TSA_URL);
+    const made = await buildWacz('https://example.com/', '2026-01-15T10:05:00.000Z', {
+      screenshotBefore: new Uint8Array([1]), screenshotAfter: null, html: '<p>Hello</p>', headers: null, captureSettings: null,
+    }, { ...env, QUALIFIED_TSA_URL: undefined });
+    const key = `captures/${made.waczHash}.wacz`;
+    const id = 'cap_0326032603260326032603260326abcd';
+    await env.BUCKET.put(key, await new Blob(made.waczParts).arrayBuffer());
+    await seedCapture(env.DB, id, {
+      tenantId: TENANT_A_ID, status: 'complete',
+      wacz: { key, bundleHash: made.bundleHash, size: 1, keyId: made.keyId, timestampStatus: made.timestampStatus },
+    });
+    const { result } = await performVerification(env, id);
+    const time = result.capture.timestamp.genTime.replace('T', ' ').slice(0, 19);
+
+    const res = await SELF.fetch(`https://worker.test/v1/captures/${id}/certificate`);
+    const words = pdfLines(pdfAllText(new Uint8Array(await res.arrayBuffer()))).map((line) => line.text).join(' ').replace(/\s+/g, ' ');
+    expect(words).toContain(`the timestamp authority at ${env.TSA_URL} signed the manifest hash on ${time} UTC`);
+  });
+
   it('returns 200 for complete capture with WACZ', async () => {
     const res = await SELF.fetch(`https://worker.test/v1/captures/${CAP_COMPLETE}/certificate`);
     expect(res.status).toBe(200);
