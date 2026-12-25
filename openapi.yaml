@@ -4527,7 +4527,7 @@ components:
       description: >
         A crawl of a website, of a list of pages, or a run of a schedule. The list
         of its pages is at `GET /v1/crawls/{crawlId}/pages`.
-      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, compared, dashboardUrl, manifestUrl, verifyUrl]
+      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, waitingForOthers, compared, dashboardUrl, manifestUrl, verifyUrl]
       properties:
         id:
           type: string
@@ -4628,9 +4628,18 @@ components:
           type: ['string', 'null']
           format: date-time
           description: >
-            When the pages found so far will have been started, at the pace of your
-            account and of each host. It moves while new pages are found. Null when
-            the crawl isn't running.
+            When the pages found so far will have been started. It counts from the
+            last start, at the pace of the last hour and never faster than your account
+            and each host allow. It moves when pages start or new ones are found. Null
+            when that time has passed, while `waitingForOthers` is true, and when the
+            crawl isn't running.
+        waitingForOthers:
+          type: boolean
+          description: >
+            True while pages wait and none has started for three minutes, on a host
+            with a `Crawl-delay` three minutes longer than that delay. WRL captures a
+            limited number of pages at the same time over all accounts, and the crawl
+            goes on when it is its turn. Needs no action.
         compared:
           oneOf:
             - $ref: '#/components/schemas/CrawlComparison'
@@ -4683,6 +4692,7 @@ components:
         createdAt: '2026-12-28T09:14:02.000Z'
         finishedAt: null
         estimatedEndAt: '2026-12-28T09:35:10.000Z'
+        waitingForOthers: false
         compared: null
         dashboardUrl: https://api.webresourceledger.com/ui#/crawls/crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         manifestUrl: null
