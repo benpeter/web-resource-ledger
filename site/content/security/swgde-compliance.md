@@ -163,7 +163,7 @@ WRL captures produce WACZ (Web Archive Collection Zipped) bundles. WACZ is an op
 - `datapackage.json` manifest with SHA-256 hashes for every artifact
 - `datapackage-digest.json` with the Ed25519 signature, RFC 3161 timestamp, and signing metadata
 
-The rendered HTML is the page after its own scripts ran and after the steps described under [Section 3.4](#section-3-4-evidence-contamination). It is not the response of the server byte for byte. WRL fetches the HTTP response headers in a request of its own. The images, style sheets, scripts and fonts of the page are not in the bundle as files; the screenshot shows how the page looked with them. When the captured address is itself a file, such as a PDF or an image, the bundle has that file byte for byte.
+The rendered HTML is the page after its own scripts ran and after the steps described under [Section 3.4](#section-3-4-evidence-contamination). It is not the response of the server byte for byte. The HTTP response headers are the ones the browser received with the page. Until late December 2026 WRL fetched them in a separate request, see [The response headers](/verification/#the-response-headers). The images, style sheets, scripts and fonts of the page are not in the bundle as files; the screenshot shows how the page looked with them. When the captured address is itself a file, such as a PDF or an image, the bundle has that file byte for byte.
 
 When you need the raw files of a page, take them with another tool as well, for example [ArchiveWeb.page](https://archiveweb.page), which records every response the browser gets.
 

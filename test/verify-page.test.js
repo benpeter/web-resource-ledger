@@ -532,6 +532,31 @@ describe('verify page script -- where the capture was made from', () => {
   });
 });
 
+describe('verify page script -- where the response headers come from (phase 0342)', () => {
+  const data = (captureSettings) => ({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-25T10:00:00.000Z', renderQuality: 'full' },
+    signing: {},
+    checks: PASSING_CHECKS,
+    captureSettings,
+  });
+  const artifacts = { html: 'https://a.example/html', headers: 'https://a.example/headers' };
+
+  it('says for an older capture that they come from a separate request', async () => {
+    for (const settings of [{ version: 1 }, null]) {
+      const out = await renderVerifyPage(data(settings), { artifacts });
+      expect(out).toContain('<div class="crypto-label">Response headers</div>');
+      expect(out).toContain('from a separate request');
+    }
+  });
+
+  it('says nothing when they came with the page, for a file, and without headers', async () => {
+    expect(await renderVerifyPage(data({ version: 1, headersSource: 'browser' }), { artifacts })).not.toContain('separate request');
+    expect(await renderVerifyPage(data({ version: 1, method: 'fetch' }), { artifacts })).not.toContain('separate request');
+    expect(await renderVerifyPage(data({ version: 1 }), { artifacts: { html: artifacts.html } })).not.toContain('separate request');
+  });
+});
+
 describe('verify page script -- consent walls (backlog #104, #47)', () => {
   it('says the capture accepted cookies when the banner offered no way to decline', async () => {
     const out = await renderVerifyPage({

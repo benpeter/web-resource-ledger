@@ -256,7 +256,7 @@ Both screenshots and `captureSettings`, with the autoconsent version, are in the
 
 WRL captures what the site answers, also when that is an error. A page that answers `404` or `410` is often exactly what you want on record, and a site that blocks automated visitors may answer `403` with a block page ("Access Denied"). Such a capture completes and is signed like any other, so check `render.httpStatus` on the capture: it is the status of the page's own response as WRL's browser received it, after redirects. With a 4xx or 5xx status the verification page shows a "Site answer" row under the checks ("The site answered with HTTP 403"), the dashboard shows the status in the capture's details, and MCP `get_capture` and `verify_capture` say so. The status is signed into the bundle as `captureQuality.httpStatus`. Captures made before 15 November 2026 don't have it.
 
-The headers artifact can show a different status. WRL fetches the headers in a request of its own, without a browser and without following redirects, so a site may answer that request with a redirect and the browser with a block page.
+The headers artifact has the same status. In captures made before late December 2026 it can be a different one, see [The response headers](#the-response-headers).
 
 The captures list of the dashboard shows an error status as a badge, next to other [warnings](/cases/#look-at-the-warnings) such as a login form. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
 
@@ -291,7 +291,17 @@ A page can look different in a narrow window: a phone layout, a menu folded into
 
 ### Captures of a file
 
-When the URL answered with a file rather than a web page (a PDF, JSON, an image), WRL signed the file's bytes instead of a screenshot. Usually WRL fetches the file itself; when a site's bot protection turned that fetch away, WRL's browser received the file and `captureSettings.fetchedBy` is `browser`: the WARC record for the URL holds the file with the content type the site sent, and there are no screenshot records. `captureSettings.method` is `fetch`. The verification page shows a "Fetched file" section with a download link instead of the screenshot, the dashboard and MCP `get_capture` list the file, and the certification form describes the fetch instead of the browser steps. Checking the file is the same as for a page: the CLI and the API confirm the WACZ bundle's hashes, signature and timestamp, which cover the file.
+When the URL answered with a file rather than a web page (a PDF, JSON, an image), WRL signed the file's bytes instead of a screenshot. When the address ends like a file, for example in `.pdf`, WRL fetches the file itself. Other files, and those that a site's bot protection keeps from WRL's own fetch, come from WRL's browser, and `captureSettings.fetchedBy` is `browser`. The WARC record for the URL holds the file with the content type the site sent, and there are no screenshot records. `captureSettings.method` is `fetch`. The verification page shows a "Fetched file" section with a download link instead of the screenshot, the dashboard and MCP `get_capture` list the file, and the certification form describes the fetch instead of the browser steps. Checking the file is the same as for a page: the CLI and the API confirm the WACZ bundle's hashes, signature and timestamp, which cover the file.
+
+### The response headers
+
+The headers artifact (`/artifacts/headers`) says what the server answered when WRL's browser loaded the page: `status`, `statusText`, the `headers`, and in `url` the address they belong to. After a redirect that is the page the browser ended at. The same record is in the WACZ bundle, covered by the signature.
+
+The headers are written the way Chromium reports them. Names are in lower case, and a header the server sent several times is one entry with the values joined by commas. A `set-cookie` header stays in the list, but WRL replaces its value with `[redacted]`, because a cookie can identify a visitor.
+
+Until late December 2026 WRL fetched the headers of a page in a separate request, without a browser and without following redirects. A site could answer that request differently. When Cloudflare, which runs WRL, couldn't reach the site with it, the headers are Cloudflare's own error answer, for example status `525` with `server: cloudflare`. So in these older captures, take the status from `render.httpStatus`, which has always come from the browser.
+
+You can tell the two apart. When the headers came with the page, the file has `"source": "browser"` and `captureSettings.headersSource` is `browser`. For older captures the verification page says under "Capture details" that the headers are from a separate request, and so does the certification form. When you compare an older capture with a newer one, WRL leaves the headers out of the comparison (`"compared": false`), because the difference would come from WRL and not from the site.
 
 ### Ed25519 signatures
 

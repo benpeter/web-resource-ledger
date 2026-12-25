@@ -43,7 +43,7 @@ A field name has one type across all events. Coralogix fixes the type of a field
 | 2 | `capture.list` | Captures list query (telemetry) |
 | 4 | `capture.retry` | Capture being retried after failure |
 | 4 | `capture.consent_error` | Cookie consent dismissal threw an error, or its setup (the message binding and the script in the main frame) was not done within 15 seconds (errorClass, errorMessage). The capture goes on with `consent.result: failed` |
-| 4 | `capture.header_fail` | HTTP header fetch failed (parallel fetch) |
+| 4 | `capture.header_fail` | The browser reported no response for the page; the capture has no headers artifact. Until phase 0342: the Worker's request for the headers failed |
 | 4 | `capture.wacz_fail` | WACZ bundle creation failed |
 | 4 | `capture.key_archive_fail` | Public key archival to R2 failed |
 | 4 | `capture.tsa_fail` | RFC 3161 timestamp request failed (3s timeout) |
@@ -87,6 +87,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.settle_complete` | Network settlement finished (settleMs, settleReason, pendingAtCap) |
 | 3 | `render.default.nav_refused` | The navigation ended at Chromium's error page and WRL can say why: an empty answer of 400 or higher, or a site without https (navigationMs, httpStatus, networkError) |
 | 3 | `render.default.file` | The browser received a file, not a page; its bytes are signed (contentType, bytes) |
+| 4 | `render.default.file_reread_fail` | A text file could not be read in the page as bytes (Content-Security-Policy, for example); the browser's decoded copy is signed (errorMessage) |
+| 4 | `render.default.all_headers_fail` | The browser's full list of response headers did not come within 2 s; the capture has the headers without the cookie ones (errorMessage) |
 | 4 | `render.default.file_body_fail` | The browser received a file, but its bytes did not arrive; the capture goes on with what the page shows (errorMessage) |
 | 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |

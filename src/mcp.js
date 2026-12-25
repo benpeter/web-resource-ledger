@@ -1570,7 +1570,7 @@ function createMcpServer(env, ctx, auth, origin) {
         'Summary:',
         `  HTML:       ${summary.html.changed ? `changed (+${summary.html.additions} -${summary.html.deletions}${htmlTruncated ? ', truncated -- files too large' : ''})` : 'unchanged'}`,
         `  Screenshot: ${summary.screenshot.changed ? 'changed' : 'unchanged'}`,
-        `  Headers:    ${summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
+        `  Headers:    ${headersDiff.compared === false ? 'not compared, WRL recorded them in different ways (the older capture in a separate request)' : summary.headers.changed ? `changed (${summary.headers.changes} field(s))` : 'unchanged'}`,
       ];
       if (textDiff) {
         lines.push(`  Text:       ${textResult}`);

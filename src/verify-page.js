@@ -276,6 +276,7 @@ summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2p
   word-break: break-all;
   color: var(--color-text);
 }
+.crypto-value--text { font-family: inherit; word-break: normal; }
 
 /* Verify independently */
 .cli-block {
@@ -726,13 +727,17 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     // Capture details (only when captureSettings present). Where the browser
     // went out to the web (backlog #108) goes in as text only after both values
     // check out as a data center code and a country code.
-    if (captureSettings) {
-      var loc = captureSettings.browserLocation;
+    // Older captures of a page have headers from a request apart from the page
+    // load (headersFetchedSeparately in page-response.js, phase 0342).
+    var separateHeaders = Boolean(retrievalData && retrievalData.artifacts && retrievalData.artifacts.headers) &&
+      !(captureSettings && (captureSettings.method === 'fetch' || captureSettings.headersSource === 'browser'));
+    if (captureSettings || separateHeaders) {
+      var loc = captureSettings && captureSettings.browserLocation;
       var locText = loc && /^[A-Z]{3}$/.test(loc.colo) && /^[A-Z]{2}$/.test(loc.country)
         ? loc.colo + ', ' + loc.country + ' (Cloudflare data center)'
         : null;
       // The viewport the page was rendered at (backlog #66), whole numbers only
-      var vp = captureSettings.viewport;
+      var vp = captureSettings && captureSettings.viewport;
       var vpText = vp && Number.isInteger(vp.width) && Number.isInteger(vp.height)
         ? vp.width + ' x ' + vp.height + ' CSS pixels'
         : null;
@@ -743,6 +748,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           (hasFinalAddress ? '<div class="crypto-row"><div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div></div>' : '') +
           (locText ? '<div class="crypto-row"><div class="crypto-label">Captured from</div><div class="crypto-value">' + locText + '</div></div>' : '') +
           (vpText ? '<div class="crypto-row"><div class="crypto-label">Viewport</div><div class="crypto-value">' + vpText + '</div></div>' : '') +
+          (separateHeaders ? '<div class="crypto-row"><div class="crypto-label">Response headers</div><div class="crypto-value crypto-value--text">In this older capture they are from a separate request and can differ from what the browser received.</div></div>' : '') +
         '</div>' +
         '</details>';
     }

@@ -21,6 +21,18 @@ function evalFromSource(source, functionName) {
 
 const summaryParts = evalFromSource(DIFF_VIEW_JS, 'diff_summaryParts');
 
+// Phase 0342: headers from a separate request and headers of the page load
+describe('Compare with headers that WRL does not compare', () => {
+  it('says so in the banner and in the section, and counts no change', () => {
+    const normalise = evalFromSource(DIFF_VIEW_JS, 'normaliseApiResponse');
+    const normalised = normalise({ headers: { changed: false, compared: false, added: [], removed: [], modified: [], unchanged: 0 } });
+    expect(normalised.headersCompared).toBe(false);
+    expect(summaryParts({ ...normalised, htmlLoaded: false }, null)).toEqual(['Screenshot identical', 'Headers not compared']);
+    expect(normalise({ headers: { changed: false, added: [], removed: [], modified: [], unchanged: 2 } }).headersCompared).toBe(true);
+    expect(DIFF_VIEW_JS).toContain('WRL recorded the headers of these two captures in different ways');
+  });
+});
+
 describe('Compare loads the text first', () => {
   it('leaves HTML out of the banner until it is loaded', () => {
     const text = { changed: true, stats: { removedWords: 3, addedWords: 4 } };
