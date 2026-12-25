@@ -4,7 +4,7 @@
 // Per-tenant config overrides remain available via tenants.config JSON.
 // tva
 
-import { computePeriod, setBillingStatus, DELETION_GRACE_DAYS } from './db.js';
+import { computePeriod, setBillingStatus, deletionDate } from './db.js';
 import { capturesWithin, priceOf } from './pricing.js';
 
 export const FREE_CAPTURE_LIMIT = 200;
@@ -299,8 +299,7 @@ export function formatStorage(bytes) {
 // Returns null for quota refusals, which answer with quota details instead.
 export function accountRefusalDetail(quotaCheck) {
   if (quotaCheck.reason === 'deletion_requested') {
-    const purgeAfter = new Date(Date.parse(quotaCheck.deletionRequestedAt) + DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000);
-    return `This account is scheduled for deletion on ${purgeAfter.toISOString().slice(0, 10)} and can't capture. Contact support to cancel the deletion.`;
+    return `This account is scheduled for deletion on ${deletionDate(quotaCheck.deletionRequestedAt).slice(0, 10)} and can't capture. To keep the account, sign in to the dashboard before that day.`;
   }
   if (quotaCheck.reason === 'billing_blocked') {
     return "This account is blocked because a bill isn't paid. Pay it on the Billing page of the dashboard.";

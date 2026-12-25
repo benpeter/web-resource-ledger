@@ -126,7 +126,7 @@ The `v*` tag itself triggers nothing; `verify/v*` tags publish `@w-r-l/verify` (
 
 ## Account Deletion
 
-The [data-retention page](https://docs.webresourceledger.com/security/data-retention/) promises: deletion requests by email to hello@webresourceledger.com, confirmed within 2 business days; the account stops capturing at once but stays readable for 30 days; then all its data is removed. Find the tenant id from the GitHub username or sign-in email (`GET /v1/admin/tenants`, or `github_users` / `email_users` in D1).
+Owners delete their account in Settings: from then on it stops capturing but stays readable, for 30 days they can keep it, and then the hourly job removes everything (`purgeDueAccounts` in `src/account-deletion.js`), as the [data-retention page](https://docs.webresourceledger.com/security/data-retention/) promises. The operator only acts for someone who can't sign in and writes to hello@webresourceledger.com. Confirm within 2 business days. Find the tenant id from the GitHub username or sign-in email (`GET /v1/admin/tenants`, or `github_users` / `email_users` in D1), and make sure that the request comes from that account's owner.
 
 ```bash
 source ~/.wrl-keys   # WRL_PROD_ADMIN_KEY
@@ -139,20 +139,20 @@ curl -s -X POST "$API/v1/admin/tenants/$T/deletion" -H "Authorization: Bearer $W
 
 # Cancel, if the customer changes their mind before purgeAfter
 curl -s -X DELETE "$API/v1/admin/tenants/$T/deletion" -H "Authorization: Bearer $WRL_PROD_ADMIN_KEY"
-
-# Day 30 or later: purge. Refused (409) before purgeAfter, or without confirm.
-curl -s -X DELETE "$API/v1/admin/tenants/$T?confirm=$T" -H "Authorization: Bearer $WRL_PROD_ADMIN_KEY"
-# -> { deleted: { captures, r2Objects }, stripeCustomerId }
-
-# Cached verification responses stay at the edge until purged (or 24 hours)
-curl -s -X POST "$API/v1/admin/cache/purge" -H "Authorization: Bearer $WRL_PROD_ADMIN_KEY" \
-  -H "Content-Type: application/json" -d '{"targets":["all"]}'
-# -> 503 "Cache purge is not configured" means CLOUDFLARE_CACHE_PURGE_TOKEN is missing
 ```
 
-The purge needs the `CLOUDFLARE_CACHE_PURGE_TOKEN` secret (a Cloudflare API token with only Zone > Cache Purge on the `webresourceledger.com` zone). Without it the call answers 503 and the deleted captures' verification responses (captured URL and times) stay in Cloudflare's per-location cache until they expire, at most 24 hours after they were cached.
+From `purgeAfter` on, the job at the next full hour deletes the captures with their files, the customer at Stripe (which ends the subscription), the rows, and the cached verification responses, and emails the owner. It takes up to 1,000 captures an hour, so a big account takes several runs. A step that fails is tried again an hour later. In Coralogix, subsystem `account`:
 
-Then, by hand: cancel the subscription and delete the customer in the Stripe dashboard if the response named a `stripeCustomerId`, and tell the customer the deletion is done. Coralogix logs expire on their own and hold no raw personal data. Pending deletions show as `deletionRequestedAt` in `GET /v1/admin/tenants/{tenantId}`; nothing purges automatically.
+| Event | Meaning |
+|---|---|
+| `account.deletion_requested`, `account.kept` | The owner asked for it, or took it back |
+| `account.purge_step` | Captures deleted, more are left for the next hour |
+| `account.purged` | The account is gone |
+| `account.purge_fail` | A step failed. An error from Stripe that comes back every hour needs a look: the account's row, its keys and sessions stay until it works |
+| `account.cache_purge_fail`, `account.cache_purge_skip` | Verification responses stay in Cloudflare's per-location cache, at most 24 hours after they were cached. `skip` means that `CLOUDFLARE_CACHE_PURGE_TOKEN` (a token with only Zone > Cache Purge on the `webresourceledger.com` zone) or the zone ID is missing |
+| `account.email_fail` | The owner got no email about the date, or about the end |
+
+`DELETE $API/v1/admin/tenants/$T?confirm=$T` does the same at once, for a day when the job can't wait. It is refused (409) before `purgeAfter`; repeat it while `remaining` is above 0. Pending deletions show as `deletionRequestedAt` in `GET /v1/admin/tenants/{tenantId}`. Coralogix logs expire on their own and hold no raw personal data.
 
 ### Deleting a tenant's captures
 
@@ -235,6 +235,13 @@ re-set the old values manually with `wrangler secret put`.
 git revert <bad-commit-sha>
 git push origin main
 ```
+
+**After a rollback to a commit from before phase 0338** (search for words on the page), and once a newer version is live again, delete the KV key `backfill:search-text`. The old version makes captures without the words for the search. The backfill has said `done` in that key and would never look at them, so nobody would find these captures by words on their page:
+```bash
+wrangler kv key delete "backfill:search-text" --binding KV --preview false --remote                # production
+wrangler kv key delete "backfill:search-text" --binding KV --preview false --remote --env staging  # staging
+```
+The cron then goes through all captures again, 20 a minute. Captures that are in the search already stay as they are.
 
 ### Option B: Emergency wrangler CLI (bypasses CD)
 

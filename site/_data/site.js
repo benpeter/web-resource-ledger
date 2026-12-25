@@ -30,11 +30,13 @@ export default {
         { title: "A Month of Deploys on Record", url: "/record-each-deploy/" },
         { title: "Netlify, Vercel, Cloudflare Pages", url: "/hosting-platforms/" },
         { title: "WordPress", url: "/wordpress/" },
+        { title: "Shopify", url: "/shopify/" },
         { title: "Headless CMS", url: "/headless-cms/" },
         { title: "Zapier, Make and n8n", url: "/automation/" },
         { title: "Record Your Own Files", url: "/chat-exports/" },
         { title: "Verify Site Ownership", url: "/site-ownership/" },
         { title: "Support", url: "/support/" },
+        { title: "Accessibility", url: "/accessibility/" },
       ],
     },
     {

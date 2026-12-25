@@ -467,4 +467,27 @@ describe('handleEmailMessage -- RFC 8058 headers', () => {
 
     vi.unstubAllGlobals();
   });
+
+  it('sends no unsubscribe header with an email that has nothing to unsubscribe from', async () => {
+    let sent = null;
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url, opts) => {
+      sent = JSON.parse(opts.body);
+      return new Response(JSON.stringify({ id: 're_test' }), { status: 200 });
+    }));
+
+    const msg = makeEmailMsg({
+      tenantId: 'default',
+      notificationType: 'account_deletion',
+      to: 'user@example.com',
+      subject: 'Your WRL account will be deleted on 24 January 2027',
+      html: '<html><body>test</body></html>',
+      text: 'test',
+    });
+
+    const { result } = await runEmailConsumer('wrl-emails', [msg]);
+    expect(result.explicitAcks).toContain(msg.id);
+    expect(JSON.stringify(sent)).not.toContain('Unsubscribe');
+
+    vi.unstubAllGlobals();
+  });
 });

@@ -40,3 +40,8 @@
 - **The terms** said captures are stored "indefinitely unless removed by the operator". They now
   name the user too. That takes nothing from anybody, so the terms keep their date.
 - **No MCP tool**, as asked. The docs of the MCP server say why.
+- **Found in the review before the release:** a capture deleted while the minute tick was reading
+  the crawl's pages stayed in the new signed list. The tick counted the deletions after it had read
+  the pages. It counts them in the statement that reads the crawl now. The list was also sent as
+  unchangeable for a year, which isn't so any more: browsers keep it for five minutes. A path limit
+  such as `/people/jane-doe/` becomes `/[deleted]` when no page below it is left in the list.

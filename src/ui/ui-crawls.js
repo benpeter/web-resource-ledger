@@ -318,7 +318,7 @@ function renderCrawls(settings, scheduleId) {
   if (!scheduleId) {
     var form = cases_el('div');
     form.id = 'crawls-new';
-    form.appendChild(crawls_form(prefill));
+    form.appendChild(auth_canCapture() ? crawls_form(prefill) : auth_lookOnly());
     view.appendChild(form);
   }
   var list = cases_el('div');
@@ -330,24 +330,15 @@ function renderCrawls(settings, scheduleId) {
 
 function mountCrawls() {
   crawls_loadList();
-  if (_crawlsSchedule) return; // without the form
+  if (_crawlsSchedule || !auth_canCapture()) return; // without the form
   qualified_loadAccount();
-  if (_authMethod === 'session') {
-    cases_send('GET', '/v1/account/notifications').then(function(result) {
-      var prefs = result.ok ? result.data : {};
-      var mail = document.getElementById('crawls-mail');
-      if (mail && prefs.email && prefs.emailVerified && prefs.notifications && prefs.notifications.crawl_finished) {
-        mail.textContent = 'You can close this page while the crawl runs. WRL emails you when it is done, if it takes longer than 5 minutes.';
-      }
-    });
-    return;
-  }
-  // An empty request captures nothing, and says whether the key may start a crawl
-  var box = document.getElementById('crawls-new');
-  cases_send('POST', '/v1/crawls/estimate', {}).then(function(result) {
-    if (result.status !== 403) return;
-    box.textContent = '';
-    box.appendChild(cases_el('p', 'sites-empty', 'This key can read crawls but not start them.'));
+  if (_authMethod !== 'session') return;
+  cases_send('GET', '/v1/account/notifications').then(function(result) {
+    var prefs = result.ok ? result.data : {};
+    var mail = document.getElementById('crawls-mail');
+    if (mail && prefs.email && prefs.emailVerified && prefs.notifications && prefs.notifications.crawl_finished) {
+      mail.textContent = 'You can close this page while the crawl runs. WRL emails you when it is done, if it takes longer than 5 minutes.';
+    }
   });
 }
 

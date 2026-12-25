@@ -32,8 +32,12 @@ describe('sites_checkSummary with changed pages', () => {
   });
 
   it('says when the sitemap seems to stamp all pages', () => {
-    expect(checkSummary({ pagesRead: 6, newPages: 0, changedPages: 6, captured: 2, leftOutCount: 4, withLastmod: 6, allStamped: true }, true))
-      .toBe('6 pages in the sitemap, 6 changed since their last capture, 2 captures started, 4 left for the next check. The sitemap may stamp all pages with the build time; if so, send the changed URLs in the hook call instead.');
+    const line = (over) => checkSummary({ pagesRead: 330, newPages: 0, changedPages: 0, captured: 11, leftOutCount: 0, withLastmod: 330, stampedPages: 329, ...over }, true);
+    expect(line()).toBe('330 pages in the sitemap, 11 captures started. The sitemap gives 329 pages the same date, so it does not say which of them changed. WRL captures 11 of them a day, each about once a month. To record an edit at once, send its address to the publish hook.');
+    expect(line({ changedPages: 2, captured: 13 })).toContain('330 pages in the sitemap, 2 changed since their last capture, 13 captures started. The sitemap gives');
+    // Today's share is done
+    expect(line({ captured: 0 })).toContain('330 pages in the sitemap, nothing to capture now. The sitemap gives');
+    expect(line({ stampedPages: 5, captured: 1 })).toContain('WRL captures 1 of them a day, each about every 5 days.');
   });
 });
 

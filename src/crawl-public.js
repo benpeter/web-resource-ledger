@@ -19,6 +19,7 @@ import { DESIGN_SYSTEM_CSS } from './design-system.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { jsonResponse, problemResponse } from './responses.js';
+import { noRecordResponse } from './shared-case.js';
 import { escapeHtml } from './verify-page.js';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -49,7 +50,7 @@ export async function crawlListResponse(env, id) {
       'Content-Type': 'application/zip',
       'Content-Disposition': list.httpMetadata.contentDisposition,
       'Content-Length': String(list.size),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': CACHE_CONTROL,
       'Access-Control-Allow-Origin': '*',
     },
   });
@@ -60,7 +61,7 @@ export async function crawlVerifyResponse(request, env, ctx, id) {
   const start = Date.now();
   const html = wantsHtml(request);
   const { row, response } = await signedCrawl(env, id);
-  if (response) return response;
+  if (response) return html && response.status === 404 ? noRecordResponse() : response;
 
   const cache = getCache(env);
   // With the hash: a list that was signed again is another page (phase 0355)

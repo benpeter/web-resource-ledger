@@ -27,7 +27,7 @@ const CRAWL = { scope: 'host', pathPrefix: null, maxDepth: null, maxPages: 100, 
 const PAID = { paymentMethodAddedAt: '2026-01-01T00:00:00.000Z' };
 
 let sent;
-let site; // path -> HTML, or { status, html, error, partial }
+let site; // path -> HTML, or { status, html, error, partial, render }
 let testEnv;
 let deps;
 
@@ -48,7 +48,7 @@ async function consume() {
     }
     const html = `captures/${body.captureId}/rendered.html`;
     await env.BUCKET.put(html, page.html);
-    await completeCapture(env.DB, body.captureId, { html }, null, page.partial ? 'partial' : 'full', { httpStatus: page.status });
+    await completeCapture(env.DB, body.captureId, { html }, null, page.partial ? 'partial' : 'full', { httpStatus: page.status, ...page.render });
     await env.DB.prepare("UPDATE captures SET completed_at = '2026-01-01T00:00:00.000Z' WHERE id = ?").bind(body.captureId).run();
     await incrementUsage(env.DB, body.tenantId, { captures: 1 });
     await readLinks(testEnv, body.captureId);
@@ -352,6 +352,15 @@ describe('the comparison with the run before', () => {
     await run(0);
     site['/hub'] = hub;
     expect((await getCrawl(await run(10))).compared.gonePages).toBe(0);
+  });
+
+  it('compares a page whose picture has a blank part like any other', async () => {
+    const blank = (html) => ({ html, partial: true, render: { timedOut: false, screenshotBlank: [{ from: 752, to: 6361 }] } });
+    site = { '/': links('/hub', '/news'), '/hub': blank(links('/hub/a')), '/hub/a': '', '/news': blank('Monday') };
+    await schedule();
+    await run(0);
+    site = { ...site, '/hub': blank(''), '/news': blank('Tuesday') };
+    expect(await changes(await run(10))).toEqual({ '/hub/a': 'gone: not_linked', '/news': 'changed' });
   });
 
   it('calls nothing gone when the sitemap or robots.txt could not be read this time', async () => {
