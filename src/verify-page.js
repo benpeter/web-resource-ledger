@@ -251,6 +251,7 @@ summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2p
   word-break: break-all;
   color: var(--color-text);
 }
+.crypto-value--text { font-family: inherit; word-break: normal; }
 
 /* Verify independently */
 .cli-block {
@@ -691,7 +692,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           (hasFinalAddress ? '<div class="crypto-row"><div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div></div>' : '') +
           (locText ? '<div class="crypto-row"><div class="crypto-label">Captured from</div><div class="crypto-value">' + locText + '</div></div>' : '') +
           (vpText ? '<div class="crypto-row"><div class="crypto-label">Viewport</div><div class="crypto-value">' + vpText + '</div></div>' : '') +
-          (separateHeaders ? '<div class="crypto-row"><div class="crypto-label">Response headers</div><div class="crypto-value">In this older capture they are from a separate request and can differ from what the browser received.</div></div>' : '') +
+          (separateHeaders ? '<div class="crypto-row"><div class="crypto-label">Response headers</div><div class="crypto-value crypto-value--text">In this older capture they are from a separate request and can differ from what the browser received.</div></div>' : '') +
         '</div>' +
         '</details>';
     }
