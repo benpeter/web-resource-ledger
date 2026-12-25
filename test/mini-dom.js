@@ -50,6 +50,10 @@ export function miniDocument() {
     set value(value) { this.set = String(value); }
     appendChild(node) { return this.insertBefore(node, null); }
     insertBefore(node, before) {
+      if (node.tagName === 'FRAGMENT') {
+        for (const child of [...node.childNodes]) this.insertBefore(child, before);
+        return node;
+      }
       node.parentNode?.removeChild(node);
       node.parentNode = this;
       const at = before ? this.childNodes.indexOf(before) : this.childNodes.length;
@@ -98,6 +102,7 @@ export function miniDocument() {
     createElement: (tag) => new Element(tag),
     createElementNS: (_, tag) => new Element(tag),
     createTextNode: (text) => new Text(text),
+    createDocumentFragment: () => new Element('fragment'),
     getElementById: (id) => doc.body.all().find((el) => el.id === id) ?? null,
     querySelector: (selector) => doc.body.querySelector(selector),
     querySelectorAll: (selector) => doc.body.querySelectorAll(selector),

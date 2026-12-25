@@ -261,7 +261,7 @@ describe('GET /v1/verify/{id} -- error paths', () => {
         expect(page.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
         const text = await page.text();
         expect(text).toContain('<h1>This link does not work</h1>');
-        expect(text).toContain('WRL has no finished record at this address. The address may be incomplete, or the capture may have been deleted. Ask the person who sent it to you.');
+        expect(text).toContain('WRL has no finished record at this address. The address may be incomplete, the capture may still be running, or it may have been deleted. Ask the person who sent it to you.');
         expect(text).not.toContain('<img');
         const data = await SELF.fetch(origin + path);
         expect([path, data.status, data.headers.get('Content-Type')]).toEqual([path, 404, 'application/problem+json']);
