@@ -19,6 +19,12 @@ permissions:
   contents: read
   deployments: write
 
+# One at a time and in order: an older run that ends last would put older pages live. A run
+# that is cancelled halfway leaves a Worker version that makes the next deploys fail.
+concurrency:
+  group: deploy-docs
+  cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
