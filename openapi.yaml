@@ -351,11 +351,11 @@ components:
     PageLoad:
       type: object
       description: >
-        Which server answered WRL's browser, taken from the page load without
-        another request to the site, and signed into the WACZ bundle. A CDN can
-        answer in place of the site's own server. Absent when WRL fetched a file
-        itself, and on captures made before late December 2026. Each part except
-        `steps` is absent when the browser did not report it.
+        By which way WRL's browser came to the page, signed into the WACZ
+        bundle. It doesn't say which server answered, because Cloudflare's
+        browser reports neither its IP address nor its certificate. Absent when
+        WRL fetched a file itself, and on captures made before late December
+        2026.
       required: [steps]
       properties:
         steps:
@@ -374,83 +374,17 @@ components:
                 type: ['string', 'null']
                 description: Address without user name, password and the part after `#`. null when it is longer than 2048 characters.
               status:
-                type: integer
-                description: HTTP status of the answer.
-        server:
-          type: object
-          description: The server the browser was connected to for the last step.
-          required: [ip, port]
-          properties:
-            ip:
-              type: string
-              description: IPv4 or IPv6 address.
-            port:
-              type: integer
-        protocol:
-          type: string
-          description: HTTP version of the last answer, for example `HTTP/2.0`.
-        tls:
-          type: object
-          description: >
-            TLS version and certificate of the server. Absent for a page over
-            http. When the page went on to another host by itself, `names`,
-            `fingerprint` and the organizations are absent, because Chromium
-            gives them only for the first page.
-          required: [version, validFrom, validTo]
-          properties:
-            version:
-              type: string
-              description: For example `TLS 1.3`.
-            subject:
-              type: string
-              description: Common name of the certificate's subject. Some certificates have none.
-            subjectOrganization:
-              type: string
-              description: Organization the certificate was issued to, when it names one.
-            issuer:
-              type: string
-              description: Common name of the issuer.
-            issuerOrganization:
-              type: string
-              description: Organization of the issuer.
-            validFrom:
-              type: string
-              format: date-time
-            validTo:
-              type: string
-              format: date-time
-            names:
-              type: array
-              maxItems: 20
-              description: Host names and IP addresses the certificate is valid for, those for the page's host first when there are more than 20.
-              items:
-                type: string
-            namesTotal:
-              type: integer
-              description: How many names the certificate has, when that is more than `names` lists.
-            fingerprint:
-              type: string
-              pattern: '^sha256:[0-9a-f]{64}$'
-              description: SHA-256 of the certificate.
+                type: ['integer', 'null']
+                description: >
+                  HTTP status of the server's answer. null when no server
+                  answered, because the browser itself went from http to https
+                  for a host that wants https only (HSTS).
       example:
         steps:
           - url: http://example.com/
             status: 301
           - url: https://www.example.com/
             status: 200
-        server:
-          ip: 93.184.216.34
-          port: 443
-        protocol: HTTP/2.0
-        tls:
-          version: TLS 1.3
-          subject: www.example.com
-          issuer: R11
-          issuerOrganization: Let's Encrypt
-          validFrom: '2026-12-01T00:00:00.000Z'
-          validTo: '2027-03-01T00:00:00.000Z'
-          names: [www.example.com, example.com]
-          fingerprint: sha256:9ba52f4892f4a42532b0b34ca6862f9c4857f7442a1159a5d0c407896e239ef7
 
     ProblemDetail:
       type: object
