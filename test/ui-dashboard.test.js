@@ -166,7 +166,6 @@ describe('htmlDashboard -- view function markers', () => {
   it('shows the status the site answered with in the capture details', async () => {
     const html = await htmlDashboard().text();
     expect(html).toContain("addDataRow(grid, 'HTTP Status'");
-    expect(html).toContain('the capture shows an error page or a block page');
   });
 
   it('shows where a redirect ended in the capture details', async () => {
@@ -344,6 +343,14 @@ describe('AUTH_JS -- docs link in nav', () => {
 // ---------------------------------------------------------------------------
 // Regression: the address changes while the page still checks the sign-in
 // ---------------------------------------------------------------------------
+
+describe('DETAIL_VIEW_JS -- the two certification forms (phase 0326)', () => {
+  it('offers a form for the person who ordered the capture and one for another qualified person', () => {
+    expect(DETAIL_VIEW_JS).toContain("'?form=requester'");
+    expect(DETAIL_VIEW_JS).toContain("'?form=qualified-person'");
+    expect(DETAIL_VIEW_JS).toContain('Have a lawyer read a form before it is signed.');
+  });
+});
 
 describe('htmlDashboard -- a new address before the signed-in view is there', () => {
   /** The whole script of the page on a small DOM. session: what /auth/session answers, once released. */

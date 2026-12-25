@@ -4,12 +4,14 @@
 // POST /v1/captures and from MCP capture_url. The capture still runs.
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { siteNote } from '../src/site-note.js';
+import { knownSite, siteNote } from '../src/site-note.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { cleanDb, seedApiKey } from './fixtures.js';
 
 const X_NOTE = "X refuses WRL's browser, so this capture will probably fail. Failed captures are not counted or billed.";
-const TELEGRAM_NOTE = 'Telegram shows only a card of the channel at this address, not the post. If the channel is public, https://t.me/s/durov/1 shows the post.';
+const TELEGRAM_POST = 'https://t.me/durov/1?embed=1&mode=tme';
+const TELEGRAM_NOTE = `Telegram shows only a card of the channel at this address, not the post. If the channel is public, this address shows the post: ${TELEGRAM_POST}`;
+const TELEGRAM_LIST_NOTE = `Telegram shows many posts at this address, and the screenshot can end before the one you mean. This address shows only that post: ${TELEGRAM_POST}`;
 
 describe('siteNote', () => {
   it('says that X refuses, for the addresses that end at x.com', () => {
@@ -27,10 +29,40 @@ describe('siteNote', () => {
   it('names the address that shows a Telegram post', () => {
     expect(siteNote('https://t.me/durov/1')).toBe(TELEGRAM_NOTE);
     expect(siteNote('https://t.me/durov/1/?single')).toBe(TELEGRAM_NOTE);
+    expect(siteNote('https://t.me/s/durov/1')).toBe(TELEGRAM_LIST_NOTE);
+    expect(siteNote('https://t.me/s/durov/1?before=9')).toBe(TELEGRAM_LIST_NOTE);
+  });
+
+  it('says what the sites that ask for a login show', () => {
+    const starts = {
+      'Instagram shows WRL its login page': ['https://www.instagram.com/nasa/', 'https://instagram.com/p/abc/'],
+      'Facebook shows WRL a login dialog and no posts': ['https://www.facebook.com/nasa', 'https://m.facebook.com/nasa', 'https://fb.com/nasa'],
+      'TikTok shows WRL a login dialog over a video': ['https://www.tiktok.com/@nasa', 'https://tiktok.com/@nasa/video/1', 'https://vm.tiktok.com/abc/'],
+      'YouTube shows WRL part of the page': ['https://www.youtube.com/watch?v=1', 'https://youtu.be/1', 'https://m.youtube.com/@nasa'],
+      'LinkedIn shows WRL part of the page': ['https://www.linkedin.com/company/nasa', 'https://de.linkedin.com/in/x'],
+      'Threads shows WRL part of the page': ['https://www.threads.net/@nasa', 'https://www.threads.com/@nasa'],
+    };
+    for (const [start, urls] of Object.entries(starts)) {
+      for (const url of urls) {
+        expect(siteNote(url)?.startsWith(start), url).toBe(true);
+        expect(siteNote(url), url).toMatch(/The capture still counts\.$/);
+      }
+    }
+  });
+
+  it('names www.reddit.com for old.reddit.com', () => {
+    expect(knownSite('https://old.reddit.com/r/news/?sort=new').instead).toBe('https://www.reddit.com/r/news/?sort=new');
+    expect(siteNote('https://old.reddit.com/r/news/')).toBe('Reddit shows WRL a login page at old.reddit.com. This address shows the posts: https://www.reddit.com/r/news/');
+  });
+
+  it('says nothing about other names that look like these sites, and about sites that work', () => {
+    for (const url of ['https://www.reddit.com/r/news/', 'https://bsky.app/profile/nasa.gov', 'https://notfacebook.com/', 'https://www.instagram.com.example.org/', 'https://developers.facebook.com/docs', 'https://about.linkedin.com/']) {
+      expect(siteNote(url), url).toBeNull();
+    }
   });
 
   it('says nothing about a Telegram address that shows posts, or that is no post', () => {
-    for (const url of ['https://t.me/s/durov/1', 'https://t.me/s/telegram', 'https://t.me/durov', 'https://t.me/durov/1?embed=1', 'https://t.me/c/1234567/89', 'https://t.me/joinchat/12345abc']) {
+    for (const url of ['https://t.me/s/telegram', 'https://t.me/durov', 'https://t.me/durov/1?embed=1', TELEGRAM_POST, 'https://t.me/c/1234567/89', 'https://t.me/joinchat/12345abc']) {
       expect(siteNote(url), url).toBeNull();
     }
   });

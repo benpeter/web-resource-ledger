@@ -396,6 +396,7 @@ describe('limits of the account', () => {
   });
 
   it('shares the 10 a minute with captures', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now()); // the limit counts by the minute of the clock
     stubStandard();
     for (let i = 0; i < 10; i++) await create();
     const res = await post(BODY);
@@ -573,6 +574,7 @@ describe('MCP tool create_file_record', () => {
   });
 
   it('shares the 10 a minute with captures', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now()); // the limit counts by the minute of the clock
     stubStandard();
     for (let i = 0; i < 10; i++) await create();
     const { isError, text } = await tool('create_file_record', BODY);
