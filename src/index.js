@@ -917,7 +917,7 @@ export default {
     response.headers.set('X-Frame-Options', 'DENY');
     response.headers.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
     // URL is coupled to the GitHub repository path -- update if the repo is renamed.
-    response.headers.set('Link', '<https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md>; rel="terms-of-service"');
+    response.headers.set('Link', '<https://webresourceledger.com/terms>; rel="terms-of-service"');
     if (typeof BUILD_VERSION !== 'undefined') {
       response.headers.set('WRL-API-Version', BUILD_VERSION);
     }
@@ -955,8 +955,8 @@ function handleHealth() {
   const body = {
     status: 'ok',
     legal: {
-      terms: 'https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md',
-      policy: 'https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md',
+      terms: 'https://webresourceledger.com/terms',
+      policy: 'https://webresourceledger.com/content-policy',
     },
   };
 

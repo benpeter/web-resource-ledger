@@ -3,7 +3,7 @@ info:
   title: Web Resource Ledger API
   version: 1.7.0
   description: Capture web page screenshots, rendered HTML, and HTTP headers via headless Chromium.
-  termsOfService: https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md
+  termsOfService: https://webresourceledger.com/terms
   license:
     name: PolyForm Shield 1.0.0
     url: https://polyformproject.org/licenses/shield/1.0.0/
@@ -118,7 +118,7 @@ components:
       description: Link to Terms of Service per RFC 8288.
       schema:
         type: string
-        example: '<https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md>; rel="terms-of-service"'
+        example: '<https://webresourceledger.com/terms>; rel="terms-of-service"'
     XQuotaLimit:
       description: Maximum captures allowed in the current billing period.
       schema:
@@ -5624,15 +5624,15 @@ paths:
                   value:
                     status: ok
                     legal:
-                      terms: https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md
-                      policy: https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md
+                      terms: https://webresourceledger.com/terms
+                      policy: https://webresourceledger.com/content-policy
                 deployed:
                   summary: Response from a CI-deployed Worker
                   value:
                     status: ok
                     legal:
-                      terms: https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md
-                      policy: https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md
+                      terms: https://webresourceledger.com/terms
+                      policy: https://webresourceledger.com/content-policy
                     build:
                       commit: '43f8b68a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f'
                       version: '1.0.0'

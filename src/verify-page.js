@@ -354,7 +354,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     </noscript>
   </main>
 
-  <footer>Web Resource Ledger · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md" target="_blank" rel="noopener">Terms</a> · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md#abuse-reporting" target="_blank" rel="noopener">Report Abuse</a></footer>
+  <footer>Web Resource Ledger · <a href="https://webresourceledger.com/terms" target="_blank" rel="noopener">Terms</a> · <a href="https://webresourceledger.com/content-policy#abuse-reporting" target="_blank" rel="noopener">Report Abuse</a></footer>
 </div>
 
 <script>

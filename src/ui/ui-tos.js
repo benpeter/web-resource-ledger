@@ -138,7 +138,7 @@ function mountTos() {
         'Content-Type': 'application/json',
         'X-WRL-CSRF': '1'
       },
-      body: JSON.stringify({ tosVersion: '2026-12-24' })
+      body: JSON.stringify({ tosVersion: '2026-12-25' })
     }).then(function(res) {
       if (!res) return; // 401 handled upstream
 

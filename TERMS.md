@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Effective: 2026-12-24**
+**Effective: 2026-12-25**
 
 ## What WRL Is
 
