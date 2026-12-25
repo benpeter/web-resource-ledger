@@ -359,3 +359,4 @@ software development.
 | [0355-delete-a-capture](0355-delete-a-capture/) | An owner deletes a single capture, with a question before it. The ID, the times and the hashes stay, and a link to it answers "deleted by its owner" with HTTP 410 |
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |
 | [0370-cite](0370-cite/) | A citation to copy on the verification page and the capture page, with BibTeX and RIS; the bundle of a new capture and the CSV files have the title of the page |
+| [0371-failed-says-why](0371-failed-says-why/) | A failed capture says in plain words what happened, with the size of a page over 50 MB; a crash is no longer "could not be completed", and MCP says what to do next |
