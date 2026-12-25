@@ -153,8 +153,9 @@ describe('GET /v1/account/usage -- response shape', () => {
     });
     const body = await res.json();
     expect(Object.keys(body).sort()).toEqual(
-      ['billing', 'billingStatus', 'captures', 'gracePeriodEnd', 'hasPaymentMethod', 'period', 'planEndsAt', 'qualifiedTimestamps', 'resetsAt', 'storageBytes', 'tenantId'].sort(),
+      ['billing', 'billingStatus', 'captures', 'gracePeriodEnd', 'hasBillingPortal', 'hasPaymentMethod', 'period', 'planEndsAt', 'qualifiedTimestamps', 'resetsAt', 'storageBytes', 'tenantId'].sort(),
     );
+    expect(body.hasBillingPortal).toBe(false);
   });
 
   it('captures object has used, limit, remaining fields', async () => {

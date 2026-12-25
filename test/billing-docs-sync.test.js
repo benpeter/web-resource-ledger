@@ -1,0 +1,56 @@
+// tva
+// What WRL says about money outside the dashboard (phase 0366): the docs page
+// Billing, the refund policy and the price table. A customer read "There are no
+// subscriptions" and then "Subscribe" on Stripe's form. Reads the sources as
+// text, like data-facts-sync.test.js.
+import { readFileSync, existsSync } from 'fs';
+import { join } from 'path';
+import { describe, it, expect } from 'vitest';
+import { FREE_CAPTURE_LIMIT } from '../src/quotas.js';
+import { INVOICE_THRESHOLD_EUR } from '../src/pricing.js';
+
+const root = join(import.meta.dirname, '..');
+const read = (path) => (existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : '');
+const plain = (path) => read(path).replace(/&rsquo;/g, "'").replace(/<\/?(strong|em)>|\*\*/g, '').replace(/\s+/g, ' ');
+
+const BILLING = 'site/content/billing.md';
+const REFUNDS = 'landing/public/refund-policy.html';
+const DOCS_URL = 'https://docs.webresourceledger.com/billing/';
+
+describe('the docs page Billing', () => {
+  it('has the numbers of the code', () => {
+    const [, graceDays] = read('src/billing.js').match(/const GRACE_PERIOD_DAYS = (\d+);/);
+    const text = plain(BILLING);
+    expect(text).toContain(`${graceDays} days`);
+    expect(text).toContain(`under €${INVOICE_THRESHOLD_EUR}`);
+    expect(text).toContain(`${FREE_CAPTURE_LIMIT} free captures a month`);
+  });
+
+  it('is linked from the price table, the limits, the refund policy and the navigation', () => {
+    const [, pricing] = read('landing/public/index.html').match(/<section id="pricing"([\s\S]*?)<\/section>/);
+    expect(pricing).toContain(`href="${DOCS_URL}"`);
+    expect(read(REFUNDS)).toContain(`href="${DOCS_URL}"`);
+    expect(read('site/content/limits.md')).toContain('](/billing/)');
+    expect(read('site/_data/site.js')).toContain('url: "/billing/"');
+  });
+});
+
+describe('the refund policy', () => {
+  it('says that there is a subscription and how to cancel it', () => {
+    const text = plain(REFUNDS);
+    expect(text).not.toMatch(/no subscriptions|nothing to cancel|no recurring charges/i);
+    expect(text).toContain('Cancel plan');
+    expect(text).toContain(`${FREE_CAPTURE_LIMIT} free captures a month`);
+  });
+});
+
+describe('the X-Quota-* headers', () => {
+  it('the docs say which accounts get which', () => {
+    const LIMITED = 'Only for accounts with a limit.';
+    const [, table] = read('site/content/limits.md').match(/### Checking Usage([\s\S]*?)\n###/);
+    expect(table).toMatch(/`X-Quota-Used` \| (?!.*Only)/);
+    for (const name of ['Limit', 'Remaining']) expect(table).toMatch(new RegExp(`\`X-Quota-${name}\` \\|.*${LIMITED}`));
+    const [, headers] = read('openapi.yaml').match(/\n {4}XQuotaLimit:([\s\S]*?)\n {4}WRLAPIVersion:/);
+    expect(headers.split(LIMITED)).toHaveLength(3);
+  });
+});
