@@ -393,6 +393,14 @@ describe('certificate generation -- fetch capture (backlog #58)', () => {
   });
 });
 
+describe('certificate generation -- blank part of the screenshot (phase 0329)', () => {
+  it('says where nothing is drawn', async () => {
+    const signingKeys = await getSigningKeys(env);
+    const streams = await pdfStreams(mockCapture({ renderQuality: 'partial', render: { screenshotBlank: [{ from: 752, to: 6361 }] } }), signingKeys);
+    expect(pdfContains(streams, 'The screenshot is blank from 752 to 6,361 px')).toBe(true);
+  });
+});
+
 describe('certificate generation -- another screenshot in place of the last one (phase 0308)', () => {
   it('says that the screenshot and the HTML are from an earlier moment', async () => {
     const words = await pdfWords(mockCapture({ renderQuality: 'partial', render: { screenshotFallback: 'earlier' } }));

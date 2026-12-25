@@ -829,6 +829,31 @@ describe('verify page script -- another screenshot in place of the last one (pha
   });
 });
 
+describe('verify page script -- blank part of the screenshot (phase 0329)', () => {
+  const page = (render) => renderVerifyPage({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-26T10:00:00.000Z', renderQuality: 'partial' },
+    signing: {},
+    checks: PASSING_CHECKS,
+  }, {
+    artifacts: { screenshot: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot' },
+    render,
+  });
+
+  it('says where nothing is drawn, next to the checks and under the screenshot', async () => {
+    const out = await page({ screenshotBlank: [{ from: 752, to: 6361 }] });
+    expect(out).toContain('id="screenshot-blank-note"');
+    expect(out).toContain('The screenshot is blank from 752 to 6,361 px, although the page has text there. The HTML has that text.');
+    expect(out).toContain('Part of the screenshot is blank. The HTML has the whole page.');
+  });
+
+  it('names every blank part, as numbers only', async () => {
+    const out = await page({ screenshotBlank: [{ from: 752, to: 2000 }, { from: 3000, to: '<b>4000</b>' }, { from: 5000, to: 7000 }] });
+    expect(out).toContain('The screenshot is blank from 752 to 2,000 px and from 5,000 to 7,000 px, although');
+    expect(out).not.toContain('<b>');
+  });
+});
+
 describe('verify page script -- requests held back during the screenshot', () => {
   it('captions a screenshot taken while WRL held requests back', async () => {
     const out = await renderVerifyPage({

@@ -66,7 +66,7 @@ import { computeCip } from './ip-hash.js';
 import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
-import { viewportText, screenshotFallbackText } from './viewport.js';
+import { viewportText, screenshotFallbackText, screenshotBlankText } from './viewport.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
@@ -606,6 +606,7 @@ function captureText(record, origin) {
       ? ['WRL declined cookies, and the site then covered the page with an offer to subscribe.']
       : []),
     ...(screenshotFallbackText(record.render) ? [screenshotFallbackText(record.render)] : []),
+    ...(screenshotBlankText(record.render) ? [screenshotBlankText(record.render)] : []),
     ...(record.render?.screenshotClipped
       ? [`Screenshot covers the top ${record.render.screenshotHeight} px of ${record.render.pageHeight ? `a ${record.render.pageHeight} px page` : 'the page'}; the HTML has the whole page.`]
       : []),

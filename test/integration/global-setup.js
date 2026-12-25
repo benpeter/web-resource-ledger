@@ -274,6 +274,7 @@ export async function setup({ provide }) {
       '/cookie-banner.html': 'cookie-banner.html',
       '/consent-reload.html': 'consent-reload.html',
       '/consent-cookiehub.html': 'consent-cookiehub.html',
+      '/consent-closes-late.html': 'consent-closes-late.html',
       '/consent-wall.html': 'consent-wall.html',
       '/consent-wall-settings.html': 'consent-wall-settings.html',
       '/consent-wall-dialog.html': 'consent-wall-dialog.html',

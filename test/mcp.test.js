@@ -742,6 +742,18 @@ describe('tool: get_capture -- another screenshot in place of the last one (phas
   });
 });
 
+describe('tool: get_capture -- blank part of the screenshot (phase 0329)', () => {
+  afterEach(cleanupCaptures);
+
+  it('says where nothing is drawn', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, { screenshot: 'x', html: 'y' }, null, 'partial', { durationMs: 4000, screenshotBlank: [{ from: 752, to: 6361 }] });
+    const text = (await (await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }))).json()).result.content[0].text;
+    expect(text).toContain('The screenshot is blank from 752 to 6,361 px, although the page has text there. The HTML has that text.');
+  });
+});
+
 describe('tool: get_capture -- page that asks for a login (phase 0307)', () => {
   afterEach(cleanupCaptures);
 

@@ -36,6 +36,7 @@ A capture is complete when WRL recorded and signed what the site sent. That can 
 | **HTTP 403**, **HTTP 404** and other numbers from 400 | The site answered with an error status. The capture can show an error page or a block page |
 | **Login asked for** | A login dialog was open over the page, or the page is a login form |
 | **Page covered**, **Page partly covered** | A popup or another fixed element covered 90% of the window or more, or from 30% |
+| **Blank part** | A part of the screenshot is blank where the page has text. The HTML has that text |
 | **Top of the page only** | The page is longer than the screenshot. The HTML has the whole page |
 | **Partial** | The page did not load completely |
 
