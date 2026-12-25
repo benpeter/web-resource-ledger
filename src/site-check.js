@@ -143,6 +143,11 @@ export function parseHookBody(text, host, { readOptions = true } = {}) {
       rejected.push({ url: JSON.stringify(raw), reason: 'not text' });
       continue;
     }
+    if (!raw.trim()) {
+      // Resolved against the site it would be the home page
+      rejected.push({ url: raw, reason: 'empty' });
+      continue;
+    }
     if (isText && !isAddress(raw)) {
       rejected.push({ url: raw, reason: "not a path starting with '/' or an http(s) URL" });
       continue;
