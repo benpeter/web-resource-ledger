@@ -12,6 +12,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Added
 
+- Captures say which server answered: `captureSettings.pageLoad` has its IP address, its TLS certificate, the protocol, and each redirect with its status, and `captureSettings.browserVersion` the version of Chromium. Both come from the page load, without another request to the site, and are signed into the bundle. The verification page, the dashboard and MCP `get_capture` and `verify_capture` show them in sentences. See [Which server answered](https://docs.webresourceledger.com/verification/#which-server-answered).
 - The Captures page of the dashboard has a search box for a part of the address, the buttons **All**, **Captured**, **Failed** and **Changed**, and two dates. The choice is in the page's address, so Back, reload and a bookmark keep it. When you open a capture and go back, the list has the same rows and is where you left it.
 - `GET /v1/captures` takes `url_contains`, a part of the host or the path in any case. MCP `list_captures` has it too.
 - The Sites page has a box to find a website once there are more than ten, and says first that it lists every website you captured.

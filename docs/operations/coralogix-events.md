@@ -88,6 +88,8 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.file` | The browser received a file, not a page; its bytes are signed (contentType, bytes) |
 | 4 | `render.default.file_reread_fail` | A text file could not be read in the page as bytes (Content-Security-Policy, for example); the browser's decoded copy is signed (errorMessage) |
 | 4 | `render.default.all_headers_fail` | The browser's full list of response headers did not come within 2 s; the capture has the headers without the cookie ones (errorMessage) |
+| 4 | `render.default.page_load_watch_fail` | The browser refused the session or a command WRL reads the certificate with; the capture has the certificate without names and fingerprint (method, errorMessage) |
+| 4 | `render.default.page_load_fail` | The browser did not say within 2 s which server answered, or its certificate could not be read; `pageLoad` has only the steps (errorMessage) |
 | 4 | `render.default.file_body_fail` | The browser received a file, but its bytes did not arrive; the capture goes on with what the page shows (errorMessage) |
 | 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |

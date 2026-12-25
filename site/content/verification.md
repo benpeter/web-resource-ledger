@@ -266,6 +266,23 @@ Until late December 2026 WRL fetched the headers of a page in a separate request
 
 You can tell the two apart. When the headers came with the page, the file has `"source": "browser"` and `captureSettings.headersSource` is `browser`. For older captures the verification page says under "Capture details" that the headers are from a separate request, and so does the certification PDF. When you compare an older capture with a newer one, WRL leaves the headers out of the comparison (`"compared": false`), because the difference would come from WRL and not from the site.
 
+### Which server answered
+
+`captureSettings.pageLoad` says which server sent the page to WRL's browser:
+
+- `steps`: the addresses the browser went through, in order, each with the HTTP status of its answer. A redirect is a step with a status such as `301`. The last step is the page the capture shows, also when the page's own script went there.
+- `server`: the IP address and port the browser was connected to for the last step.
+- `protocol`: for example `HTTP/2.0`.
+- `tls`: the TLS version and the server's certificate, with its subject, issuer, dates, names and SHA-256 fingerprint. At most 20 names are listed, and `namesTotal` has the number when there are more.
+
+`captureSettings.browserVersion` is the version of Chromium. All of this comes from the page load itself, so the site gets no extra request, and it is signed into the WACZ bundle. The verification page shows it in sentences under "Capture details", for example: "The server identified itself as www.example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34." The dashboard and MCP `get_capture` and `verify_capture` have the same sentences.
+
+A certificate shows that the server was allowed to answer for that name. Chromium opens a page over `https` only when the certificate is valid for the host, and a capture fails otherwise. It does not show whose computer it was. Many sites use a CDN, a service that delivers the site from its own servers, and then the IP address belongs to the CDN. Over `http` there is no certificate, so nothing shows who answered, and the page says that.
+
+You can look up a fingerprint in the public logs of certificates, for example at [crt.sh](https://crt.sh/), and see when the certificate was issued and for which names.
+
+Some parts can be missing. When the page went on to another host by itself, the certificate has no list of names and no fingerprint, because Chromium gives those only for the first page. A file WRL fetched without its browser has no `pageLoad` and no `browserVersion`. WRL does not record the DNS answers. Captures made before late December 2026 have none of this.
+
 ### Ed25519 signatures
 
 When WRL completes a capture, it signs the WACZ bundle using an Ed25519 private key held by the operator. The signature covers the SHA-256 hash of the bundle manifest. Ed25519 is a modern elliptic-curve signing algorithm; the signature is 64 bytes and the public key is 32 bytes.
