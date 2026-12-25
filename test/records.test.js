@@ -28,6 +28,7 @@ const hex = (buffer) => [...new Uint8Array(buffer)].map(b => b.toString(16).padS
 const SHA256 = hex(await crypto.subtle.digest('SHA-256', CONTENT));
 const FILE = { sha256: SHA256, bytes: CONTENT.length, extension: 'zip' };
 const BODY = { tool: 'whatsapp', files: [FILE] };
+const PAGE = { tool: 'webpage', files: [{ ...FILE, extension: 'png' }] };
 
 let testEnv;
 let logged;
@@ -108,6 +109,8 @@ describe('POST /v1/records', () => {
       id: expect.stringMatching(/^rec_[a-f0-9]{32}$/),
       createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
       tool: 'whatsapp',
+      pageUrl: null,
+      seenAt: null,
       note: NOTE,
       files: [{ path: 'original/file-1.zip', sha256: SHA256, bytes: CONTENT.length }],
       bundleHash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
@@ -174,6 +177,31 @@ describe('POST /v1/records', () => {
     expect((await verifyWacz(zipWith(changed), publicKeyBytes)).verified).toBe(false);
   });
 
+  // Phase 0332: a web page the account holder saved, because the site refuses WRL
+  it('signs a saved web page with the address and the time as the words of the account holder', async () => {
+    stubStandard();
+    const record = await create({ ...PAGE, pageUrl: 'https://x.com/NASA?lang=en', seenAt: '2026-12-25T10:30:00+01:00' });
+    expect(record).toMatchObject({ tool: 'webpage', pageUrl: 'https://x.com/NASA?lang=en', seenAt: '2026-12-25T09:30:00.000Z' });
+    expect(JSON.parse(record.signatureFiles['datapackage.json']).wrlRecord).toEqual({
+      version: 1,
+      kind: 'file-hashes',
+      id: record.id,
+      tool: 'webpage',
+      toolStatedBy: 'account holder',
+      page: { url: 'https://x.com/NASA?lang=en', seenAt: '2026-12-25T09:30:00.000Z', statedBy: 'account holder' },
+      statement: 'The account holder states that they saved this page in their own browser and gave WRL the SHA-256 hashes of the files. WRL did not open the page and did not receive the files. The page could have been changed before it was saved. WRL confirms the time, and that a file with one of these hashes has not changed since.',
+    });
+    const [listed] = (await (await rest('GET', '/v1/records')).json()).data;
+    expect(listed).toMatchObject({ pageUrl: 'https://x.com/NASA?lang=en', seenAt: '2026-12-25T09:30:00.000Z' });
+  });
+
+  it('signs a saved web page without an address', async () => {
+    stubStandard();
+    const record = await create(PAGE);
+    expect(record).toMatchObject({ pageUrl: null, seenAt: null });
+    expect(JSON.parse(record.signatureFiles['datapackage.json']).wrlRecord).not.toHaveProperty('page');
+  });
+
   it('counts one capture, whatever the number of files, and no storage', async () => {
     stubStandard();
     await create({ tool: 'slack', files: Array.from({ length: 20 }, () => FILE) });
@@ -198,13 +226,16 @@ describe('POST /v1/records', () => {
 
 describe('POST /v1/records with bad input', () => {
   const files = (change) => ({ ...BODY, files: [{ ...FILE, ...change }] });
-  const UNKNOWN = "Unknown field. Allowed are 'tool', 'files', 'note' and 'qualifiedTimestamp'.";
+  const UNKNOWN = "Unknown field. Allowed are 'tool', 'files', 'note', 'pageUrl', 'seenAt' and 'qualifiedTimestamp'.";
   const UNKNOWN_IN_FILE = "Unknown field in 'files[0]'. Allowed are 'sha256', 'bytes' and 'extension'.";
-  const BAD_TOOL = "Field 'tool' must be one of slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other";
+  const BAD_TOOL = "Field 'tool' must be one of webpage, slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other";
   const BAD_FILES = "Field 'files' must be an array of 1 to 20 files";
   const BAD_SHA = "Field 'files[0].sha256' must be a SHA-256 hash as 64 lower-case hex characters";
   const BAD_BYTES = "Field 'files[0].bytes' must be an integer of 1 or more";
   const BAD_EXTENSION = "Field 'files[0].extension' must be 1 to 8 characters, a-z and 0-9";
+  const BAD_PAGE = "Field 'pageUrl' must be an http or https address of at most 2048 characters, without a user name or password";
+  const BAD_SEEN = "Field 'seenAt' must be a past date and time with a time zone, such as 2026-12-25T09:30:00Z";
+  const ONLY_PAGE = "Fields 'pageUrl' and 'seenAt' go with the tool 'webpage' only";
   const BAD_NOTE = "Field 'note' must be a string of at most 200 characters";
 
   it.each([
@@ -232,6 +263,16 @@ describe('POST /v1/records with bad input', () => {
     ['an empty extension', files({ extension: '' }), BAD_EXTENSION],
     ['a long note', { ...BODY, note: 'x'.repeat(201) }, BAD_NOTE],
     ['a note that is no text', { ...BODY, note: 5 }, BAD_NOTE],
+    ['an address of a chat', { ...BODY, pageUrl: 'https://example.com/' }, ONLY_PAGE],
+    ['a time a chat was seen', { ...BODY, seenAt: '2026-12-25T09:30:00Z' }, ONLY_PAGE],
+    ['an address that is no web address', { ...PAGE, pageUrl: 'javascript:alert(1)' }, BAD_PAGE],
+    ['an address that is no text', { ...PAGE, pageUrl: 5 }, BAD_PAGE],
+    ['an address with a password', { ...PAGE, pageUrl: 'https://anna:secret@example.com/' }, BAD_PAGE],
+    ['a long address', { ...PAGE, pageUrl: `https://example.com/${'x'.repeat(2048)}` }, BAD_PAGE],
+    ['a day without a time', { ...PAGE, seenAt: '2026-12-25' }, BAD_SEEN],
+    ['a time without a zone', { ...PAGE, seenAt: '2026-12-25T09:30:00' }, BAD_SEEN],
+    ['a day that does not exist', { ...PAGE, seenAt: '2026-13-45T09:30:00Z' }, BAD_SEEN],
+    ['a time to come', { ...PAGE, seenAt: '2099-01-01T00:00:00Z' }, BAD_SEEN],
     ['a qualified timestamp that is no choice', { ...BODY, qualifiedTimestamp: 'yes' }, "Field 'qualifiedTimestamp' must be true, false or null"],
   ])('refuses %s', async (_name, body, detail) => {
     stubStandard();
@@ -521,6 +562,16 @@ describe('MCP tool create_file_record', () => {
     expect(text).toContain('zip -0 record.zip original/file-1.zip original/file-2');
     expect(text).toContain('npx @w-r-l/verify@latest record.zip --origin https://worker.test');
     expect(events().find(e => e.event === 'record.created')).toMatchObject({ recordId: id, via: 'mcp' });
+  });
+
+  it('takes the address and the time of a web page the user saved', async () => {
+    stubStandard();
+    const { isError, text } = await tool('create_file_record', { ...PAGE, page_url: 'https://x.com/NASA', seen_at: '2026-12-25T09:30:00Z' });
+    expect(isError).toBe(false);
+    expect(text).toContain('Kind: webpage (as stated by the account holder)');
+    expect(text).toContain('Page: https://x.com/NASA (as stated by the account holder)');
+    expect(text).toContain('Seen: 2026-12-25T09:30:00.000Z (as stated by the account holder)');
+    expect(text).toContain('WRL did not open the page');
   });
 
   it('takes the choice of a qualified timestamp and says when there is none', async () => {

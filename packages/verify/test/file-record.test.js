@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { unzipSync, zipSync } from 'fflate';
 import { verifyWacz } from '../lib/verify.js';
 import { parseArgs } from '../lib/cli.js';
+import { formatHuman } from '../lib/format.js';
 import {
   buildTestRecord,
   buildTestWaczV2,
@@ -229,6 +230,63 @@ describe('CLI -- file record, standard output', () => {
   });
 });
 
+// The certificate chain can't pass with a synthetic timestamp, so the first
+// line of a good record is tested on the formatter.
+describe('first lines of a file record', () => {
+  const PAGE = {
+    tool: 'webpage',
+    page: { url: 'https://x.com/NASA', seenAt: '2026-12-25T09:30:00.000Z', statedBy: 'account holder' },
+    statement: 'The account holder states that they saved this page in their own browser. WRL did not open the page.',
+  };
+  async function lines(options, verifyOptions) {
+    const { zipBytes } = await buildTestRecord(priv, pub, options);
+    const result = { ...await verifyWacz(zipBytes, pub, verifyOptions), source: 'record.zip' };
+    let out = '';
+    const write = process.stdout.write;
+    process.stdout.write = (text) => { out += text; return true; };
+    try { formatHuman(result, { noColor: true }); } finally { process.stdout.write = write; }
+    return out;
+  }
+
+  it('say since when the files are unchanged, and then what WRL signed', async () => {
+    const out = await lines({ wrlRecord: PAGE });
+    assert.ok(out.startsWith('Unchanged since 2026-12-24  record.zip\n\n' +
+      '  The account holder states that they saved this page in their own browser. WRL\n  did not open the page.\n\n'), out);
+    assert.doesNotMatch(out, /Verified/);
+    assert.doesNotMatch(out, /capture/i);
+  });
+
+  it('name the page and the time as the words of the account holder', async () => {
+    const out = await lines({ wrlRecord: PAGE });
+    assert.match(out, /^ {2}Kind {6}Web page \(stated by the account holder\)$/m);
+    assert.match(out, /^ {2}Page {6}https:\/\/x\.com\/NASA \(stated by the account holder\)$/m);
+    assert.match(out, /^ {2}Seen {6}2026-12-25T09:30:00\.000Z \(stated by the account holder\)$/m);
+  });
+
+  it('do not say unchanged of files that were not checked', async () => {
+    const out = await lines({ files: THREE_FILES, omit: ['original/file-2.txt'] }, { withoutFiles: true });
+    assert.match(out, /^Signed on 2026-12-24, not all files checked {2}record\.zip\n/);
+    const none = await lines({ omit: ['original/file-1.zip'] }, { withoutFiles: true });
+    assert.match(none, /^Signed on 2026-12-24, files not checked {2}record\.zip\n/);
+  });
+
+  it('are FAILED, without the statement, when the signature does not fit', async () => {
+    const { zipBytes } = await buildTestRecord(priv, pub, { wrlRecord: PAGE });
+    const files = unzipSync(zipBytes);
+    files['datapackage.json'] = enc.encode(new TextDecoder().decode(files['datapackage.json']).replace('their own browser', 'the browser of WRL'));
+    const { stdout } = runCli(zipSync(files, { level: 0 }));
+    assert.match(stdout, /^FAILED/);
+    assert.doesNotMatch(stdout, /the browser of WRL/);
+  });
+
+  it('take only a web address and a time from the record', async () => {
+    const { zipBytes } = await buildTestRecord(priv, pub, { wrlRecord: { ...PAGE, page: { url: 'javascript:alert(1)', seenAt: 'soon' } } });
+    const { record } = await verifyWacz(zipBytes, pub);
+    assert.strictEqual(record.pageUrl, null);
+    assert.strictEqual(record.seenAt, null);
+  });
+});
+
 describe('CLI -- file record, legal report', () => {
   it('describes a file record and what it does not show', async () => {
     const { zipBytes, datapackage, bundleHash } = await buildTestRecord(priv, pub, { files: THREE_FILES, qualifiedToken: buildValidToken });
@@ -245,6 +303,23 @@ describe('CLI -- file record, legal report', () => {
     assert.ok(stdout.includes(bundleHash));
     assert.match(text, /does not show who wrote/);
     assert.doesNotMatch(stdout, /capture|web archive|WACZ/i);
+  });
+
+  it('starts with the statement, and has the page in the summary', async () => {
+    const statement = 'The account holder states that they saved this page in their own browser. WRL did not open the page.';
+    const { zipBytes } = await buildTestRecord(priv, pub, {
+      wrlRecord: { tool: 'webpage', page: { url: 'https://x.com/NASA', seenAt: '2026-12-25T09:30:00.000Z' }, statement },
+    });
+    const { stdout } = runCli(zipBytes, '--legal');
+    const text = stdout.replace(/\s+/g, ' ');
+    assert.ok(text.indexOf(statement) > 0 && text.indexOf(statement) < text.indexOf('Result:'), 'the statement comes before the result');
+    assert.strictEqual(text.split(statement).length, 2);
+    assert.match(stdout, /^Page: {6}https:\/\/x\.com\/NASA \(stated by the account holder\)$/m);
+    assert.match(stdout, /^Seen: {6}2026-12-25T09:30:00\.000Z \(stated by the account holder\)$/m);
+    assert.doesNotMatch(stdout, /capture|web archive|WACZ/i);
+    const { record } = JSON.parse(runCli(zipBytes, '--legal', '--json').stdout);
+    assert.strictEqual(record.pageUrl, 'https://x.com/NASA');
+    assert.strictEqual(record.seenAt, '2026-12-25T09:30:00.000Z');
   });
 
   it('--json has a record instead of a capture', async () => {

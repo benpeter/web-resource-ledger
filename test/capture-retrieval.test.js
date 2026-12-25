@@ -30,6 +30,7 @@ const TENANT_B_ID = 'tenant-b';
 
 const CAP_A = 'cap_' + 'a'.repeat(32);
 const CAP_B = 'cap_' + 'b'.repeat(32);
+const CAP_FAILED = 'cap_' + 'f'.repeat(32);
 const CAP_A_ARTIFACTS = {
   screenshot: `captures/${CAP_A}/screenshot.png`,
   html: `captures/${CAP_A}/rendered.html`,
@@ -273,6 +274,35 @@ describe('GET /v1/captures/{id}/status -- public access and tenant isolation', (
     expect(body.captureUrl).toBeDefined();
     expect(body.captureUrl).not.toContain('token=');
     expect(body.captureUrl).toContain(CAP_A);
+  });
+});
+
+// Phase 0332: the page of a failed capture had an empty URL line
+describe('GET /v1/captures/{id}/status -- what the owner asked for', () => {
+  const REASON = "The site refused WRL's browser (HTTP 403)";
+  const status = async (key) => (await SELF.fetch(`https://worker.test/v1/captures/${CAP_FAILED}/status`, {
+    headers: key ? { Authorization: `Bearer ${key}` } : {},
+  }));
+
+  beforeEach(async () => {
+    await createCapture(env.DB, CAP_FAILED, 'https://x.com/NASA', '1.2.3.4', TENANT_A_ID);
+  });
+
+  it('has the address and the times of a pending and of a failed capture', async () => {
+    expect(await (await status(TEST_TENANT_KEY)).json()).toEqual({
+      id: CAP_FAILED, status: 'pending', url: 'https://x.com/NASA', createdAt: expect.stringMatching(/^2/),
+    });
+    await failCapture(env.DB, CAP_FAILED, REASON);
+    expect(await (await status(TEST_TENANT_KEY)).json()).toEqual({
+      id: CAP_FAILED, status: 'failed', error: REASON, retryable: false,
+      url: 'https://x.com/NASA', createdAt: expect.stringMatching(/^2/), failedAt: expect.stringMatching(/^2/),
+    });
+  });
+
+  it('keeps them from everyone else', async () => {
+    await failCapture(env.DB, CAP_FAILED, REASON);
+    expect(await (await status()).json()).toEqual({ id: CAP_FAILED, status: 'failed', error: REASON, retryable: false });
+    expect((await status(TEST_TENANT_KEY_B)).status).toBe(404);
   });
 });
 
