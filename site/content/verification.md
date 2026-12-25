@@ -10,7 +10,7 @@ Every WRL capture produces a WACZ bundle signed with Ed25519 and timestamped by 
 
 ## How to verify
 
-### Command-line (offline, independent)
+### Command-line (on your own machine)
 
 The `@w-r-l/verify` CLI runs entirely on your machine. It fetches the WACZ bundle, resolves the signing key from the operator's public endpoint, and performs all checks without trusting the WRL server for the verification decision itself.
 
@@ -27,6 +27,22 @@ npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com
 ```
 
 Requires Node.js 20 or later. No installation needed: `npx` fetches the package on demand.
+
+### Check without WRL
+
+The commands above fetch WRL's public key from WRL. If you may have to prove something years from now, make sure you can check it then without WRL. Do this today:
+
+1. Download the WACZ file of each capture you rely on. Captures can be deleted, and then the link stops working.
+2. Save WRL's public key. Open [api.webresourceledger.com/.well-known/signing-key](https://api.webresourceledger.com/.well-known/signing-key) and copy the value of `publicKey`, without the quotation marks, into a text file named `wrl-key.txt`. In December 2026 the ID of the key (`keyId`) is `ab487612`.
+3. Install the tool, because `npx` asks the npm registry each time: `npm install -g @w-r-l/verify`
+
+Then this works with the network switched off:
+
+```bash
+wrl-verify capture.wacz --key-file wrl-key.txt
+```
+
+The same option checks a [case report](#case-reports) with its bundles, the list of a crawl and a file record. The output names the ID of the key a file was signed with. If it isn't the one you saved, look for it in [the list of all keys](https://api.webresourceledger.com/.well-known/signing-keys).
 
 **Example output (all checks passing):**
 
@@ -242,7 +258,7 @@ WRL leaves the field out when only the part after `#` differs and when the final
 
 ### Where the capture was made from
 
-Cloudflare runs WRL's browsers in several data centers and picks one for each browser session; so far they have all been in the United States (Los Angeles, Dallas, San Jose). What a site shows can depend on where the visitor is. For example, theguardian.com, slashdot.org and samsung.com showed a cookie banner to WRL's browser in Los Angeles and none to the one in Dallas in November 2026.
+Cloudflare runs WRL's browsers in several data centers and picks one for each browser session. It is usually in the United States (Los Angeles, Dallas, San Jose and others) and sometimes in another country; Canada and Germany have been seen. What a site shows can depend on where the visitor is. For example, theguardian.com, slashdot.org and samsung.com showed a cookie banner to WRL's browser in Los Angeles and none to the one in Dallas in November 2026.
 
 Each capture records where its browser went out to the web, as Cloudflare's trace page (`https://www.cloudflare.com/cdn-cgi/trace`) reported it to that browser: `captureSettings.browserLocation`, with `colo`, the data center's three-letter airport code, and `country`, a two-letter country code. The verification page shows it under "Capture details" ("Captured from: LAX, US (Cloudflare data center)"), and so do the dashboard, the certification form and MCP `get_capture` and `verify_capture`. It is in the WACZ bundle's `datapackage.json` with the rest of `captureSettings`, covered by the signature.
 

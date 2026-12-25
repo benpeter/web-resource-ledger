@@ -72,7 +72,8 @@
       "Cookie consent dismissal",
       "eIDAS-qualified timestamps (optional)",
       "FRE 901/902 evidence authentication support",
-      "Batch capture API",
+      "Dashboard and Chrome extension",
+      "Batch captures",
       "Webhook notifications",
       "CLI verification tool",
       "Screenshot and rendered HTML capture",
@@ -182,7 +183,7 @@
         "name": "Is web capture evidence admissible in court?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "WRL captures provide the technical foundation for authentication under FRE 901(b)(9) and support self-authentication under FRE 902(14). With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. WRL provides the technical evidence foundation; consult qualified legal counsel for your matter."
+          "text": "WRL captures provide the technical foundation for authentication under FRE 901(b)(9). For authentication without a witness in court, FRE 902(13) covers records that an electronic process made, such as a web capture, and FRE 902(14) covers copies that are identified by their hash. Both need a certification signed by a qualified person, and written notice to the other side before the trial. WRL makes the form for a 902(13) certification; someone on your side signs it. With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. WRL provides the technical evidence foundation; consult qualified legal counsel for your matter."
         }
       },
       {
@@ -222,7 +223,7 @@
         "name": "How do I preserve website evidence for litigation?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Submit the URL to WRL's capture API. The automated pipeline renders the page in an isolated browser, captures a screenshot, rendered HTML, and HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For a whole website, a crawl follows the links and captures up to 10,000 pages. For ongoing preservation, scheduled captures repeat at the interval you set."
+          "text": "Paste the address into the capture form in the dashboard, or send it from your software through the API. WRL opens the page in a fresh browser, records a screenshot, the rendered HTML and the HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For a whole website, a crawl follows the links and captures up to 10,000 pages. For ongoing preservation, scheduled captures repeat at the interval you set."
         }
       },
       {
@@ -230,7 +231,7 @@
         "name": "How do OSINT investigators preserve web evidence?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The batch API handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. Captures about one subject go into a case with notes, one signed report and one link."
+          "text": "OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. Paste an address in the dashboard, use the Chrome extension, or send it from your own software, and WRL makes a signed WACZ bundle that shows when the content was recorded and that nothing was altered since. The batch API handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. Captures about one subject go into a case with notes, one signed report and one link."
         }
       },
       {
@@ -294,7 +295,7 @@
         "name": "How do I save a website before it goes offline?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. On a schedule, WRL captures the whole site again each time and tells you which pages are new, changed or gone. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show how to preserve a website before it goes offline."
+          "text": "Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures up to 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. On a schedule, WRL captures the whole site again each time and tells you which pages are new, changed or gone. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show how to preserve a website before it goes offline."
         }
       },
       {
@@ -345,7 +346,7 @@
       <div class="container">
         <div class="hero__inner">
           <h1 id="hero-heading">Web evidence you can prove.</h1>
-          <p class="hero__tagline">Capture any web page and get a signed, timestamped evidence bundle. Anyone can verify the proof independently. No account, no trust in us required.</p>
+          <p class="hero__tagline">Capture any web page and get a signed, timestamped evidence bundle. Anyone can check, without an account, that nothing was changed and since when the record exists.</p>
           <div class="hero__ctas">
             <a href="https://api.webresourceledger.com/ui?from=landing" class="btn btn--primary btn--lg">Get started free</a>
             <a href="https://docs.webresourceledger.com" class="btn btn--lg btn--inverse">Read the docs</a>
@@ -369,7 +370,8 @@
             <p>Screenshots get challenged. WRL captures produce signed, timestamped evidence bundles designed to support authentication under federal and EU evidence standards:</p>
             <ul class="use-case-details">
               <li><strong>FRE 901(b)(9)</strong>: automated process producing verifiable results, no human in the chain of custody</li>
-              <li><strong>FRE 902(14)</strong>: SHA-256 hash integrity as the digital identification process</li>
+              <li><strong>FRE 902(13)</strong>: a certification form for records an electronic process made, such as a capture. Someone on your side signs it</li>
+              <li><strong>FRE 902(14)</strong>: SHA-256 hashes that show a copy is identical to the file WRL made</li>
               <li><strong>eIDAS Art. 41(2)</strong>: optional qualified timestamps with legal presumption of accuracy across all EU member states</li>
             </ul>
             <p class="use-case-cta"><a href="https://docs.webresourceledger.com/legal-evidence/">How WRL supports evidence authentication &rarr;</a></p>
@@ -420,12 +422,12 @@
 
           <div class="feature-item">
             <h3>Independent Timestamps</h3>
-            <p>A third-party authority records when the capture happened. No one, not even WRL, can backdate it.</p>
+            <p>An independent authority signs the time. No one, not even WRL, can date a capture back.</p>
           </div>
 
           <div class="feature-item">
             <h3>Public Verification</h3>
-            <p>Share a link. Anyone can confirm authenticity. No account or special tools required.</p>
+            <p>Share a link. Anyone can check that the record hasn't changed. What the page showed is WRL's statement: our browser recorded what it received, and our code is public.</p>
             <p class="use-case-cta"><a href="https://docs.webresourceledger.com/verification/">How verification works &rarr;</a></p>
           </div>
 
@@ -746,7 +748,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">Is web capture evidence admissible in court?</summary>
-            <p class="faq__answer">WRL captures provide the technical foundation for authentication under FRE 901(b)(9) and support self-authentication under FRE 902(14). With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. WRL provides the technical evidence foundation. <a href="https://docs.webresourceledger.com/legal-evidence/">Learn more about the legal framework</a>, and consult qualified legal counsel for your matter.</p>
+            <p class="faq__answer">WRL captures provide the technical foundation for authentication under FRE 901(b)(9). For authentication without a witness in court, FRE 902(13) covers records that an electronic process made, such as a web capture, and FRE 902(14) covers copies that are identified by their hash. Both need a certification signed by a qualified person, and written notice to the other side before the trial. WRL makes the form for a 902(13) certification; someone on your side signs it. With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. WRL provides the technical evidence foundation. <a href="https://docs.webresourceledger.com/legal-evidence/">Learn more about the legal framework</a>, and consult qualified legal counsel for your matter.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">Can I verify a capture without an account?</summary>
@@ -766,11 +768,11 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I preserve website evidence for litigation?</summary>
-            <p class="faq__answer">Submit the URL to WRL's capture API. The automated pipeline renders the page in an isolated browser, captures a screenshot, rendered HTML, and HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For a whole website, <a href="https://docs.webresourceledger.com/crawls/">a crawl</a> follows the links and captures up to 10,000 pages. For ongoing preservation, <a href="https://docs.webresourceledger.com/schedules/">scheduled captures</a> repeat at the interval you set.</p>
+            <p class="faq__answer">Paste the address into the capture form in the dashboard, or send it from your software through the API. WRL opens the page in a fresh browser, records a screenshot, the rendered HTML and the HTTP headers, then packages everything into a signed WACZ evidence bundle with an independent timestamp. For a whole website, <a href="https://docs.webresourceledger.com/crawls/">a crawl</a> follows the links and captures up to 10,000 pages. For ongoing preservation, <a href="https://docs.webresourceledger.com/schedules/">scheduled captures</a> repeat at the interval you set.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do OSINT investigators preserve web evidence?</summary>
-            <p class="faq__answer">OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. WRL provides an API-driven approach: submit a URL, receive a signed WACZ bundle with proof of when the content existed and that nothing was altered after capture. The <a href="https://docs.webresourceledger.com/batch/">batch API</a> handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. <a href="https://docs.webresourceledger.com/limits/#sites-that-refuse-wrl-or-ask-for-a-login">What a capture shows, site by site</a>. Captures about one subject go into a <a href="https://docs.webresourceledger.com/cases/">case</a> with notes, one signed report and one link.</p>
+            <p class="faq__answer">OSINT investigators need to capture web content before it disappears (public Telegram channels, subreddits, Bluesky profiles, forum threads, product listings) while maintaining a provenance record others can verify. Paste an address in the dashboard, use the Chrome extension, or send it from your own software, and WRL makes a signed WACZ bundle that shows when the content was recorded and that nothing was altered since. The <a href="https://docs.webresourceledger.com/batch/">batch API</a> handles up to 20 URLs per request, and scheduled captures monitor volatile pages automatically. WRL sees what a visitor without an account sees: X refuses its browser, and Instagram, Facebook and TikTok ask visitors to log in. <a href="https://docs.webresourceledger.com/limits/#sites-that-refuse-wrl-or-ask-for-a-login">What a capture shows, site by site</a>. Captures about one subject go into a <a href="https://docs.webresourceledger.com/cases/">case</a> with notes, one signed report and one link.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I archive web pages for regulatory compliance?</summary>
@@ -803,7 +805,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I save a website before it goes offline?</summary>
-            <p class="faq__answer">Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures about 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. On a schedule, WRL captures the whole site again each time and tells you which pages are new, changed or gone. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show <a href="https://docs.webresourceledger.com/use-cases/preserve-a-site/">how to preserve a website before it goes offline</a>.</p>
+            <p class="faq__answer">Start a crawl with the address of the home page and a page limit. WRL follows the links on the site, captures up to 10 pages a minute and emails you at the end if that took longer than 5 minutes. Each page gets its own signed, timestamped bundle and a verification link. On a schedule, WRL captures the whole site again each time and tells you which pages are new, changed or gone. Pages behind a login or a bot check can't be captured. 200 captures a month are free. The docs show <a href="https://docs.webresourceledger.com/use-cases/preserve-a-site/">how to preserve a website before it goes offline</a>.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">Can WRL tell me when a page changes?</summary>

@@ -126,6 +126,7 @@ Retrying doesn't help; contact [hello@webresourceledger.com](mailto:hello@webres
 | Request body with a list of URLs | 1 MB (256 KB in MCP) |
 | Captures a run starts | 10 a minute for an account, over all its schedules |
 | Captures started on one host | 10 a minute, over all accounts |
+| Pages of schedules and crawls captured at the same time | 20, over all accounts |
 | Longest run | 7 days, then the remaining pages are left out |
 
 Each scheduled run uses one capture per URL from the monthly quota. If the quota doesn't cover the whole list, the first URLs are captured and the rest are left out. A run that crawls a website uses one capture per page it finds, up to `maxPages`. [What a schedule costs](/schedules/#what-a-schedule-costs) has examples.

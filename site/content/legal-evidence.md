@@ -6,15 +6,20 @@ description: How WRL captures map to FRE 901/902 authentication requirements and
 
 # Legal Evidence
 
-Web Resource Ledger (WRL) captures web pages and packages them as WACZ bundles (Web Archive Collection Zipped), open-format ZIP archives containing the full captured content, a file-level integrity manifest, a cryptographic signature, and an independent RFC 3161 timestamp. This page explains how those technical properties map to legal authentication requirements under the Federal Rules of Evidence and the EU eIDAS Regulation.
+Web Resource Ledger (WRL) captures web pages and packages them as WACZ bundles (Web Archive Collection Zipped), open-format ZIP archives containing the page's HTML, the response headers and screenshots, a manifest with their hashes, a cryptographic signature, and an independent RFC 3161 timestamp. This page explains how those technical properties map to legal authentication requirements under the Federal Rules of Evidence and the EU eIDAS Regulation.
 
 ## What a WRL capture proves
 
-A verified WRL capture establishes three properties:
+Two things anyone can check, without taking WRL's word for them:
 
-- **Existence**: the captured URL contained the recorded content at the time of capture.
-- **Integrity**: no byte of that content has been modified since capture. Every artifact is covered by a SHA-256 hash, and the full bundle is covered by an Ed25519 signature.
-- **Timing**: an independent Timestamp Authority (DigiCert) recorded the exact bundle hash at a specific UTC time using the RFC 3161 protocol. That timestamp is bound to this bundle and cannot be transferred to a different one.
+- **Integrity**: no byte of the record has been modified since WRL signed it. Every file is covered by a SHA-256 hash, and the full bundle is covered by an Ed25519 signature.
+- **Timing**: the record existed at the time in the timestamp. An independent Timestamp Authority (DigiCert) signed the bundle hash with a specific UTC time using the RFC 3161 protocol. That timestamp is bound to this bundle and cannot be transferred to a different one.
+
+One thing rests on WRL's word:
+
+- **Content**: WRL's browser received this page from this address and recorded it as it was. No signature can show that from the outside, whichever tool made the capture. The capture process and its [source code](https://github.com/benpeter/web-resource-ledger) are public, and each capture says how it was made.
+
+A capture doesn't show who runs the site, whether the page is true, or that other visitors saw the same page.
 
 For a full explanation of how verification works and what each check confirms, see [Verification](/verification/). For the cryptographic implementation details behind signing and timestamping, see the [Security Whitepaper — Encryption section](/security/whitepaper/#5-encryption).
 
@@ -33,9 +38,20 @@ WRL's capture pipeline provides the technical foundation that supports a 901(b)(
 - **Automated pipeline**: captures are performed by a headless browser process with no human operator involved in the capture itself. The process is deterministic and logged.
 - **Signed output**: each WACZ bundle is signed with an Ed25519 key. A valid signature proves the bundle was produced by the operator who holds the signing key and has not been modified since.
 - **Independent timing**: an RFC 3161 timestamp from DigiCert proves when the bundle hash was observed. Because the timestamp is cryptographically bound to the hash, it cannot be reused for a different bundle or backdated.
-- **Public verification**: anyone can run `npx @w-r-l/verify` against the capture URL and independently confirm all checks pass, without relying on WRL's infrastructure for the decision itself.
+- **Public verification**: anyone can run `npx @w-r-l/verify` against the capture URL and confirm on their own machine that all checks pass. With the key and the file saved, this works [without WRL](/verification/#check-without-wrl).
 
 The combination supports the argument that WRL is "a process or system" that produces accurate results; the signed, timestamped WACZ is the output of that system.
+
+### Rules 902(13) and 902(14): which is for what
+
+Both rules let a record in without a witness who authenticates it in court. A written certification of a qualified person takes the witness's place.
+
+- **Rule 902(13)** is for a record that an electronic process or system generated. A web capture is one: WRL's process opened the page and made the record.
+- **Rule 902(14)** is for data copied from a device, a storage medium or a file. It fits when you have to show that the file you hand over is an exact copy, for example of the WACZ file WRL made or of a chat export.
+
+**Written notice to the other side.** Both rules take over the notice requirement of [Rule 902(11)](https://www.law.cornell.edu/rules/fre/rule_902). Before the trial or hearing you have to give the other side reasonable written notice that you intend to offer the record, and make the record and the certification available for them to inspect, so that they have a fair chance to challenge them. Leave time for that.
+
+A certification settles authenticity only. The other side can still object for other reasons, for example hearsay or relevance.
 
 ### Rule 902(14): Data copied from an electronic device
 
@@ -45,7 +61,7 @@ The committee note to the 2017 amendment that added the rule explains that such 
 
 WRL computes SHA-256 hashes for every artifact at capture time and embeds them in the bundle manifest. When verification runs, it recomputes those hashes and compares them against the recorded values. A passing verification confirms the comparison succeeds.
 
-Rule 902(14) still requires a written certification from a qualified person. WRL provides the technical infrastructure (the hash records and the verification tooling) but does not itself provide the certifying declaration. That certification must come from the party introducing the evidence or a qualified expert.
+Rule 902(14) still requires a written certification from a qualified person. WRL provides the hashes and the tool that compares them, but no form for this rule. The certification must come from the party introducing the evidence or a qualified expert.
 
 WRL can also sign and timestamp the hash of a file you already have, such as a [chat export](/chat-exports/). That record is about the file's hash and the time only: WRL doesn't receive the file and doesn't check where it comes from.
 
@@ -142,7 +158,7 @@ The table below maps common opposing-counsel challenges to the technical propert
 | Who captured it? | The Ed25519 signature identifies the operator. The signing key maps to a publicly resolvable key at `GET /.well-known/signing-key`. |
 | When was it captured? | An RFC 3161 timestamp from DigiCert records the UTC time. The timestamp is bound to this exact bundle and cannot be transferred or backdated. |
 | Has it been altered? | SHA-256 hashes cover every individual artifact. The Ed25519 signature covers the full bundle manifest hash. Any modification breaks verification. |
-| How do I verify it independently? | `npx @w-r-l/verify <capture-url>` runs all checks off-chain. The verifier resolves the signing key independently; it does not ask WRL whether the capture passed. |
+| How do I verify it independently? | `npx @w-r-l/verify <capture-url>` runs all checks on your own machine. It does not ask WRL whether the capture passed, and with the key saved it [works without WRL](/verification/#check-without-wrl). |
 | Is the capture process reliable? | The capture pipeline is automated, deterministic, and produces a signed, timestamped output for every run. Process documentation is available for review. |
 | Is there a written description of the process? | `GET /v1/captures/{captureId}/certificate` returns a form to sign, with WRL's description of its process, the hashes of the capture and the operator's name and address attached. |
 
@@ -198,7 +214,7 @@ Digital forensics examiners evaluating WRL against professional standards can re
 | Web archive services | None provided to the requester; the service controls the archive | The service's own records | The service's own confirmation; no cryptographic mechanism available to third parties | High, but dependent on service availability and crawl scheduling |
 | WRL | SHA-256 hashes + Ed25519 signature over the full WACZ bundle | RFC 3161 timestamp from an independent TSA (DigiCert) | Any party can run `npx @w-r-l/verify` against the capture URL and verify all checks independently | Programmatic via API; authenticated captures available on demand |
 
-WRL's verification is independent of WRL. The verifier resolves the signing key from the operator's public endpoint and validates the RFC 3161 timestamp against DigiCert's certificate chain. A third party can confirm authenticity without contacting WRL or taking WRL's word for anything.
+The check of a WRL capture doesn't depend on WRL. The verifier runs on the reader's machine and, once the key is saved, contacts nobody. It shows that the record hasn't changed and since when it exists. That WRL's browser recorded what it received is WRL's statement.
 
 <details>
 <summary>Why screenshots and affidavits fall short</summary>

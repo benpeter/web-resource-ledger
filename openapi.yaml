@@ -311,8 +311,8 @@ components:
       description: >
         Where WRL's browser went out to the web for this capture, as Cloudflare's
         trace page (`https://www.cloudflare.com/cdn-cgi/trace`) reported it to
-        that browser. Cloudflare runs WRL's browsers in several places, so far all
-        in the United States, and what a site shows can depend on the place:
+        that browser. Cloudflare picks the place, usually in the United States and
+        sometimes in another country, and what a site shows can depend on it:
         consent banners, prices, block pages. Signed into the WACZ bundle as part
         of `captureSettings`. Missing when the browser could not read the trace
         page, and on captures made before 25 November 2026.
