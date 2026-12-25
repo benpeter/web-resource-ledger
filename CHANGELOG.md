@@ -32,6 +32,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - **Crawls** in the dashboard: enter an address, see how long the crawl takes and what it costs at most, and start it. The page of a crawl shows its progress and lists each page with its result, names why pages were left out, captures the pages beyond the page limit and saves the list as CSV. Captures and Sites link to it, for example when a site has no sitemap.
 - An email when a crawl is done or stopped, if it took longer than 5 minutes or ended early, and one when it has to wait because the free captures are used up. **Finished crawls** on the Notifications page turns both off. Self-hosters apply migration 0033 first.
 - Crawls in the API have `dashboardUrl`. Their pages have `capturedAt`, `bundleHash` and, for a page that another one redirected to, `duplicateOf`.
+- The verification page can compare a WACZ file somebody gave you with the one WRL made. Open **Check the file you were given** and choose the file; your browser works out its hash and nothing is uploaded. Without JavaScript, and for files over 300 MB, the page shows the hash and the commands to work out yours.
+- Docs page [What a Record Can't Show](https://docs.webresourceledger.com/what-a-record-cant-show/): what a verified capture leaves open, how it can mislead, and how to back it up.
 - Docs page [If an Online Shop Took Your Money](https://docs.webresourceledger.com/use-cases/online-shop/), for private people: what to save first, how to save the shop's pages, and what the police upload in Germany takes. The guide for [sellers and listings](https://docs.webresourceledger.com/use-cases/marketplace-evidence/) has a table of what WRL got from each marketplace on 25 December 2026, what to do when a site refuses WRL, and what platforms and the police ask for. Both are first in the docs menu under Use Cases.
 - Landing page: a picture of a real record with its address, time and link, and the block "What do you need to prove?" with links to five guides.
 - Docs page [Crawl a Website](https://docs.webresourceledger.com/crawls/): what a crawl captures and leaves out, robots.txt and the pace, and how site owners keep WRL out.
@@ -85,6 +87,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- The verification page starts with "Verified: unchanged since" and the time in UTC, says when the site answered with an error or no independent authority confirmed the time, what the record can't show, who runs WRL, and that you should save the file. These lines are there without JavaScript. The page also names the ID of the signing key.
 - **Include my description and notes** in **Make report** is off until you tick it, as on the shared page. `POST /v1/cases/{caseId}/report` still includes them unless you send `notes` as `false`.
 - The dashboard, the shared page and the case report show an address in its own letters, for example `/wiki/Ледокол` for `/wiki/%D0%9B%D0%B5...`. Links, CSV files and signed data keep the exact address.
 - WRL sends a site one request for a page and no longer two. Only an address that ends like a file, for example in `.pdf`, is still asked first what it is. A file whose address doesn't show that comes from the browser, with `captureSettings.fetchedBy` set to `browser`.

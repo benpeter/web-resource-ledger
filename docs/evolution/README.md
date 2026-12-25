@@ -344,4 +344,5 @@ software development.
 | [0340-verify-timestamps](0340-verify-timestamps/) | The verifier finds a changed or forged timestamp, calls one qualified only when the authority on the EU Trusted List signed it, and says when nobody but WRL confirms a date |
 | [0341-verify-page-timestamps](0341-verify-page-timestamps/) | The verification page names both timestamp authorities with their times, and the list of signing keys can say that others may have a key |
 | [0342-headers-of-the-page](0342-headers-of-the-page/) | The response headers are the ones the browser got with the page, from one request instead of two, and older ones are not compared with them |
+| [0344-verify-page-limits](0344-verify-page-limits/) | The verification page says first since when a record is unchanged and what it can't show, and compares a file somebody was given |
 | [0345-long-address-filter](0345-long-address-filter/) | The `url` filter of the captures list works for addresses of 50 characters and more, and for `%` and `_` |

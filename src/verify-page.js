@@ -50,6 +50,71 @@ function previewCardTags(safeId, safeOrigin, card) {
 `;
 }
 
+const DOCS = 'https://docs.webresourceledger.com';
+const ICON_VERIFIED = '<svg class="status-icon verified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12zm13.36-1.814a.75.75 0 10-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 00-1.06 1.06l2.25 2.25a.75.75 0 001.14-.094l3.75-5.25z" clip-rule="evenodd"/></svg>';
+const ICON_FAILED = '<svg class="status-icon unverified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25zm-1.72 6.97a.75.75 0 10-1.06 1.06L10.94 12l-1.72 1.72a.75.75 0 101.06 1.06L12 13.06l1.72 1.72a.75.75 0 101.06-1.06L13.06 12l1.72-1.72a.75.75 0 10-1.06-1.06L12 10.94l-1.72-1.72z" clip-rule="evenodd"/></svg>';
+
+/** "23 October 2026, 07:57 UTC" */
+function utcText(iso) {
+  const day = new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return `${day}, ${new Date(iso).toISOString().slice(11, 16)} UTC`;
+}
+
+/**
+ * The first lines of the page (phase 0344): what the check shows, what the
+ * record can't show, and what to keep. Made here, so they are there without a
+ * script. They have to be true for a page that answered 404, too.
+ *
+ * @param {string} safeId
+ * @param {{ verified: boolean, since: string, timeConfirmed: boolean, httpStatus?: number }} card
+ */
+function statusSection(safeId, { verified, since, timeConfirmed, httpStatus }) {
+  const operator = '<p>Web Resource Ledger (WRL) is run by Gerhard Benjamin Peter, Marburg, Germany.</p>';
+  const banner = `<div class="status-banner ${verified ? 'verified' : 'unverified'}">${verified ? ICON_VERIFIED : ICON_FAILED}<p class="status-heading">`;
+  if (!verified) {
+    return `${banner}Verification Failed</p></div>
+      <section class="about" aria-label="What this means">
+        <p>This record did not pass every check below, so don't rely on it.</p>
+        ${operator}
+      </section>`;
+  }
+  return `${banner}Verified: unchanged since ${escapeHtml(utcText(since))}</p></div>
+      <section class="about" aria-label="What this shows">
+        ${Number.isInteger(httpStatus) && httpStatus >= 400
+    ? `<p><strong>The site answered with an error (HTTP ${httpStatus}).</strong> The record shows that answer, which can be an error page or a block page instead of the page itself.</p>`
+    : ''}<p>WRL opened the address below, recorded what it received, and signed the record. Nothing in it has changed since.${timeConfirmed ? '' : " The time is from WRL's own clock. No independent authority confirmed it."}</p>
+        <p>It doesn't show who runs the site, whether the page is true, or that other visitors saw the same. The person who ordered the record chose the address and the time. <a href="${DOCS}/what-a-record-cant-show/">What a record can't show, and how to back it up</a></p>
+        <p><strong>Save the file.</strong> Records can be deleted, and then this page is gone. <a href="/v1/captures/${safeId}/artifacts/wacz">Download the file (WACZ)</a>. You can <a href="${DOCS}/verification/#check-without-wrl">check it yourself, without WRL</a>.</p>
+        ${operator}
+      </section>`;
+}
+
+/**
+ * This page checks the copy WRL stores. Somebody who got a file from another
+ * person can compare it here: the browser works out its hash. Without a script
+ * the hash and the commands are enough.
+ *
+ * @param {string} fileHash  "sha256:<hex>" of the WACZ file
+ */
+function fileCheckSection(fileHash) {
+  return `<details class="file-check">
+      <summary>Check the file you were given</summary>
+      <p>This page checks the copy that WRL stores. If somebody gave you a WACZ file, compare it with that copy. This doesn't work for a screenshot or a PDF.</p>
+      <div id="file-check" data-sha256="${escapeHtml(fileHash.slice('sha256:'.length))}" hidden>
+        <label for="file-check-input">The WACZ file you were given</label>
+        <input type="file" id="file-check-input">
+        <p>Your browser works out the hash of the file. Nothing is uploaded.</p>
+        <p id="file-check-says" role="status"></p>
+      </div>
+      <p>The SHA-256 of the file WRL made:</p>
+      <p><code>${escapeHtml(fileHash.slice('sha256:'.length))}</code></p>
+      <p>To work out the SHA-256 of your file yourself, on a Mac or Linux:</p>
+      <p><code>shasum -a 256 capture.wacz</code></p>
+      <p>On Windows:</p>
+      <p><code>certutil -hashfile capture.wacz SHA256</code></p>
+    </details>`;
+}
+
 /**
  * Whether a quote is in the captured page (phase 0336), made here and not by the
  * script, so it is on the page without one.
@@ -78,12 +143,14 @@ function quoteSection(quote, verified) {
  * @param {string} captureId
  * @param {string} origin
  * @param {string} cacheControl
- * @param {{ url: string, completedAt: string, verified: boolean }} [card] capture details for the preview card
+ * @param {{ url: string, completedAt: string, verified: boolean, since: string, timeConfirmed: boolean, httpStatus?: number, fileHash?: string|null, keyId?: string }} [card]
+ *   what the preview card and the first lines say; `since` is the time that `timeConfirmed` says an authority confirmed
  * @param {object} [quote] whether a quote is in the page, see quoteSection
  */
 export function htmlVerifyResponse(captureId, origin, cacheControl, card, quote) {
   const safeId = escapeHtml(captureId);
   const safeOrigin = escapeHtml(origin);
+  const keyId = /^[0-9a-f]{8}$/.test(card?.keyId) ? card.keyId : null;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -339,6 +406,19 @@ noscript { overflow-wrap: anywhere; }
 .quote-form textarea { width: 100%; min-height: 5rem; padding: var(--space-2); font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-strong, var(--color-text-muted)); border-radius: var(--radius-md); }
 .quote-form textarea:focus-visible, .quote-form .btn:focus-visible, .quote .btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
 
+/* What the check shows, and a file somebody was given (phase 0344) */
+.about p + p, .file-check p, .file-check label { margin-top: var(--space-3); }
+.about a, .file-check a { color: var(--color-text); }
+.about a:focus-visible, .file-check input:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; border-radius: var(--radius-sm); }
+.file-check p, .file-check label { font-size: var(--text-base); }
+.file-check label { display: block; font-weight: var(--weight-medium); }
+.file-check input { display: block; max-width: 100%; margin-top: var(--space-2); font: inherit; }
+.file-check code { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+#file-check-says:empty { display: none; }
+#file-check-says { font-weight: var(--weight-bold); overflow-wrap: anywhere; }
+#file-check-says.same { color: var(--color-success-text); }
+#file-check-says.other { color: var(--color-error-text); }
+
 /* Error state */
 .error-state { padding: var(--space-6) var(--space-8); }
 .error-msg { font-size: var(--text-base); color: var(--color-error-text); margin-bottom: var(--space-3); }
@@ -374,6 +454,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
   <main>
     <h1 class="sr-only">Capture Verification</h1>
     ${quote ? quoteSection(quote, card.verified) : ''}
+    ${card ? `<div id="status">${statusSection(safeId, card)}</div>` : ''}
     <div id="loading" class="loading-state" role="status" aria-label="Loading verification result">
       <div class="spinner" aria-hidden="true"></div>
       <p class="loading-text">Loading verification result&hellip;</p>
@@ -389,13 +470,16 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         <button type="submit" class="btn btn--ghost">Check</button>
       </form>
     </details>
+    ${card?.verified && card.fileHash ? fileCheckSection(card.fileHash) : ''}
 
     <noscript>
+      <style>#loading { display: none; }</style>
       <section>
         <p>This page requires JavaScript to display the full verification result.
         You can access the raw verification data at the link below.</p>
         <p style="margin-top:0.75rem">
-          Capture ID: <code>${safeId}</code><br>
+          ${card ? `Address: ${escapeHtml(card.url)}<br>
+          ` : ''}Capture ID: <code>${safeId}</code><br>
           <a href="${safeOrigin}/v1/verify/${safeId}">
             ${safeOrigin}/v1/verify/${safeId}
           </a>
@@ -413,6 +497,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
   var captureId = ${JSON.stringify(captureId)};
   var origin    = ${JSON.stringify(origin)};
+  var keyId     = ${JSON.stringify(keyId)};
+  var STATUS_FAILED = ${JSON.stringify(statusSection(safeId, { verified: false }))};
 
   // SVG icons (inline, aria-hidden)
   var SVG_CHECK = '<svg class="check-icon pass" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>';
@@ -678,17 +764,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
     var completedAt = fmtDate(capture.completedAt);
 
-    // Status banner
-    var bannerClass = verified ? 'verified' : 'unverified';
-    var bannerIcon  = verified
-      ? '<svg class="status-icon verified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12zm13.36-1.814a.75.75 0 10-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 00-1.06 1.06l2.25 2.25a.75.75 0 001.14-.094l3.75-5.25z" clip-rule="evenodd"/></svg>'
-      : '<svg class="status-icon unverified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25zm-1.72 6.97a.75.75 0 10-1.06 1.06L10.94 12l-1.72 1.72a.75.75 0 101.06 1.06L12 13.06l1.72 1.72a.75.75 0 101.06-1.06L13.06 12l1.72-1.72a.75.75 0 10-1.06-1.06L12 10.94l-1.72-1.72z" clip-rule="evenodd"/></svg>';
-    var bannerText  = verified ? 'Verified' : 'Verification Failed';
-
-    var html = '<div class="status-banner ' + bannerClass + '">' +
-      bannerIcon +
-      '<div class="status-text-wrap"><p class="status-heading">' + bannerText + '</p></div>' +
-      '</div>';
+    var html = '';
 
     // Capture metadata
     if (capturedUrl || completedAt) {
@@ -831,6 +907,15 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var built = buildResult(verifyData, retrievalData);
     el.innerHTML = built.html;
     var allChecks = built.checks;
+
+    // The page and its data are cached apart. When the data says the check
+    // failed, that counts.
+    var statusEl = document.getElementById('status');
+    if (!verifyData.verified) {
+      if (statusEl) statusEl.innerHTML = STATUS_FAILED;
+      var fileCheckEl = document.querySelector('.file-check');
+      if (fileCheckEl) fileCheckEl.remove();
+    }
 
     // Set h1
     var h1 = document.querySelector('h1');
@@ -1036,6 +1121,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       keyLink.href = origin + '/.well-known/signing-key';
       keyLink.textContent = origin + '/.well-known/signing-key';
       keyUrlEl.appendChild(keyLink);
+      if (keyId) keyUrlEl.appendChild(document.createTextNode(' (key ID ' + keyId + ')'));
     }
 
     showTimestamp(signing.timestamp, 'Timestamp', 'time-standard', 'tsa');
@@ -1123,6 +1209,36 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
     el.classList.add('visible');
     document.getElementById('loading').style.display = 'none';
+  }
+
+  // Compare a file somebody was given with the one WRL made (phase 0344). The
+  // browser reads it whole to hash it, so a very large one could crash the tab.
+  var FILE_CHECK_MAX = 300 * 1024 * 1024;
+  var fileCheck = document.getElementById('file-check');
+  if (fileCheck && window.crypto && window.crypto.subtle) {
+    fileCheck.hidden = false;
+    document.getElementById('file-check-input').addEventListener('change', function (event) {
+      var file = event.target.files[0];
+      var says = document.getElementById('file-check-says');
+      function say(text, className) {
+        // A newer file was chosen while this one was read
+        if (event.target.files[0] !== file) return;
+        says.textContent = text;
+        says.className = className;
+      }
+      if (!file) return say('', '');
+      if (file.size > FILE_CHECK_MAX) return say('This file has more than 300 MB, too much to check here. Use the command below.', '');
+      say('Checking\u2026', '');
+      file.arrayBuffer().then(function (bytes) {
+        return window.crypto.subtle.digest('SHA-256', bytes);
+      }).then(function (digest) {
+        var hex = Array.from(new Uint8Array(digest), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        if (hex === fileCheck.dataset.sha256) say('This is the file WRL made for this record. Not one byte is different.', 'same');
+        else say('This is not the file WRL made for this record. It was changed, or it belongs to another record. Its SHA-256 is ' + hex + '.', 'other');
+      }).catch(function () {
+        say('Your browser could not read this file. Use the command below.', '');
+      });
+    });
   }
 
   // The address of this page has the quote in it

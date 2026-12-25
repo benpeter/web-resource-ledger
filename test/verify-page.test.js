@@ -57,7 +57,7 @@ describe('htmlVerifyResponse -- response headers', () => {
 // ---------------------------------------------------------------------------
 
 describe('htmlVerifyResponse -- preview card', () => {
-  const CARD = { url: 'https://example.com/pricing?plan=pro', completedAt: '2026-11-14T10:00:05.123Z', verified: true };
+  const CARD = { url: 'https://example.com/pricing?plan=pro', completedAt: '2026-11-14T10:00:05.123Z', verified: true, since: '2026-11-14T10:00:00.000Z', timeConfirmed: true };
 
   it('names the captured page and the capture time', async () => {
     const html = await htmlVerifyResponse(TEST_ID, TEST_ORIGIN, TEST_CC, CARD).text();
@@ -429,7 +429,6 @@ describe('verify page script -- render quality', () => {
       signing: {},
       checks: PASSING_CHECKS,
     });
-    expect(out).toContain('Verified');
     expect(out).toContain('data-check-label="renderQuality">Page load</div>');
     expect(out).toContain('did not finish loading');
   });
@@ -488,7 +487,6 @@ describe('verify page script -- the status the site answered with', () => {
     }, {
       render: { waitUntilReached: 'load', timedOut: false, httpStatus: 403 },
     });
-    expect(out).toContain('Verified');
     expect(out).toContain('data-check-label="pageStatus">Site answer</div>');
     expect(out).toContain('The site answered with HTTP 403. The capture shows that answer, which can be an error page or a block page instead of the page itself.');
   });
