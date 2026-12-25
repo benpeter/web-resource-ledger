@@ -406,7 +406,7 @@ function crawls_loadList() {
 }
 
 function crawls_addresses(text) {
-  return text.split('\\n').map(function(line) { return line.trim(); }).filter(Boolean).map(function(line) {
+  return bulk_lines(text).map(function(line) {
     return /^[a-z][a-z0-9+.-]*:\\/\\//i.test(line) ? line : 'https://' + line;
   });
 }

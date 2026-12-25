@@ -439,6 +439,13 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+.bulk-capture__known {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: var(--space-5);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 /* Qualified Timestamps (eIDAS) choice: label, select and price in one line (phase 0285) */
 .qualified-row {
   display: flex;
@@ -652,6 +659,15 @@ input, select, textarea {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
   margin-bottom: var(--space-1);
+}
+
+.captures-since {
+  margin: 0 0 var(--space-4);
+}
+
+.captures-since a {
+  color: var(--color-accent);
+  white-space: nowrap;
 }
 
 /* The filters above the list (phase 0317); search and buttons use the Sites styles below */
@@ -2798,6 +2814,32 @@ a.compare-picker-item:focus-visible {
 .diff-text del {
   background: #ffebe9;
   text-decoration: line-through;
+}
+
+/* Whole passages when most of the text is different (phase 0321) */
+
+.diff-passages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.diff-text .diff-passage {
+  padding: var(--space-3);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.diff-passage__label {
+  display: block;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .diff-passages {
+    grid-template-columns: 1fr;
+  }
 }
 
 .diff-text-skip {
