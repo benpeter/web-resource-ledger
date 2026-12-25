@@ -1289,6 +1289,17 @@ describe('integration: response headers', () => {
     expect(JSON.stringify(headers)).not.toContain('secret');
   });
 
+  // The address doesn't say that it is a file, so the browser gets it first
+  it.each([
+    ['/latin1-text', [0x47, 0x65, 0x62, 0xfc, 0x68, 0x72, 0x0d, 0x0a]],
+    ['/bom-json', [...new TextEncoder().encode('\uFEFF{"price":"5 €"}')]],
+  ])('come with a file whose bytes are as the server sent them: %s', async (path, bytes) => {
+    const { record, headers } = await headersOf(path);
+    expect(headers).toMatchObject({ source: 'browser', url: origin + path, status: 200 });
+    expect(record.captureSettings).toMatchObject({ method: 'fetch', fetchedBy: 'browser' });
+    expect([...new Uint8Array(await (await env.BUCKET.get(record.artifacts.resource)).arrayBuffer())]).toEqual(bytes);
+  });
+
   it('are those of the page a redirect ended at', async () => {
     const { headers } = await headersOf('/moved-to-court');
     expect(headers).toMatchObject({ url: `${origin}/court.html`, status: 404 });

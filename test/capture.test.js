@@ -43,26 +43,6 @@ afterEach(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Helper: mock a successful header fetch
-// ---------------------------------------------------------------------------
-
-function mockHeaderFetch(opts = {}) {
-  fetchMock
-    .get(TEST_ORIGIN)
-    .intercept({ path: '/', method: 'GET' })
-    .reply(opts.status ?? 200, opts.body ?? 'ok', {
-      headers: opts.headers ?? { 'content-type': 'text/html' },
-    });
-}
-
-function mockHeaderFetchError() {
-  fetchMock
-    .get(TEST_ORIGIN)
-    .intercept({ path: '/', method: 'GET' })
-    .replyWithError(new Error('network error'));
-}
-
-// ---------------------------------------------------------------------------
 // performCapture -- orchestration tests
 // ---------------------------------------------------------------------------
 
@@ -71,7 +51,6 @@ function mockHeaderFetchError() {
 // screenshots did (phase 0308).
 describe('performCapture -- resolution of the screenshot', () => {
   it.each([[1, {}], [2, { scale: 'css' }], [4, { scale: 'css' }]])('attempt %i', async (attempt, scale) => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     let options;
     const renderer = (...args) => { options = args[3]; return stubRenderer(...args); };
@@ -83,7 +62,6 @@ describe('performCapture -- resolution of the screenshot', () => {
 
 describe('performCapture -- successful capture', () => {
   it('transitions KV status to complete', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
 
@@ -92,7 +70,6 @@ describe('performCapture -- successful capture', () => {
   });
 
   it('writes R2 artifacts: screenshot.png and rendered.html', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
 
@@ -104,8 +81,7 @@ describe('performCapture -- successful capture', () => {
     expect(html).not.toBeNull();
   });
 
-  it('writes R2 artifact: headers.json when header fetch succeeds', async () => {
-    mockHeaderFetch({ headers: { 'content-type': 'text/html', 'x-custom': 'value' } });
+  it('writes R2 artifact: headers.json', async () => {
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
 
@@ -115,7 +91,6 @@ describe('performCapture -- successful capture', () => {
   });
 
   it('records artifact paths in KV record', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
 
@@ -126,7 +101,6 @@ describe('performCapture -- successful capture', () => {
   });
 
   it('returns ok with storedBytes', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
     expect(result.ok).toBe(true);
@@ -140,7 +114,6 @@ describe('performCapture -- renderer failure: timeout', () => {
   };
 
   it('leaves KV status as pending (retryable -- no KV write)', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, timeoutRenderer);
 
@@ -149,7 +122,6 @@ describe('performCapture -- renderer failure: timeout', () => {
   });
 
   it('returns { ok: false, retryable: true } for timeout', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, timeoutRenderer);
     expect(result.ok).toBe(false);
@@ -157,7 +129,6 @@ describe('performCapture -- renderer failure: timeout', () => {
   });
 
   it('error message is user-safe (no stack trace) -- returned in result.error', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, timeoutRenderer);
     expect(result.error).toBe('Page did not finish loading within 20 seconds');
@@ -172,7 +143,6 @@ describe('performCapture -- renderer failure: HTML size limit (backlog #99)', ()
   };
 
   it('transitions KV to failed with retryable=false', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, sizeLimitRenderer);
 
@@ -182,7 +152,6 @@ describe('performCapture -- renderer failure: HTML size limit (backlog #99)', ()
   });
 
   it('returns { ok: false, retryable: false }', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, sizeLimitRenderer);
     expect(result.ok).toBe(false);
@@ -190,7 +159,6 @@ describe('performCapture -- renderer failure: HTML size limit (backlog #99)', ()
   });
 
   it('error message is user-safe', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, sizeLimitRenderer);
 
@@ -200,42 +168,40 @@ describe('performCapture -- renderer failure: HTML size limit (backlog #99)', ()
   });
 });
 
-describe('performCapture -- header fetch fails but render succeeds', () => {
+describe('performCapture -- the browser reported no response', () => {
+  const noHeadersRenderer = async () => ({ ...await stubRenderer(), headers: null });
+
   it('capture completes (headers are optional)', async () => {
-    mockHeaderFetchError();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
-    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, noHeadersRenderer);
 
     const record = await getCapture(env.DB, TEST_ID);
     expect(record.status).toBe('complete');
   });
 
-  it('headers.json R2 artifact is not written when header fetch fails', async () => {
-    mockHeaderFetchError();
+  it('headers.json R2 artifact is not written without headers', async () => {
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
-    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, noHeadersRenderer);
 
     const headers = await env.BUCKET.get(`captures/${TEST_ID}/headers.json`);
     expect(headers).toBeNull();
   });
 
   it('artifacts record omits headers key', async () => {
-    mockHeaderFetchError();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
-    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, noHeadersRenderer);
 
     const record = await getCapture(env.DB, TEST_ID);
     expect(record.artifacts.headers).toBeUndefined();
   });
 });
 
-describe('performCapture -- both renderer and header fetch fail', () => {
+describe('performCapture -- renderer failure: network', () => {
   const failingRenderer = async () => {
     throw new Error('net::ERR_NAME_NOT_RESOLVED');
   };
 
   it('leaves KV pending (net::ERR is retryable -- no KV write)', async () => {
-    mockHeaderFetchError();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, failingRenderer);
 
@@ -244,7 +210,6 @@ describe('performCapture -- both renderer and header fetch fail', () => {
   });
 
   it('returns { ok: false, retryable: true }', async () => {
-    mockHeaderFetchError();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, failingRenderer);
     expect(result.ok).toBe(false);
@@ -254,7 +219,6 @@ describe('performCapture -- both renderer and header fetch fail', () => {
 
 describe('performCapture -- KV terminal state on non-retryable, pending on retryable', () => {
   it('complete on success', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -262,7 +226,6 @@ describe('performCapture -- KV terminal state on non-retryable, pending on retry
   });
 
   it('pending on retryable renderer error (catch-all -- queue consumer retries)', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, async () => {
       throw new Error('unexpected internal error');
@@ -272,7 +235,6 @@ describe('performCapture -- KV terminal state on non-retryable, pending on retry
   });
 
   it('pending on retryable navigation error (net::ERR)', async () => {
-    mockHeaderFetchError();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, async () => {
       throw new Error('net::ERR_CONNECTION_REFUSED');
@@ -293,7 +255,6 @@ describe('performCapture -- Playwright-specific errors', () => {
       err.name = 'TimeoutError';
       throw err;
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, playwrightTimeout);
     const record = await getCapture(env.DB, TEST_ID);
@@ -307,7 +268,6 @@ describe('performCapture -- Playwright-specific errors', () => {
     const crashRenderer = async () => {
       throw new Error('page.goto: Navigation failed because page crashed!');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, crashRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -321,7 +281,6 @@ describe('performCapture -- Playwright-specific errors', () => {
     const staleRenderer = async () => {
       throw new Error('browser has been closed');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, staleRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -337,7 +296,6 @@ describe('performCapture -- Playwright-specific errors', () => {
     const crashed = async () => {
       throw new Error('page.screenshot: Target crashed \nCall log:\n  - taking page screenshot\n');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, crashed);
     expect(result.ok).toBe(false);
@@ -349,7 +307,6 @@ describe('performCapture -- Playwright-specific errors', () => {
     const targetClosed = async () => {
       throw new Error('Target closed');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, targetClosed);
     const record = await getCapture(env.DB, TEST_ID);
@@ -363,7 +320,6 @@ describe('performCapture -- Playwright-specific errors', () => {
     const poolExhausted = async () => {
       throw new Error('No browser session available: session pool is at capacity');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, poolExhausted);
     const record = await getCapture(env.DB, TEST_ID);
@@ -381,7 +337,6 @@ describe('performCapture -- Playwright-specific errors', () => {
 describe('performCapture -- session lifecycle errors', () => {
   it('handles "Session expired" as retryable', async () => {
     const renderer = async () => { throw new Error('Session expired'); };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -393,7 +348,6 @@ describe('performCapture -- session lifecycle errors', () => {
 
   it('handles "session has been closed" as retryable', async () => {
     const renderer = async () => { throw new Error('session has been closed'); };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -405,7 +359,6 @@ describe('performCapture -- session lifecycle errors', () => {
 
   it('handles "Protocol error" as retryable', async () => {
     const renderer = async () => { throw new Error('Protocol error (Runtime.callFunctionOn): Session not found.'); };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -417,7 +370,6 @@ describe('performCapture -- session lifecycle errors', () => {
 
   it('handles "Connection refused" as retryable', async () => {
     const renderer = async () => { throw new Error('Connection refused'); };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -429,7 +381,6 @@ describe('performCapture -- session lifecycle errors', () => {
 
   it('handles "ECONNREFUSED" as retryable', async () => {
     const renderer = async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:9222'); };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -687,7 +638,6 @@ const stagesPartialRenderer = async () => ({
 
 describe('performCapture -- partial capture (timeout with DOMContentLoaded)', () => {
   it('transitions KV status to complete', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialRenderer);
 
@@ -696,7 +646,6 @@ describe('performCapture -- partial capture (timeout with DOMContentLoaded)', ()
   });
 
   it('sets renderQuality to partial', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialRenderer);
 
@@ -705,7 +654,6 @@ describe('performCapture -- partial capture (timeout with DOMContentLoaded)', ()
   });
 
   it('stores render metadata in KV record', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialRenderer);
 
@@ -716,7 +664,6 @@ describe('performCapture -- partial capture (timeout with DOMContentLoaded)', ()
   });
 
   it('writes R2 artifacts: screenshot.png and rendered.html', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialRenderer);
 
@@ -729,7 +676,6 @@ describe('performCapture -- partial capture (timeout with DOMContentLoaded)', ()
   });
 
   it('builds a signed WACZ bundle that records the partial render', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialRenderer);
 
@@ -745,10 +691,10 @@ describe('performCapture -- partial capture (timeout with DOMContentLoaded)', ()
     });
   });
 
-  it('header fetch still runs (headers.json written when available)', async () => {
-    mockHeaderFetch();
+  it('has the headers of the page', async () => {
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
-    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialRenderer);
+    const { headers } = await stubRenderer();
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, async () => ({ ...await partialRenderer(), headers }));
 
     const record = await getCapture(env.DB, TEST_ID);
     expect(record.artifacts.headers).toBe(`captures/${TEST_ID}/headers.json`);
@@ -757,7 +703,6 @@ describe('performCapture -- partial capture (timeout with DOMContentLoaded)', ()
 
 describe('performCapture -- full capture quality in the WACZ', () => {
   it('signs captureQuality full into datapackage.json', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, consentNotDetectedRenderer);
 
@@ -777,7 +722,6 @@ describe('performCapture -- full capture quality in the WACZ', () => {
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, render: { ...result.render, pageHeight: 21860, screenshotHeight: 8000, screenshotClipped: true } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, clippedRenderer);
 
@@ -803,7 +747,6 @@ describe('performCapture -- full capture quality in the WACZ', () => {
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, partial: true, render: { ...result.render, windowHeight: 5295, screenshotFallback: 'earlier' } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, fallbackRenderer);
 
@@ -823,7 +766,6 @@ describe('performCapture -- full capture quality in the WACZ', () => {
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, partial: true, render: { ...result.render, subresourceLimitReached: true } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, overCapRenderer);
 
@@ -846,7 +788,6 @@ describe('performCapture -- full capture quality in the WACZ', () => {
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, partial: true, render: { ...result.render, sizeLimitReached: true } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, overCapRenderer);
 
@@ -902,7 +843,6 @@ describe('performCapture -- requests held back during the screenshots (backlog #
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, render: { ...result.render, requestsHeldBack: 12 } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, heldBackRenderer);
 
@@ -921,7 +861,6 @@ describe('performCapture -- the status the site answered the browser with (backl
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, render: { ...result.render, httpStatus: 403 } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, blockedRenderer);
 
@@ -967,7 +906,6 @@ describe('performCapture -- where the browser loaded the page from (backlog #108
   });
 
   it('records it in captureSettings and signs it into the WACZ', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, locatedRenderer);
 
@@ -982,7 +920,6 @@ describe('performCapture -- where the browser loaded the page from (backlog #108
   });
 
   it('leaves it out when the renderer could not read it', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, consentNotDetectedRenderer);
 
@@ -997,7 +934,6 @@ describe('performCapture -- where the browser loaded the page from (backlog #108
 
 describe('performCapture -- partial capture with load event', () => {
   it('stores waitUntilReached as load', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialLoadRenderer);
 
@@ -1006,7 +942,6 @@ describe('performCapture -- partial capture with load event', () => {
   });
 
   it('still sets renderQuality to partial', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, partialLoadRenderer);
 
@@ -1024,7 +959,6 @@ describe('performCapture -- partial capture failure paths', () => {
     const deadlineRenderer = async () => {
       throw new Error('Deadline exceeded before partial capture could complete');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, deadlineRenderer);
 
@@ -1039,7 +973,6 @@ describe('performCapture -- partial capture failure paths', () => {
     const botBlockRenderer = async () => {
       throw new Error('Target site did not respond (possible bot protection or geo-restriction)');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, botBlockRenderer);
 
@@ -1054,7 +987,6 @@ describe('performCapture -- partial capture failure paths', () => {
     const timeoutRenderer = async () => {
       throw new Error('Navigation timeout of 25000 ms exceeded');
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, timeoutRenderer);
 
@@ -1072,7 +1004,6 @@ describe('performCapture -- partial capture failure paths', () => {
 
 describe('performCapture -- full capture with render metadata', () => {
   it('sets renderQuality to full', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, enrichedStubRenderer);
 
@@ -1081,7 +1012,6 @@ describe('performCapture -- full capture with render metadata', () => {
   });
 
   it('stores render metadata for full captures', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, enrichedStubRenderer);
 
@@ -1091,7 +1021,6 @@ describe('performCapture -- full capture with render metadata', () => {
   });
 
   it('stores settle telemetry in render metadata', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, enrichedStubRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -1106,7 +1035,6 @@ describe('performCapture -- full capture with render metadata', () => {
 
 describe('performCapture -- legacy renderer (backward compat)', () => {
   it('record has renderQuality full', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
 
@@ -1115,7 +1043,6 @@ describe('performCapture -- legacy renderer (backward compat)', () => {
   });
 
   it('record has no render metadata', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
 
@@ -1132,7 +1059,6 @@ describe('performCapture -- stage-level timings', () => {
   const STAGE_KEYS = ['sessionAcquireMs', 'contextSetupMs', 'navigationMs', 'settleMs', 'consentMs', 'screenshotMs', 'contentMs'];
 
   it('stores full-capture stages in KV record', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stagesFullRenderer);
 
@@ -1144,7 +1070,6 @@ describe('performCapture -- stage-level timings', () => {
   });
 
   it('stores partial-capture stages with null for skipped stages', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stagesPartialRenderer);
 
@@ -1159,7 +1084,6 @@ describe('performCapture -- stage-level timings', () => {
   });
 
   it('omits stages for legacy renderers without stage data', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, enrichedStubRenderer);
 
@@ -1190,7 +1114,6 @@ describe('performCapture -- consent error in renderer', () => {
   });
 
   it('capture completes when consent throws', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, consentErrorRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -1198,7 +1121,6 @@ describe('performCapture -- consent error in renderer', () => {
   });
 
   it('sets renderQuality to full despite consent error', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, consentErrorRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -1206,7 +1128,6 @@ describe('performCapture -- consent error in renderer', () => {
   });
 
   it('captureSettings shows consent result as failed', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, consentErrorRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -1225,7 +1146,6 @@ describe('performCapture -- why consent failed, overlays and paywall signals', (
       consent: { status: 'failed', cmp: null, durationMs: 0, _error: { name: 'TypeError', message: 'x' } },
       screenshotBefore: PNG_BYTES,
     });
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, errorRenderer);
     const record = await getCapture(env.DB, TEST_ID);
@@ -1238,7 +1158,6 @@ describe('performCapture -- why consent failed, overlays and paywall signals', (
       const result = await consentNotDetectedRenderer(...args);
       return { ...result, render: { ...result.render, overlayCoverage: 0.58, paywallSignals: ['isAccessibleForFree'] } };
     };
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, overlayRenderer);
 
@@ -1294,7 +1213,6 @@ describe('performCapture -- error page detection (render failure)', () => {
   };
 
   it('fails capture as non-retryable for chromium error page', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, chromiumErrorRenderer);
 
@@ -1306,7 +1224,6 @@ describe('performCapture -- error page detection (render failure)', () => {
   });
 
   it('fails capture as non-retryable for blank page', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, blankPageRenderer);
 
@@ -1320,7 +1237,6 @@ describe('performCapture -- error page detection (render failure)', () => {
 
 describe('performCapture -- caller-chosen viewport (backlog #66)', () => {
   it('passes the viewport to the renderer and signs it into captureSettings', async () => {
-    mockHeaderFetch();
     let seen;
     const renderer = async (e, u, id, options) => { seen = options; return consentNotDetectedRenderer(e, u, id, options); };
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
@@ -1336,7 +1252,6 @@ describe('performCapture -- caller-chosen viewport (backlog #66)', () => {
   });
 
   it('records the default 1280x720 when the caller did not choose one', async () => {
-    mockHeaderFetch();
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, consentNotDetectedRenderer);
 
