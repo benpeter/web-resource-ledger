@@ -104,14 +104,16 @@ function rowToCapture(row) {
  * @param {string|null} [source]  'publish' or 'check' for captures a site started (phase 0224)
  * @param {string|null} [caseId]  Case the capture goes into; ignored when the
  *   tenant has no such case (any more)
+ * @param {{ width: number, height: number }|null} [viewport]  When the call names
+ *   one, so that findRecentCapture knows it before the capture is complete
  */
-export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null, source = null, caseId = null) {
+export async function createCapture(db, captureId, url, ip, tenantId, scheduleId = null, source = null, caseId = null, viewport = null) {
   const createdAt = new Date().toISOString();
   await db.batch([
     db.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind(tenantId),
     db.prepare(
-      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId, source),
+      'INSERT INTO captures (id, tenant_id, url, host, ip, status, created_at, schedule_id, source, capture_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).bind(captureId, tenantId, url, hostOf(url), ip, 'pending', createdAt, scheduleId, source, viewport ? JSON.stringify({ viewport }) : null),
     ...(caseId ? addCaseItemStatements(db, tenantId, caseId, [captureId], createdAt) : []),
   ]);
 }
@@ -278,6 +280,32 @@ export async function getCapture(db, captureId) {
   const row = await db.prepare('SELECT * FROM captures WHERE id = ?').bind(captureId).first();
   if (!row) return null;
   return rowToCapture(row);
+}
+
+/**
+ * The latest capture of a page since a time that can stand in for a new one
+ * (phase 0339): it still runs, or it shows the whole page and the site answered
+ * without an error.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} url  as checkUrlForm gives it
+ * @param {{ since: string, viewport: { width: number, height: number }, qualified: boolean }} wanted
+ *   qualified: only with a qualified timestamp
+ * @returns {Promise<object|null>}
+ */
+export async function findRecentCapture(db, tenantId, url, { since, viewport, qualified }) {
+  const row = await db.prepare(
+    `SELECT * FROM captures
+     WHERE tenant_id = ? AND host = ? AND url = ? AND created_at >= ? AND quarantined = 0
+       AND (status = 'pending' OR (status = 'complete' AND render_quality = 'full'
+         AND COALESCE(json_extract(render, '$.httpStatus'), 200) < 400))
+       AND COALESCE(json_extract(capture_settings, '$.viewport.width'), 1280) = ?
+       AND COALESCE(json_extract(capture_settings, '$.viewport.height'), 720) = ?
+       ${qualified ? "AND json_extract(wacz, '$.qualifiedTimestampStatus') = 'present'" : ''}
+     ORDER BY created_at DESC LIMIT 1`,
+  ).bind(tenantId, hostOf(url), url, since, viewport.width, viewport.height).first();
+  return row ? rowToCapture(row) : null;
 }
 
 /**
