@@ -116,7 +116,7 @@ describe('validateCrawlSettings', () => {
     expect(await detail({ url: 'https://example.com/', sitemap: 'yes' })).toEqual([400, "Field 'sitemap' must be true or false"]);
     expect(await detail({ url: 'https://example.com/', robots: false })).toEqual([400, "Field 'robots' must be 'respect' or 'ignore'"]);
     expect(await detail({ url: 'https://example.com/', qualifiedTimestamp: 'no' })).toEqual([400, "Field 'qualifiedTimestamp' must be true, false or null"]);
-    expect(await detail({ url: 'https://example.com/', name: '<b>' })).toEqual([400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -"]);
+    expect(await detail({ url: 'https://example.com/', name: 'two\nlines' })).toEqual([400, "Field 'name' must be 1 to 128 characters on one line"]);
   });
 
   it('refuses the settings that a list does not have', async () => {
