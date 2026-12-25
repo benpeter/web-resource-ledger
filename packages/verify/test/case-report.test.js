@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { zipSync } from 'fflate';
 import { verifyWacz } from '../lib/verify.js';
-import { formatHuman } from '../lib/format.js';
+import { formatHuman, reportCountsText } from '../lib/format.js';
 import { parseArgs } from '../lib/cli.js';
 import { checkBundles } from '../lib/case-bundles.js';
 import { buildTestCaseReport, buildTestRecord, buildTestWaczV2, buildValidToken, generateKeyPair } from './helpers/build-wacz.js';
@@ -60,7 +60,7 @@ describe('verifyWacz -- case report', () => {
     assert.strictEqual(result.report.bundleHash, bundleHash);
     assert.strictEqual(result.report.signedAt, '2026-12-24T14:12:38.000Z');
     assert.strictEqual(result.report.name, 'Northwind Ltd');
-    assert.deepStrictEqual(result.report.counts, { captured: 2, notCaptured: 2, withheld: 1 });
+    assert.deepStrictEqual(result.report.counts, { captured: 2, notCaptured: 2, withheld: 1, fileRecords: null });
     assert.deepStrictEqual(result.report.captures, [item(1), item(2)]);
   });
 
@@ -84,7 +84,7 @@ describe('verifyWacz -- case report', () => {
     });
     const { report } = await verifyWacz((await buildTestCaseReport(priv, pub, { record: odd })).zipBytes, pub);
     assert.strictEqual(report.name, 'Two lines [2J');
-    assert.deepStrictEqual(report.counts, { captured: null, notCaptured: null, withheld: null });
+    assert.deepStrictEqual(report.counts, { captured: null, notCaptured: null, withheld: null, fileRecords: null });
     assert.deepStrictEqual(report.captures, [item(1), { itemNo: null, captureId: null, url: null, bundleHash: null }]);
     for (const record of ['not JSON', 'null', '{"captures":{}}']) {
       const result = await verifyWacz((await buildTestCaseReport(priv, pub, { record })).zipBytes, pub);
@@ -293,5 +293,13 @@ describe('a file record', () => {
     const result = await verifyWacz(zipBytes, pub);
     assert.strictEqual(result.verified, true);
     assert.strictEqual(result.record.unlistedFiles, 1);
+  });
+});
+
+describe('a case report with files of the case owner', () => {
+  it('counts them apart from the captures, as not seen by WRL', () => {
+    const counts = { captured: 3, notCaptured: 0, withheld: 0, fileRecords: 2 };
+    assert.strictEqual(reportCountsText(counts), '3 captured, 0 not captured, 0 withheld, 2 supplied by the case owner and not seen by WRL');
+    assert.strictEqual(reportCountsText({ ...counts, fileRecords: null }), '3 captured, 0 not captured, 0 withheld');
   });
 });

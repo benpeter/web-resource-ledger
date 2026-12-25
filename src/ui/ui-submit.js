@@ -37,12 +37,13 @@ function submit_siteNoteFor(raw) {
 }
 
 // The offer wherever WRL can't capture a page (phase 0332): the user saves it,
-// and WRL signs the file. Opens Your files with the address filled in.
-function submit_ownFileLink(url) {
+// and WRL signs the file. Opens Your files with the address filled in, and with
+// the case the page belongs in, if there is one.
+function submit_ownFileLink(url, caseId) {
   var link = document.createElement('a');
   link.className = 'btn btn--ghost btn--sm';
   link.textContent = 'Sign my own screenshot or PDF';
-  link.href = '#/records?page=' + encodeURIComponent(url || '');
+  link.href = '#/records?page=' + encodeURIComponent(url || '') + (caseId ? '&case=' + caseId : '');
   return link;
 }
 
@@ -60,7 +61,7 @@ function submit_showOwnFileOffer(el, url) {
   el.textContent = '';
   if (!url) return;
   el.appendChild(document.createTextNode('You can also save the page yourself and have WRL sign the file. '));
-  el.appendChild(submit_ownFileLink(url));
+  el.appendChild(submit_ownFileLink(url, cases_fromHash()));
 }
 
 function submit_formatDate(isoStr) {

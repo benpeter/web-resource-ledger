@@ -3571,12 +3571,24 @@ span.sites-page-link:hover {
 }
 
 .cases-capture {
-  margin-bottom: var(--space-3);
+  margin: 0 var(--space-2) var(--space-3) 0;
 }
 
 .cases-item {
   padding: var(--space-4) 0;
   border-bottom: 1px solid var(--color-border-subtle);
+}
+
+/* The account's own files, not captures (phase 0333) */
+.cases-item--file {
+  border-left: 4px solid var(--color-info);
+  padding-left: var(--space-3);
+}
+
+.badge--file {
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+  border-color: var(--color-info);
 }
 
 .cases-item__line {
@@ -3633,6 +3645,7 @@ span.sites-page-link:hover {
 @media (max-width: 480px) {
   .cases-capture {
     display: flex;
+    margin-right: 0;
   }
 
   #case > .cases-actions .btn {
@@ -3681,6 +3694,37 @@ span.sites-page-link:hover {
 
 #records-page {
   margin-bottom: var(--space-4);
+}
+
+.records-cases {
+  font-size: var(--text-sm);
+  white-space: normal;
+  max-width: 24rem;
+}
+
+.records-cases a {
+  color: var(--color-accent-hover);
+}
+
+.records-add-case {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  max-width: 16rem;
+  margin-top: var(--space-1);
+}
+
+.records-add-case[hidden] {
+  display: none;
+}
+
+.records-add-case .cases-select {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.records-add-case .btn[hidden] {
+  display: none;
 }
 
 .records-error {
@@ -3772,6 +3816,8 @@ span.sites-page-link:hover {
     color: var(--color-text-muted);
   }
   .records-page-url { max-width: none; padding-left: 7rem; }
+  .records-table .records-cases,
+  .records-add-case { max-width: none; margin-left: 7rem; }
   .records-row-actions { text-align: left; }
   .records-row-actions .btn { margin: var(--space-1) var(--space-2) 0 0; }
   .records-confirm { max-width: none; }

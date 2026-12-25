@@ -11,9 +11,10 @@
  * - Names, descriptions and notes are the owner's words. They are never logged.
  * - The files of a report are made in case-report.js, the download in
  *   case-export.js, the public page of a shared case in shared-case.js.
+ * - A case also holds file records, the account's own files (case-files.js).
  *
  * Tests: test/cases.test.js, test/capture-case.test.js, test/case-report.test.js,
- * test/case-export.test.js
+ * test/case-export.test.js, test/case-files.test.js
  */
 
 import { jsonResponse, problemResponse } from './responses.js';
@@ -23,6 +24,7 @@ import { log } from './log.js';
 import { parseHost } from './host.js';
 import { rateLimitCounter } from './kv.js';
 import { htmlToPdf } from './pdf.js';
+import { caseFile, publicCaseFile } from './case-files.js';
 import { captureFacts } from './capture-warnings.js';
 import { caseFilePart, makeCaseReport } from './case-report.js';
 import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-export.js';
@@ -33,6 +35,7 @@ import { readBodyCapped } from './sites.js';
 import {
   CASE_ID_RE, createCase, countCases, listCases, getCase, listCaseItems, updateCase, deleteCase,
   findCapturesForCase, findCapturesBySpan, addCaseItems, setCaseItemNote, removeCaseItem, shareCase, unshareCase,
+  addCaseRecords, findRecordsForCase, getFileRecord, listCaseRecordRows, removeCaseRecord, setCaseRecordNote,
 } from './db.js';
 
 export const MAX_CASES = 200;
@@ -48,6 +51,8 @@ const CAPTURE_ID_RE = /^cap_[a-f0-9]{32}$/;
 const NOT_ONE_LINE_RE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const NOT_FOUND = 'Case not found';
 const NOT_IN_CASE = 'Capture not in this case';
+const RECORD_ID_RE = /^rec_[a-f0-9]{32}$/;
+const RECORD_NOT_IN_CASE = 'File record not in this case';
 const NONE_FINISHED = 'This case has no finished captures.';
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -162,11 +167,12 @@ export function parseCaseCaptures({ captureIds, note, createdAfter, createdBefor
 // ---------------------------------------------------------------------------
 
 /** The refusal when a case would hold more than it can, or null. */
-function fullCaseRefusal(present, adding) {
+function fullCaseRefusal({ captures, fileRecords }, adding) {
+  const present = captures + fileRecords;
   if (present + adding <= MAX_CASE_CAPTURES) return null;
   return {
     status: 409,
-    detail: `A case can hold ${MAX_CASE_CAPTURES} captures. This one has ${present}, and you asked to add ${adding}. Nothing was added.`,
+    detail: `A case can hold ${MAX_CASE_CAPTURES} captures and file records. This one has ${present}, and you asked to add ${adding}. Nothing was added.`,
     limitType: 'case_captures',
   };
 }
@@ -189,7 +195,7 @@ export async function checkCaptureCase(env, tenantId, caseId, adding = 1, field 
   }
   const record = await getCase(env.DB, tenantId, caseId);
   if (!record) return { ok: false, status: 404, detail: NOT_FOUND };
-  const refusal = fullCaseRefusal(record.counts.captures, adding);
+  const refusal = fullCaseRefusal(record.counts, adding);
   return refusal ? { ok: false, ...refusal } : { ok: true, caseId };
 }
 
@@ -291,7 +297,7 @@ export async function addCaptures(env, tenantId, caseId, { captureIds, note, spa
     newCount = newIds.length;
     alreadyInCase = found.length - newCount;
   }
-  const refusal = fullCaseRefusal(record.counts.captures, newCount);
+  const refusal = fullCaseRefusal(record.counts, newCount);
   if (refusal) return refusal;
 
   let added = 0;
@@ -303,6 +309,51 @@ export async function addCaptures(env, tenantId, caseId, { captureIds, note, spa
   const after = await getCase(env.DB, tenantId, caseId);
   if (!after) return { status: 404, detail: NOT_FOUND }; // deleted meanwhile
   return { result: { added, alreadyInCase, notFound, counts: after.counts } };
+}
+
+/** The file records of a case as its items, by item number. */
+export async function listCaseFiles(env, tenantId, caseId, recordId) {
+  return (await listCaseRecordRows(env.DB, tenantId, caseId, recordId)).map(caseFile);
+}
+
+/**
+ * Checks the body of POST /v1/cases/{caseId}/records.
+ *
+ * @returns {{ error: string } | { recordIds: string[], note?: string }}
+ */
+export function parseCaseRecords({ recordIds, note }) {
+  if (!Array.isArray(recordIds) || recordIds.length < 1 || recordIds.length > MAX_CASE_CAPTURES
+    || !recordIds.every((id) => typeof id === 'string' && RECORD_ID_RE.test(id))) {
+    return { error: `Field 'recordIds' must list 1 to ${MAX_CASE_CAPTURES} file record IDs` };
+  }
+  if (note !== undefined) {
+    const error = textError('note', note);
+    if (error) return { error };
+  }
+  const ids = [...new Set(recordIds)];
+  if (note && ids.length !== 1) return { error: "Field 'note' needs exactly one file record ID" };
+  return { recordIds: ids, note: ids.length === 1 ? note : undefined };
+}
+
+/** Add file records the account has to a case, as addCaptures does for captures. */
+export async function addFileRecords(env, tenantId, caseId, { recordIds, note }) {
+  const record = await getCase(env.DB, tenantId, caseId);
+  if (!record) return { status: 404, detail: NOT_FOUND };
+  const found = await findRecordsForCase(env.DB, tenantId, caseId, recordIds);
+  const known = new Set(found.map((r) => r.id));
+  const newIds = found.filter((r) => !r.inCase).map((r) => r.id);
+  const refusal = fullCaseRefusal(record.counts, newIds.length);
+  if (refusal) return refusal;
+
+  let added = 0;
+  if (newIds.length > 0) {
+    added = await addCaseRecords(env.DB, tenantId, caseId, newIds, note);
+  } else if (found.length > 0 && note !== undefined) {
+    await setCaseRecordNote(env.DB, tenantId, caseId, found[0].id, note);
+  }
+  const after = await getCase(env.DB, tenantId, caseId);
+  if (!after) return { status: 404, detail: NOT_FOUND }; // deleted meanwhile
+  return { result: { added, alreadyInCase: found.length - newIds.length, notFound: recordIds.filter((id) => !known.has(id)), counts: after.counts } };
 }
 
 // ---------------------------------------------------------------------------
@@ -339,19 +390,22 @@ export async function handleListCases(request, env, _ctx) {
 export async function handleGetCase(request, env, _ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
-  const [record, items] = await Promise.all([
+  const [record, items, files] = await Promise.all([
     getCase(env.DB, auth.tenantId, match[1]),
     listCaseItems(env.DB, auth.tenantId, match[1]),
+    listCaseFiles(env, auth.tenantId, match[1]),
   ]);
   if (!record) return problemResponse(404, NOT_FOUND);
   const { origin } = new URL(request.url);
+  const all = byItemNo(items, files);
   return jsonResponse({
     ...publicCase(record, request),
     export: {
-      bytes: bundleBytes(items),
-      parts: exportParts(items, origin).map((part) => ({ ...part, url: `${origin}/v1/cases/${record.id}/export?from=${part.from}&to=${part.to}` })),
+      bytes: bundleBytes(all),
+      parts: exportParts(all, origin).map((part) => ({ ...part, url: `${origin}/v1/cases/${record.id}/export?from=${part.from}&to=${part.to}` })),
     },
     captures: items.map((item) => publicCaseItem(item, origin)),
+    fileRecords: files.map(publicCaseFile),
   }, 200, PRIVATE);
 }
 
@@ -418,6 +472,44 @@ export async function handleRemoveCaseCapture(request, env, ctx, match) {
   return new Response(null, { status: 204, headers: PRIVATE });
 }
 
+export async function handleAddCaseRecords(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const { body, response } = await readFields(request, ['recordIds', 'note']);
+  if (response) return response;
+  const what = parseCaseRecords(body);
+  if (what.error) return problemResponse(400, what.error);
+  const { result, ...refusal } = await addFileRecords(env, auth.tenantId, match[1], what);
+  if (!result) return caseRefusalResponse(refusal);
+  logCase(env, ctx, auth, 'case.file_records_added', { caseId: match[1], count: result.added, responseStatus: 200 });
+  return jsonResponse(result, 200, PRIVATE);
+}
+
+export async function handleUpdateCaseRecord(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const [, caseId, recordId] = match;
+  const { body, response } = await readFields(request, ['note']);
+  if (response) return response;
+  if (body.note === undefined) return problemResponse(400, "Field 'note' is required");
+  const error = textError('note', body.note);
+  if (error) return problemResponse(400, error);
+  if (!await setCaseRecordNote(env.DB, auth.tenantId, caseId, recordId, body.note)) return notInCase(env, auth, caseId, RECORD_NOT_IN_CASE);
+  const [item] = await listCaseFiles(env, auth.tenantId, caseId, recordId);
+  if (!item) return notInCase(env, auth, caseId, RECORD_NOT_IN_CASE); // removed meanwhile
+  logCase(env, ctx, auth, 'case.note_saved', { caseId, recordId, responseStatus: 200 });
+  return jsonResponse(publicCaseFile(item), 200, PRIVATE);
+}
+
+export async function handleRemoveCaseRecord(request, env, ctx, match) {
+  const auth = await verifyAuth(request, env, 'capture');
+  if (!auth.ok) return auth.response;
+  const [, caseId, recordId] = match;
+  if (!await removeCaseRecord(env.DB, auth.tenantId, caseId, recordId)) return notInCase(env, auth, caseId, RECORD_NOT_IN_CASE);
+  logCase(env, ctx, auth, 'case.file_record_removed', { caseId, recordId, responseStatus: 204 });
+  return new Response(null, { status: 204, headers: PRIVATE });
+}
+
 export async function handleShareCase(request, env, ctx, match) {
   const auth = await verifyAuth(request, env, 'capture');
   if (!auth.ok) return auth.response;
@@ -453,9 +545,11 @@ export async function handleCaseReport(request, env, ctx, match, renderPdf = htm
   if (response) return response;
   const { notes = true } = body;
   if (typeof notes !== 'boolean') return problemResponse(400, "Field 'notes' must be true or false");
-  const [caseRecord, items] = await Promise.all([getCase(env.DB, tenantId, caseId), listCaseItems(env.DB, tenantId, caseId)]);
+  const [caseRecord, items, files] = await Promise.all([
+    getCase(env.DB, tenantId, caseId), listCaseItems(env.DB, tenantId, caseId), listCaseFiles(env, tenantId, caseId),
+  ]);
   if (!caseRecord) return problemResponse(404, NOT_FOUND);
-  if (!items.some((item) => item.status === 'complete')) return problemResponse(409, NONE_FINISHED);
+  if (files.length === 0 && !items.some((item) => item.status === 'complete')) return problemResponse(409, NONE_FINISHED);
 
   const counter = await rateLimitCounter(env.KV, tenantId, 'case_report', REPORTS_PER_MINUTE, 60);
   if (counter.exceeded) {
@@ -463,7 +557,7 @@ export async function handleCaseReport(request, env, ctx, match, renderPdf = htm
   }
   ctx.waitUntil(counter.writePromise);
 
-  const report = await makeCaseReport(env, { caseRecord, items, origin: new URL(request.url).origin, notes }, renderPdf);
+  const report = await makeCaseReport(env, { caseRecord, items, files, origin: new URL(request.url).origin, notes }, renderPdf);
   if (!report.zip) {
     const { step, detail, error } = report;
     // A busy browser or a silent timestamp service passes. The others need someone to look.
@@ -473,9 +567,9 @@ export async function handleCaseReport(request, env, ctx, match, renderPdf = htm
     }, step === 'signing' || step === 'pdf' ? 5 : 4);
     return problemResponse(503, detail, step === 'signing' ? {} : { 'Retry-After': '60' });
   }
-  const { captured, notCaptured, withheld } = report.record.counts;
+  const { captured, notCaptured, withheld, fileRecords } = report.record.counts;
   logCase(env, ctx, auth, 'case.report_made', {
-    caseId, captured, notCaptured, withheld, notes, bytes: report.zip.byteLength, durationMs: Date.now() - started, responseStatus: 200,
+    caseId, captured, notCaptured, withheld, fileRecords, notes, bytes: report.zip.byteLength, durationMs: Date.now() - started, responseStatus: 200,
   });
   return new Response(report.zip, {
     headers: { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${report.fileName}"`, ...PRIVATE },
@@ -491,8 +585,11 @@ export async function handleCaseExport(request, env, ctx, match) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
   const caseId = match[1];
-  const [record, items] = await Promise.all([getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId)]);
+  const [record, captureItems, files] = await Promise.all([
+    getCase(env.DB, auth.tenantId, caseId), listCaseItems(env.DB, auth.tenantId, caseId), listCaseFiles(env, auth.tenantId, caseId),
+  ]);
   if (!record) return problemResponse(404, NOT_FOUND);
+  const items = byItemNo(captureItems, files);
   const { origin, searchParams } = new URL(request.url);
   if (exportParts(items, origin).length === 0) return problemResponse(409, NONE_FINISHED);
 
@@ -503,13 +600,13 @@ export async function handleCaseExport(request, env, ctx, match) {
     return problemResponse(400, "Query parameters 'from' and 'to' must be item numbers of one part. GET /v1/cases/{caseId} lists the parts.");
   }
 
-  const { captures, bytes } = parts[0];
+  const { captures, fileRecords, bytes } = parts[0];
   const { readable, writable } = new FixedLengthStream(bytes);
   const send = async () => {
     const writer = writable.getWriter();
-    const fields = () => ({ caseId, from, to, captures, bytes, durationMs: Date.now() - started });
+    const fields = () => ({ caseId, from, to, captures, fileRecords, bytes, durationMs: Date.now() - started });
     try {
-      await writeExport(writer, env.BUCKET, chosen, origin);
+      await writeExport(writer, env.BUCKET, chosen, origin, (recordId) => getFileRecord(env.DB, recordId, auth.tenantId));
       await writer.close();
       logCase(env, ctx, auth, 'case.exported', { ...fields(), responseStatus: 200 });
     } catch (error) {
@@ -535,7 +632,10 @@ export async function handleCaseExport(request, env, ctx, match) {
   });
 }
 
-/** Which of the two is missing: the case, or the capture in it. */
-async function notInCase(env, auth, caseId) {
-  return problemResponse(404, await getCase(env.DB, auth.tenantId, caseId) ? NOT_IN_CASE : NOT_FOUND);
+/** Which of the two is missing: the case, or the capture or file record in it. */
+async function notInCase(env, auth, caseId, detail = NOT_IN_CASE) {
+  return problemResponse(404, await getCase(env.DB, auth.tenantId, caseId) ? detail : NOT_FOUND);
 }
+
+/** The captures and the file records of a case as one list. */
+const byItemNo = (items, files) => [...items, ...files].sort((a, b) => a.itemNo - b.itemNo);
