@@ -49,6 +49,8 @@ The answer is `202 Accepted` with the crawl and an estimate. These are its main 
 
 The first pages start within a minute. AI agents can use the MCP tool [`start_crawl`](/mcp/#start-crawl). To see the estimate before you start, send the same body to `POST /v1/crawls/estimate`. It captures nothing.
 
+To put every capture of the crawl into a [case](/cases/), choose the case in the form or send `caseId`. A case holds 500 captures and file records, so the page limit has to fit into the room it has left. Pages that fail are in the case too, with the reason. After the crawl, **Add all captures to a case** on its page does the same for up to 500 captures.
+
 Don't use this to monitor people. The [terms](https://webresourceledger.com/terms) don't allow it.
 
 ## What a crawl captures
@@ -154,6 +156,8 @@ When a crawl ends, WRL signs a list of its pages. Each capture shows what one pa
 
 If WRL withholds a capture later, because the page was found to be unsafe, the last check says how many are no longer available, and the list stays valid.
 
+When you delete a capture of the crawl, WRL takes the address of its page out of the crawl and signs the list again, usually within a few minutes. The new list has the capture under `deleted`, with its ID, its hashes and the day. A ZIP that somebody downloaded before still has the address.
+
 That page also has the list as a ZIP file. With Node.js you can check the file on your own computer:
 
 ```bash
@@ -171,6 +175,7 @@ In the ZIP, `crawl.json` is the list:
 | `captures` | For each captured page the address, the address after a redirect (`finalUrl`), the time, the HTTP status, the page that linked to it, `captureId`, `verifyUrl`, the `bundleHash` of the capture and the hash of its WACZ file (`waczSha256`) |
 | `failed` | The address and the error |
 | `leftOut` | The address and the reason, as in `GET /v1/crawls/{crawlId}/pages` |
+| `deleted` | Only if you deleted captures of the crawl: `captureId`, `capturedAt`, `bundleHash`, `waczSha256` and `deletedAt` of each. `counts` stays as it was when the crawl ended |
 
 This command checks the list and not the captures behind it. To check one of them, run it with the `verifyUrl` of the capture.
 

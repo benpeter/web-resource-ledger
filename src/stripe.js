@@ -109,6 +109,21 @@ export function createCustomer(env, params) {
 }
 
 /**
+ * Deletes a customer, which also ends its subscriptions. A customer that is gone
+ * already is fine: the hourly deletion of an account can stop after this step.
+ *
+ * @param {object} env
+ * @param {string} customerId
+ */
+export async function deleteCustomer(env, customerId) {
+  try {
+    await stripeRequest(env, 'DELETE', `/v1/customers/${customerId}`);
+  } catch (err) {
+    if (err.status !== 404) throw err;
+  }
+}
+
+/**
  * POST /v1/subscriptions
  * @param {{ STRIPE_SECRET_KEY: string }} env
  * @param {object} params

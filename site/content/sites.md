@@ -120,6 +120,8 @@ All of them work together. The choice is part of the page's address, so you can 
 
 When you come back after more than four hours, a line above the search box says what is new: "Since December 1 at 14:05 UTC: 528 new captures, 71 failed, 12 changed". Select a number to list these captures. The time is when you last opened the list in this browser. The browser keeps it, so another browser has its own. The line needs a sign-in; with an API key it doesn't appear.
 
+Tick captures to put them into a [case](/cases/). A bar above the list has the number of ticks, **Tick all shown** and the case to add them to.
+
 If you know the website but not the page, start with **Sites**. It lists every website you captured, and a page's history has the answer to "What did this page say on" a day.
 
 In a [case](/cases/#find-in-a-case) the same search covers its captures and your notes.
@@ -135,6 +137,8 @@ A site's page starts with its totals: pages, captures, how many pages need atten
 A page that failed, answered with an HTTP error or rendered only in part has **Capture again** and a **Why?** link to the reasons; a page in the sitemap without a capture has **Capture now**. Both start one capture of that page, which counts like any other capture. The page history has **Capture again**, which does the same.
 
 **Download pages (CSV)** next to **Settings** gives one row per page of the tree, in URL order: its state, the number of captures and versions, the first and last capture, the last text change and the latest capture with its HTTP status and verification link. Pages a check left out are in it with empty capture fields.
+
+**Add all captures to a case** puts every capture of the site into a [case](/cases/), or only those since a day.
 
 The buttons **All pages**, **Needs attention** (with the number of such pages) and **Changed** (pages whose text changed at least once, with their number) choose what is listed. **Find a page** filters by a part of the path, such as `/pricing`, or by a full URL of the site. With a filter or a search, the pages are listed without folders. The tree shows up to 5,000 pages of a site.
 

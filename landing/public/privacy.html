@@ -59,6 +59,8 @@
         35037 Marburg, Germany<br>
         Email: <a href="mailto:bp@ben-peter.com">bp@ben-peter.com</a></p>
 
+        <p>We are the controller for your account data: how you sign in, your email address, billing, usage and logs. For personal data in captured pages, cases and file records, you are the controller, and we process it for you on your instruction.</p>
+
         <h2>What This Policy Covers</h2>
         <p>This policy describes how Web Resource Ledger (&ldquo;WRL&rdquo;, &ldquo;the service&rdquo;) collects, uses, stores, and protects personal data when you use the WRL API or web interface at api.webresourceledger.com.</p>
 
@@ -114,10 +116,12 @@
           <li>The <strong>resolved IP address of the target website</strong> (not your IP &mdash; this is the IP address of the server hosting the page you captured)</li>
         </ul>
         <p>Capture data is attributed to your tenant ID, not to your personal identity directly.</p>
+        <p><strong>Anyone who has the link to a capture can open it without an account</strong>, with its address, its picture and its files. The link has a long random ID, and search engines are told not to list the page.</p>
         <p>So that you can search your captures, our database has an index of the words on each captured page. Only searches from your account use your part of it. When a capture is deleted, its words leave the index, unless another of your captures has the same text. Backups of our database can still hold them for up to 30 days.</p>
+        <p><strong>You can delete a capture yourself</strong>, on its page in the dashboard or with the API. The picture, the HTML, the text, the signed file and the address of the page are gone then. We keep the ID, the times and the hashes, and the link to the capture says that its owner deleted it.</p>
 
         <h3>Cases</h3>
-        <p>You can group captures and file records in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures and file records are in it, and when it was changed. Only your account can read them, unless you turn on a link to share the case. Whoever has that link can then see the name of the case and its captures, what you said about its file records with the size and hash of each file, and your description and notes if you choose to show them, until you turn the link off. We don't show who you are on that page. You can delete a case at any time; its captures and file records stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
+        <p>You can group captures and file records in a case. For each case we store the <strong>name</strong>, the <strong>description</strong> and the <strong>notes</strong> you write, which captures and file records are in it, and when it was changed. Only your account can read them, unless you turn on a link to share the case. Whoever has that link can then see the name of the case and its captures, what you said about its file records with the size and hash of each file, and your description and notes if you choose to show them, until you turn the link off. Each capture in the case also has a public link of its own, which keeps working after you turn off the link of the case. We don't show who you are on the page of a case. You can delete a case at any time; its captures and file records stay. Backups of our database can still hold a deleted case for up to 30 days.</p>
 
         <h3>File Records</h3>
         <p>You can have WRL sign and timestamp the SHA-256 hashes of files you have, such as a screenshot or a chat export. The files and their names stay on your device. For each file record we store:</p>
@@ -200,10 +204,6 @@
               <td>Art. 6(1)(b)</td>
             </tr>
             <tr>
-              <td>Link Rot Checker runs (URLs and results)</td>
-              <td>Indefinitely, so shared links keep working; we delete a run when you send us its link</td>
-            </tr>
-            <tr>
               <td>Usage counters</td>
               <td>Contract performance (quota enforcement)</td>
               <td>Art. 6(1)(b)</td>
@@ -247,7 +247,11 @@
             </tr>
             <tr>
               <td>Capture data</td>
-              <td>Indefinitely, unless removed by the operator or upon your deletion request</td>
+              <td>Until you delete the capture, 30 days after account deletion, or until the operator removes it</td>
+            </tr>
+            <tr>
+              <td>ID, times and hashes of a capture you deleted</td>
+              <td>Until 30 days after account deletion</td>
             </tr>
             <tr>
               <td>Cases (names, descriptions, notes)</td>
@@ -256,6 +260,10 @@
             <tr>
               <td>File records</td>
               <td>Until you delete them, or 30 days after account deletion</td>
+            </tr>
+            <tr>
+              <td>Link Rot Checker runs (URLs and results)</td>
+              <td>Indefinitely, so shared links keep working; we delete a run when you send us its link</td>
             </tr>
             <tr>
               <td>Usage counters</td>
@@ -279,7 +287,7 @@
               <td>Cloudflare</td>
               <td>Infrastructure (Workers, D1 database, KV storage, R2 object storage, Browser Rendering)</td>
               <td>All service data</td>
-              <td>Global (Cloudflare network)</td>
+              <td>WRL&rsquo;s database and the captured files are stored in Cloudflare&rsquo;s region Eastern Europe (checked on 2026-12-25), but Cloudflare gives no guarantee for this location. Requests are handled in Cloudflare data centers worldwide, and the browsers that open the pages run mostly in the USA.</td>
             </tr>
             <tr>
               <td>GitHub</td>
@@ -338,15 +346,15 @@
         <ul>
           <li><strong>Access</strong> (Art. 15) &mdash; request a copy of the personal data we hold about you</li>
           <li><strong>Rectification</strong> (Art. 16) &mdash; request correction of inaccurate data (note: your GitHub username is automatically updated on each login)</li>
-          <li><strong>Erasure</strong> (Art. 17) &mdash; request deletion of your account and associated data</li>
+          <li><strong>Erasure</strong> (Art. 17) &mdash; delete captures, cases and file records yourself, or your account with all its data in Settings</li>
           <li><strong>Restriction</strong> (Art. 18) &mdash; request that we limit processing of your data</li>
-          <li><strong>Portability</strong> (Art. 20) &mdash; request your data in a structured, machine-readable format</li>
+          <li><strong>Portability</strong> (Art. 20) &mdash; download your captures, cases and file records in Settings, as CSV, JSON and signed files, or request your data in a structured, machine-readable format</li>
           <li><strong>Object</strong> (Art. 21) &mdash; object to processing based on legitimate interest (pseudonymized IP processing)</li>
         </ul>
         <p>To exercise any of these rights, email <strong><a href="mailto:hello@webresourceledger.com">hello@webresourceledger.com</a></strong> with the subject line &ldquo;Data Request&rdquo;. Include your GitHub username or the email address you sign in with so we can locate your account. We will respond within 30 days.</p>
 
         <h3>Account Deletion</h3>
-        <p>You may request complete deletion of your account and all associated data. Upon receiving a verified deletion request, we will:</p>
+        <p>You can delete your account in Settings, or ask us by email. It then makes no new captures, and for 30 days you can sign in to download your data or to keep the account. After that we:</p>
         <ol>
           <li>Delete your GitHub user record and all sessions</li>
           <li>Revoke all API keys</li>

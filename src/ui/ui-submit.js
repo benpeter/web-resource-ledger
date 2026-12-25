@@ -370,6 +370,7 @@ function announce(message) {
 // ---------------------------------------------------------------------------
 
 function updateCount() {
+  many_updateBar();
   if (!_countEl) return;
   var shown = _captures.length;
   if (_totalCount > 0) {
@@ -399,7 +400,7 @@ function prependPendingItem(captureId, url) {
     var guidance = _listEl.querySelector('.capture-empty');
     if (guidance) guidance.remove();
 
-    _listEl.insertBefore(item, _listEl.firstChild);
+    _listEl.insertBefore(many_row(item, fakeCapture), _listEl.firstChild);
   }
 
   updateCount();
@@ -424,7 +425,7 @@ function appendCaptures(items) {
   if (!_listEl) return;
   for (var i = 0; i < items.length; i++) {
     var item = buildCaptureItem(items[i]);
-    _listEl.appendChild(item);
+    _listEl.appendChild(many_row(item, items[i]));
 
     // Start polling for any pending items in the loaded list
     if (items[i].status === 'pending') {
@@ -1564,7 +1565,10 @@ function renderCaptures() {
     var parsed = bulk_parseList(bulkText.value);
     if (!parsed.spaced.length) { bulkBegin(parsed); return; }
     bulkStatus.textContent = '';
-    bulk_askSpaces(bulkAsk, parsed.spaced, function(keep) { bulkBegin(bulk_parseList(bulkText.value, keep)); });
+    bulk_askSpaces(bulkAsk, parsed.spaced, function(keep) {
+      bulkStart.focus();
+      bulkBegin(bulk_parseList(bulkText.value, keep));
+    });
   });
   function bulkBegin(parsed) {
     var leftOut = parsed.invalid.map(function(line) { return 'Not a URL: ' + line; })
@@ -1574,6 +1578,7 @@ function renderCaptures() {
     bulkStart.disabled = true;
     sitemapBtn.disabled = true;
     bulkStop.style.display = '';
+    bulkStop.focus();
     bulkUi = {
       status: function(text) { bulkStatus.textContent = text; },
       finish: function(text, failed) {
@@ -1581,6 +1586,7 @@ function renderCaptures() {
         bulkShowErrors(leftOut.concat(failed));
         bulkStart.disabled = false;
         sitemapBtn.disabled = false;
+        if (document.activeElement === bulkStop) bulkStart.focus({ preventScroll: true });
         bulkStop.style.display = 'none';
         announce(text);
       },
@@ -1646,6 +1652,7 @@ function renderCaptures() {
 
   _submitControlsEl = submit_controls();
   listSection.appendChild(_submitControlsEl);
+  listSection.appendChild(many_bar());
   listSection.appendChild(headerRow);
 
   // Count line

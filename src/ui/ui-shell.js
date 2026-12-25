@@ -8,10 +8,12 @@ import { TOS_JS } from './ui-tos.js';
 import { QUALIFIED_JS } from './ui-qualified.js';
 import { CHANGES_JS } from './ui-changes.js';
 import { SETTINGS_JS } from './ui-settings.js';
+import { LEAVE_JS } from './ui-leave.js';
 import { SCHEDULES_JS } from './ui-schedules.js';
 import { SITES_JS } from './ui-sites.js';
 import { CASES_JS } from './ui-cases.js';
 import { EXHIBITS_JS } from './ui-exhibits.js';
+import { MANY_JS } from './ui-many.js';
 import { RECORDS_JS } from './ui-records.js';
 import { CRAWLS_JS } from './ui-crawls.js';
 import { BILLING_JS } from './ui-billing.js';
@@ -68,6 +70,9 @@ ${CHANGES_JS}
 // === SETTINGS ===
 ${SETTINGS_JS}
 
+// === LEAVING WRL ===
+${LEAVE_JS}
+
 // === BILLING ===
 ${BILLING_JS}
 
@@ -85,6 +90,9 @@ ${CASES_JS}
 
 // === EXHIBITS ===
 ${EXHIBITS_JS}
+
+// --- Many captures at once ---
+${MANY_JS}
 
 // === RECORDS ===
 ${RECORDS_JS}
@@ -276,10 +284,11 @@ function route() {
     mountCases();
     return;
   }
-  if (path === '/cases/new') {
+  var newCaseMatch = path.match(/^\\/cases\\/new(?:\\?capture=(cap_[a-f0-9]{32}))?$/);
+  if (newCaseMatch) {
     updateNavCurrent('/cases');
     renderNewCase();
-    mountNewCase();
+    mountNewCase(newCaseMatch[1]);
     return;
   }
   var caseMatch = path.match(/^\\/cases\\/([^/?#]+)$/);

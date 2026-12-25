@@ -32,6 +32,7 @@ describe('validateCrawlSettings', () => {
         sitemap: true,
         robots: 'respect',
         qualifiedTimestamp: null,
+        caseId: null,
       },
     });
   });
@@ -47,6 +48,7 @@ describe('validateCrawlSettings', () => {
       sitemap: false,
       robots: 'ignore',
       qualifiedTimestamp: false,
+      caseId: 'case_1',
     });
     expect(settings).toEqual({
       name: 'Blog before the move',
@@ -58,6 +60,7 @@ describe('validateCrawlSettings', () => {
       sitemap: false,
       robots: 'ignore',
       qualifiedTimestamp: false,
+      caseId: 'case_1',
     });
   });
 
@@ -103,7 +106,7 @@ describe('validateCrawlSettings', () => {
     expect(await detail({ urls: Array(101).fill('https://example.com/') })).toEqual([400, "Field 'urls' must be an array of 1 to 100 URLs"]);
     expect(await detail({ urls: ['https://example.com/', 3] })).toEqual([400, "Field 'urls[1]' must be a string"]);
     expect(await detail({ url: 'https://example.com/', depth: 2 })).toEqual([400,
-      "Unknown field(s): 'depth'. Allowed fields: url, urls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, name"]);
+      "Unknown field(s): 'depth'. Allowed fields: url, urls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, name, caseId"]);
     expect(await detail({ url: 'https://example.com/', scope: 'domain' })).toEqual([400, "Field 'scope' must be 'host', 'subdomains' or 'list'"]);
     for (const maxPages of [0, 10001, 1.5, '100', null]) {
       expect(await detail({ url: 'https://example.com/', maxPages })).toEqual([400, "Field 'maxPages' must be a whole number from 1 to 10000"]);

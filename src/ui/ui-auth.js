@@ -19,6 +19,13 @@ var FETCH_TIMEOUT_MS = 10000;
 var _authMethod = null; // 'session' | 'apikey'
 var _wrlUser = null;    // { githubLogin | email, displayName, tenantId, tosAcceptedAt, githubId }
 
+// A button that is disabled while it works, or goes away, drops the focus. Puts it
+// on el, unless the user has gone on to something else.
+function focusBack(el) {
+  var now = document.activeElement;
+  if (!now || now === document.body) el.focus({ preventScroll: true });
+}
+
 // The scopes of the API key somebody signed in with; null: a session, or unknown
 var _authScopes = null;
 
@@ -261,6 +268,7 @@ function renderAppShell() {
     var usernameSpan = document.createElement('span');
     usernameSpan.className = 'site-header__username';
     usernameSpan.textContent = _wrlUser.githubLogin || _wrlUser.displayName || _wrlUser.email || '';
+    usernameSpan.title = usernameSpan.textContent;
     headerNav.appendChild(usernameSpan);
 
     var signOutBtn = document.createElement('button');
@@ -318,6 +326,10 @@ function renderAppShell() {
 
   nav.appendChild(navLinks);
   app.appendChild(nav);
+
+  // The account is about to be deleted, or was kept a moment ago (ui-leave.js)
+  var leaving = _authMethod === 'session' ? leave_banner() : null;
+  if (leaving) app.appendChild(leaving);
 
   // --- Main content area ---
   var main = document.createElement('main');

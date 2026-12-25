@@ -2,7 +2,8 @@
 /**
  * exhibits.test.js -- a PDF exhibit made by a real browser from a screenshot
  * the Worker sends (phase 0323). The page in it has bands of known colours, so
- * the test sees that the pages show all of it, in order and at one scale.
+ * the test sees that the pages show all of it, in order and at one scale. Its lower
+ * part is in a second screenshot with half the pixels, as on a long page (phase 0330).
  */
 
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
@@ -17,6 +18,7 @@ const KEY = 'wrl_live_' + 'x'.repeat(43);
 const ORIGIN = 'https://dashboard.test';
 const ID = 'cap_' + 'e'.repeat(32);
 const HEIGHT = 4000;
+const SECOND = 2500; // where the second screenshot begins, in the middle of a page of the PDF
 const BAND = 100;
 /** The grey of the band at a height in px. */
 const grey = (y) => 20 + 5 * Math.floor(y / BAND);
@@ -28,11 +30,14 @@ it('integration: the browser cuts a screenshot into the pages of a PDF', async (
   try {
     const camera = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage();
     await camera.setContent(`<body style="margin:0">${Array.from({ length: HEIGHT / BAND }, (_, i) => `<div style="height:${BAND}px;background:rgb(${Array(3).fill(grey(i * BAND))})"></div>`).join('')}`);
-    const png = await camera.screenshot({ fullPage: true });
+    const png = await camera.screenshot({ fullPage: true, clip: { x: 0, y: 0, width: 1280, height: SECOND } });
+    const second = await camera.screenshot({ fullPage: true, scale: 'css', clip: { x: 0, y: SECOND, width: 1280, height: HEIGHT - SECOND } });
     await env.BUCKET.put(`captures/${ID}/screenshot.png`, png);
+    await env.BUCKET.put(`captures/${ID}/screenshot-2.png`, second);
     await seedCapture(env.DB, ID, {
       tenantId: 'exhibits', status: 'complete', url: 'https://example.com/terms', completedAt: '2026-12-24T10:01:02.000Z', renderQuality: 'full',
-      artifacts: { screenshot: `captures/${ID}/screenshot.png` }, render: { httpStatus: 404, title: 'Условия' },
+      artifacts: { screenshot: `captures/${ID}/screenshot.png`, screenshot2: `captures/${ID}/screenshot-2.png` },
+      render: { httpStatus: 404, title: 'Условия', moreScreenshots: [{ from: SECOND, to: HEIGHT }] },
       captureSettings: { viewport: { width: 1280, height: 720 }, browserLocation: { colo: 'DFW', country: 'US' } },
     });
 
@@ -65,7 +70,7 @@ it('integration: the browser cuts a screenshot into the pages of a PDF', async (
     // 1645 px of the screenshot go onto a letter page, and 48 of them come again
     expect(doc.getPageCount()).toBe(4);
     const text = Buffer.from(bytes).toString('latin1');
-    expect(text).toContain(`(sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', png)).toString('hex')}) Tj`);
+    for (const picture of [png, second]) expect(text).toContain(`(sha256:${Buffer.from(await crypto.subtle.digest('SHA-256', picture)).toString('hex')}) Tj`);
     expect(text).toContain('(HTTP 404. The site answered with HTTP 404, so the capture can show an error page or a block page.) Tj');
     expect(text).toContain('(Page 4 of 4) Tj');
 
@@ -77,7 +82,9 @@ it('integration: the browser cuts a screenshot into the pages of a PDF', async (
     const tops = [0, 1597, 3194];
     for (const [i, top] of tops.entries()) {
       const height = Math.min(1645, HEIGHT - top);
-      const at = [50, Math.floor(height / 2 / BAND) * BAND + 50, height - 60];
+      // Also on both sides of the place where the second screenshot begins
+      const border = SECOND > top && SECOND < top + height ? [SECOND - top - 8, SECOND - top + 8] : [];
+      const at = [50, Math.floor(height / 2 / BAND) * BAND + 50, height - 60, ...border];
       const seen = await camera.evaluate(async ({ jpeg, at: ys, height: high }) => {
         const bitmap = await createImageBitmap(new Blob([new Uint8Array(jpeg)], { type: 'image/jpeg' }));
         const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');

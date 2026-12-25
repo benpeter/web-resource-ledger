@@ -48,7 +48,7 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 
 **What WRL stores for each capture:**
 - The submitted URL
-- Screenshots (PNG) of the page from its top down to a height limit -- up to two per capture (before and after cookie consent dismissal)
+- Screenshots (PNG) of the page from its top down to a height limit (several for a long page), one from before a cookie banner was answered, and one after a popup over the page was closed
 - Rendered HTML (the DOM after JavaScript execution)
 - HTTP response headers from the target server
 - Timestamps (creation and completion)
@@ -56,13 +56,14 @@ To the maximum extent permitted by applicable law, the operator's total liabilit
 
 **What WRL stores for each file record:** what you say the files are, the number, size, type and SHA-256 hash of your files, your note, the address of a web page and when you saw it if you enter them, the time, and WRL's signature and timestamps. You can delete a file record at any time.
 
+**What WRL stores about your account:** how you sign in (your GitHub user ID and username, or your email address), the email address for notifications, hashes of your API keys, and how much you use. The [Privacy Policy](https://webresourceledger.com/privacy) has the full list.
+
 **What WRL does not store:**
-- Your identity beyond the API key used for submission
 - Cookies or session data from the target site
 - Credentials or authentication tokens from the target site
 - Your IP address in the capture record (rate limiting uses IP transiently)
 
-**Retention:** Captures are stored indefinitely unless removed by the operator.
+**Retention:** Captures are stored until you delete them or the operator removes them.
 
 **Personal data in captures:** If the captured web page contains third-party personal data, you (the submitter) are the data controller for that data under GDPR. The operator processes it on your instruction (the capture request). You are responsible for ensuring you have a lawful basis for capturing content that includes personal data.
 

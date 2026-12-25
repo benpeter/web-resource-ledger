@@ -66,6 +66,7 @@ WRL has limits worth knowing before a case depends on it. It loads each page in 
 
 ## Further reading
 
+- [What a record can't show](/what-a-record-cant-show/), and how to back it up
 - [Legal Evidence](/legal-evidence/): how WRL captures map to FRE 901 and 902 and to eIDAS Article 41
 - [Verification](/verification/): what each check confirms and how to run it
 - [How WRL compares](/compare/), and side by side with the [Wayback Machine](/compare/wayback-machine/), [Page Vault](/compare/page-vault/) and [PageFreezer](/compare/pagefreezer/)

@@ -366,6 +366,7 @@ export async function cleanDb(db) {
     db.prepare('DELETE FROM case_records'),
     db.prepare('DELETE FROM cases'),
     db.prepare('DELETE FROM captures'),
+    db.prepare('DELETE FROM deleted_captures'),
     // captures reference crawls, and crawls reference schedules
     db.prepare('DELETE FROM crawl_pages'),
     db.prepare('DELETE FROM crawls'),
@@ -507,6 +508,7 @@ export const TEST_IP = '93.184.216.34';
 export const stubRenderer = async () => ({
   screenshot: PNG_BYTES,
   html: TEST_HTML,
+  headers: { source: 'browser', url: TEST_URL, status: 200, statusText: 'OK', headers: { 'content-type': 'text/html' } },
 });
 
 /**

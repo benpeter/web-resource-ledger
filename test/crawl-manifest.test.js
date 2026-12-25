@@ -32,6 +32,7 @@ let testEnv;
 let logs;
 let emails;
 let hooks;
+let testNumber = 0;
 
 /** Answers the timestamp authorities and the log endpoint, and nothing else. */
 function network({ tsaDown = false } = {}) {
@@ -93,7 +94,7 @@ async function seedCrawl({ pages = PAGES, urls = [`${HOST}/`], scope = 'host', e
 }
 
 const get = (path, { key, accept, method } = {}) => SELF.fetch(ORIGIN + path, {
-  method, headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(accept ? { Accept: accept } : {}) },
+  method, headers: { 'CF-Connecting-IP': `203.0.113.${testNumber}`, ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(accept ? { Accept: accept } : {}) },
 });
 const getCrawl = async (id, key = TEST_TENANT_KEY) => (await get(`/v1/crawls/${id}`, { key })).json();
 const getList = async (id) => new Uint8Array(await (await get(`/v1/crawls/${id}/manifest`)).arrayBuffer());
@@ -105,6 +106,7 @@ const row = (id) => env.DB.prepare('SELECT manifest_state, manifest_hash FROM cr
 const events = (name) => logs.filter((body) => body.includes(`\\"event\\":\\"${name}\\"`) || body.includes(`"event":"${name}"`));
 
 beforeEach(async () => {
+  testNumber++; // public requests are limited per IP address
   logs = [];
   emails = [];
   hooks = [];
@@ -590,6 +592,174 @@ describe('when a list is signed', () => {
     await tick();
     expect(emails[0].text).toContain(`Signed list of the captures, for anyone to check: ${ORIGIN}/v1/verify/${id}`);
     expect(emails[0].html).toContain(`${ORIGIN}/v1/verify/${id}`);
+  });
+});
+
+describe('a capture of the crawl that its owner deletes', () => {
+  const remove = (n) => get(`/v1/captures/${cap(n)}`, { key: TEST_TENANT_KEY, method: 'DELETE' });
+  const DAY = 24 * 60;
+
+  it('is in a new signed list without its address, and the list before is gone', async () => {
+    const id = await seedCrawl();
+    await tick();
+    const before = await row(id);
+
+    expect((await remove(3)).status).toBe(204); // /old, and /new leads to it
+    expect((await env.BUCKET.list({ prefix: `crawls/${id}/` })).objects).toEqual([]);
+    expect((await get(`/v1/verify/${id}`)).status).toBe(409);
+    await tick(DAY);
+
+    const { manifest_state: state, manifest_hash: signed } = await row(id);
+    expect(state).toBe('done');
+    expect(signed).not.toBe(before.manifest_hash);
+    const zip = await getList(id);
+    const record = recordOf(zip);
+    expect(record.captures.map((c) => c.url)).toEqual([`${HOST}/`, `${HOST}/staff/`]);
+    expect(record.deleted).toEqual([{
+      captureId: cap(3), capturedAt: iso(-10), bundleHash: hash(3), waczSha256: hash(903), deletedAt: expect.stringMatching(/^20\d\d-/),
+    }]);
+    // As it was when the crawl ended
+    expect(record.counts).toEqual({ found: 6, captured: 3, failed: 1, leftOut: 2 });
+    expect(record.crawl.notListed).toBe(1);
+    for (const file of Object.values(unzipSync(zip))) expect(text(file)).not.toMatch(/\.edu\/(old|new)\b/);
+    expect(text(unzipSync(zip)['README.txt'])).toContain('Deleted    1 capture, by its owner after the crawl');
+    expect((await verifyWacz(zip, (await getSigningKeys(env)).publicKeyBytes)).checks.every((c) => c.status !== 'fail')).toBe(true);
+  });
+
+  it('is on the page of the crawl with its ID and its times', async () => {
+    const id = await seedCrawl();
+    await tick();
+    await remove(2);
+    await tick(DAY);
+    const body = await verify(id);
+    expect(body.verified).toBe(true);
+    expect(check(body, 'captures')).toMatchObject({ status: 'pass', detail: '2 of 2 captures have the hash given in the list' });
+    const html = await page(id);
+    expect(html).toContain('Deleted (1)');
+    expect(html).toContain(`<a href="/v1/verify/${cap(2)}">${cap(2)}</a>`);
+    expect(html).not.toContain('/staff/');
+  });
+
+  it('leaves the list of pages, and pages that were found on it no longer name it', async () => {
+    const id = await seedCrawl();
+    await tick();
+    await remove(2);
+    const { data } = await (await get(`/v1/crawls/${id}/pages`, { key: TEST_TENANT_KEY })).json();
+    expect(data.map((p) => p.url)).toEqual(['/', '/old', '/map', '/admin/', '/new'].map((path) => HOST + path));
+    expect(data.find((p) => p.url.endsWith('/admin/')).foundOn).toBeNull();
+  });
+
+  it('is no longer named as the address the crawl started at', async () => {
+    const id = await seedCrawl({ urls: [`${HOST}/`, `${HOST}/staff/`], pages: PAGES.map((p) => (p.path === '/staff/' ? { ...p, by: 'start' } : p)) });
+    await tick();
+    await remove(2);
+    await tick(DAY);
+    expect((await getCrawl(id)).startUrls).toEqual([`${HOST}/`, `${HOST}/[deleted]`]);
+    expect(recordOf(await getList(id)).crawl.startUrls).toEqual([`${HOST}/`, `${HOST}/[deleted]`]);
+  });
+
+  it('can not be deleted while the crawl runs, which would capture it again', async () => {
+    const id = await seedCrawl();
+    const res = await remove(1);
+    expect(res.status).toBe(409);
+    expect((await res.json()).detail).toBe(`The crawl that made this capture is still running and could capture the page again. Wait until it ends, or cancel it with POST /v1/crawls/${id}/cancel.`);
+  });
+
+  it('does not tell the account about the crawl a second time', async () => {
+    await seedWebhook(env.DB, 'whk_' + 'a'.repeat(32), { events: ['crawl.complete'] });
+    await seedCrawl();
+    await tick();
+    expect([emails.length, hooks.length]).toEqual([1, 1]);
+    await remove(3);
+    await tick(1);
+    expect([emails.length, hooks.length]).toEqual([1, 1]);
+  });
+
+  it('waits for the timestamp of the new list, however old the crawl is', async () => {
+    const id = await seedCrawl();
+    await tick();
+    await remove(3);
+    network({ tsaDown: true });
+    await tick(DAY);
+    expect((await row(id)).manifest_state).toBe('due');
+    network();
+    await tick(DAY + 1);
+    expect(check(await verify(id), 'timestamp').status).toBe('pass');
+  });
+
+  it('is not in a list that was being made when it was deleted', async () => {
+    const id = await seedCrawl();
+    await env.DB.prepare("UPDATE crawls SET status = 'complete', finished_at = ?, counts = ? WHERE id = ?")
+      .bind(iso(-1), JSON.stringify({ found: 6, captured: 3, failed: 1, leftOut: 2, reasons: {} }), id).run();
+    let deleted = false;
+    const BUCKET = { put: async (...args) => {
+      if (!deleted) { deleted = true; expect((await remove(3)).status).toBe(204); }
+      return env.BUCKET.put(...args);
+    }, delete: (key) => env.BUCKET.delete(key) };
+    const sign = async () => {
+      const ctx = createExecutionContext();
+      await signCrawlList({ ...testEnv, BUCKET }, ctx, new Date(T0));
+      await waitOnExecutionContext(ctx);
+    };
+    await sign();
+    expect((await row(id)).manifest_state).toBe('due');
+    expect((await env.BUCKET.list({ prefix: `crawls/${id}/` })).objects).toEqual([]);
+    await sign();
+    expect(recordOf(await getList(id)).deleted).toHaveLength(1);
+  });
+
+  it('is not in a list whose pages were read before it was deleted', async () => {
+    const id = await seedCrawl();
+    await env.DB.prepare("UPDATE crawls SET status = 'complete', finished_at = ?, counts = ? WHERE id = ?")
+      .bind(iso(-1), JSON.stringify({ found: 6, captured: 3, failed: 1, leftOut: 2, reasons: {} }), id).run();
+    // The deletion comes after the pages of the crawl are read and before its deleted captures are
+    let deleted = false;
+    const DB = { prepare: (sql) => {
+      const statement = env.DB.prepare(sql);
+      if (!/FROM deleted_captures WHERE crawl_id = \? ORDER/.test(sql)) return statement;
+      return { bind: (...args) => ({ all: async () => {
+        if (!deleted) { deleted = true; expect((await remove(3)).status).toBe(204); }
+        return statement.bind(...args).all();
+      } }) };
+    }, batch: (statements) => env.DB.batch(statements) };
+    const sign = async () => {
+      const ctx = createExecutionContext();
+      await signCrawlList({ ...testEnv, DB }, ctx, new Date(T0));
+      await waitOnExecutionContext(ctx);
+    };
+    await sign();
+    expect((await row(id)).manifest_state).toBe('due');
+    await sign();
+    const zip = await getList(id);
+    expect(recordOf(zip).deleted).toHaveLength(1);
+    for (const file of Object.values(unzipSync(zip))) expect(text(file)).not.toMatch(/\.edu\/(old|new)\b/);
+  });
+
+  it('is no longer named by the path the crawl was limited to, when nothing below it is left', async () => {
+    const pages = PAGES.map((p) => (p.path === '/staff/' ? { ...p, by: 'start' } : p));
+    const id = await seedCrawl({ urls: [`${HOST}/`, `${HOST}/staff/`], pages });
+    await env.DB.prepare("UPDATE crawls SET path_prefix = '/staff/' WHERE id = ?").bind(id).run();
+    await tick();
+    expect(recordOf(await getList(id)).crawl.pathPrefix).toBe('/staff/');
+    await remove(2);
+    await tick(DAY);
+    expect(recordOf(await getList(id)).crawl.pathPrefix).toBe('/[deleted]');
+    expect(await page(id)).not.toContain('/staff/');
+  });
+
+  it('keeps the path while other pages below it are in the list', async () => {
+    const id = await seedCrawl();
+    await env.DB.prepare("UPDATE crawls SET path_prefix = '/' WHERE id = ?").bind(id).run();
+    await tick();
+    await remove(2);
+    await tick(DAY);
+    expect(recordOf(await getList(id)).crawl.pathPrefix).toBe('/');
+  });
+
+  it('can be gone from the list in a browser after five minutes, too', async () => {
+    const id = await seedCrawl();
+    await tick();
+    expect((await get(`/v1/crawls/${id}/manifest`)).headers.get('Cache-Control')).toBe('public, max-age=300');
   });
 });
 

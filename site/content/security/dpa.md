@@ -332,7 +332,7 @@ The full detailed profile of each sub-processor, including purpose, data process
 
 | Sub-Processor | Entity | Purpose | Data Location | Transfer Mechanism / DPA Status |
 |---|---|---|---|---|
-| Cloudflare | Cloudflare, Inc. (USA) | All infrastructure: compute, database, object storage, KV, browser rendering, queues | Global (primarily EU where configured) | EU-US DPF + SCCs; DPA in place |
+| Cloudflare | Cloudflare, Inc. (USA) | All infrastructure: compute, database, object storage, KV, browser rendering, queues | WRL's database and the captured files are stored in Cloudflare's region Eastern Europe (checked on 2026-12-25), but Cloudflare gives no guarantee for this location. Requests are handled in Cloudflare data centers worldwide, and the browsers that open the pages run mostly in the USA | EU-US DPF + SCCs; DPA in place |
 | GitHub | GitHub, Inc. (USA) | OAuth authentication (identity provider) | USA | EU-US DPF + SCCs; DPA in place |
 | Stripe | Stripe, Inc. (USA) | Payment processing | USA | EU-US DPF + SCCs; DPA in place |
 | Coralogix | Coralogix Ltd. (Israel / EU operations) | Operational logging and monitoring | EU (Stockholm, EU2 region) | EU processing; DPA in place |

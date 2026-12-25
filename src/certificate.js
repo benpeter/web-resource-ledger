@@ -16,6 +16,7 @@
 import { PDFDocument, PDFString, StandardFonts, rgb } from 'pdf-lib';
 import { signBytes } from './signing.js';
 import { browserLocationText } from './browser-location.js';
+import { headersFetchedSeparately } from './page-response.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
 import { viewportText } from './viewport.js';
@@ -260,6 +261,29 @@ const FORMS = {
 // Attachment A: WRL's own words
 // ---------------------------------------------------------------------------
 
+function furtherScreenshots(render) {
+  const count = render?.moreScreenshots?.length ?? 0;
+  if (count === 0) return '';
+  return ` This page is longer, so WRL scrolled down and took ${count} further ${count === 1 ? 'screenshot' : 'screenshots'}. Each begins where the one before ends.`;
+}
+
+/** The step for a popup over the page (phase 0331), or none. */
+function popupStep(popup) {
+  if (!popup) return [];
+  const result = !popup.closed ? 'It did not close.'
+    : popup.screenshotHeight ? 'It closed, and WRL took another screenshot of the top of the page.' : 'It closed.';
+  return [`A popup or something else fixed to the window covered the page. After the first screenshot and the HTML were recorded, WRL pressed the Escape key once. ${result}`];
+}
+
+/** Where the response headers come from, after the sentence about the HTML. */
+function headersNote(capture) {
+  if (!capture.artifacts?.headers) return '. The HTTP response headers were not recorded for this capture.';
+  if (headersFetchedSeparately(capture)) {
+    return '. For this capture it fetched the HTTP response headers in a separate request, which did not follow redirects, so they can differ from what the browser received.';
+  }
+  return ' and the HTTP response headers the browser received with the page.';
+}
+
 function processSteps(capture) {
   const settings = capture.captureSettings ?? {};
   const loading = settings.method === 'fetch'
@@ -272,7 +296,8 @@ function processSteps(capture) {
     : [
       `WRL opens the address in a Chromium browser on a server of Cloudflare, Inc., in a window of ${viewportText(settings.viewport) ?? '1280 x 720 CSS pixels'}. The browser follows redirects and runs the scripts of the page.`,
       'WRL scrolls the page so that its images load. If the page shows a cookie banner, WRL declines it where the banner allows that, and accepts it only when there is no way to decline. WRL clicks nothing else on the page.',
-      'WRL takes a screenshot (PNG) from the top of the page down to a fixed limit, which is 8,000 CSS pixels in a window up to 1,280 pixels wide. If a banner was answered, there is a second screenshot from before that. WRL also records the HTML of the page as the browser had it. It fetches the HTTP response headers in a request of its own, which does not follow redirects.',
+      `WRL takes a screenshot (PNG) from the top of the page down to a fixed limit, which is 8,000 CSS pixels in a window up to 1,280 pixels wide.${furtherScreenshots(capture.render)} If a banner was answered, there is a second screenshot from before that. WRL also records the HTML of the page as the browser had it${headersNote(capture)}`,
+      ...popupStep(capture.render?.popup),
     ];
   return [
     'The person who orders a capture chooses the address, the moment and, if they want, the size of the window. They have no part in the steps that follow.',

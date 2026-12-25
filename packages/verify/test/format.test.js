@@ -62,6 +62,12 @@ function makePassResult(source = 'test.wacz') {
   };
 }
 
+function makeStampedResult() {
+  const result = makePassResult();
+  result.checks.push({ name: 'timestamp', status: 'pass' }, { name: 'timestampChain', status: 'pass' });
+  return result;
+}
+
 function makeFailResult(source = 'test.wacz') {
   return {
     verified: false,
@@ -120,8 +126,16 @@ describe('formatHuman -- verdict header', () => {
   afterEach(restoreStdout);
 
   it('starts with "Verified" on success', () => {
-    formatHuman(makePassResult(), { noColor: true });
-    assert.match(stdoutOutput, /^Verified/);
+    formatHuman(makeStampedResult(), { noColor: true });
+    assert.match(stdoutOutput, /^Verified {2}test\.wacz/);
+  });
+
+  it('says who states the date when there is no timestamp', () => {
+    for (const result of [makePassResult(), makeSkipResult()]) {
+      stdoutOutput = '';
+      formatHuman(result, { noColor: true });
+      assert.match(stdoutOutput, /^Unchanged since it was signed, date stated by WRL only {2}test\.wacz/);
+    }
   });
 
   it('starts with "FAILED" on failure', () => {
@@ -177,15 +191,13 @@ describe('formatHuman -- verdict line', () => {
   afterEach(restoreStdout);
 
   it('all pass: "All N cryptographic checks passed"', () => {
-    formatHuman(makePassResult(), { noColor: true });
-    assert.match(stdoutOutput, /All 3 cryptographic checks passed/);
+    formatHuman(makeStampedResult(), { noColor: true });
+    assert.match(stdoutOutput, /All 5 cryptographic checks passed/);
   });
 
-  it('pass with skip: shows N of M applicable and S skipped', () => {
+  it('no timestamp: says what the date rests on', () => {
     formatHuman(makeSkipResult(), { noColor: true });
-    assert.match(stdoutOutput, /3 of 3 applicable checks passed/);
-    assert.match(stdoutOutput, /1 check/);
-    assert.match(stdoutOutput, /not applicable/);
+    assert.match(stdoutOutput, /Verdict: Nothing was changed since WRL signed this capture\. It has no independent timestamp, so the date rests on WRL's statement alone\./);
   });
 
   it('failure: shows N of M checks failed and lists failed check labels', () => {
@@ -370,6 +382,22 @@ describe('formatHuman -- capture quality', () => {
     result.capture.quality = { renderQuality: 'partial', timedOut: false, sizeLimitReached: true, screenshotFallback: 'earlier' };
     formatHuman(result, { noColor: true });
     assert.match(stdoutOutput, /  Note      Partial capture: the page stopped answering before the last screenshot, so the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed\n/);
+  });
+
+  it('says where the screenshot is blank, and that the page had loaded', () => {
+    const result = makePassResult();
+    result.capture.quality = { renderQuality: 'partial', timedOut: false, screenshotBlank: [{ from: 752, to: 6361 }, { from: 7000, to: 7400 }] };
+    formatHuman(result, { noColor: true });
+    assert.match(stdoutOutput, /  Note      Partial capture: the screenshot is blank from 752 to 6361 px and from 7000 to 7400 px, although the page has text there; the HTML has that text\n/);
+    assert.doesNotMatch(stdoutOutput, /had not finished loading/);
+  });
+
+  it('says both when the page had not finished loading either', () => {
+    const result = makePassResult();
+    result.capture.quality = { renderQuality: 'partial', timedOut: true, screenshotBlank: [{ from: 752, to: 6361 }] };
+    formatHuman(result, { noColor: true });
+    assert.match(stdoutOutput, /  Note      Partial capture: the page had not finished loading, so content that loads late may be missing\n/);
+    assert.match(stdoutOutput, /  Note      The screenshot is blank from 752 to 6361 px, although the page has text there; the HTML has that text\n/);
   });
 
   it('says how many requests were held back while the screenshots were taken', () => {

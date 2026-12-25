@@ -22,6 +22,10 @@ import { describe, it, expect, beforeEach, afterEach, inject } from 'vitest';
 import { acquire, connect } from '@cloudflare/playwright';
 import { performCapture, defaultRenderer, checkMoveTarget } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
+import { performVerification } from '../../src/verify.js';
+import { sha256 } from '../../src/warc.js';
+import { unzipSync } from 'fflate';
+import { watchPageLoad } from '../../src/page-load.js';
 
 // ---------------------------------------------------------------------------
 // Browser session pre-acquisition
@@ -275,6 +279,18 @@ describe('integration: page with a banner from autoconsent\'s JSON rules', () =>
 
     const html = await (await env.BUCKET.get(record.artifacts.html)).text();
     expect(html).not.toContain('About cookies on this site.');
+  });
+
+  it('waits for a banner that closes some seconds after the refusal', async () => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/consent-closes-late.html`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.captureSettings?.consent?.result).toBe('success');
+    expect(record.captureSettings?.consent?.cmpDetected).toBe('consentmo');
+    expect(await screenshotColors(record.artifacts.screenshotBefore, [700])).toEqual([[0, 0, 255]]);
+    expect(await screenshotColors(record.artifacts.screenshot, [700])).toEqual([[255, 255, 255]]);
   });
 
   it('reports no banner when the consent tool is on the page and shows none', async () => {
@@ -898,12 +914,11 @@ describe('integration: lazy-load triggering', () => {
   });
 });
 
-// Phase 0308: many pages draw a section only while it is in the window, so in a
-// window of 720 px everything below was blank in the screenshot. WRL makes the
-// window as high as the page for the screenshot, unless that changes the page.
-describe('integration: sections drawn only while they are in the window', () => {
-  const captureId = 'cap_0000000000000000000000000000e5b8';
+// Phase 0331: a popup of a shop hides the product and its price
+describe('integration: a popup over the page', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c1';
   const GREEN = [0, 128, 0];
+  const RED = [255, 0, 0];
 
   beforeEach(async () => {
     await ensureBrowserSession();
@@ -911,13 +926,74 @@ describe('integration: sections drawn only while they are in the window', () => 
   });
   afterEach(async () => { await cleanupCapture(captureId); });
 
-  const capture = async (variant) => {
+  const capture = async (variant = '') => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/popup-escape.html${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.render.pageHeight).toBe(9000);
+    expect(await screenshotColors(record.artifacts.screenshot, [300])).toEqual([RED]);
+    return record;
+  };
+
+  it('is gone in a second screenshot after Escape, and the first one keeps it', async () => {
+    const record = await capture();
+    expect(record.render).toMatchObject({ overlayCoverage: 1, popup: { pressed: 'Escape', closed: true, screenshotHeight: 8000 } });
+    expect(await screenshotColors(record.artifacts.screenshotUncovered, [300, 7900])).toEqual([GREEN, GREEN]);
+    expect(await screenshotColors(record.artifacts.screenshot2, [500])).toEqual([GREEN]);
+    // The HTML is from before
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    expect(html).toContain('<div id="popup">');
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality.popup).toEqual(record.render.popup);
+    expect(new TextDecoder().decode(files['indexes/index.cdxj'])).toContain('urn:wrl:screenshot:uncovered:');
+    expect((await performVerification(env, captureId)).result.verified).toBe(true);
+  });
+
+  it('is on record when Escape does not close it', async () => {
+    const record = await capture('?stuck');
+    expect(record.render.popup).toEqual({ pressed: 'Escape', closed: false });
+    expect(record.artifacts.screenshotUncovered).toBeUndefined();
+    expect(record.render.moreScreenshots).toEqual([{ from: 8000, to: 9000 }]);
+  });
+
+  it('gets no screenshot of another page that Escape leads to', async () => {
+    const record = await capture('?moves');
+    expect(record.render.popup).toEqual({ pressed: 'Escape', closed: false });
+    expect(record.artifacts.screenshotUncovered).toBeUndefined();
+    expect(record.render).toMatchObject({ screenshotHeight: 8000, screenshotClipped: true });
+    expect(record.render.moreScreenshots).toBeUndefined();
+  });
+
+  it('stays when it is an offer to subscribe', async () => {
+    const record = await capture('?paywall');
+    expect(record.render.popup).toBeUndefined();
+    expect(record.artifacts.screenshotUncovered).toBeUndefined();
+  });
+});
+
+// Phase 0308: many pages draw a section only while it is in the window, so in a
+// window of 720 px everything below was blank in the screenshot. WRL makes the
+// window as high as the page for the screenshot, unless that changes the page.
+describe('integration: sections drawn only while they are in the window', () => {
+  const captureId = 'cap_0000000000000000000000000000e5b8';
+  const GREEN = [0, 128, 0];
+  const WHITE = [255, 255, 255];
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant, renderQuality = 'full') => {
     const url = `http://127.0.0.1:${inject('testServerPort')}/drawn-in-view.html${variant}`;
     await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
     await performCapture(env, url, '127.0.0.1', captureId, 'default');
     const record = await getCapture(env.DB, captureId);
     expect(record.status).toBe('complete');
-    expect(record.renderQuality).toBe('full');
+    expect(record.renderQuality).toBe(renderQuality);
     return record;
   };
 
@@ -936,13 +1012,29 @@ describe('integration: sections drawn only while they are in the window', () => 
     expect(record.render.windowHeight).toBe(720);
   });
 
-  it.each(['?backdrop', '?shadow'])('keeps the window when a popup with a backdrop covers it (%s)', async (variant) => {
+  // Phase 0329: a popup kept the usual window, and the sections below were blank
+  it.each(['?backdrop', '?shadow', '?locked'])('leaves a popup where it is and shows the page below it (%s)', async (variant) => {
     const record = await capture(variant);
     // The backdrop darkens the first window and nothing below it
     const [first, below] = await screenshotColors(record.artifacts.screenshot, [700, 5700]);
     expect(first[1]).toBeLessThan(60);
-    expect(below).toEqual([255, 255, 255]);
+    expect(below).toEqual(GREEN);
+    expect(record.render.windowHeight).toBe(record.render.pageHeight);
+    expect(record.render.overlayCoverage).toBeGreaterThanOrEqual(variant === '?shadow' ? 0 : 0.9);
+    // What WRL did to hold the popup is not in the signed HTML
+    const html = await (await env.BUCKET.get(record.artifacts.html)).text();
+    if (variant !== '?shadow') expect(html).toContain('<div id="backdrop"><div id="box">');
+  });
+
+  it('says so when the part below a popup stays blank', async () => {
+    const record = await capture('?dialog', 'partial');
     expect(record.render.windowHeight).toBe(720);
+    // The second section reaches into the window. Chrome on a Mac starts the picture
+    // again at 4096 px, Chrome on Linux and Cloudflare's browser don't.
+    const [blank, ...more] = record.render.screenshotBlank;
+    expect([blank.from, more]).toEqual([1200, []]);
+    expect(blank.to).toBeGreaterThanOrEqual(4096);
+    expect(await screenshotColors(record.artifacts.screenshot, [900, 1300, 4000])).toEqual([GREEN, WHITE, WHITE]);
   });
 
   it('shows what a growing list adds', async () => {
@@ -956,6 +1048,66 @@ describe('integration: sections drawn only while they are in the window', () => 
     const html = await (await env.BUCKET.get(record.artifacts.html)).text();
     expect(html).toContain('<p id="clicked">clicked at 720</p>');
     expect(await screenshotColors(record.artifacts.screenshot, [300, 5700])).toEqual([GREEN, GREEN]);
+  });
+});
+
+// Phase 0330: a picture has 8,000 px at most, and the page goes on in further ones
+describe('integration: page longer than one picture', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c0';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  const capture = async (variant) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/long-page.html?${variant}`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    await performCapture(env, url, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    expect(record.renderQuality).toBe('full');
+    return record;
+  };
+  const section = (n) => [n, 100, 0];
+
+  it('goes on where the picture before ends, without what is fixed to the window', async () => {
+    const record = await capture('18');
+    expect(record.render).toMatchObject({ pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false });
+    expect(record.render.moreScreenshots).toEqual([{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }]);
+    // Section 4 begins at 3060 px, 8 at 7060, 9 at 8060, 16 at 15060, 17 at 16060, 18 at 17060
+    expect(await screenshotColors(record.artifacts.screenshot, [30, 90, 3990])).toEqual([[255, 0, 0], [0, 0, 255], section(4)]);
+    expect(await screenshotColors(record.artifacts.screenshot2, [5, 50, 100, 7990])).toEqual([section(8), section(8), section(9), section(16)]);
+    expect(await screenshotColors(record.artifacts.screenshot3, [5, 100, 2050])).toEqual([section(16), section(17), section(18)]);
+  });
+
+  it('signs them into the bundle', async () => {
+    const record = await capture('18');
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    const datapackage = JSON.parse(new TextDecoder().decode(files['datapackage.json']));
+    expect(datapackage.captureQuality.moreScreenshots).toEqual(record.render.moreScreenshots);
+    const index = new TextDecoder().decode(files['indexes/index.cdxj']);
+    for (const n of [2, 3]) {
+      const line = JSON.parse(index.split('\n').find((l) => l.includes(`urn:wrl:screenshot:${n}:`)).replace(/^[^{]*/, ''));
+      expect(line.digest).toBe(await sha256(new Uint8Array(await (await env.BUCKET.get(record.artifacts[`screenshot${n}`])).arrayBuffer())));
+    }
+    expect((await performVerification(env, captureId)).result.verified).toBe(true);
+  });
+
+  it('stops after five pictures and says so', async () => {
+    const record = await capture('50');
+    expect(record.render).toMatchObject({ pageHeight: 50060, screenshotHeight: 40000, screenshotClipped: true });
+    expect(record.render.moreScreenshots).toHaveLength(4);
+    expect(await screenshotColors(record.artifacts.screenshot5, [7990])).toEqual([section(40)]);
+    expect(record.artifacts.screenshot6).toBeUndefined();
+  });
+
+  it('follows a page that loads older entries above', async () => {
+    const record = await capture('18-above');
+    expect(record.render.pageHeight).toBe(18060);
+    expect(await screenshotColors(record.artifacts.screenshot2, [5, 100, 7990])).toEqual([section(8), section(9), section(16)]);
+    expect(await screenshotColors(record.artifacts.screenshot3, [5, 100])).toEqual([section(16), section(17)]);
   });
 });
 
@@ -1251,6 +1403,124 @@ describe('integration: page whose HTML is too large', () => {
     const record = await getCapture(env.DB, captureId);
     expect(record.status).toBe('failed');
     expect(record.error).toBe('The page\'s HTML is larger than 15 MB, more than WRL can sign in one capture');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The response headers are the ones of the page load (phase 0342)
+// ---------------------------------------------------------------------------
+
+describe('integration: response headers', () => {
+  const captureId = 'cap_0000000000000000000000000000e5d1';
+  const origin = `http://127.0.0.1:${inject('testServerPort')}`;
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function headersOf(path) {
+    await createCapture(env.DB, captureId, origin + path, '127.0.0.1', 'default');
+    await performCapture(env, origin + path, '127.0.0.1', captureId, 'default');
+    const record = await getCapture(env.DB, captureId);
+    expect(record.status).toBe('complete');
+    return { record, headers: await (await env.BUCKET.get(record.artifacts.headers)).json() };
+  }
+  const courtHits = async () => (await (await fetch(`${origin}/hits`)).json()).filter((hit) => hit === 'court.html').length;
+
+  it('are what the browser got, from one request to the site', async () => {
+    const before = await courtHits();
+    const { record, headers } = await headersOf('/court.html');
+    expect(await courtHits()).toBe(before + 1);
+    expect(record.render.httpStatus).toBe(404);
+    expect(headers).toMatchObject({
+      source: 'browser', url: `${origin}/court.html`, status: 404, statusText: 'Not Found',
+      headers: { server: 'Apache', 'content-type': 'text/html; charset=utf-8', 'set-cookie': '[redacted]', 'x-part': 'one, two' },
+    });
+    expect(JSON.stringify(headers)).not.toContain('secret');
+  });
+
+  // The address doesn't say that it is a file, so the browser gets it first
+  it.each([
+    ['/latin1-text', [0x47, 0x65, 0x62, 0xfc, 0x68, 0x72, 0x0d, 0x0a]],
+    ['/bom-json', [...new TextEncoder().encode('\uFEFF{"price":"5 €"}')]],
+  ])('come with a file whose bytes are as the server sent them: %s', async (path, bytes) => {
+    const { record, headers } = await headersOf(path);
+    expect(headers).toMatchObject({ source: 'browser', url: origin + path, status: 200 });
+    expect(record.captureSettings).toMatchObject({ method: 'fetch', fetchedBy: 'browser' });
+    expect([...new Uint8Array(await (await env.BUCKET.get(record.artifacts.resource)).arrayBuffer())]).toEqual(bytes);
+  });
+
+  it('are those of the page a redirect ended at', async () => {
+    const { headers } = await headersOf('/moved-to-court');
+    expect(headers).toMatchObject({ url: `${origin}/court.html`, status: 404 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Which server answered (phase 0343)
+// ---------------------------------------------------------------------------
+
+describe('integration: which server answered', () => {
+  const captureId = 'cap_0000000000000000000000000000e5d2';
+  const origin = `http://127.0.0.1:${inject('testServerPort')}`;
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  async function settingsOf(path) {
+    await createCapture(env.DB, captureId, origin + path, '127.0.0.1', 'default');
+    await performCapture(env, origin + path, '127.0.0.1', captureId, 'default', undefined, (rendererEnv, url, id, options) =>
+      defaultRenderer(rendererEnv, url, id, { ...options, checkMove: async () => ({ ok: true }) }));
+    return (await getCapture(env.DB, captureId)).captureSettings;
+  }
+
+  it('records the redirects and the version of the browser, and no private address', async () => {
+    const { pageLoad, browserVersion } = await settingsOf('/moved');
+    expect(pageLoad).toEqual({
+      steps: [{ url: `${origin}/moved`, status: 301 }, { url: `${origin}/fast.html?from=moved`, status: 200 }],
+      protocol: 'HTTP/1.1',
+    });
+    expect(browserVersion).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+  });
+
+  it('records where the page went on to by itself', async () => {
+    const { pageLoad } = await settingsOf('/script-to-other-host.html?after=1000');
+    expect(pageLoad.steps).toEqual([
+      { url: `${origin}/script-to-other-host.html?after=1000`, status: 200 },
+      { url: `http://localhost:${inject('testServerPort')}/fast.html`, status: 200 },
+    ]);
+  });
+
+  // The renderer has no way to accept the certificate of a test server, so this
+  // opens the page itself, in the same browser
+  it('reads the certificate from the browser, for the same address also after a reload', async () => {
+    const session = await acquire(env.BROWSER);
+    const browser = await connect(env.BROWSER, session.sessionId);
+    try {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true });
+      const page = await context.newPage();
+      const lines = [];
+      const load = await watchPageLoad(context, page, (severity, data) => lines.push(data));
+      const certificateAt = async (host) => (await load.record(await page.goto(`https://${host}:${inject('testTlsPort')}/`))).tls;
+      const full = {
+        issuerOrganization: 'WRL Test, Inc.', subject: 'wrl-test.example', names: ['127.0.0.1', 'localhost'], fingerprint: inject('testTlsFingerprint'),
+      };
+      const certificate = await certificateAt('127.0.0.1');
+      expect(certificate).toMatchObject(full);
+      expect(certificate.version).toMatch(/^TLS/);
+      expect(await certificateAt('127.0.0.1')).toMatchObject(full);
+      // Another host after that: only what the browser says without listening
+      const { validFrom, validTo, version } = certificate;
+      expect(await certificateAt('localhost')).toEqual({ version, subject: 'wrl-test.example', issuer: 'wrl-test.example', validFrom, validTo });
+      expect(lines).toEqual([]);
+    } finally {
+      await browser.close();
+    }
   });
 });
 
