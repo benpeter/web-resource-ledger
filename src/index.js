@@ -30,6 +30,7 @@ import { performCapture, categorizeError, CAPTURE_MAX_ATTEMPTS } from './capture
 import { performVerification } from './verify.js';
 import { getSigningKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
+import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
@@ -2755,9 +2756,20 @@ async function handleVerifyCapture(request, env, ctx, match) {
     }));
   }
 
+  // A quote to look for in the text of the page (phase 0336)
+  const quote = (new URL(request.url).searchParams.get('quote') ?? '').trim();
+  if (quote.length > MAX_QUOTE || (quote && isEmptyQuote(quote))) {
+    const durationMs = Date.now() - start;
+    ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 400, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
+    return withInstrumentHeaders(problemResponse(400, quote.length > MAX_QUOTE
+      ? 'A quote can have up to 1,000 characters. Check a longer one in parts.'
+      : 'The quote has nothing but white space and quotation marks.', { 'Cache-Control': 'no-store' }));
+  }
+
   // Step 1c: Cache check -- after quarantine to prevent serving cached verified
-  // responses for quarantined captures. Workers Cache API per-colo.
-  const cache = getCache(env);
+  // responses for quarantined captures. Workers Cache API per-colo. An answer
+  // with words of the page isn't cached, so it is gone when the capture is.
+  const cache = quote ? null : getCache(env);
   const cacheKey = buildCacheKey(request);
   const cached = cache ? await cache.match(cacheKey) : undefined;
   if (cached) {
@@ -2835,12 +2847,18 @@ async function handleVerifyCapture(request, env, ctx, match) {
     body.captureSettings = record.captureSettings;
   }
 
+  if (quote) {
+    const text = await storedText(env, record.artifacts);
+    const place = text === null ? null : findQuote(text, quote);
+    body.quote = { text: quote, found: text === null ? null : place !== null, ...place };
+  }
+
   // Step 8: Cache-Control -- only cache verified results
-  const cacheControl = result.verified
+  const cacheControl = result.verified && !quote
     ? 'public, max-age=86400, stale-while-revalidate=604800'
     : 'no-store';
 
-  cacheStatus = result.verified ? 'miss' : 'bypass';
+  cacheStatus = result.verified && !quote ? 'miss' : 'bypass';
   const originDurationMs = Date.now() - originStart;
   const durationMs = Date.now() - start;
   ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 200, durationMs, originDurationMs, verified: result.verified, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
@@ -2848,7 +2866,7 @@ async function handleVerifyCapture(request, env, ctx, match) {
   // Step 9: Content negotiation -- serve HTML to browsers
   if (contentType === 'html') {
     const card = { url: record.url, completedAt: record.completedAt, verified: result.verified };
-    const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card), originDurationMs);
+    const htmlResp = withInstrumentHeaders(htmlVerifyResponse(captureId, new URL(request.url).origin, cacheControl, card, body.quote), originDurationMs);
     if (result.verified) {
       const toCache = new Response(htmlResp.body, { status: htmlResp.status, headers: new Headers(htmlResp.headers) });
       if (cache) ctx.waitUntil(cache.put(cacheKey, toCache.clone()));

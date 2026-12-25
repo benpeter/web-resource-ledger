@@ -32,6 +32,7 @@ const TOOL_TO_OPERATION = {
   get_capture_text: 'getCaptureArtifact',
   list_captures: 'listCaptures',
   verify_capture: 'verifyCapture',
+  check_quote: 'verifyCapture',
   diff_captures: 'diffCaptures',
   get_usage: 'getAccountUsage',
   list_schedules: 'listSchedules',

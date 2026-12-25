@@ -28,6 +28,7 @@ import { caseFilePart, makeCaseReport } from './case-report.js';
 import { ClientGoneError, bundleBytes, exportParts, writeExport } from './case-export.js';
 import { resolveVerifyOrigin } from './admin.js';
 import { newShareToken, shareUrl } from './shared-case.js';
+import { quoteInNote, quoteUrl } from './quote.js';
 import { readBodyCapped } from './sites.js';
 import {
   CASE_ID_RE, createCase, countCases, listCases, getCase, listCaseItems, updateCase, deleteCase,
@@ -231,6 +232,8 @@ export function publicCaseItem(item, origin) {
         qualified: item.wacz.qualifiedTimestampStatus === 'present',
       };
       shown.verifyUrl = `${origin}/v1/verify/${item.captureId}`;
+      const quote = item.artifacts?.resource ? null : quoteInNote(item.note);
+      if (quote) shown.quoteUrl = quoteUrl(origin, item.captureId, quote);
     }
   } else if (item.status === 'failed') {
     shown.failedAt = item.failedAt;

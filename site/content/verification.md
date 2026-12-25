@@ -276,6 +276,10 @@ Why this matters: a capture signed only by the operator could theoretically be b
 
 The TSA identity and the raw timestamp are embedded in the WACZ bundle's `datapackage-digest.json`. The CLI performs full CMS/PKCS#7 certificate chain validation to confirm the TSA certificate is legitimate.
 
+### Is a quote in the capture?
+
+Add `?quote=` and a text to the address of a verification page, or open **Check a quote** on it. The page then says whether the text is in the captured page and shows the words around it. As JSON it is the field `quote`. [Cite a Web Page](/cite-a-web-page/) says what counts as the same text.
+
 ### WACZ bundle structure
 
 A WRL WACZ bundle is a ZIP archive containing:
