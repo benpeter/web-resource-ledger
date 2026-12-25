@@ -9,10 +9,10 @@
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { it, expect } from 'vitest';
 import { Buffer } from 'node:buffer';
-import { acquire, connect } from '@cloudflare/playwright';
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import worker from '../../src/index.js';
 import { seedApiKey, seedCapture } from '../fixtures.js';
+import { openBrowser } from './browser.js';
 
 const KEY = 'wrl_live_' + 'x'.repeat(43);
 const ORIGIN = 'https://dashboard.test';
@@ -25,8 +25,7 @@ const grey = (y) => 20 + 5 * Math.floor(y / BAND);
 
 it('integration: the browser cuts a screenshot into the pages of a PDF', async () => {
   await seedApiKey(env.DB, KEY, { tenantId: 'exhibits' });
-  const session = await acquire(env.BROWSER, { keep_alive: 60000 });
-  const browser = await connect(env.BROWSER, session.sessionId);
+  const browser = await openBrowser();
   try {
     const camera = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 })).newPage();
     await camera.setContent(`<body style="margin:0">${Array.from({ length: HEIGHT / BAND }, (_, i) => `<div style="height:${BAND}px;background:rgb(${Array(3).fill(grey(i * BAND))})"></div>`).join('')}`);

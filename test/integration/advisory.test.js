@@ -12,9 +12,9 @@
 
 import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { acquire, connect } from '@cloudflare/playwright';
 import { performCapture } from '../../src/capture.js';
 import { createCapture, getCapture } from '../../src/db.js';
+import { ensureBrowserSession } from './browser.js';
 
 const captureId = 'cap_0000000000000000000000000000e5b1';
 
@@ -31,9 +31,7 @@ async function cleanupCapture(id) {
 
 describe('real URL capture (advisory)', () => {
   beforeEach(async () => {
-    const session = await acquire(env.BROWSER, { keep_alive: 120000 });
-    const browser = await connect(env.BROWSER, session.sessionId);
-    await browser.close();
+    await ensureBrowserSession();
     await cleanupCapture(captureId);
   });
   afterEach(async () => { await cleanupCapture(captureId); });

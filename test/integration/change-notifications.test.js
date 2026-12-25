@@ -12,23 +12,17 @@
 
 import { env, createExecutionContext, createMessageBatch, waitOnExecutionContext } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, inject, vi } from 'vitest';
-import { acquire, connect } from '@cloudflare/playwright';
 import worker from '../../src/index.js';
 import { createCapture } from '../../src/db.js';
 import { saveWatch } from '../../src/change-watches.js';
 import { seedWebhook, cleanDb } from '../fixtures.js';
+import { ensureBrowserSession } from './browser.js';
 
 const HOST = 'price.localhost';
 const port = inject('testServerPort');
 const page = `http://${HOST}:${port}/price.html`;
 let sent;
 let testEnv;
-
-/** Puts a warm browser session into the pool, as in capture-pipeline.test.js. */
-async function ensureBrowserSession() {
-  const session = await acquire(env.BROWSER, { keep_alive: 120000 });
-  await (await connect(env.BROWSER, session.sessionId)).close();
-}
 
 const setPrice = (price) => fetch(`http://127.0.0.1:${port}/price.html?set=${price}`);
 

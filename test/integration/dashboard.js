@@ -4,11 +4,11 @@
 
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { Buffer } from 'node:buffer';
-import { acquire, connect } from '@cloudflare/playwright';
 import worker from '../../src/index.js';
 import { hashApiKey } from '../../src/auth.js';
 import { createEmailUser, createSession } from '../../src/db.js';
 import { createSessionCookie } from '../../src/session.js';
+import { openBrowser } from './browser.js';
 
 export const ORIGIN = 'https://dashboard.test';
 
@@ -21,8 +21,7 @@ export async function openDashboard({ email, tenantId }) {
   await createSession(env.DB, { idHash: await hashApiKey(sessionId), email, tenantId, expiresAt: new Date(Date.now() + 3600_000).toISOString() });
   const cookie = (await createSessionCookie(testEnv, sessionId)).split(';')[0];
 
-  const { sessionId: browserId } = await acquire(env.BROWSER, { keep_alive: 60000 });
-  const browser = await connect(env.BROWSER, browserId);
+  const browser = await openBrowser();
   const page = await (await browser.newContext()).newPage();
   await page.route('**/*', async (route) => {
     const request = route.request();
