@@ -22,7 +22,7 @@ import {
 import { rateLimitCounter } from './kv.js';
 import {
   parseHookBody, capturePages, hashHookToken, newHookToken, previewSiteSitemap,
-  MAX_SITES_WITH_SETTINGS, MAX_HOOK_BODY_BYTES, HOOK_CALLS_PER_HOUR,
+  MAX_SITES, MAX_SITES_WITH_PAYMENT_METHOD, MAX_HOOK_BODY_BYTES, HOOK_CALLS_PER_HOUR,
 } from './site-check.js';
 import { RATE_LIMITS } from './rate-limits.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
@@ -139,11 +139,25 @@ export function validateSiteSettings(body, host, env) {
   return { fields: out };
 }
 
+/** How many sites an account has set up, and how many it can have (phase 0353). */
+async function siteRoom(env, tenantId) {
+  const { used, hasPaymentMethod } = await countSiteSettings(env.DB, tenantId);
+  return { used, limit: hasPaymentMethod ? MAX_SITES_WITH_PAYMENT_METHOD : MAX_SITES };
+}
+
+function sitesFull({ used, limit }) {
+  const most = limit === MAX_SITES
+    ? `the most without a payment method. Add one in the dashboard under Billing to set up ${MAX_SITES_WITH_PAYMENT_METHOD}, or remove a site`
+    : 'the most it can have. Remove one';
+  return problemResponse(409, `Your account has ${used} sites set up, ${most} you no longer need with DELETE /v1/sites/{host}. Its captures stay.`);
+}
+
 /** The site's settings, created with defaults when it has none (within the limit). */
 async function ensureSite(env, tenantId, host, fields = {}) {
   const existing = await getSiteSettings(env.DB, tenantId, host);
-  if (!existing && await countSiteSettings(env.DB, tenantId) >= MAX_SITES_WITH_SETTINGS) {
-    return { response: problemResponse(409, `Your account can keep ${MAX_SITES_WITH_SETTINGS} sites current. Remove the settings of one with DELETE /v1/sites/{host} first.`) };
+  if (!existing) {
+    const room = await siteRoom(env, tenantId);
+    if (room.used >= room.limit) return { response: sitesFull(room) };
   }
   if (existing && Object.keys(fields).length === 0) return { site: existing };
   return { site: await upsertSiteSettings(env.DB, tenantId, host, fields) };
@@ -258,9 +272,9 @@ export function parsePagesQuery(params, host) {
 export async function handleListSites(request, env, ctx) {
   const auth = await verifyAuth(request, env);
   if (!auth.ok) return auth.response;
-  const data = await listSites(env.DB, auth.tenantId);
+  const [data, room] = await Promise.all([listSites(env.DB, auth.tenantId), siteRoom(env, auth.tenantId)]);
   ctx.waitUntil(log(env, 3, 'site', { event: 'site.list', tenantId: auth.tenantId, count: data.length, authMethod: auth.authMethod, responseStatus: 200 }) ?? Promise.resolve());
-  return jsonResponse({ data });
+  return jsonResponse({ data, ...room });
 }
 
 const EMPTY_SUMMARY = (host) => ({

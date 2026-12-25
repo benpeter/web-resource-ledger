@@ -1565,7 +1565,10 @@ function renderCaptures() {
     var parsed = bulk_parseList(bulkText.value);
     if (!parsed.spaced.length) { bulkBegin(parsed); return; }
     bulkStatus.textContent = '';
-    bulk_askSpaces(bulkAsk, parsed.spaced, function(keep) { bulkBegin(bulk_parseList(bulkText.value, keep)); });
+    bulk_askSpaces(bulkAsk, parsed.spaced, function(keep) {
+      bulkStart.focus();
+      bulkBegin(bulk_parseList(bulkText.value, keep));
+    });
   });
   function bulkBegin(parsed) {
     var leftOut = parsed.invalid.map(function(line) { return 'Not a URL: ' + line; })
@@ -1575,6 +1578,7 @@ function renderCaptures() {
     bulkStart.disabled = true;
     sitemapBtn.disabled = true;
     bulkStop.style.display = '';
+    bulkStop.focus();
     bulkUi = {
       status: function(text) { bulkStatus.textContent = text; },
       finish: function(text, failed) {
@@ -1582,6 +1586,7 @@ function renderCaptures() {
         bulkShowErrors(leftOut.concat(failed));
         bulkStart.disabled = false;
         sitemapBtn.disabled = false;
+        if (document.activeElement === bulkStop) bulkStart.focus({ preventScroll: true });
         bulkStop.style.display = 'none';
         announce(text);
       },
@@ -1594,7 +1599,7 @@ function renderCaptures() {
   });
 
   formSection.appendChild(bulk);
-  view.appendChild(formSection);
+  view.appendChild(auth_canCapture() ? formSection : auth_lookOnly());
 
   // --- List section ---
   var listSection = document.createElement('section');
@@ -1695,15 +1700,16 @@ function renderCaptures() {
 // ---------------------------------------------------------------------------
 
 function mountCaptures() {
+  if (!document.getElementById('captures-live')) return;
   var form = document.getElementById('capture-form');
-  if (!form) return;
-
-  form.addEventListener('submit', function(e) {
-    e.preventDefault();
-    handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl, qualified_fromValue(form._qualifiedSelect.value), cases_chosen('capture-case'));
-  });
-  qualified_loadAccount();
-  cases_mountChoices();
+  if (form) {
+    form.addEventListener('submit', function(e) {
+      e.preventDefault();
+      handleSubmit(form._urlInput, form._submitBtn, form._formErrorEl, qualified_fromValue(form._qualifiedSelect.value), cases_chosen('capture-case'));
+    });
+    qualified_loadAccount();
+    cases_mountChoices();
+  }
 
   if (_moreBtn) {
     _moreBtn.addEventListener('click', submit_loadRows);

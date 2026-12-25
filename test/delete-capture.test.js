@@ -42,7 +42,7 @@ const count = async (sql, ...args) => (await env.DB.prepare(`SELECT COUNT(*) AS 
 const stored = async (n) => (await env.BUCKET.list({ prefix: `captures/${cap(n)}/` })).objects.length + ((await env.BUCKET.head(waczKey(n))) ? 1 : 0);
 
 /** A capture of a page with its files, compared with the one before it, as the queue leaves it. */
-async function capture(n, words, { url = PAGE, tenantId = TENANT } = {}) {
+async function capture(n, words, { url = PAGE, tenantId = TENANT, render = { httpStatus: 200 }, viewport } = {}) {
   const id = cap(n);
   await createCapture(env.DB, id, url, '1.2.3.4', tenantId);
   const artifacts = { screenshot: `captures/${id}/screenshot.png`, html: `captures/${id}/rendered.html`, text: `captures/${id}/text.txt`, headers: `captures/${id}/headers.json` };
@@ -51,7 +51,7 @@ async function capture(n, words, { url = PAGE, tenantId = TENANT } = {}) {
   await env.BUCKET.put(artifacts.text, words);
   await env.BUCKET.put(artifacts.headers, '{}');
   await env.BUCKET.put(waczKey(n), 'wacz');
-  await completeCapture(env.DB, id, artifacts, { key: waczKey(n), bundleHash: hash(n), size: 4, timestampStatus: 'present' }, 'full', { httpStatus: 200 });
+  await completeCapture(env.DB, id, artifacts, { key: waczKey(n), bundleHash: hash(n), size: 4, timestampStatus: 'present' }, 'full', render, viewport ? { viewport } : null);
   await env.DB.prepare('UPDATE captures SET created_at = ?, completed_at = ? WHERE id = ?').bind(at(n), at(n), id).run();
   await detectChange(env, id);
   return id;
@@ -255,6 +255,32 @@ describe('the history of the page', () => {
     await capture(2, 'Price 59');
     await remove(1);
     expect(await summary(2)).toEqual([null, null]);
+  });
+
+  it.each([
+    ['a block page', { render: { httpStatus: 403 } }],
+    ['a login form', { render: { httpStatus: 200, loginWall: 'form' } }],
+    ['a window of another size', { viewport: { width: 390, height: 844 } }],
+  ])('passes over a capture of %s to the one that was compared with the deleted one', async (_, other) => {
+    await capture(1, 'Price 49');
+    await capture(2, 'Price 59');
+    await capture(3, 'Something else', other);
+    await capture(4, 'Price 59');
+    expect(await summary(4)).toEqual([0, cap(2)]);
+    await remove(2);
+    expect(await summary(4)).toEqual([1, cap(1)]);
+    expect(await summary(3)).toEqual([null, null]);
+  });
+
+  it('stays as it is when a capture without the page is deleted', async () => {
+    await capture(1, 'Price 49');
+    await capture(2, 'Access denied', { render: { httpStatus: 403 } });
+    await capture(3, 'Price 59');
+    // Without its files a second comparison would come to another result
+    await env.BUCKET.delete(`captures/${cap(3)}/text.txt`);
+    await env.BUCKET.delete(`captures/${cap(3)}/rendered.html`);
+    await remove(2);
+    expect(await summary(3)).toEqual([1, cap(1)]);
   });
 
   it('forgets the words of the deleted capture in the changes that were reported', async () => {

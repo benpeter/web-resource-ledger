@@ -1,10 +1,12 @@
 // tva
 // Capture detail view for WRL Web UI.
 
+import { CAPTURED_TEXT_JS } from '../captured-text.js';
 import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
 
 export const DETAIL_VIEW_JS = `
 ${PAGE_LOAD_ROWS_JS}
+${CAPTURED_TEXT_JS}
 // ---------------------------------------------------------------------------
 // Detail view helpers
 // ---------------------------------------------------------------------------
@@ -26,6 +28,30 @@ function formatDatetime(isoStr) {
 // ---------------------------------------------------------------------------
 // Shared structure builders
 // ---------------------------------------------------------------------------
+
+var _detailLiveEl = null;
+
+function detail_announce(message) {
+  if (!_detailLiveEl) return;
+  _detailLiveEl.textContent = '';
+  setTimeout(function() { _detailLiveEl.textContent = message; }, 50);
+}
+
+// Empties the view, except for the live region: one that is new isn't read out
+function detail_clear() {
+  var view = document.getElementById('view');
+  while (view && view.lastChild && view.lastChild !== _detailLiveEl) view.removeChild(view.lastChild);
+  return view;
+}
+
+// The heading, the title of the tab and the focus of the page of a capture.
+// Older captures have no title.
+function detail_heading(view, url, title) {
+  var h1 = cases_heading(title ? 'Capture of \\u201c' + title + '\\u201d' : url ? 'Capture of ' + submit_readableUrl(url) : 'Capture');
+  view.appendChild(h1);
+  document.title = h1.textContent + ' - Web Resource Ledger';
+  h1.focus();
+}
 
 function buildBackLink() {
   var back = document.createElement('a');
@@ -443,6 +469,7 @@ function detail_compareItem(capture, currentId, currentCapturedAt) {
 function renderDetailComplete(view, id, data) {
   // Back link
   view.appendChild(buildBackLink());
+  detail_heading(view, data.url, data.render && data.render.title);
 
   // Status banner
   view.appendChild(buildStatusBanner('complete'));
@@ -459,6 +486,8 @@ function renderDetailComplete(view, id, data) {
   var isFetchCapture = !!(data.artifacts && data.artifacts.resource);
   if (!isFetchCapture) {
     var hasBeforeScreenshot = !!(data.artifacts && data.artifacts.screenshotBefore);
+    var pageTitle = data.render && data.render.title;
+    var pageName = capturedText_name(pageTitle, data.url || '');
     var screenshotSection = document.createElement('section');
     screenshotSection.className = 'section detail-section';
 
@@ -488,7 +517,7 @@ function renderDetailComplete(view, id, data) {
       var afterImg = document.createElement('img');
       afterImg.loading = 'lazy';
       afterImg.src = '/v1/captures/' + id + '/artifacts/screenshot';
-      afterImg.alt = 'After consent screenshot of ' + (data.url || '');
+      afterImg.alt = 'After consent screenshot of ' + pageName + CAPTURED_TEXT_POINTER;
       afterImg.className = 'detail-screenshot-img';
       var afterCaption = document.createElement('figcaption');
       afterCaption.className = 'detail-screenshot-caption';
@@ -505,7 +534,7 @@ function renderDetailComplete(view, id, data) {
       var singleImg = document.createElement('img');
       singleImg.loading = 'lazy';
       singleImg.src = '/v1/captures/' + id + '/artifacts/screenshot';
-      singleImg.alt = 'Screenshot of ' + (data.url || '');
+      singleImg.alt = 'Screenshot of ' + pageName + CAPTURED_TEXT_POINTER;
       singleImg.className = 'detail-screenshot-img';
       singleFigure.appendChild(singleImg);
       screenshotSection.appendChild(singleFigure);
@@ -529,6 +558,15 @@ function renderDetailComplete(view, id, data) {
     });
 
     card.appendChild(screenshotSection);
+
+    var textSection = document.createElement('section');
+    textSection.className = 'section detail-section';
+    textSection.hidden = true;
+    var textH2 = document.createElement('h2');
+    textH2.textContent = 'Text of this page';
+    textSection.appendChild(textH2);
+    capturedText_show(textSection, pageTitle, apiFetch('/v1/captures/' + id + '/artifacts/text', { own429: true }));
+    card.appendChild(textSection);
   }
 
   // Artifacts section
@@ -716,6 +754,7 @@ function detail_certificateForms(id) {
 
 function renderDetailPending(view, id, statusData) {
   view.appendChild(buildBackLink());
+  detail_heading(view, statusData && statusData.url);
   view.appendChild(buildStatusBanner('pending'));
 
   var card = document.createElement('div');
@@ -747,8 +786,6 @@ function renderDetailPending(view, id, statusData) {
   var pollLabel = document.createElement('span');
   pollLabel.id = 'detail-poll-label';
   pollLabel.className = 'detail-poll-label';
-  pollLabel.setAttribute('role', 'status');
-  pollLabel.setAttribute('aria-live', 'polite');
   pollLabel.textContent = 'Capturing... 0s';
   pollRow.appendChild(pollLabel);
 
@@ -772,12 +809,10 @@ function renderDetailPending(view, id, statusData) {
     clearInterval(elapsedTimer);
 
     if (update.status === 'complete') {
-      fetchAndRenderDetail(id);
+      fetchAndRenderDetail(id, 'Capture complete.');
     } else if (update.status === 'failed') {
-      var v = document.getElementById('view');
+      var v = detail_clear();
       if (!v) return;
-      // Safe: clearing the view container before re-render
-      v.innerHTML = '';
       renderDetailFailed(v, id, {
         id: id,
         status: 'failed',
@@ -786,17 +821,14 @@ function renderDetailPending(view, id, statusData) {
         error: update.error || null,
         retryable: update.retryable || false,
       });
+      detail_announce('Capture failed.');
     } else if (update.status === 'timeout') {
-      var v2 = document.getElementById('view');
+      var v2 = detail_clear();
       if (!v2) return;
-      // Safe: clearing the view container before re-render
-      v2.innerHTML = '';
       renderDetailError(v2, 'The capture is taking longer than expected. Try refreshing the page.');
     } else if (update.status === 'poll_error') {
-      var v3 = document.getElementById('view');
+      var v3 = detail_clear();
       if (!v3) return;
-      // Safe: clearing the view container before re-render
-      v3.innerHTML = '';
       renderDetailError(v3, update.message || 'Could not check capture status.');
     }
   });
@@ -865,6 +897,7 @@ function detail_tryAgain(url, button, problem) {
 
 function renderDetailFailed(view, id, data) {
   view.appendChild(buildBackLink());
+  detail_heading(view, data.url);
   view.appendChild(buildStatusBanner('failed'));
 
   var card = document.createElement('div');
@@ -960,11 +993,10 @@ function renderDetailLoading(view) {
 // Fetch dispatch -- tries complete endpoint, falls back to status for pending/failed
 // ---------------------------------------------------------------------------
 
-function fetchAndRenderDetail(id) {
-  var view = document.getElementById('view');
+// news: what to announce once the complete capture is there
+function fetchAndRenderDetail(id, news) {
+  var view = detail_clear();
   if (!view) return;
-  // Safe: clearing the view container before loading state
-  view.innerHTML = '';
   renderDetailLoading(view);
 
   apiFetch('/v1/captures/' + id).then(function(res) {
@@ -972,19 +1004,13 @@ function fetchAndRenderDetail(id) {
 
     if (res.ok) {
       res.json().then(function(data) {
-        var v = document.getElementById('view');
+        var v = detail_clear();
         if (!v) return;
-        // Safe: clearing the view container before re-render
-        v.innerHTML = '';
         renderDetailComplete(v, id, data);
-        document.title = 'Capture ' + id + ' - Web Resource Ledger';
-        var firstFocusable = v.querySelector('a, button, [tabindex="-1"]');
-        if (firstFocusable) firstFocusable.focus();
+        if (news) detail_announce(news);
       }).catch(function() {
-        var v = document.getElementById('view');
+        var v = detail_clear();
         if (!v) return;
-        // Safe: clearing the view container before re-render
-        v.innerHTML = '';
         renderDetailError(v, 'Could not parse capture data.');
       });
       return;
@@ -1007,14 +1033,12 @@ function fetchAndRenderDetail(id) {
 
         if (statusRes.ok) {
           statusRes.json().then(function(statusData) {
-            var v = document.getElementById('view');
+            var v = detail_clear();
             if (!v) return;
-            // Safe: clearing the view container before re-render
-            v.innerHTML = '';
 
             if (statusData.status === 'pending') {
               renderDetailPending(v, id, statusData);
-              document.title = 'Capture ' + id + ' - Web Resource Ledger';
+              detail_announce('Capturing.');
             } else if (statusData.status === 'failed') {
               renderDetailFailed(v, id, {
                 id: id,
@@ -1025,7 +1049,6 @@ function fetchAndRenderDetail(id) {
                 error: statusData.error || null,
                 retryable: statusData.retryable || false,
               });
-              document.title = 'Capture ' + id + ' - Web Resource Ledger';
             } else if (statusData.status === 'complete') {
               // Race condition: completed between the two requests -- retry
               fetchAndRenderDetail(id);
@@ -1034,31 +1057,23 @@ function fetchAndRenderDetail(id) {
               document.title = 'Capture Not Found - Web Resource Ledger';
             }
           }).catch(function() {
-            var v = document.getElementById('view');
+            var v = detail_clear();
             if (!v) return;
-            // Safe: clearing the view container before re-render
-            v.innerHTML = '';
             renderDetailNotFound(v);
           });
         } else if (statusRes.status === 404) {
-          var v = document.getElementById('view');
+          var v = detail_clear();
           if (!v) return;
-          // Safe: clearing the view container before re-render
-          v.innerHTML = '';
           renderDetailNotFound(v);
           document.title = 'Capture Not Found - Web Resource Ledger';
         } else {
-          var v = document.getElementById('view');
+          var v = detail_clear();
           if (!v) return;
-          // Safe: clearing the view container before re-render
-          v.innerHTML = '';
           renderDetailError(v, 'Could not load capture (HTTP ' + statusRes.status + ').');
         }
       }).catch(function(err) {
-        var v = document.getElementById('view');
+        var v = detail_clear();
         if (!v) return;
-        // Safe: clearing the view container before re-render
-        v.innerHTML = '';
         var msg = (err && err.message === 'fetch_timeout')
           ? 'Connection timed out. Check your network and try again.'
           : 'Connection failed. Check your network and try again.';
@@ -1068,16 +1083,12 @@ function fetchAndRenderDetail(id) {
     }
 
     // Other HTTP error from the complete endpoint
-    var v = document.getElementById('view');
+    var v = detail_clear();
     if (!v) return;
-    // Safe: clearing the view container before re-render
-    v.innerHTML = '';
     renderDetailError(v, 'Could not load capture (HTTP ' + res.status + ').');
   }).catch(function(err) {
-    var v = document.getElementById('view');
+    var v = detail_clear();
     if (!v) return;
-    // Safe: clearing the view container before re-render
-    v.innerHTML = '';
     var msg = (err && err.message === 'fetch_timeout')
       ? 'Connection timed out. Check your network and try again.'
       : 'Connection failed. Check your network and try again.';
@@ -1093,6 +1104,10 @@ function renderDetail(id) {
   var view = document.getElementById('view');
   // Safe: clearing the view container
   view.innerHTML = '';
+  _detailLiveEl = cases_el('div', 'sr-only');
+  _detailLiveEl.setAttribute('role', 'status');
+  _detailLiveEl.setAttribute('aria-live', 'polite');
+  view.appendChild(_detailLiveEl);
   document.title = 'Capture Detail - Web Resource Ledger';
   renderDetailLoading(view);
 }

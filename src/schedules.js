@@ -46,10 +46,10 @@ import {
   getEffectiveScheduleLimit,
 } from './db.js';
 import { log } from './log.js';
+import { isName, NAME_ERROR } from './names.js';
 import { trackServerEvent } from './pirsch.js';
 import { isAnalyticsExcluded } from './analytics.js';
 
-export const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const ALLOWED_CREATE_FIELDS = ['url', 'urls', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications'];
 const ALLOWED_UPDATE_FIELDS = ['name', 'url', 'urls', 'cron', 'paused', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications'];
 const ALLOWED_ESTIMATE_FIELDS = ['url', 'urls', 'urlCount', 'cron', 'name', 'qualifiedTimestamp', 'crawl', 'caseId', 'changeNotifications', 'scheduleId'];
@@ -238,11 +238,8 @@ export async function handleCreateSchedule(request, env, ctx, _match) {
   if (!has(body, 'name')) {
     return problemResponse(400, "Field 'name' is required");
   }
-  if (typeof body.name !== 'string') {
-    return problemResponse(400, "Field 'name' must be a string");
-  }
-  if (!NAME_RE.test(body.name)) {
-    return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+  if (!isName(body.name)) {
+    return problemResponse(400, NAME_ERROR);
   }
 
   // Validate url, or urls for a watch list
@@ -498,8 +495,8 @@ async function validateScheduleFields(body, env, { lookup = true } = {}) {
   const fields = {};
 
   if (has(body, 'name')) {
-    if (typeof body.name !== 'string' || !NAME_RE.test(body.name)) {
-      return fail(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+    if (!isName(body.name)) {
+      return fail(400, NAME_ERROR);
     }
     fields.name = body.name;
   }

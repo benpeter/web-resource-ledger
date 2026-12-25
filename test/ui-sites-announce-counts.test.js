@@ -20,7 +20,7 @@ const announceCounts = evalFromSource(SITES_JS, 'sites_announceCounts');
 describe('site page live region', () => {
   it('announces the sitemap counts once a check has read the sitemap', () => {
     expect(announceCounts({ pages: 2, captures: 2, attention: 0 }, { pagesRead: 36 }))
-      .toBe('36 pages in the sitemap, 2 captured, 0 need attention.');
+      .toBe('36 pages in the sitemap, 2 captured, 34 not captured, 0 need attention.');
   });
 
   it('announces pages and captures before any check', () => {
