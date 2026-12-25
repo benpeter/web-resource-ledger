@@ -246,7 +246,7 @@ function sites_wwwTwin(host) {
 
 // Add a site turns the daily check on (UX re-review, finding 3): say so.
 function sites_dailyNote() {
-  return 'WRL then checks the sitemap once a day and captures new and changed pages, at most 100 per check.';
+  return 'WRL then reads the sitemap once a day and captures new pages and those it dates later than their last capture, at most 100 per check.';
 }
 
 var SITES_MAX_CAPTURES_PER_CHECK = 1000;
@@ -273,12 +273,18 @@ function sites_firstRunNote(total, run, usage) {
   return head + (quota ? ', once next month\u2019s free captures start or after you add a payment method.' : '.');
 }
 
+// What WRL does for this site, not that its record is current: a page can change
+// without the sitemap or the hook saying so (phase 0321).
 function sites_keptCurrent(settings) {
-  var hook = Boolean(settings && settings.hook);
-  var daily = Boolean(settings && settings.dailyCheck);
-  if (!hook && !daily) return 'This record is not kept current. Set up a daily check or capture on publish.';
-  if (hook && daily) return 'Kept current: on publish and by a daily check.';
-  return hook ? 'Kept current: on publish.' : 'Kept current: by a daily check.';
+  if (!sites_isKeptCurrent(settings)) return 'This record is not kept current. Set up a daily check or capture on publish.';
+  var parts = [];
+  if (settings.dailyCheck) parts.push('Once a day WRL reads the sitemap and captures new pages and those it dates later than their last capture.');
+  if (settings.hook) {
+    parts.push(settings.hook.lastCallAt
+      ? 'The publish hook was last called on ' + sites_formatDate(settings.hook.lastCallAt) + '.'
+      : 'The publish hook has not been called yet.');
+  }
+  return parts.join(' ');
 }
 
 // UX review, finding 2: a check on a host without settings would set it up
@@ -297,7 +303,7 @@ function sites_checkControls(settings, host) {
     mode: 'check',
     label: 'Check the sitemap now',
     href: null,
-    hint: 'Captures new and changed pages, at most ' + settings.maxCapturesPerCheck + ' per check.',
+    hint: 'Captures new pages and those the sitemap dates later than their last capture, at most ' + settings.maxCapturesPerCheck + ' per check.',
   };
 }
 
@@ -357,7 +363,7 @@ function sites_checkSummary(lc, keptCurrent) {
   var head = sites_count(lc.pagesRead || 0, 'page') + ' in the sitemap';
   var line;
   if (!lc.newPages && !lc.changedPages) {
-    line = head + ', all of them captured before.';
+    line = head + ', all of them captured before, so nothing was captured.';
   } else {
     line = head +
       (lc.newPages ? ', ' + lc.newPages.toLocaleString('en-US') + ' without a capture' : '') +
@@ -687,9 +693,9 @@ function sites_siteSecondLine(site) {
   var k = site.keptCurrent;
   if (!k) return '';
   var parts = [];
-  if (k.onPublish && k.dailyCheck) parts.push('Kept current: on publish and by a daily check.');
-  else if (k.onPublish) parts.push('Kept current: on publish.');
-  else if (k.dailyCheck) parts.push('Kept current: by a daily check.');
+  if (k.onPublish && k.dailyCheck) parts.push('Sitemap checked once a day, publish hook set up.');
+  else if (k.onPublish) parts.push('Publish hook set up.');
+  else if (k.dailyCheck) parts.push('Sitemap checked once a day.');
   else parts.push('Not kept current.');
   if (site.attention > 0) parts.push(sites_plural(site.attention, 'page') + (site.attention === 1 ? ' needs' : ' need') + ' attention.');
   if (site.ownership === 'confirmed') parts.push('Ownership confirmed.');
@@ -1410,6 +1416,30 @@ function sites_renderCurrent(settings, ownership) {
     el.appendChild(sites_timeEl(settings.lastCheckAt));
     el.appendChild(document.createTextNode(': ' + sites_checkSummary(settings.lastCheck, sites_isKeptCurrent(settings))));
   }
+  if (settings && settings.dailyCheck) sites_offerSchedule(el, settings.lastCheck);
+}
+
+// A check goes by the sitemap, so it misses an edit that the sitemap doesn't show.
+// A schedule captures all pages again; its form shows the cost before it is saved.
+function sites_offerSchedule(el, lastCheck) {
+  // Without dates in the sitemap the check's result has said it already
+  if (!lastCheck || lastCheck.withLastmod !== 0) {
+    el.appendChild(document.createTextNode(' A page that changes while its date in the sitemap stays the same is not captured again.'));
+  }
+  el.appendChild(document.createTextNode(' '));
+  var host = _sitesHost;
+  var link = document.createElement('a');
+  link.href = '#/schedules';
+  link.textContent = 'Capture all pages on a schedule';
+  link.addEventListener('click', function() {
+    var pages = lastCheck && lastCheck.pagesRead ? lastCheck.pagesRead : 0;
+    schedules_openForm({
+      urls: ['https://' + host + '/'],
+      name: host,
+      crawl: { scope: 'host', maxPages: Math.min(Math.max(pages, 100), CRAWLS_MAX_PAGES), sitemap: true },
+    });
+  });
+  el.appendChild(link);
 }
 
 // Settings doesn't refresh itself, the site's page does (re-review, finding 7).
@@ -1599,7 +1629,7 @@ function sites_addSiteForm(addHost) {
       if (total === 0) {
         // Every page is captured already: set the site up without a first run (live test, P1-3).
         if (r.data.pages > 0) {
-          status.textContent += ' Turn on the daily check to capture new and changed pages from now on.';
+          status.textContent += ' Turn on the daily check to capture new pages and those the sitemap dates later than their last capture.';
           plan = { host: host, sitemapUrl: sitemapUrl, count: 0 };
           go.textContent = 'Turn on the daily check';
           go.hidden = false;

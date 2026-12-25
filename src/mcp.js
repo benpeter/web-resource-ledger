@@ -1457,8 +1457,8 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  ${site.host}: ${site.pages} page${site.pages === 1 ? '' : 's'}, ${site.captures} capture${site.captures === 1 ? '' : 's'}, last capture ${site.lastCaptureAt ?? 'none yet'}`);
         if (site.keptCurrent) {
           // Sites with settings come first (sites PR 28).
-          const how = [site.keptCurrent.onPublish && 'on publish', site.keptCurrent.dailyCheck && 'daily check'].filter(Boolean);
-          lines.push(`    kept current: ${how.length ? how.join(' and ') : 'no'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
+          const { onPublish, dailyCheck } = site.keptCurrent;
+          lines.push(`    daily sitemap check: ${dailyCheck ? 'on' : 'off'}; publish hook: ${onPublish ? 'set up' : 'none'}; ${site.attention} need${site.attention === 1 ? 's' : ''} attention${site.ownership ? `; ownership ${site.ownership}` : ''}`);
           if (site.sitemapPages != null) lines.push(`    sitemap: ${site.sitemapPages} page${site.sitemapPages === 1 ? '' : 's'}, ${site.capturedPages} captured`);
         }
       }

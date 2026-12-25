@@ -2769,6 +2769,32 @@ a.compare-picker-item:focus-visible {
   text-decoration: line-through;
 }
 
+/* Whole passages when most of the text is different (phase 0321) */
+
+.diff-passages {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+
+.diff-text .diff-passage {
+  padding: var(--space-3);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.diff-passage__label {
+  display: block;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .diff-passages {
+    grid-template-columns: 1fr;
+  }
+}
+
 .diff-text-skip {
   color: var(--color-text-muted);
   font-style: italic;

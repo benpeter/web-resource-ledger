@@ -61,7 +61,7 @@ describe('when most of the text has changed', () => {
   });
 
   it('shows each passage under the name of its capture', () => {
-    const section = buildTextDiffSection(diffText(OLD, NEW), true);
+    const section = buildTextDiffSection(diffText(OLD, NEW));
     const [before, after] = [section.querySelector('del'), section.querySelector('ins')];
     expect(before.textContent).toContain(OLD);
     expect(after.textContent).toContain(NEW);
@@ -70,7 +70,7 @@ describe('when most of the text has changed', () => {
   });
 
   it('a small change keeps its marked words', () => {
-    const section = buildTextDiffSection(diffText('Team plan $49 per month', 'Team plan $59 per month'), false);
+    const section = buildTextDiffSection(diffText('Team plan $49 per month', 'Team plan $59 per month'));
     expect(section.querySelector('del').textContent).toBe('removed: $49');
     expect(section.querySelector('ins').textContent).toBe('added: $59');
   });
