@@ -652,6 +652,8 @@ example.com: 1 capture(s) started.
   skipped https://example.com/terms: captured less than 2 minutes ago
 ```
 
+Addresses WRL can't use are listed as `rejected` with the reason. If it can't use any of them, the tool answers with an error.
+
 **Example output (without `urls`):**
 
 ```

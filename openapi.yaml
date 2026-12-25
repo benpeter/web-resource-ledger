@@ -2449,6 +2449,7 @@ components:
             $ref: '#/components/schemas/SiteUrlReason'
         rejected:
           type: array
+          description: Lines and entries WRL can't use, with the reason. The other pages of the call are captured.
           items:
             $ref: '#/components/schemas/SiteUrlReason'
         leftOut:
@@ -5405,6 +5406,30 @@ components:
               description: Who wrote the configuration; `admin_key` for this endpoint.
 
   responses:
+    SiteUrlsRefused:
+      description: >
+        WRL can't use any of the addresses, and `rejected` has the reason for
+        each. Also for more than 100 URLs, for `url` instead of `urls`, and for
+        a value that isn't allowed. Then there is no `rejected`.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ProblemDetail'
+              - type: object
+                properties:
+                  rejected:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SiteUrlReason'
+          example:
+            type: about:blank
+            status: 400
+            title: Bad Request
+            detail: WRL can't use any of the addresses in this call, so it captured nothing. 'rejected' says why.
+            rejected:
+              - url: https://other.example/a
+                reason: not on example.com
     Problem400:
       description: Bad request — missing or malformed body, missing `url` field, invalid URL scheme.
       headers:
@@ -15057,8 +15082,16 @@ paths:
           text/plain:
             schema:
               type: string
-              description: One URL or path per line. Read as URLs only when every line starts with `/`, `http://` or `https://`, any other text asks for a check.
+              description: One URL or path per line. Read as a list when at least one line starts with `/`, `http://` or `https://`. The other lines are then listed under `rejected`. Text without such a line asks for a check.
       responses:
+        '200':
+          description: >
+            Nothing to start. The list is empty, its pages were captured less
+            than 2 minutes ago, or a quota is used up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteHookResult'
         '202':
           description: Captures started, or a check asked for.
           content:
@@ -15066,7 +15099,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SiteHookResult'
         '400':
-          $ref: '#/components/responses/Problem400'
+          $ref: '#/components/responses/SiteUrlsRefused'
         '401':
           $ref: '#/components/responses/Problem401'
         '403':
@@ -15245,7 +15278,16 @@ paths:
           text/plain:
             schema:
               type: string
+              description: One URL or path per line. Read as a list when at least one line starts with `/`, `http://` or `https://`. The other lines are then listed under `rejected`. Text without such a line asks for a check.
       responses:
+        '200':
+          description: >
+            Nothing to start. The list is empty, its pages were captured less
+            than 2 minutes ago, or a quota is used up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteHookResult'
         '202':
           description: Captures started, or a check asked for.
           content:
@@ -15253,7 +15295,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SiteHookResult'
         '400':
-          $ref: '#/components/responses/Problem400'
+          $ref: '#/components/responses/SiteUrlsRefused'
         '404':
           description: Unknown hook. It was never created, or it was replaced or removed.
           content:
