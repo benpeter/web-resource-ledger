@@ -722,6 +722,17 @@ components:
             was closed. Served as image/png with Content-Disposition: attachment.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot-before
+        screenshotUncovered:
+          type: string
+          format: uri
+          description: >
+            The top of the page after WRL pressed Escape at a popup that covered
+            30% of the window or more, with one pixel per CSS pixel. `screenshot`
+            and the HTML are from before that and have the popup. Present only
+            when Escape closed the popup (`render.popup`). Served like
+            `screenshot`.
+          examples:
+            - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot-uncovered
         html:
           type: string
           format: uri
@@ -901,12 +912,41 @@ components:
             the screenshot was taken: popups and their backdrops, open dialogs,
             fixed headers, banners. Measured at a 10 by 10 grid of points; a
             fixed element that holds the page's main content is not counted. WRL
-            notes it and closes nothing; the verify page mentions it from 0.3.
+            notes it, and the verify page mentions it from 0.3. From there on WRL
+            also presses Escape after the screenshot (`popup`).
             Signed into the WACZ bundle's captureQuality. Absent on captures
             made before 26 November 2026 and on file captures. Until 25 December
             2026 some dialogs were missed, among them those of Facebook and
             Threads.
           examples: [0.58]
+        popup:
+          type: object
+          required: [pressed, closed]
+          description: >
+            What WRL did about elements that covered 30% of the window or more,
+            after the screenshot and the HTML were taken. Signed into the WACZ
+            bundle's captureQuality. Absent when nothing covered the page, and at
+            a login dialog, an offer to subscribe and a cookie banner WRL could
+            not answer, which WRL leaves alone. Absent on captures made before 26
+            December 2026.
+          properties:
+            pressed:
+              type: string
+              enum: [Escape]
+              description: The key WRL pressed
+            closed:
+              type: boolean
+              description: Whether less than 30% of the window was covered after that
+            screenshotHeight:
+              type: integer
+              minimum: 0
+              description: >
+                How far down the page the artifact `screenshot-uncovered` reaches,
+                in CSS pixels. Absent when there is no such screenshot.
+          examples:
+            - pressed: Escape
+              closed: true
+              screenshotHeight: 5553
         paywallSignals:
           type: array
           items:
@@ -7511,7 +7551,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [screenshot-before, screenshot, screenshot-2, screenshot-3, screenshot-4, screenshot-5, html, text, headers, wacz, resource]
+            enum: [screenshot-before, screenshot, screenshot-uncovered, screenshot-2, screenshot-3, screenshot-4, screenshot-5, html, text, headers, wacz, resource]
           description: >
             Artifact name to retrieve. `text` is the text of the page without markup.
             `resource` is the file of a fetch capture, which has no `text`.

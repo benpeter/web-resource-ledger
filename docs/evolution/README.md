@@ -335,6 +335,7 @@ software development.
 | [0328-find-your-page](0328-find-your-page/) | The landing page shows a real record and links guides by what somebody needs to prove; a page for people an online shop took money from, and a table of what WRL gets from each marketplace |
 | [0329-blank-picture](0329-blank-picture/) | A popup no longer leaves the picture below it blank, a part that is blank anyway is named in the capture, and an answered cookie banner gets time to close |
 | [0330-long-pages](0330-long-pages/) | A page longer than 8,000 px has up to four further screenshots, signed into the bundle and shown below the first |
+| [0331-second-picture-popup](0331-second-picture-popup/) | WRL presses Escape at a popup over the page and keeps a second screenshot without it |
 | [0332-own-files](0332-own-files/) | A web page the user saved is signed as a file record, and every failed capture leads there; "Chat exports" is "Your files" |
 | [0333-files-in-cases](0333-files-in-cases/) | A case holds file records next to captures, marked everywhere as supplied by its owner and not seen by WRL |
 | [0334-refused-sites](0334-refused-sites/) | The docs say what to do when a site refuses WRL, on a computer and on a phone, and what a file of your own shows |

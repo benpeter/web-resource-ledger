@@ -247,7 +247,7 @@ https://example.com/contact
 
 #### `get_capture`
 
-Get the status and details of a capture by ID. Returns `pending`, `complete`, or `failed`. When complete, includes artifact URLs for screenshot, HTML, headers, WACZ bundle, and a verification link. A page of more than 8,000 px has further screenshots, each on a line such as `Screenshot (8000 to 16000 px)` with its address; the structured answer calls them `screenshot2` to `screenshot5`. When the page goes on below the last one, it adds a line such as `Screenshot covers the top 40000 px of a 62902 px page; the HTML has the whole page.` When the page made more than 2000 requests, `Render quality` is `partial` and it adds `The page made more requests than WRL allows for one capture; WRL blocked the rest.` When the site redirected WRL's browser, `Final address` after `URL` is the address of the page the capture shows. `HTTP status` is the status of the page's own response as WRL's browser received it; when it is 400 or higher, the next line says `The site answered with an error status; the capture shows that answer, which can be an error page or a block page.`
+Get the status and details of a capture by ID. Returns `pending`, `complete`, or `failed`. When complete, includes artifact URLs for screenshot, HTML, headers, WACZ bundle, and a verification link. A page of more than 8,000 px has further screenshots, each on a line such as `Screenshot (8000 to 16000 px)` with its address; the structured answer calls them `screenshot2` to `screenshot5`. When a popup covered the page and Escape closed it, the line `Screenshot (after Escape)` has the address of a screenshot without it, `screenshotUncovered` in the structured answer. When the page goes on below the last one, it adds a line such as `Screenshot covers the top 40000 px of a 62902 px page; the HTML has the whole page.` When the page made more than 2000 requests, `Render quality` is `partial` and it adds `The page made more requests than WRL allows for one capture; WRL blocked the rest.` When the site redirected WRL's browser, `Final address` after `URL` is the address of the page the capture shows. `HTTP status` is the status of the page's own response as WRL's browser received it; when it is 400 or higher, the next line says `The site answered with an error status; the capture shows that answer, which can be an error page or a block page.`
 
 **Requires:** `read` scope
 
@@ -916,7 +916,7 @@ Description:
   Status: complete, 2026-12-24T10:00:48.000Z
   Page title: "Northwind Ltd - Offices"
   Captured from: DFW, US (Cloudflare data center)
-  Warning: Page partly covered. A popup or another fixed element covered 45% of the window in the screenshot.
+  Warning: Page partly covered. A popup or another fixed element covered 45% of the window in the screenshot. WRL then pressed Escape, and another screenshot shows the page without it.
   Verification: https://api.webresourceledger.com/v1/verify/cap_86fc003e357f41f8960cc88f6b444814
   Note:
     Lists the Leeds office, which the company denies having.
