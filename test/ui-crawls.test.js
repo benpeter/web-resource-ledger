@@ -258,6 +258,8 @@ describe('the state of a crawl', () => {
     expect(text(waiting)).toBe('Waiting. The free captures of this month are used up. 200 pages are captured, at least 112 are left. The crawl goes on when you add a payment method or when a new month starts on 1 Jan 2027.');
     expect(ui.crawls_statusText({ ...waiting, waitingUntil: '2026-12-30T10:00:00.000Z' }, NOW))
       .toContain('The crawl goes on when you add a payment method, or ends on 30 Dec 2026.');
+    expect(text(waiting, { hasPaymentMethod: true, billing: { monthlyLimit: { amount: 20, currency: 'EUR', used: 20, reached: true } } }))
+      .toBe('Waiting. The monthly limit of \u20ac20.00 is reached. 200 pages are captured, at least 112 are left. The crawl goes on when you raise the limit or when a new month starts on 1 Jan 2027.');
     expect(text(waiting, { hasPaymentMethod: true })).toBe('Waiting. The captures of this account for this month are used up. 200 pages are captured, at least 112 are left. The crawl goes on when a new month starts on 1 Jan 2027.');
   });
 
