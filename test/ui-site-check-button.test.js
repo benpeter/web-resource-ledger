@@ -35,7 +35,7 @@ describe('sites_checkControls', () => {
       mode: 'check',
       label: 'Check the sitemap now',
       href: null,
-      hint: 'Captures new and changed pages, at most 40 per check.',
+      hint: 'Captures new pages and those the sitemap dates later than their last capture, at most 40 per check.',
     });
   });
 });

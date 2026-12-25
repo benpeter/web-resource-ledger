@@ -57,7 +57,7 @@ describe('htmlVerifyResponse -- response headers', () => {
 // ---------------------------------------------------------------------------
 
 describe('htmlVerifyResponse -- preview card', () => {
-  const CARD = { url: 'https://example.com/pricing?plan=pro', completedAt: '2026-11-14T10:00:05.123Z', verified: true };
+  const CARD = { url: 'https://example.com/pricing?plan=pro', completedAt: '2026-11-14T10:00:05.123Z', verified: true, since: '2026-11-14T10:00:00.000Z', timeConfirmed: true };
 
   it('names the captured page and the capture time', async () => {
     const html = await htmlVerifyResponse(TEST_ID, TEST_ORIGIN, TEST_CC, CARD).text();
@@ -398,13 +398,13 @@ describe('DESIGN_SYSTEM_CSS sync check', () => {
 // Runs the page's own inline script against a stub document and fetch.
 // ---------------------------------------------------------------------------
 
-async function renderVerifyPage(verifyData, retrievalData = null) {
+async function renderVerifyPage(verifyData, retrievalData = null, elements = {}) {
   const html = await htmlVerifyResponse(TEST_ID, TEST_ORIGIN, TEST_CC).text();
   const script = html.slice(html.indexOf('<script>') + '<script>'.length, html.lastIndexOf('</script>'));
   const result = { innerHTML: '', classList: { add() {} } };
   const loading = { style: {} };
   const document = {
-    getElementById: (id) => ({ result, loading })[id] ?? null,
+    getElementById: (id) => ({ result, loading, ...elements })[id] ?? null,
     querySelector: () => null,
   };
   const fetch = async (url) => (url.includes('/v1/verify/')
@@ -429,7 +429,6 @@ describe('verify page script -- render quality', () => {
       signing: {},
       checks: PASSING_CHECKS,
     });
-    expect(out).toContain('Verified');
     expect(out).toContain('data-check-label="renderQuality">Page load</div>');
     expect(out).toContain('did not finish loading');
   });
@@ -488,7 +487,6 @@ describe('verify page script -- the status the site answered with', () => {
     }, {
       render: { waitUntilReached: 'load', timedOut: false, httpStatus: 403 },
     });
-    expect(out).toContain('Verified');
     expect(out).toContain('data-check-label="pageStatus">Site answer</div>');
     expect(out).toContain('The site answered with HTTP 403. The capture shows that answer, which can be an error page or a block page instead of the page itself.');
   });
@@ -677,6 +675,53 @@ describe('verify page script -- final address (phase 0291)', () => {
   });
 });
 
+describe('verify page script -- who confirmed the time (phase 0341)', () => {
+  const STANDARD = { genTime: '2026-12-24T14:19:57.000Z', tsa: 'http://timestamp.digicert.com' };
+  const QUALIFIED = { genTime: '2026-12-26T09:05:00.000Z', tsa: 'https://timestamp.sectigo.com/qualified' };
+  const page = async (stamps, checks) => {
+    const elements = Object.fromEntries(['time-standard', 'time-qualified', 'tsa-name-value', 'tsa-time-value', 'qtsa-name-value', 'qtsa-time-value'].map((id) => [id, {}]));
+    const out = await renderVerifyPage({
+      verified: true,
+      capture: { id: TEST_ID, url: 'https://example.com/', completedAt: '2026-12-24T14:19:57.700Z', renderQuality: 'full' },
+      signing: { bundleHash: `sha256:${'a'.repeat(64)}`, ...stamps },
+      checks: [...PASSING_CHECKS, ...checks],
+    }, null, elements);
+    return { out, text: (id) => elements[id].textContent, has: (id) => out.includes(`id="${id}"`) };
+  };
+  const pass = (name) => ({ name, status: 'pass' });
+
+  it('names both authorities with their times, in the check and in the details', async () => {
+    const { out, text, has } = await page({ timestamp: STANDARD, qualifiedTimestamp: QUALIFIED }, [pass('timestamp'), pass('qualifiedTimestamp')]);
+    expect(out).toContain('Two independent authorities');
+    for (const id of ['time-standard', 'time-qualified', 'tsa-name-value', 'tsa-time-value', 'qtsa-name-value', 'qtsa-time-value']) expect(has(id), id).toBe(true);
+    expect(text('time-standard')).toMatch(/^Timestamp: timestamp\.digicert\.com, .*24/);
+    expect(text('time-qualified')).toMatch(/^Qualified timestamp: timestamp\.sectigo\.com, .*26/);
+    expect(text('qtsa-name-value')).toBe(QUALIFIED.tsa);
+    expect(text('qtsa-time-value')).toMatch(/26/);
+    expect(out).toContain('Qualified timestamp authority (eIDAS)');
+  });
+
+  it('names one when there is one', async () => {
+    const standard = await page({ timestamp: STANDARD }, [pass('timestamp')]);
+    expect(standard.out).toContain('An independent timestamp authority recorded the time of capture (RFC 3161).');
+    expect([standard.has('time-standard'), standard.has('time-qualified'), standard.has('qtsa-name-value')]).toEqual([true, false, false]);
+
+    const qualified = await page({ qualifiedTimestamp: QUALIFIED }, [{ name: 'timestamp', status: 'skip' }, pass('qualifiedTimestamp')]);
+    expect(qualified.out).toContain('Qualified electronic timestamp');
+    expect([qualified.has('time-standard'), qualified.has('time-qualified'), qualified.has('tsa-name-value')]).toEqual([false, true, false]);
+  });
+
+  it('names none without a timestamp', async () => {
+    const { has } = await page({}, [{ name: 'timestamp', status: 'skip' }]);
+    expect([has('time-standard'), has('time-qualified')]).toEqual([false, false]);
+  });
+
+  it('writes nothing from the bundle into the markup', async () => {
+    const { out } = await page({ timestamp: { ...STANDARD, tsa: '<img src=x>' } }, [pass('timestamp')]);
+    expect(out).not.toContain('<img src=x>');
+  });
+});
+
 describe('verify page script -- clipped screenshot', () => {
   it('captions a screenshot that covers only the top of the page', async () => {
     const out = await renderVerifyPage({
@@ -803,6 +848,31 @@ describe('verify page script -- another screenshot in place of the last one (pha
   });
 });
 
+describe('verify page script -- blank part of the screenshot (phase 0329)', () => {
+  const page = (render) => renderVerifyPage({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-26T10:00:00.000Z', renderQuality: 'partial' },
+    signing: {},
+    checks: PASSING_CHECKS,
+  }, {
+    artifacts: { screenshot: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot' },
+    render,
+  });
+
+  it('says where nothing is drawn, next to the checks and under the screenshot', async () => {
+    const out = await page({ screenshotBlank: [{ from: 752, to: 6361 }] });
+    expect(out).toContain('id="screenshot-blank-note"');
+    expect(out).toContain('The screenshot is blank from 752 to 6,361 px, although the page has text there. The HTML has that text.');
+    expect(out).toContain('Part of the screenshot is blank. The HTML has the whole page.');
+  });
+
+  it('names every blank part, as numbers only', async () => {
+    const out = await page({ screenshotBlank: [{ from: 752, to: 2000 }, { from: 3000, to: '<b>4000</b>' }, { from: 5000, to: 7000 }] });
+    expect(out).toContain('The screenshot is blank from 752 to 2,000 px and from 5,000 to 7,000 px, although');
+    expect(out).not.toContain('<b>');
+  });
+});
+
 describe('verify page script -- requests held back during the screenshot', () => {
   it('captions a screenshot taken while WRL held requests back', async () => {
     const out = await renderVerifyPage({
@@ -829,5 +899,26 @@ describe('verify page script -- requests held back during the screenshot', () =>
       render: { requestsHeldBack: 0 },
     });
     expect(out).not.toContain('id="screenshot-held-note"');
+  });
+});
+
+describe('verify page script -- the two hashes (phase 0326)', () => {
+  const verifyData = {
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-25T10:00:00.000Z', renderQuality: 'full' },
+    signing: { bundleHash: 'sha256:' + 'a'.repeat(64) },
+    checks: PASSING_CHECKS,
+  };
+
+  it('calls the signed hash the manifest hash and shows the SHA-256 of the file next to it', async () => {
+    const out = await renderVerifyPage(verifyData, { artifacts: {}, wacz: { sha256: 'sha256:' + 'd'.repeat(64) } });
+    expect(out).toContain('>Manifest hash</div>');
+    expect(out).not.toContain('>Bundle hash</div>');
+    expect(out).toContain('>SHA-256 of the WACZ file</div>');
+    expect(out).toContain('id="file-hash-value"');
+  });
+
+  it('leaves the file hash out when the capture has none', async () => {
+    expect(await renderVerifyPage(verifyData, { artifacts: {} })).not.toContain('id="file-hash-value"');
   });
 });

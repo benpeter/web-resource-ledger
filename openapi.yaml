@@ -3,7 +3,7 @@ info:
   title: Web Resource Ledger API
   version: 1.7.0
   description: Capture web page screenshots, rendered HTML, and HTTP headers via headless Chromium.
-  termsOfService: https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md
+  termsOfService: https://webresourceledger.com/terms
   license:
     name: PolyForm Shield 1.0.0
     url: https://polyformproject.org/licenses/shield/1.0.0/
@@ -41,7 +41,7 @@ tags:
   - name: cases
     description: Named groups of your captures about one subject, with a note per capture
   - name: records
-    description: Signed and timestamped hashes of files you have, such as a chat export
+    description: Signed and timestamped hashes of files you have, such as a screenshot or a chat export
 
 components:
   securitySchemes:
@@ -118,7 +118,7 @@ components:
       description: Link to Terms of Service per RFC 8288.
       schema:
         type: string
-        example: '<https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md>; rel="terms-of-service"'
+        example: '<https://webresourceledger.com/terms>; rel="terms-of-service"'
     XQuotaLimit:
       description: Maximum captures allowed in the current billing period.
       schema:
@@ -329,8 +329,8 @@ components:
       description: >
         Where WRL's browser went out to the web for this capture, as Cloudflare's
         trace page (`https://www.cloudflare.com/cdn-cgi/trace`) reported it to
-        that browser. Cloudflare runs WRL's browsers in several places, so far all
-        in the United States, and what a site shows can depend on the place:
+        that browser. Cloudflare picks the place, usually in the United States and
+        sometimes in another country, and what a site shows can depend on it:
         consent banners, prices, block pages. Signed into the WACZ bundle as part
         of `captureSettings`. Missing when the browser could not read the trace
         page, and on captures made before 25 November 2026.
@@ -550,6 +550,14 @@ components:
         note:
           type: string
           description: Advisory message about related API capabilities.
+        reused:
+          type: boolean
+          enum: [true]
+          description: Only with `reuseWithin`, when the capture was made before.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the capture was submitted. Only with `reused`.
         caseId:
           $ref: '#/components/schemas/CaseId'
           description: The case the capture is in. Only when the request named one.
@@ -557,9 +565,11 @@ components:
           type: string
           description: >
             What is known about this site before the capture runs, for people to
-            read. Present for addresses of X (x.com, twitter.com), which refuses
-            WRL's browser, and for the address of a single Telegram post
-            (t.me/channel/123), which shows only a card. The capture runs anyway.
+            read. Present for sites that refuse WRL's browser (X) or show it a
+            login (Instagram, Facebook, TikTok, YouTube, LinkedIn, Threads,
+            old.reddit.com), and for addresses of a single Telegram post that
+            don't show the post alone. With another address that works, the text
+            names it. The capture runs anyway.
           examples:
             - X refuses WRL's browser, so this capture will probably fail. Failed captures are not counted or billed.
 
@@ -666,6 +676,34 @@ components:
           $ref: '#/components/schemas/CaseId'
           description: The case the accepted captures are in. Only when the request named one.
 
+    CaptureWarning:
+      type: object
+      description: >
+        Something that is wrong with a complete capture. The capture is signed
+        like any other, but may not show what you wanted to keep.
+      required: [code, label, text]
+      properties:
+        code:
+          type: string
+          enum: [http_error, login, covered, blank_part, top_only, partial]
+          description: >
+            `http_error`, the site answered with status 400 or higher. `login`,
+            the page asked for a login. `covered`, a popup or another fixed
+            element covered at least 30% of the window. `blank_part`, a part of the
+            screenshot is blank where the page has text. `top_only`, the page is
+            longer than the screenshot. `partial`, the page did not load
+            completely.
+        label:
+          type: string
+          description: A few words, as the dashboard shows them next to "Complete".
+        text:
+          type: string
+          description: The same in a sentence.
+      examples:
+        - code: http_error
+          label: HTTP 403
+          text: The site answered with HTTP 403, so the capture can show an error page or a block page.
+
     CaptureStatus:
       type: object
       description: Current state of a capture. Fields depend on status value.
@@ -677,6 +715,23 @@ components:
           type: string
           enum: [pending, complete, failed, quarantined]
           description: Lifecycle state of the capture.
+        url:
+          type: string
+          format: uri
+          description: >
+            The address the capture was asked for. Present when status is
+            "pending" or "failed" and the request is signed in as the account
+            that made the capture.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the capture was asked for. Present in the same cases as `url`.
+        failedAt:
+          type: string
+          format: date-time
+          description: >
+            When the capture failed. Present when status is "failed" and the
+            request is signed in as the account that made the capture.
         captureUrl:
           type: string
           format: uri
@@ -690,6 +745,13 @@ components:
             the same as `render.httpStatus` on the capture. With 400 or higher
             the capture shows the site's error answer. Absent on captures made
             before 15 November 2026.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         error:
           type: string
           description: Present when status is "failed". Human-readable failure reason.
@@ -716,7 +778,7 @@ components:
 
         A fetch capture (`captureSettings.method` is `fetch`: the URL answered
         with a file, not a web page) has `resource` and `headers` instead of
-        `screenshot` and `html`.
+        `screenshot`, `html` and `text`.
       properties:
         resource:
           type: string
@@ -733,8 +795,10 @@ components:
           type: string
           format: uri
           description: >
-            Full-page PNG screenshot (best available). When consent was dismissed,
-            this is the post-dismissal screenshot. Served via the API Worker with
+            PNG screenshot from the top of the page down to a height limit (8,000
+            CSS pixels in a window up to 1,280 wide); `render.screenshotClipped`
+            says whether the page was taller. When consent was dismissed, this is
+            the post-dismissal screenshot. Served via the API Worker with
             Content-Type: image/png and Content-Disposition: attachment.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
@@ -756,6 +820,18 @@ components:
             prevent stored XSS.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+        text:
+          type: string
+          format: uri
+          description: >
+            The text of the page: what a reader sees, without markup, with each run
+            of white space as one space. It is worked out from the HTML with the rule
+            of the page history, so its SHA-256 is the `textHash` of the capture.
+            Served as text/plain; charset=utf-8 with Content-Disposition: attachment.
+            The signed bundle has it too, as `text` in `pages/pages.jsonl`. Bundles of
+            older captures don't; WRL works their text out when it is asked for.
+          examples:
+            - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
         headers:
           type: string
           format: uri
@@ -794,10 +870,21 @@ components:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
           description: >
-            SHA-256 hash of the canonical JSON of the WACZ datapackage.json,
-            in the form "sha256:{hex}". Use to verify bundle integrity.
+            SHA-256 hash of the canonical JSON of the WACZ datapackage.json, the
+            manifest, in the form "sha256:{hex}". The certification form and the
+            verification page call it the manifest hash. WRL signed this hash. It
+            is not the hash of the WACZ file, which is `sha256`.
           examples:
             - 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+        sha256:
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: >
+            SHA-256 hash of the WACZ file at `url`, byte for byte, in the form
+            "sha256:{hex}". The file never changes, so a copy with another hash
+            is not the file WRL made.
+          examples:
+            - 'sha256:2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae'
         size:
           type: integer
           minimum: 0
@@ -962,6 +1049,17 @@ components:
             captures made before 24 December 2026.
           examples:
             - https://example.com/blog/descaling-guide/
+        title:
+          type: string
+          maxLength: 300
+          description: >
+            What the page calls itself, from the title element of its HTML, on one
+            line. Cut after 300 characters. The site wrote it, and WRL has not
+            checked it. Not in the bundle's captureQuality, because the signed HTML
+            has it. Absent when the page has no title, on file captures and on
+            captures made before 26 December 2026.
+          examples:
+            - Descaling guide
         durationMs:
           type: integer
           minimum: 0
@@ -1024,8 +1122,9 @@ components:
             cap of the screenshot, because many pages draw a section only while
             it is in the window. It is the height of
             `captureSettings.viewport` on a page that changes its layout in a
-            higher window, and on one where a popup covers half of the window or
-            more. Signed into the WACZ bundle's captureQuality. Absent on
+            higher window. A popup that covers half of the window or more is
+            held at its place and size meanwhile; before 26 December 2026 such a
+            page kept the usual window. Signed into the WACZ bundle's captureQuality. Absent on
             captures made before 25 December 2026 and on file captures.
           examples:
             - 8000
@@ -1043,6 +1142,31 @@ components:
             bundle's captureQuality. Absent when the screenshot is the last one
             of the whole page, and on captures made before 25 December 2026.
           examples: [earlier]
+        screenshotBlank:
+          type: array
+          description: >
+            Stretches of the screenshot that show nothing though the page has
+            text there, in CSS pixels from the top. WRL looks for 300 pixels or
+            more in one colour with at least 200 characters of text in them. The
+            capture is partial then, and the rendered HTML has the text.
+            Signed into the WACZ bundle's captureQuality. Absent when there is
+            none, and on captures made before 26 December 2026, which were not
+            checked.
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from:
+                type: integer
+                minimum: 0
+                description: First blank pixel row
+              to:
+                type: integer
+                minimum: 0
+                description: Where the page shows again, or the end of the screenshot
+          examples:
+            - - from: 752
+                to: 6361
         stages:
           $ref: '#/components/schemas/RenderStages'
           description: >
@@ -1204,7 +1328,8 @@ components:
             requests or loaded more than 50 MB and WRL blocked the rest
             (`render.subresourceLimitReached`, `render.sizeLimitReached`), or
             when another screenshot stands in for the last one of the whole page
-            (`render.screenshotFallback`).
+            (`render.screenshotFallback`), or when a part of the screenshot is
+            blank where the page has text (`render.screenshotBlank`).
             A page that timed out still gets the settle, scroll and consent
             steps, and fails like any other page when it is blank or shows a
             bot check.
@@ -1212,6 +1337,13 @@ components:
             timestamped WACZ bundle like full ones, and the bundle's
             datapackage.json records the render quality in `captureQuality`.
             Defaults to 'full' for captures created before this feature.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         render:
           $ref: '#/components/schemas/RenderInfo'
           description: >
@@ -1238,9 +1370,10 @@ components:
           type: string
           format: uri
           description: >
-            URL to the FRE 902(13) certification PDF for this capture. Present only
-            when `wacz` is present. The PDF is generated deterministically from the
-            capture record and signed with the operator's Ed25519 key. Omitted when
+            URL to the certification form (PDF, FRE 902(13)) for the person who
+            ordered this capture. Add `?form=qualified-person` for the form for
+            somebody else who knows the process. Present only when `wacz` is
+            present. The PDF is signed with the operator's Ed25519 key. Omitted when
             the capture has no WACZ bundle.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate
@@ -1294,7 +1427,7 @@ components:
         Put every accepted capture into this case of your account, at the moment
         it is accepted. An unknown case answers 404, and a case without enough
         room answers 409. In both nothing is captured. Left out or null, the
-        captures go into no case.
+        captures go into no case. `POST /v1/records` takes it for a file record.
       examples:
         - case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
 
@@ -1317,15 +1450,15 @@ components:
       type: string
       maxLength: 2000
       description: >
-        Your note on a capture in this case, as plain text. A capture has one
-        note per case. Empty when there is none.
+        Your note on a capture or file record in this case, as plain text. Each
+        has one note per case. Empty when there is none.
       examples:
         - 'Our photo from 12 March 2025, second row.'
 
     CaseCounts:
       type: object
-      description: The captures of a case by their state. A quarantined capture counts only as quarantined.
-      required: [captures, complete, pending, failed, quarantined]
+      description: The captures of a case by their state, and its file records. A quarantined capture counts only as quarantined.
+      required: [captures, complete, pending, failed, quarantined, fileRecords]
       properties:
         captures:
           type: integer
@@ -1344,7 +1477,13 @@ components:
         quarantined:
           type: integer
           minimum: 0
-      example: {captures: 12, complete: 11, pending: 0, failed: 1, quarantined: 0}
+        fileRecords:
+          type: integer
+          minimum: 0
+          description: >
+            File records of the case, which are not in `captures`. Both together
+            are at most 500.
+      example: {captures: 12, complete: 11, pending: 0, failed: 1, quarantined: 0, fileRecords: 1}
 
     Case:
       type: object
@@ -1364,7 +1503,7 @@ components:
           type: string
           format: date-time
           description: >
-            When you last changed the case, its captures or a note. A capture
+            When you last changed the case, its captures, file records or a note. A capture
             that finishes doesn't change it.
         counts:
           $ref: '#/components/schemas/CaseCounts'
@@ -1378,7 +1517,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/Case'
         - type: object
-          required: [export, captures]
+          required: [export, captures, fileRecords]
           properties:
             export:
               $ref: '#/components/schemas/CaseExport'
@@ -1387,25 +1526,97 @@ components:
               description: The captures of the case by item number.
               items:
                 $ref: '#/components/schemas/CaseCapture'
+            fileRecords:
+              type: array
+              description: >
+                Files you supplied, by item number. Their numbers and those of
+                the captures are one row.
+              items:
+                $ref: '#/components/schemas/CaseFileRecord'
+
+    CaseFileRecord:
+      type: object
+      description: >
+        A file record in a case: a file the owner of the case supplied. WRL has
+        its hashes and has not seen its content. It is not a capture.
+      required: [itemNo, note, addedAt, id, suppliedBy, tool, pageUrl, seenAt, createdAt, files, bundleHash, keyId, timestamps]
+      properties:
+        itemNo:
+          type: integer
+          minimum: 1
+          description: The number of the file record in this case.
+        note:
+          $ref: '#/components/schemas/CaseNote'
+        addedAt:
+          type: string
+          format: date-time
+          description: When the record was put into the case.
+        keyId:
+          type: string
+          description: Fingerprint of the signing key, as in `/.well-known/signing-keys`.
+        id: &caseFileId
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+          description: File record identifier.
+        suppliedBy: &caseFileSuppliedBy
+          type: string
+          enum: [case owner]
+          description: Whose file it is. Show it wherever you list the item.
+        tool:
+          $ref: '#/components/schemas/FileRecordTool'
+        pageUrl: &caseFilePageUrl
+          type: ['string', 'null']
+          format: uri
+          description: The address of the saved web page as the owner stated it, or null.
+        seenAt: &caseFileSeenAt
+          type: ['string', 'null']
+          format: date-time
+          description: When the owner saw the web page as they stated it, in UTC, or null.
+        createdAt: &caseFileCreatedAt
+          type: string
+          format: date-time
+          description: When WRL signed the hashes.
+        files: &caseFileFiles
+          type: array
+          items:
+            type: object
+            required: [path, sha256, bytes]
+            properties:
+              path:
+                type: string
+                description: Where the file belongs in the record's ZIP.
+              sha256:
+                type: string
+                pattern: '^[a-f0-9]{64}$'
+                description: SHA-256 hash of the file.
+              bytes:
+                type: integer
+                description: Size of the file.
+        bundleHash: &caseFileBundleHash
+          type: string
+          pattern: '^sha256:[a-f0-9]{64}$'
+          description: What the signature and the timestamps cover.
+        timestamps: &caseFileTimestamps
+          $ref: '#/components/schemas/CaptureTimestamps'
 
     CaseExport:
       type: object
-      description: The signed bundles of the case as ZIP files to download.
+      description: The signed bundles of the case, and the signature files of its file records, as ZIP files to download.
       required: [bytes, parts]
       properties:
         bytes:
           type: integer
           minimum: 0
-          description: Size of all bundles of the case together.
+          description: Size of all bundles and signature files of the case together.
         parts:
           type: array
           description: >
             One entry per file, in the order of the item numbers. Empty while no
-            capture has a bundle. A bundle that would take a file past 500 MB
+            capture has a bundle and there is no file record. A bundle that would take a file past 500 MB
             starts the next one.
           items:
             type: object
-            required: [from, to, captures, bytes, url]
+            required: [from, to, captures, fileRecords, bytes, url]
             properties:
               from:
                 type: integer
@@ -1417,8 +1628,12 @@ components:
                 description: Last item number of the file.
               captures:
                 type: integer
-                minimum: 1
+                minimum: 0
                 description: How many bundles are in it.
+              fileRecords:
+                type: integer
+                minimum: 0
+                description: Of how many file records the signature files are in it.
               bytes:
                 type: integer
                 minimum: 1
@@ -1428,13 +1643,31 @@ components:
                 format: uri
                 description: Where to download it, with the same API key or session.
 
+    SearchSnippet:
+      type: object
+      description: >
+        Only with `q`, when its words are on the page. The words of the page around
+        the first match, as plain text. They come from the captured site.
+      required: [before, match, after]
+      properties:
+        before:
+          type: string
+          description: Up to 80 characters before the match. Starts with `…` when the page has more.
+        match:
+          type: string
+          description: The match as the page has it.
+        after:
+          type: string
+          description: Up to 160 characters after the match. Ends with `…` when the page has more.
+      example: {before: '… per container. The ', match: 'fuel surcharge', after: ' applies from 1 December 2026 …'}
+
     CaseCapture:
       type: object
       description: >
         A capture in a case. The fields after `createdAt` depend on its status.
-        A complete capture has `completedAt`, `renderQuality` and `httpStatus`,
-        and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps` and
-        `verifyUrl`. A failed one has `failedAt`, `error` and `retryable`, a
+        A complete capture has `completedAt`, `renderQuality`, `httpStatus` and
+        `warnings`, `title` and `capturedFrom` when they were recorded, and with a WACZ bundle also `bundleHash`, `waczBytes`, `timestamps`,
+        `verifyUrl` and, when the note has a quote, `quoteUrl`. A failed one has `failedAt`, `error` and `retryable`, a
         quarantined one `quarantinedAt`.
       required: [itemNo, note, addedAt, id, status, url, createdAt]
       properties:
@@ -1481,6 +1714,21 @@ components:
           description: >
             Address of the page the capture shows. Only when it was recorded
             and is not `url`, for example after a redirect.
+        title:
+          type: string
+          maxLength: 300
+          description: As `title` in `RenderInfo`. Absent when the page had none.
+        capturedFrom:
+          type: string
+          description: Where WRL's browser went out to the web, as text.
+          examples: ['DFW, US (Cloudflare data center)']
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         bundleHash:
           type: string
           pattern: '^sha256:[a-f0-9]{64}$'
@@ -1495,6 +1743,13 @@ components:
           type: string
           format: uri
           description: The public page that checks this capture.
+        quoteUrl:
+          type: string
+          format: uri
+          description: >
+            The same page with the first quote of the note. It says whether these words
+            are in the captured page. Only when the note has at least three words in
+            quotation marks and the capture is not a file.
         failedAt:
           type: string
           format: date-time
@@ -1509,6 +1764,8 @@ components:
           type: string
           format: date-time
           description: When the capture was blocked because its URL is on a threat list.
+        snippet:
+          $ref: '#/components/schemas/SearchSnippet'
 
     CaseCapturesAdd:
       description: >
@@ -1585,7 +1842,7 @@ components:
 
     SharedCase:
       type: object
-      required: [name, counts, captures, withheld]
+      required: [name, counts, captures, withheld, fileRecords]
       properties:
         name:
           $ref: '#/components/schemas/CaseName'
@@ -1594,7 +1851,7 @@ components:
           description: Only when the owner shows description and notes.
         counts:
           type: object
-          required: [captures, withheld, notListed]
+          required: [captures, withheld, notListed, fileRecords]
           properties:
             captures:
               type: integer
@@ -1608,23 +1865,42 @@ components:
               type: integer
               minimum: 0
               description: Captures that failed or still run. Only their number is given.
+            fileRecords:
+              type: integer
+              minimum: 0
+              description: Files the owner of the case supplied, listed in `fileRecords`.
         captures:
           type: array
           description: The finished captures by item number.
           items:
             type: object
-            required: [itemNo, id, url, completedAt, timestamps]
+            required: [itemNo, id, url, completedAt, timestamps, warnings]
             properties:
               itemNo:
                 type: integer
                 minimum: 1
-                description: The number of the capture in the case. A missing number belonged to a capture that is not in the case any more.
+                description: The number of the capture in the case. A missing number belonged to an item that is not in the case any more.
               id:
                 $ref: '#/components/schemas/CaptureId'
               url:
                 type: string
                 format: uri
                 description: The URL that was captured.
+              title:
+                type: string
+                maxLength: 300
+                description: As `title` in `RenderInfo`. Absent when the page had none.
+              capturedFrom:
+                type: string
+                description: Where WRL's browser went out to the web, as text.
+                examples: ['DFW, US (Cloudflare data center)']
+              warnings:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CaptureWarning'
+                description: >
+                  What is wrong with the capture,
+                  empty when nothing is.
               completedAt:
                 type: string
                 format: date-time
@@ -1634,11 +1910,15 @@ components:
               bundleHash:
                 type: string
                 pattern: '^sha256:[a-f0-9]{64}$'
-                description: The hash of the signed bundle. This and the next three fields are absent when the capture has no bundle.
+                description: The hash of the signed bundle. This and the next fields, except `note`, are absent when the capture has no bundle.
               verifyUrl:
                 type: string
                 format: uri
                 description: The public page that checks this capture.
+              quoteUrl:
+                type: string
+                format: uri
+                description: The same page with the first quote of the note. Only when the owner shows the notes and this one has at least three words in quotation marks.
               waczUrl:
                 type: string
                 format: uri
@@ -1668,6 +1948,71 @@ components:
               note:
                 $ref: '#/components/schemas/CaseNote'
                 description: Only when the owner shows description and notes.
+
+        fileRecords:
+          type: array
+          description: >
+            Files the owner of the case supplied. WRL has their hashes and has
+            not seen their content. The files are with the owner.
+          items:
+            type: object
+            required: [itemNo, id, suppliedBy, tool, pageUrl, seenAt, createdAt, files, bundleHash, timestamps]
+            properties:
+              itemNo:
+                type: integer
+                minimum: 1
+                description: The number of the file record in the case.
+              id: *caseFileId
+              suppliedBy: *caseFileSuppliedBy
+              tool:
+                $ref: '#/components/schemas/FileRecordTool'
+              pageUrl: *caseFilePageUrl
+              seenAt: *caseFileSeenAt
+              createdAt: *caseFileCreatedAt
+              files: *caseFileFiles
+              bundleHash: *caseFileBundleHash
+              timestamps: *caseFileTimestamps
+              note:
+                $ref: '#/components/schemas/CaseNote'
+                description: Only when the owner shows description and notes.
+
+    CaseRecordsAdd:
+      type: object
+      additionalProperties: false
+      required: [recordIds]
+      properties:
+        recordIds:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: The file records, in the order in which they get their numbers.
+          items:
+            type: string
+            pattern: '^rec_[a-f0-9]{32}$'
+        note:
+          $ref: '#/components/schemas/CaseNote'
+          description: Only with one ID. For a record the case holds already it replaces the note.
+
+    CaseRecordsAdded:
+      type: object
+      required: [added, alreadyInCase, notFound, counts]
+      properties:
+        added:
+          type: integer
+          minimum: 0
+          description: File records that are in the case now and were not before.
+        alreadyInCase:
+          type: integer
+          minimum: 0
+          description: File records the case held already. They keep their item number.
+        notFound:
+          type: array
+          items:
+            type: string
+            pattern: '^rec_[a-f0-9]{32}$'
+          description: IDs your account has no file record of.
+        counts:
+          $ref: '#/components/schemas/CaseCounts'
 
     CaseCapturesAdded:
       type: object
@@ -1714,6 +2059,7 @@ components:
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         keptCurrent:
           type: ['object', 'null']
           description: >
@@ -1752,9 +2098,11 @@ components:
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1798,13 +2146,15 @@ components:
           description: Complete captures.
         versions:
           type: integer
-          description: 1 plus the complete captures whose text differed from the capture before; 0 without a complete capture.
+          description: Versions of the page, the same number as in its history. The oldest complete capture starts version 1, and each later one whose text changed starts another. 0 without a complete capture.
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the first complete capture (its `completedAt`).
         lastCaptureAt:
           type: ['string', 'null']
           format: date-time
+          description: When WRL made the latest complete capture (its `completedAt`).
         lastChangeAt:
           type: ['string', 'null']
           format: date-time
@@ -1884,10 +2234,11 @@ components:
               firstSeenAt:
                 type: string
                 format: date-time
-                description: Time of the version's first capture. WRL knows nothing about the time between two captures.
+                description: When WRL made the version's first capture (its `completedAt`). WRL knows nothing about the time between two captures.
               lastSeenAt:
                 type: string
                 format: date-time
+                description: When WRL made the version's last capture (its `completedAt`).
               changeFromPrevious:
                 type: ['object', 'null']
                 description: The last capture of the version before and the first of this one, with their comparison. Null for version 1.
@@ -1944,13 +2295,18 @@ components:
               description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
-      required: [id, createdAt, version]
+      required: [id, createdAt, completedAt, version]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         version:
           type: integer
         httpStatus:
@@ -1958,13 +2314,18 @@ components:
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
         createdAt:
           type: string
           format: date-time
+          description: When the capture was requested.
+        completedAt:
+          type: string
+          format: date-time
+          description: When WRL made the capture, the time on its verification page.
         source:
           $ref: '#/components/schemas/CaptureSource'
         scheduleId:
@@ -2173,7 +2534,7 @@ components:
               at:
                 type: string
                 format: date-time
-                description: When WRL made the capture with the new text.
+                description: When WRL made the capture with the new text (its `completedAt`).
               captureId:
                 $ref: '#/components/schemas/CaptureId'
               version:
@@ -2334,7 +2695,7 @@ components:
 
         Always present: id, status, url, createdAt.
         Additional fields when status is "complete": completedAt, renderQuality,
-        httpStatus.
+        httpStatus, warnings.
         Additional fields when status is "failed": failedAt, error, retryable.
         No additional fields when status is "pending".
 
@@ -2376,6 +2737,13 @@ components:
             the same as `render.httpStatus` on the capture. With 400 or higher
             the capture shows the site's error answer. Absent on captures made
             before 15 November 2026.
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CaptureWarning'
+          description: >
+            Present when status is "complete". What is wrong with the capture,
+            empty when nothing is.
         failedAt:
           type: string
           format: date-time
@@ -2413,6 +2781,8 @@ components:
           description: ID of the schedule that triggered this capture, if any. Null for manually submitted captures.
         timestamps:
           $ref: '#/components/schemas/CaptureTimestamps'
+        snippet:
+          $ref: '#/components/schemas/SearchSnippet'
 
     FileRecordRequest:
       type: object
@@ -2449,12 +2819,31 @@ components:
                 description: >
                   File name extension without the dot. It names the file in the
                   record, for example `original/file-1.zip`.
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+          maxLength: 2048
+          description: >
+            Only with the tool `webpage`. The http or https address of the page
+            you saved, without a user name or password. It is signed as your
+            statement. WRL doesn't open it.
+        seenAt:
+          type: ['string', 'null']
+          format: date-time
+          description: >
+            Only with the tool `webpage`. When you saw the page, as a past date
+            and time with a time zone. It is signed as your statement.
         note:
           type: ['string', 'null']
           maxLength: 200
           description: >
             A note for yourself. Only your account sees it, and it is not part of
             the signed record.
+        caseId:
+          $ref: '#/components/schemas/CaseIdChoice'
+          description: >
+            Put the record into this case of your account. An unknown case
+            answers 404 and a full one 409, and nothing is recorded then.
         qualifiedTimestamp:
           $ref: '#/components/schemas/QualifiedTimestampChoice'
           description: >
@@ -2464,17 +2853,20 @@ components:
 
     FileRecordTool:
       type: string
-      enum: [slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
+      enum: [webpage, slack, teams, google_chat, zoom, discord, whatsapp, telegram, sms, email, other]
       description: >
-        The app the files come from, as the account holder states it. WRL does
-        not check it.
+        What the files are, as the account holder states it. `webpage` is a web
+        page they saved in their own browser, as a screenshot, a PDF or HTML.
+        The others name the app an export comes from. WRL does not check it.
+        More values can follow.
 
     FileRecordSummary:
       type: object
-      required: [id, createdAt, tool, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl]
+      required: [id, createdAt, tool, pageUrl, seenAt, note, files, bundleHash, keyId, timestamps, qualifiedTimestampStatus, bundleUrl, cases]
       description: >
         WRL's signature and timestamp on the hashes of files you have. Only your
-        account can read it.
+        account can read it, and whoever has the link of a case you put it into
+        and share.
       properties:
         id:
           type: string
@@ -2486,6 +2878,14 @@ components:
           description: When WRL signed the hashes.
         tool:
           $ref: '#/components/schemas/FileRecordTool'
+        pageUrl:
+          type: ['string', 'null']
+          format: uri
+          description: The address of the saved web page as you stated it, or null.
+        seenAt:
+          type: ['string', 'null']
+          format: date-time
+          description: When you saw the web page as you stated it, in UTC, or null.
         note:
           type: ['string', 'null']
           description: Your note, or null without one.
@@ -2537,6 +2937,21 @@ components:
         bundleUrl:
           type: string
           description: Path of the ZIP with the two signature files.
+        cases:
+          type: array
+          description: Your cases that hold the record, by name.
+          items:
+            type: object
+            required: [id, name, itemNo]
+            properties:
+              id:
+                $ref: '#/components/schemas/CaseId'
+              name:
+                $ref: '#/components/schemas/CaseName'
+              itemNo:
+                type: integer
+                minimum: 1
+                description: The number of the record in that case.
 
     FileRecord:
       description: A file record with its two signature files.
@@ -3040,6 +3455,9 @@ components:
             capture.complete includes captureId, status, url, verificationUrl,
             completedAt, and artifacts (screenshot/html/headers URLs).
             If change detection ran, it also includes a changeDetection object.
+            Its `changed` is true when the HTML, the screenshot or a response header
+            differs, which is so for nearly every capture. `summary.textChanged` says
+            whether the text of the page changed.
             capture.failed includes captureId, status, url, verificationUrl,
             failedAt, error, and retryable. capture.quarantined includes
             captureId, status, url, verificationUrl, quarantineReason, and
@@ -3069,6 +3487,7 @@ components:
             artifacts:
               screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
               html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+              text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
               headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
         - id: evt_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
           type: capture.failed
@@ -4840,6 +5259,26 @@ components:
           description: >
             Settings and metadata about how the capture was performed. Present when
             capture settings were recorded.
+        quote:
+          type: object
+          description: Whether the text of the `quote` parameter is in the captured page. Only when the request has one.
+          required: [text, found]
+          properties:
+            text:
+              type: string
+              description: The text that was looked for.
+            found:
+              type: ['boolean', 'null']
+              description: Null when the capture is a file, which has no page text.
+            before:
+              type: string
+              description: Up to 150 characters of the page before the quote. This and the next two fields are there only when it was found.
+            match:
+              type: string
+              description: The quote as the page has it.
+            after:
+              type: string
+              description: Up to 150 characters of the page after the quote.
 
     CrawlVerification:
       type: object
@@ -5258,8 +5697,37 @@ components:
               summary: The capture is not in the case
               value: {type: about:blank, status: 404, title: Not Found, detail: Capture not in this case}
 
+    CaseRecordNotFound:
+      description: Your account has no such case, or the file record is not in it.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            unknownCase:
+              summary: No such case
+              value: {type: about:blank, status: 404, title: Not Found, detail: Case not found}
+            notInCase:
+              summary: The file record is not in the case
+              value: {type: about:blank, status: 404, title: Not Found, detail: File record not in this case}
+
     CaseFull:
-      description: The case has no room for all of the captures. None was added or captured.
+      description: The case has no room for all of them. None was added, captured or recorded.
       headers:
         Referrer-Policy:
           $ref: '#/components/headers/ReferrerPolicy'
@@ -5282,10 +5750,10 @@ components:
           examples:
             caseFull:
               summary: The case holds 490 captures
-              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures. This one has 490, and you asked to add 34. Nothing was added.", limitType: case_captures}
+              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 490, and you asked to add 34. Nothing was added.", limitType: case_captures}
 
     CaseNoFinishedCaptures:
-      description: No capture of the case is complete.
+      description: No capture of the case is complete, and it has no file records.
       headers:
         Referrer-Policy:
           $ref: '#/components/headers/ReferrerPolicy'
@@ -5744,15 +6212,15 @@ paths:
                   value:
                     status: ok
                     legal:
-                      terms: https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md
-                      policy: https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md
+                      terms: https://webresourceledger.com/terms
+                      policy: https://webresourceledger.com/content-policy
                 deployed:
                   summary: Response from a CI-deployed Worker
                   value:
                     status: ok
                     legal:
-                      terms: https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md
-                      policy: https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md
+                      terms: https://webresourceledger.com/terms
+                      policy: https://webresourceledger.com/content-policy
                     build:
                       commit: '43f8b68a1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f'
                       version: '1.0.0'
@@ -5862,11 +6330,10 @@ paths:
           schema:
             type: string
             minLength: 4
-            maxLength: 200
+            maxLength: 2048
           description: >
-            Filter by URL prefix match. Minimum 4 characters. Must not contain
-            `%` or `_` wildcard characters. Returns captures whose URL starts
-            with the given string.
+            Only captures whose URL starts with this text, at least 4 characters.
+            Upper and lower case are the same, and there are no wildcards.
         - name: url_contains
           in: query
           required: false
@@ -5881,6 +6348,23 @@ paths:
             wildcards. `http://` or `https://` at the start is ignored, so a pasted
             address finds captures of both. Letters that a URL stores encoded, such as
             in `münchen.de`, are found too.
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+            example: '"fuel surcharge" december'
+          description: >
+            Only captures whose page has all these words in its title or text, or
+            whose URL contains the whole text as `url_contains` does. Upper and lower
+            case and accents make no difference. The words can stand in any order, and
+            the last one can be the beginning of a word from three characters on. Words
+            in quotation marks have to stand together. The first 100,000 characters of
+            a page are searched. A file such as a PDF is found by its URL only, and a
+            quarantined capture isn't found. A capture is findable by its words a few
+            seconds after it is complete.
         - name: created_after
           in: query
           required: false
@@ -6100,6 +6584,18 @@ paths:
                     out or null, the account setting decides.
                 caseId:
                   $ref: '#/components/schemas/CaseIdChoice'
+                reuseWithin:
+                  type: ['integer', 'null']
+                  minimum: 1
+                  maximum: 3600
+                  description: >
+                    Return your latest capture of this URL if it was submitted within this
+                    many seconds, and make no new one. The answer is then `200` with
+                    `reused`. A capture that still runs counts too, so you can repeat a
+                    request without a second capture. A failed, partial or quarantined
+                    capture, one of an error answer (HTTP 400 or higher), one with another
+                    viewport, or one without the qualified timestamp you ask for doesn't
+                    count. Left out or null, every request makes a new capture.
             examples:
               basic:
                 summary: Capture a public page
@@ -6113,7 +6609,61 @@ paths:
               intoCase:
                 summary: Capture into a case
                 value: {url: 'https://example.com', caseId: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0}
+              reuse:
+                summary: Return the capture of the last hour if there is one
+                value: {url: 'https://example.com', reuseWithin: 3600}
       responses:
+        '200':
+          description: The capture that `reuseWithin` found. There is no new one, and none is counted.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Retry-After:
+              description: Suggested seconds before polling. Only while the capture still runs.
+              schema:
+                type: integer
+                example: 5
+            X-RateLimit-Limit:
+              $ref: '#/components/headers/XRateLimitLimit'
+            X-Quota-Limit:
+              $ref: '#/components/headers/XQuotaLimit'
+            X-Quota-Used:
+              $ref: '#/components/headers/XQuotaUsed'
+            X-Quota-Remaining:
+              $ref: '#/components/headers/XQuotaRemaining'
+            Access-Control-Allow-Origin:
+              description: Echoes the requesting origin when it matches the configured allowlist.
+              schema:
+                type: string
+            Vary:
+              description: Indicates the response varies by Origin header for CORS.
+              schema:
+                type: string
+                enum: [Origin]
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaptureAccepted'
+              examples:
+                reused:
+                  value:
+                    id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    statusUrl: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/status
+                    note: This page was captured within the time you gave, so there is no new capture.
+                    reused: true
+                    createdAt: '2026-12-25T10:02:11.000Z'
         '202':
           description: Capture accepted and queued.
           headers:
@@ -6451,9 +7001,11 @@ paths:
 
         Each URL is validated independently. A URL that fails validation does
         not affect other items in the batch. Rate-limit tokens are consumed per
-        URL, not per request, and are checked for the whole batch before any URL
-        is accepted: a batch with more URLs than the tenant has left this minute
-        gets a top-level 429 with `limitType: 'tenant'`. Only a self-hosted
+        URL, not per request. A batch takes what the tenant has left of this
+        minute, and WRL starts its other URLs in the next minutes; they are
+        pending until then. When nothing is left of this minute, no URL is
+        accepted and the answer is a top-level 429 with `limitType: 'tenant'`,
+        whose `Retry-After` names the seconds until there is room again. Only a self-hosted
         operator's legacy single key is rate-limited URL by URL, with per-item
         429 or 503 results for the URLs after the limit.
 
@@ -6863,7 +7415,9 @@ paths:
       operationId: getCaptureStatus
       summary: Poll capture status
       description: >
-        Returns the current state of a capture. No authentication required.
+        Returns the current state of a capture. No authentication required. With
+        the API key of the account, a capture that is pending or failed also has
+        its address.
         Poll until status is "complete" or "failed". Failed attempts are retried
         up to four times, so a capture can stay pending for several minutes. A
         capture still pending 24 hours after it was created is marked failed with
@@ -6930,6 +7484,16 @@ paths:
                     status: failed
                     error: Page did not finish loading within 20 seconds. WRL tried 4 times.
                     retryable: false
+                failedOwner:
+                  summary: The same, asked with the API key of the account
+                  value:
+                    id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    status: failed
+                    error: Page did not finish loading within 20 seconds. WRL tried 4 times.
+                    retryable: false
+                    url: https://example.com/offer
+                    createdAt: '2026-12-25T09:30:00.000Z'
+                    failedAt: '2026-12-25T09:33:12.000Z'
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -6998,6 +7562,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
                     wacz:
                       url: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/wacz
@@ -7020,6 +7585,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
                 partialCapture:
                   summary: Partial capture after navigation timeout
@@ -7037,6 +7603,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
         '401':
           $ref: '#/components/responses/Problem401'
@@ -7066,8 +7633,10 @@ paths:
           required: true
           schema:
             type: string
-            enum: [screenshot-before, screenshot, html, headers, wacz, resource]
-          description: Artifact name to retrieve. `resource` is the file of a fetch capture.
+            enum: [screenshot-before, screenshot, html, text, headers, wacz, resource]
+          description: >
+            Artifact name to retrieve. `text` is the text of the page without markup.
+            `resource` is the file of a fetch capture, which has no `text`.
       responses:
         '200':
           description: Artifact found. Content-Type depends on artifact name.
@@ -7109,7 +7678,7 @@ paths:
             text/plain:
               schema:
                 type: string
-                description: Rendered HTML served as plain text (artifact name "html").
+                description: Rendered HTML served as plain text (artifact name "html"), or the text of the page in UTF-8 (artifact name "text").
             application/json:
               schema:
                 type: object
@@ -7170,17 +7739,22 @@ paths:
   /v1/captures/{captureId}/certificate:
     get:
       operationId: getCaptureCertificate
-      summary: Download FRE 902(13) certification PDF
+      summary: Download a certification form (FRE 902(13))
       description: >
-        Generates a deterministic PDF certification document for a completed capture.
-        The document describes the automated capture process, integrity evidence, and
-        operator identity in a format designed to support Federal Rules of Evidence
-        902(13) self-authentication. The PDF is signed with the operator's Ed25519 key;
-        the signature is delivered in the `X-Signature-Ed25519` response header.
+        Returns a PDF form for a completed capture, written to support a
+        certification under Federal Rule of Evidence 902(13). `form` chooses who
+        signs it, the person who ordered the capture or another qualified person.
+        Both forms have the wording of 28 U.S.C. 1746 for signing inside and outside
+        the United States, and the same Attachment A, WRL's own description of the
+        process and of this capture: what the screenshot shows and what it doesn't,
+        the SHA-256 of the WACZ file, the manifest hash, the signature and the
+        timestamps.
 
-        No authentication required. The PDF is generated on demand and cached at the
-        edge. A qualified person must still adopt and sign the certification statement
-        when introducing the document as evidence.
+        The form is empty until somebody signs it. Have a lawyer read it first;
+        WRL gives no legal advice.
+
+        No authentication required. The PDF is signed with the operator's Ed25519
+        key; the signature is in the `X-Signature-Ed25519` response header.
       tags: [captures]
       security: []
       parameters:
@@ -7190,13 +7764,24 @@ paths:
           schema:
             $ref: '#/components/schemas/CaptureId'
           description: Capture ID returned by POST /v1/captures.
+        - name: form
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [requester, qualified-person]
+            default: requester
+          description: >
+            Who signs. `requester` is the person who ordered the capture and looked
+            at the result. `qualified-person` is somebody else who knows the process
+            from training, experience or tests, such as a forensic examiner.
       responses:
         '200':
           description: >
-            Certification PDF. Response headers include:
+            Certification form as PDF. Response headers include:
 
             - `Content-Disposition: attachment; filename="certificate-{captureId}.pdf"`: triggers download.
-            - `Cache-Control: public, max-age=31536000, immutable`: deterministic output; cached aggressively.
+            - `Cache-Control: public, max-age=3600`: the text of the form can change with a release.
             - `X-Signature-Ed25519`: base64-encoded Ed25519 signature over the PDF bytes, using the operator signing key.
             - `X-Signature-Key-Id`: 8-character key fingerprint identifying which signing key produced the signature.
             - `Access-Control-Expose-Headers: X-Signature-Ed25519, X-Signature-Key-Id`: exposes signature headers to browser clients.
@@ -7209,13 +7794,14 @@ paths:
               description: >
                 Always `attachment` with a filename derived from the capture ID,
                 e.g. `attachment; filename="certificate-cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.pdf"`.
+                The name of the other form ends in `-qualified-person.pdf`.
               schema:
                 type: string
             Cache-Control:
-              description: Certificate is deterministic and immutable; aggressively cached.
+              description: One hour, because the text of the form can change with a release.
               schema:
                 type: string
-                enum: ['public, max-age=31536000, immutable']
+                enum: ['public, max-age=3600']
             X-Signature-Ed25519:
               description: Base64-encoded Ed25519 signature over the PDF bytes, using the operator signing key.
               schema:
@@ -7236,6 +7822,16 @@ paths:
               schema:
                 type: string
                 format: binary
+        '400':
+          description: Unknown `form`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+              examples:
+                unknownForm:
+                  summary: Unknown form
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Query parameter 'form' must be 'requester' or 'qualified-person'."}
         '404':
           description: Capture not found, not yet complete, or has no WACZ bundle.
           content:
@@ -7334,7 +7930,7 @@ paths:
                 properties:
                   base:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7344,9 +7940,14 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   target:
                     type: object
-                    required: [id, url, createdAt]
+                    required: [id, url, createdAt, completedAt]
                     properties:
                       id:
                         $ref: '#/components/schemas/CaptureId'
@@ -7356,6 +7957,11 @@ paths:
                       createdAt:
                         type: string
                         format: date-time
+                        description: When the capture was requested.
+                      completedAt:
+                        type: string
+                        format: date-time
+                        description: When WRL made the capture.
                   summary:
                     type: object
                     required: [changed, sections]
@@ -7612,6 +8218,9 @@ paths:
         compares the hash of each capture in it with the capture WRL has now. The JSON
         is a `CrawlVerification`, and the page needs no JavaScript. This check runs at
         most every 5 minutes, so a capture that WRL withholds can still count until then.
+
+        With `quote` it also says whether a text is in the captured page. The page says
+        it without JavaScript, the JSON has it as `quote`, and the answer isn't cached.
       tags: [verification]
       security: []
       parameters:
@@ -7623,7 +8232,20 @@ paths:
             pattern: '^(cap|crl)_[a-f0-9]{32}$'
           description: ID of the capture, or of the crawl whose signed list to verify.
           example: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+        - name: quote
+          in: query
+          schema:
+            type: string
+            maxLength: 1000
+          description: >
+            A text to look for in the captured page. White space, line breaks, invisible
+            characters, quotation marks and apostrophes are ignored; everything else
+            counts, upper and lower case too. A quote starts and ends between words.
+            Ignored for a crawl.
+          example: Avoid use in operations
       responses:
+        '400':
+          $ref: '#/components/responses/Problem400'
         '200':
           description: >
             Verification result. Check the `verified` boolean field; a 200 status
@@ -7645,7 +8267,7 @@ paths:
               description: >
                 "public, max-age=86400, stale-while-revalidate=604800" for verified captures,
                 "public, max-age=300" for the verified list of a crawl, and "no-store" when
-                the check failed.
+                the check failed or the request has a `quote`.
               schema:
                 type: string
             Access-Control-Allow-Origin:
@@ -7947,6 +8569,10 @@ paths:
         including the current key. Third-party verifiers can use this to look up
         the correct key for a given WACZ bundle using the keyId field from
         signedData in the bundle's datapackage-digest.json.
+
+        A key with `compromisedSince` must not be trusted from that time on. A
+        verifier accepts a bundle signed with it only when a timestamp by an
+        independent authority, checked with its certificates, is from before.
       tags: [signing]
       security: []
       responses:
@@ -7991,7 +8617,7 @@ paths:
                     description: All historical signing keys, including the current one.
                     items:
                       type: object
-                      required: [keyId, algorithm, publicKey, archivedAt]
+                      required: [keyId, algorithm, publicKey, archivedAt, validFrom, validUntil]
                       additionalProperties: false
                       properties:
                         keyId:
@@ -8007,7 +8633,19 @@ paths:
                         archivedAt:
                           type: string
                           format: date-time
-                          description: ISO 8601 timestamp when the key was first archived.
+                          description: ISO 8601 timestamp when the key was first archived, right after it signed for the first time.
+                        validFrom:
+                          type: string
+                          format: date-time
+                          description: When the key signed for the first time. The same as `archivedAt`.
+                        validUntil:
+                          type: ['string', 'null']
+                          format: date-time
+                          description: When the next key took over. Null for the key in use.
+                        compromisedSince:
+                          type: string
+                          format: date-time
+                          description: From this time on others may have had the key. Only there for such a key.
         '429':
           $ref: '#/components/responses/Problem429'
         '503':
@@ -10054,8 +10692,9 @@ paths:
         key includes it) or a dashboard session; it is the only `/v1/account/` route that
         takes an API key. MCP's `get_usage` tool returns the same numbers.
 
-        It allows 10 requests a minute per IP address, shared with sign-in and the
-        dashboard's account routes.
+        With an API key it allows 10 requests a minute per IP address, shared with
+        sign-in and changes to the account in the dashboard. With a dashboard session
+        it allows 60 a minute per session.
       tags: [account]
       security:
         - bearerAuth: []
@@ -12003,7 +12642,7 @@ paths:
                 description: Photos of ours that shop-x.example uses without a license.
                 createdAt: '2026-12-24T09:00:00.000Z'
                 updatedAt: '2026-12-24T09:00:00.000Z'
-                counts: {captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0}
+                counts: {captures: 0, complete: 0, pending: 0, failed: 0, quarantined: 0, fileRecords: 0}
                 share: null
         '400':
           $ref: '#/components/responses/Problem400'
@@ -12085,11 +12724,24 @@ paths:
       operationId: getCase
       summary: Get a case
       description: >
-        The case with all its captures and notes, by item number. There is no
-        paging, because a case holds up to 500 captures.
+        The case with all its captures, file records and notes, by item number.
+        There is no paging, because a case holds up to 500 of them.
       tags: [cases]
       security:
         - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+          description: >
+            Only the items of the case that match: captures as with `q` in
+            `GET /v1/captures`, file records by the address their owner stated, and
+            both by their note, when it has all the words. `counts` and `export`
+            stay those of the whole case.
       responses:
         '200':
           description: The case.
@@ -12123,12 +12775,12 @@ paths:
                 description: Photos of ours that shop-x.example uses without a license.
                 createdAt: '2026-12-24T09:00:00.000Z'
                 updatedAt: '2026-12-24T10:12:45.000Z'
-                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0}
+                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0, fileRecords: 1}
                 share: null
                 export:
                   bytes: 4204800
                   parts:
-                    - {from: 1, to: 3, captures: 1, bytes: 4206158, url: 'https://api.webresourceledger.com/v1/cases/case_0f1e2d3c4b5a69788796a5b4c3d2e1f0/export?from=1&to=3'}
+                    - {from: 1, to: 3, captures: 1, fileRecords: 1, bytes: 4216541, url: 'https://api.webresourceledger.com/v1/cases/case_0f1e2d3c4b5a69788796a5b4c3d2e1f0/export?from=1&to=3'}
                 captures:
                   - itemNo: 1
                     note: 'Our photo from 12 March 2025, second row.'
@@ -12154,6 +12806,25 @@ paths:
                     failedAt: '2026-12-24T10:12:00.000Z'
                     error: The page did not load in time.
                     retryable: true
+                fileRecords:
+                  - itemNo: 2
+                    note: 'The offer, two hours before it was changed.'
+                    addedAt: '2026-12-24T10:05:00.000Z'
+                    id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
+                    suppliedBy: case owner
+                    tool: webpage
+                    pageUrl: https://shop-x.example/offer
+                    seenAt: '2026-12-24T09:30:00.000Z'
+                    createdAt: '2026-12-24T10:04:58.120Z'
+                    files:
+                      - path: original/file-1.png
+                        sha256: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752
+                        bytes: 482113
+                    bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
+                    keyId: ab487612
+                    timestamps: {standard: true, qualified: false}
+        '400':
+          $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
         '404':
@@ -12215,7 +12886,7 @@ paths:
                 description: Photos of ours that shop-x.example uses without a license.
                 createdAt: '2026-12-24T09:00:00.000Z'
                 updatedAt: '2026-12-24T10:12:45.000Z'
-                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0}
+                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0, fileRecords: 0}
                 share: null
         '400':
           $ref: '#/components/responses/Problem400'
@@ -12231,7 +12902,8 @@ paths:
       operationId: deleteCase
       summary: Delete a case
       description: >
-        Deletes the case with its notes. The captures stay in your account.
+        Deletes the case with its notes. The captures and file records stay in
+        your account.
         Needs the `capture` scope.
       tags: [cases]
       security:
@@ -12333,7 +13005,7 @@ paths:
                 added: 34
                 alreadyInCase: 2
                 notFound: []
-                counts: {captures: 48, complete: 46, pending: 1, failed: 1, quarantined: 0}
+                counts: {captures: 48, complete: 46, pending: 1, failed: 1, quarantined: 0, fileRecords: 0}
         '400':
           $ref: '#/components/responses/Problem400'
         '401':
@@ -12457,14 +13129,206 @@ paths:
           $ref: '#/components/responses/Problem403'
         '404':
           $ref: '#/components/responses/CaseCaptureNotFound'
+  /v1/cases/{caseId}/records:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+    post:
+      operationId: addCaseRecords
+      summary: Add file records to a case
+      description: >
+        Adds file records of your account, by their IDs. They get their numbers
+        from the same row as the captures and count against the same limit of
+        500. The case, its shared page, the report and the download list them
+        apart from the captures, as files you supplied and WRL has not seen.
+        Records the case holds already are left as they are. Needs the
+        `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaseRecordsAdd'
+            example:
+              recordIds: [rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6]
+              note: 'The offer, two hours before it was changed.'
+      responses:
+        '200':
+          description: What was added, and the counts of the case.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseRecordsAdded'
+              example:
+                added: 1
+                alreadyInCase: 0
+                notFound: []
+                counts: {captures: 2, complete: 1, pending: 0, failed: 1, quarantined: 0, fileRecords: 1}
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+  /v1/cases/{caseId}/records/{recordId}:
+    parameters:
+      - name: caseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/CaseId'
+        description: The case's ID.
+      - name: recordId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^rec_[a-f0-9]{32}$'
+        description: The file record's ID.
+    patch:
+      operationId: updateCaseRecord
+      summary: Write the note of a file record in a case
+      description: >
+        Replaces the note this case has on the file record. An empty note removes it.
+        Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note]
+              additionalProperties: false
+              properties:
+                note:
+                  $ref: '#/components/schemas/CaseNote'
+            example:
+              note: 'The offer, two hours before it was changed.'
+      responses:
+        '200':
+          description: The file record as the case shows it.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CaseFileRecord'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseRecordNotFound'
+        '413':
+          $ref: '#/components/responses/CaseBodyTooLarge'
+    delete:
+      operationId: removeCaseRecord
+      summary: Take a file record out of a case
+      description: >
+        Removes the file record and its note from the case. The record stays in
+        your account and in its other cases. Needs the `capture` scope.
+      tags: [cases]
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Removed.
+          headers:
+            Referrer-Policy:
+              $ref: '#/components/headers/ReferrerPolicy'
+            X-Robots-Tag:
+              $ref: '#/components/headers/XRobotsTag'
+            X-Content-Type-Options:
+              $ref: '#/components/headers/XContentTypeOptions'
+            X-Frame-Options:
+              $ref: '#/components/headers/XFrameOptions'
+            Strict-Transport-Security:
+              $ref: '#/components/headers/StrictTransportSecurity'
+            Link:
+              $ref: '#/components/headers/TermsLink'
+            Cache-Control:
+              description: Cases are private to the account.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            WRL-API-Version:
+              $ref: '#/components/headers/WRLAPIVersion'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseRecordNotFound'
   /v1/records:
     post:
       operationId: createFileRecord
       summary: Record the hashes of your files
       description: >
         Signs and timestamps the SHA-256 hashes of files you already have, such
-        as a chat export. The files stay with you. WRL gets their hashes, sizes
-        and types, and the app you pick.
+        as a chat export, or a web page you saved yourself because the site
+        refuses WRL. The files stay with you. WRL gets their hashes, sizes and
+        types, and what you say they are.
+
+
+        A saved web page is not a capture. WRL did not open the page, and the
+        signed statement says that it could have been changed before it was
+        saved.
 
 
         Put the two `signatureFiles` into a ZIP together with your files, at the
@@ -12494,6 +13358,16 @@ paths:
                       bytes: 481223
                       extension: zip
                   note: Rent dispute, export of 24 December
+              webpage:
+                summary: A screenshot of a page that refuses WRL
+                value:
+                  tool: webpage
+                  pageUrl: https://example.com/offer
+                  seenAt: '2026-12-25T09:30:00Z'
+                  files:
+                    - sha256: 60303ae22b998861bce3b28f33eec1be758a213c86c93c076dbe9f558c11c752
+                      bytes: 482113
+                      extension: png
       responses:
         '201':
           description: >
@@ -12537,6 +13411,8 @@ paths:
                     id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     createdAt: '2026-12-24T13:51:54.353Z'
                     tool: slack
+                    pageUrl: null
+                    seenAt: null
                     note: Rent dispute, export of 24 December
                     files:
                       - path: original/file-1.zip
@@ -12549,6 +13425,7 @@ paths:
                       qualified: false
                     qualifiedTimestampStatus: skipped
                     bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    cases: []
                     signatureFiles:
                       datapackage.json: '{ "profile": "data-package", "title": "WRL file record" }'
                       datapackage-digest.json: '{ "path": "datapackage.json" }'
@@ -12580,7 +13457,7 @@ paths:
               examples:
                 unknownField:
                   summary: A field WRL does not take, such as a file name
-                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Unknown field. Allowed are 'tool', 'files', 'note' and 'qualifiedTimestamp'."}
+                  value: {type: about:blank, status: 400, title: Bad Request, detail: "Unknown field. Allowed are 'tool', 'files', 'note', 'pageUrl', 'seenAt', 'qualifiedTimestamp' and 'caseId'."}
                 badHash:
                   summary: A hash in upper case
                   value: {type: about:blank, status: 400, title: Bad Request, detail: "Field 'files[0].sha256' must be a SHA-256 hash as 64 lower-case hex characters"}
@@ -12622,6 +13499,10 @@ paths:
                 blocked:
                   summary: Account blocked for non-payment
                   value: {type: about:blank, status: 403, title: Forbidden, detail: "Account is blocked. Contact support to restore access."}
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CaseFull'
         '413':
           description: >
             Content Too Large. The body is larger than 16 KB, as when a client
@@ -12844,6 +13725,8 @@ paths:
                       - id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                         createdAt: '2026-12-24T13:51:54.353Z'
                         tool: slack
+                        pageUrl: null
+                        seenAt: null
                         note: Rent dispute, export of 24 December
                         files:
                           - path: original/file-1.zip
@@ -12856,6 +13739,7 @@ paths:
                           qualified: false
                         qualifiedTimestampStatus: skipped
                         bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                        cases: []
                     next: null
         '400':
           description: >
@@ -12943,6 +13827,8 @@ paths:
                     id: rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     createdAt: '2026-12-24T13:51:54.353Z'
                     tool: slack
+                    pageUrl: null
+                    seenAt: null
                     note: Rent dispute, export of 24 December
                     files:
                       - path: original/file-1.zip
@@ -12955,6 +13841,7 @@ paths:
                       qualified: false
                     qualifiedTimestampStatus: skipped
                     bundleUrl: /v1/records/rec_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/bundle
+                    cases: []
                     signatureFiles:
                       datapackage.json: '{ "profile": "data-package", "title": "WRL file record" }'
                       datapackage-digest.json: '{ "path": "datapackage.json" }'
@@ -12997,7 +13884,8 @@ paths:
       description: >
         Deletes WRL's copy at once. A ZIP you have already put together can
         still be checked, because it holds everything the check needs. The
-        monthly count stays as it is.
+        record leaves its cases too, with the notes it has there, and `cases` of
+        the record names them before. The monthly count stays as it is.
       tags: [records]
       security:
         - bearerAuth: []
@@ -13167,7 +14055,8 @@ paths:
 
 
         Captures that failed or still run are listed as not captured, and
-        captures a security check flagged as withheld. The hashes come from
+        captures a security check flagged as withheld. File records are listed
+        under `fileRecords`, as supplied by the case owner. The hashes come from
         WRL's records. The bundles are not checked again for the report.
 
 
@@ -13253,9 +14142,16 @@ paths:
 
         In the ZIP are the bundles as `captures/001-example.com-cap_….wacz`,
         `captures.csv` with every capture of the range (item, capture ID, status,
-        URL, capture time, bundle hash, SHA-256 of the WACZ file, file name) and
-        `README.txt`. Notes are not in it. Captures without a bundle are in the
+        URL, capture time, bundle hash, SHA-256 of the WACZ file, file name, page
+        title, final address, HTTP status, warnings, place, verification link) and
+        `README.txt`. Notes are not in it. A title that starts with a character a
+        spreadsheet program reads as a formula has a `'` in front. Captures without a bundle are in the
         CSV without a file name.
+
+
+        File records are not in `captures.csv`. They have a list of their own,
+        `owner-files.csv`, and their two signature files are in a ZIP each, as
+        `files/002-rec_….zip`. WRL has no copy of the files.
 
 
         `Content-Length` is exact. When a bundle can't be read, the download
@@ -13346,7 +14242,7 @@ paths:
 
 
         The page shows the case as it is now, so captures you add later appear
-        too. It gives out the IDs of the captures. After the link is turned off,
+        too. It gives out the IDs of the captures and file records. After the link is turned off,
         someone who saved the link of a capture can still open that capture.
         Needs the `capture` scope.
       tags: [cases]
@@ -13447,8 +14343,9 @@ paths:
       description: >
         The page behind the link of a case, for anyone who has it. Browsers and
         link-preview clients get the page, other clients JSON. It has the name of
-        the case and its finished captures. The description and the notes are in
-        it only when the owner shows them. It doesn't say whose case it is.
+        the case, its finished captures and the files the owner supplied, with
+        their hashes. The description and the notes are in it only when the
+        owner shows them. It doesn't say whose case it is.
         `HEAD` works too. 60 requests a minute per IP address, shared with the
         verification routes.
       tags: [cases]
@@ -13497,18 +14394,22 @@ paths:
                 $ref: '#/components/schemas/SharedCase'
               example:
                 name: Shop X, copied photos
-                counts: {captures: 1, withheld: 0, notListed: 1}
+                counts: {captures: 1, withheld: 0, notListed: 1, fileRecords: 0}
                 captures:
                   - itemNo: 1
                     id: cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     url: https://shop-x.example/products/winter-jacket
                     completedAt: '2026-12-24T09:02:41.000Z'
                     timestamps: {standard: true, qualified: false}
+                    title: Northwind Ltd - Offices
+                    capturedFrom: DFW, US (Cloudflare data center)
+                    warnings: []
                     bundleHash: sha256:3991aef73e8bdefd72d2f7cc27e59125932e9f874cb9481a3dbbdfc4e2f8719d
                     verifyUrl: https://verify.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
                     waczUrl: https://verify.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/wacz
                     waczBytes: 205940
                 withheld: []
+                fileRecords: []
             text/html:
               schema:
                 type: string
@@ -14020,7 +14921,8 @@ paths:
         the count matches `versions` in the pages list. Captures that are not
         complete are listed under `attempts` and belong to no version. With
         `at`, the answer also names the last complete capture at or before
-        that time and the first after it. Covers the latest 5,000 captures of
+        that time and the first after it, by the time WRL made them
+        (`completedAt`). Covers the latest 5,000 captures of
         the page.
       tags: [sites]
       security:

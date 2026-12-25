@@ -51,15 +51,107 @@ function previewCardTags(safeId, safeOrigin, card) {
 `;
 }
 
+const DOCS = 'https://docs.webresourceledger.com';
+const ICON_VERIFIED = '<svg class="status-icon verified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12zm13.36-1.814a.75.75 0 10-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 00-1.06 1.06l2.25 2.25a.75.75 0 001.14-.094l3.75-5.25z" clip-rule="evenodd"/></svg>';
+const ICON_FAILED = '<svg class="status-icon unverified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25zm-1.72 6.97a.75.75 0 10-1.06 1.06L10.94 12l-1.72 1.72a.75.75 0 101.06 1.06L12 13.06l1.72 1.72a.75.75 0 101.06-1.06L13.06 12l1.72-1.72a.75.75 0 10-1.06-1.06L12 10.94l-1.72-1.72z" clip-rule="evenodd"/></svg>';
+
+/** "23 October 2026, 07:57 UTC" */
+function utcText(iso) {
+  const day = new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  return `${day}, ${new Date(iso).toISOString().slice(11, 16)} UTC`;
+}
+
+/**
+ * The first lines of the page (phase 0344): what the check shows, what the
+ * record can't show, and what to keep. Made here, so they are there without a
+ * script. They have to be true for a page that answered 404, too.
+ *
+ * @param {string} safeId
+ * @param {{ verified: boolean, since: string, timeConfirmed: boolean, httpStatus?: number }} card
+ */
+function statusSection(safeId, { verified, since, timeConfirmed, httpStatus }) {
+  const operator = '<p>Web Resource Ledger (WRL) is run by Gerhard Benjamin Peter, Marburg, Germany.</p>';
+  const banner = `<div class="status-banner ${verified ? 'verified' : 'unverified'}">${verified ? ICON_VERIFIED : ICON_FAILED}<p class="status-heading">`;
+  if (!verified) {
+    return `${banner}Verification Failed</p></div>
+      <section class="about" aria-label="What this means">
+        <p>This record did not pass every check below, so don't rely on it.</p>
+        ${operator}
+      </section>`;
+  }
+  return `${banner}Verified: unchanged since ${escapeHtml(utcText(since))}</p></div>
+      <section class="about" aria-label="What this shows">
+        ${Number.isInteger(httpStatus) && httpStatus >= 400
+    ? `<p><strong>The site answered with an error (HTTP ${httpStatus}).</strong> The record shows that answer, which can be an error page or a block page instead of the page itself.</p>`
+    : ''}<p>WRL opened the address below, recorded what it received, and signed the record. Nothing in it has changed since.${timeConfirmed ? '' : " The time is from WRL's own clock. No independent authority confirmed it."}</p>
+        <p>It doesn't show who runs the site, whether the page is true, or that other visitors saw the same. The person who ordered the record chose the address and the time. <a href="${DOCS}/what-a-record-cant-show/">What a record can't show, and how to back it up</a></p>
+        <p><strong>Save the file.</strong> Records can be deleted, and then this page is gone. <a href="/v1/captures/${safeId}/artifacts/wacz">Download the file (WACZ)</a>. You can <a href="${DOCS}/verification/#check-without-wrl">check it yourself, without WRL</a>.</p>
+        ${operator}
+      </section>`;
+}
+
+/**
+ * This page checks the copy WRL stores. Somebody who got a file from another
+ * person can compare it here: the browser works out its hash. Without a script
+ * the hash and the commands are enough.
+ *
+ * @param {string} fileHash  "sha256:<hex>" of the WACZ file
+ */
+function fileCheckSection(fileHash) {
+  return `<details class="file-check">
+      <summary>Check the file you were given</summary>
+      <p>This page checks the copy that WRL stores. If somebody gave you a WACZ file, compare it with that copy. This doesn't work for a screenshot or a PDF.</p>
+      <div id="file-check" data-sha256="${escapeHtml(fileHash.slice('sha256:'.length))}" hidden>
+        <label for="file-check-input">The WACZ file you were given</label>
+        <input type="file" id="file-check-input">
+        <p>Your browser works out the hash of the file. Nothing is uploaded.</p>
+        <p id="file-check-says" role="status"></p>
+      </div>
+      <p>The SHA-256 of the file WRL made:</p>
+      <p><code>${escapeHtml(fileHash.slice('sha256:'.length))}</code></p>
+      <p>To work out the SHA-256 of your file yourself, on a Mac or Linux:</p>
+      <p><code>shasum -a 256 capture.wacz</code></p>
+      <p>On Windows:</p>
+      <p><code>certutil -hashfile capture.wacz SHA256</code></p>
+    </details>`;
+}
+
+/**
+ * Whether a quote is in the captured page (phase 0336), made here and not by the
+ * script, so it is on the page without one.
+ *
+ * @param {{ text: string, found: boolean|null, before?: string, match?: string, after?: string }} quote
+ * @param {boolean} verified
+ */
+function quoteSection(quote, verified) {
+  const { text, found, before, match, after } = quote;
+  const says = found === null ? 'This capture is a file, so there is no page text to compare.'
+    : found ? 'This text is in the captured page.' : 'This text was not found in the captured page.';
+  return `<section class="quote" aria-labelledby="quote-heading">
+      <h2 id="quote-heading">Quote</h2>
+      <p class="quote-says quote-says--${{ true: 'found', false: 'missing' }[found] ?? 'none'}">${says}</p>
+      ${found
+    ? `<blockquote dir="auto">${escapeHtml(before)}<mark>${escapeHtml(match)}</mark>${escapeHtml(after)}</blockquote>`
+    : `<p class="quote-note">The text in this link:</p>
+      <blockquote dir="auto">${escapeHtml(text)}</blockquote>`}
+      ${found === null ? '' : `<p class="quote-note">WRL compared it with the text of the page, without regard to white space, line breaks and quotation marks.${found ? '' : ' Words in pictures are not part of that text.'}</p>`}
+      ${verified ? '' : '<p class="quote-note">This capture did not pass the checks below, so don\'t rely on its text.</p>'}
+      ${found ? '<button type="button" class="btn btn--ghost" id="quote-copy" hidden>Copy link with quote</button>' : ''}
+    </section>`;
+}
+
 /**
  * @param {string} captureId
  * @param {string} origin
  * @param {string} cacheControl
- * @param {{ url: string, completedAt: string, verified: boolean }} [card] capture details for the preview card
+ * @param {{ url: string, completedAt: string, verified: boolean, since: string, timeConfirmed: boolean, httpStatus?: number, fileHash?: string|null, keyId?: string }} [card]
+ *   what the preview card and the first lines say; `since` is the time that `timeConfirmed` says an authority confirmed
+ * @param {object} [quote] whether a quote is in the page, see quoteSection
  */
-export function htmlVerifyResponse(captureId, origin, cacheControl, card) {
+export function htmlVerifyResponse(captureId, origin, cacheControl, card, quote) {
   const safeId = escapeHtml(captureId);
   const safeOrigin = escapeHtml(origin);
+  const keyId = /^[0-9a-f]{8}$/.test(card?.keyId) ? card.keyId : null;
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -300,6 +392,34 @@ summary:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2p
 .cli-copy-btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; border-radius: var(--radius-sm); }
 .cli-copy-btn.copied { color: var(--color-success); }
 
+/* Quote (phase 0336) */
+.quote { border-top: none; border-bottom: 1px solid var(--color-border-subtle); }
+.quote-says { font-size: var(--text-lg); font-weight: var(--weight-bold); }
+.quote-says--found { color: var(--color-success-text); }
+.quote-says--missing { color: var(--color-error-text); }
+.quote blockquote { margin: var(--space-3) 0; padding-left: var(--space-4); border-left: 3px solid var(--color-border); overflow-wrap: anywhere; }
+.quote mark { background: var(--color-success-bg); color: inherit; font-weight: var(--weight-medium); }
+.quote-note { font-size: var(--text-sm); color: var(--color-text-muted); margin-top: var(--space-2); }
+.quote .btn, .quote-form .btn { margin-top: var(--space-3); }
+.quote .btn[hidden] { display: none; }
+noscript { overflow-wrap: anywhere; }
+.quote-form label { display: block; margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
+.quote-form textarea { width: 100%; min-height: 5rem; padding: var(--space-2); font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-strong, var(--color-text-muted)); border-radius: var(--radius-md); }
+.quote-form textarea:focus-visible, .quote-form .btn:focus-visible, .quote .btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
+
+/* What the check shows, and a file somebody was given (phase 0344) */
+.about p + p, .file-check p, .file-check label { margin-top: var(--space-3); }
+.about a, .file-check a { color: var(--color-text); }
+.about a:focus-visible, .file-check input:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; border-radius: var(--radius-sm); }
+.file-check p, .file-check label { font-size: var(--text-base); }
+.file-check label { display: block; font-weight: var(--weight-medium); }
+.file-check input { display: block; max-width: 100%; margin-top: var(--space-2); font: inherit; }
+.file-check code { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
+#file-check-says:empty { display: none; }
+#file-check-says { font-weight: var(--weight-bold); overflow-wrap: anywhere; }
+#file-check-says.same { color: var(--color-success-text); }
+#file-check-says.other { color: var(--color-error-text); }
+
 /* Error state */
 .error-state { padding: var(--space-6) var(--space-8); }
 .error-msg { font-size: var(--text-base); color: var(--color-error-text); margin-bottom: var(--space-3); }
@@ -334,7 +454,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
   <main>
     <h1 class="sr-only">Capture Verification</h1>
-
+    ${quote ? quoteSection(quote, card.verified) : ''}
+    ${card ? `<div id="status">${statusSection(safeId, card)}</div>` : ''}
     <div id="loading" class="loading-state" role="status" aria-label="Loading verification result">
       <div class="spinner" aria-hidden="true"></div>
       <p class="loading-text">Loading verification result&hellip;</p>
@@ -342,12 +463,24 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
     <div id="result" class="result-content" aria-live="polite"></div>
 
+    <details class="quote-form">
+      <summary>Check a quote</summary>
+      <form method="get" action="/v1/verify/${safeId}">
+        <label for="quote-field">Text you want to cite, up to 1,000 characters</label>
+        <textarea id="quote-field" name="quote" maxlength="1000" required>${quote ? escapeHtml(quote.text) : ''}</textarea>
+        <button type="submit" class="btn btn--ghost">Check</button>
+      </form>
+    </details>
+    ${card?.verified && card.fileHash ? fileCheckSection(card.fileHash) : ''}
+
     <noscript>
+      <style>#loading { display: none; }</style>
       <section>
         <p>This page requires JavaScript to display the full verification result.
         You can access the raw verification data at the link below.</p>
         <p style="margin-top:0.75rem">
-          Capture ID: <code>${safeId}</code><br>
+          ${card ? `Address: ${escapeHtml(card.url)}<br>
+          ` : ''}Capture ID: <code>${safeId}</code><br>
           <a href="${safeOrigin}/v1/verify/${safeId}">
             ${safeOrigin}/v1/verify/${safeId}
           </a>
@@ -356,7 +489,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     </noscript>
   </main>
 
-  <footer>Web Resource Ledger · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/TERMS.md" target="_blank" rel="noopener">Terms</a> · <a href="https://github.com/benpeter/web-resource-ledger/blob/main/CONTENT-POLICY.md#abuse-reporting" target="_blank" rel="noopener">Report Abuse</a></footer>
+  <footer>Web Resource Ledger · <a href="https://webresourceledger.com/terms" target="_blank" rel="noopener">Terms</a> · <a href="https://webresourceledger.com/content-policy#abuse-reporting" target="_blank" rel="noopener">Report Abuse</a></footer>
 </div>
 
 <script>
@@ -365,6 +498,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
   var captureId = ${JSON.stringify(captureId)};
   var origin    = ${JSON.stringify(origin)};
+  var keyId     = ${JSON.stringify(keyId)};
+  var STATUS_FAILED = ${JSON.stringify(statusSection(safeId, { verified: false }))};
 
   // SVG icons (inline, aria-hidden)
   var SVG_CHECK = '<svg class="check-icon pass" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd"/></svg>';
@@ -387,7 +522,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
   var CHECK_DESCS = {
     artifactHashes:     'Confirms individual captured files have not been modified.',
-    bundleHash:         'Confirms the overall archive bundle has not been altered.',
+    bundleHash:         'Confirms the manifest, the list of the captured files with their hashes, has not been altered.',
     signature:          'Confirms the bundle was signed by the capture service.',
     timeVerification:   'Verification of the time of capture by an independent authority.',
     consentHandling:    'The capture dismissed a cookie consent banner to reveal the page content.',
@@ -404,7 +539,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
   }
 
   // Canonical source: packages/verify/lib/format.js -- keep in sync
-  function mergeTimestampChecks(checks) {
+  function mergeTimestampChecks(checks, signing) {
     var ts  = null;
     var qts = null;
     for (var i = 0; i < checks.length; i++) {
@@ -425,6 +560,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var mergedDesc;
     if (mergedStatus === 'fail') {
       mergedDesc = 'Timestamp verification failed.';
+    } else if (qts && qts.status === 'pass' && ts && ts.status === 'pass') {
+      mergedDesc = 'Two independent authorities recorded the time of capture. One is on the EU Trusted List, and its timestamp is a qualified electronic one (eIDAS Article 41).';
     } else if (qts && qts.status === 'pass') {
       mergedDesc = 'Qualified electronic timestamp from an EU Trusted List TSA (eIDAS Article 41).';
     } else if (!qts && ts && ts.status === 'pass') {
@@ -433,7 +570,11 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       mergedDesc = 'No independent timestamp was obtained. Time is based on the capture service clock.';
     }
 
-    var merged = { name: 'timeVerification', status: mergedStatus, desc: mergedDesc };
+    // Who and when, set below as text (phase 0341)
+    var lines = [];
+    if (signing.timestamp) lines.push('time-standard');
+    if (signing.qualifiedTimestamp) lines.push('time-qualified');
+    var merged = { name: 'timeVerification', status: mergedStatus, desc: mergedDesc, lines: lines };
     if (mergedDetail !== undefined) merged.detail = mergedDetail;
 
     var removed = { timestamp: true, qualifiedTimestamp: true };
@@ -481,6 +622,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<div class="check-body">' +
           '<div class="check-label" data-check-label="' + c.name + '">' + label + '</div>' +
           '<div class="check-desc">' + desc + '</div>' +
+          (c.lines || []).map(function (id) { return '<div class="check-desc" id="' + id + '"></div>'; }).join('') +
           (c.detail ? '<div class="check-detail" data-check-detail="' + c.name + '"></div>' : '') +
         '</div></li>';
     }).join('');
@@ -506,6 +648,13 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       ? 'Shows the top ' + Number(render.screenshotHeight).toLocaleString('en-US') + ' px of ' +
         (render.pageHeight ? 'a ' + Number(render.pageHeight).toLocaleString('en-US') + ' px page' : 'the page') +
         '. The HTML in the bundle has the whole page.'
+      : null;
+    // Where the screenshot shows nothing though the page has text (phase 0329), whole numbers only
+    var blankParts = (render && Array.isArray(render.screenshotBlank) ? render.screenshotBlank : [])
+      .filter(function(b) { return b && Number.isInteger(b.from) && Number.isInteger(b.to); })
+      .map(function(b) { return 'from ' + b.from.toLocaleString('en-US') + ' to ' + b.to.toLocaleString('en-US') + ' px'; });
+    var blankNote = blankParts.length > 0
+      ? 'The screenshot is blank ' + blankParts.join(' and ') + ', although the page has text there. The HTML has that text.'
       : null;
     // WRL holds back new requests while it takes the screenshot (backlog #105)
     var heldBack = render ? Number(render.requestsHeldBack) : 0;
@@ -585,6 +734,8 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         ? { name: 'renderQuality', status: 'skip', desc: (bannerAnswered ? 'The page stopped answering after the cookie banner was gone' : 'The page changed and then stopped answering') + ', so the screenshot and the HTML are from the moment before.' }
         : render && render.screenshotFallback === 'window'
         ? { name: 'renderQuality', status: 'skip', desc: 'The browser could not take a screenshot of the whole page, so this one shows only the part that was in the window.' }
+        : blankNote && !render.timedOut && !render.subresourceLimitReached && !render.sizeLimitReached
+        ? { name: 'renderQuality', status: 'skip', desc: 'Part of the screenshot is blank. The HTML has the whole page.' }
         : render && render.subresourceLimitReached && !render.timedOut
         ? { name: 'renderQuality', status: 'skip', desc: 'The page made more requests than WRL allows for one capture. WRL blocked the rest, so images or content that load later may be missing.' }
         : render && render.sizeLimitReached && !render.timedOut
@@ -615,17 +766,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
 
     var completedAt = fmtDate(capture.completedAt);
 
-    // Status banner
-    var bannerClass = verified ? 'verified' : 'unverified';
-    var bannerIcon  = verified
-      ? '<svg class="status-icon verified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M2.25 12c0-5.385 4.365-9.75 9.75-9.75s9.75 4.365 9.75 9.75-4.365 9.75-9.75 9.75S2.25 17.385 2.25 12zm13.36-1.814a.75.75 0 10-1.22-.872l-3.236 4.53L9.53 12.22a.75.75 0 00-1.06 1.06l2.25 2.25a.75.75 0 001.14-.094l3.75-5.25z" clip-rule="evenodd"/></svg>'
-      : '<svg class="status-icon unverified" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25zm-1.72 6.97a.75.75 0 10-1.06 1.06L10.94 12l-1.72 1.72a.75.75 0 101.06 1.06L12 13.06l1.72 1.72a.75.75 0 101.06-1.06L13.06 12l1.72-1.72a.75.75 0 10-1.06-1.06L12 10.94l-1.72-1.72z" clip-rule="evenodd"/></svg>';
-    var bannerText  = verified ? 'Verified' : 'Verification Failed';
-
-    var html = '<div class="status-banner ' + bannerClass + '">' +
-      bannerIcon +
-      '<div class="status-text-wrap"><p class="status-heading">' + bannerText + '</p></div>' +
-      '</div>';
+    var html = '';
 
     // Capture metadata
     if (capturedUrl || completedAt) {
@@ -640,7 +781,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     }
 
     // Merge timestamp checks for display
-    checks = mergeTimestampChecks(checks);
+    checks = mergeTimestampChecks(checks, signing);
 
     // Verification checks
     html += '<section aria-label="Verification checks"><h2>Checks</h2>' +
@@ -653,6 +794,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '<div id="screenshot-wrap"></div>' +
         '<p class="screenshot-caption" id="screenshot-caption"></p>' +
         (clipNote ? '<p class="screenshot-caption" id="screenshot-clip-note">' + clipNote + '</p>' : '') +
+        (blankNote ? '<p class="screenshot-caption" id="screenshot-blank-note">' + blankNote + '</p>' : '') +
         (heldNote ? '<p class="screenshot-caption" id="screenshot-held-note">' + heldNote + '</p>' : '') +
         (overlayNote ? '<p class="screenshot-caption" id="screenshot-overlay-note">' + overlayNote + '</p>' : '') +
         '<div id="screenshot-before-wrap"></div>' +
@@ -704,14 +846,22 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
         '</details>';
     }
 
-    // Cryptographic details
+    // Cryptographic details. The signed hash is that of the manifest; the file
+    // people download has a hash of its own (phase 0326)
+    var fileHash = retrievalData && retrievalData.wacz && retrievalData.wacz.sha256;
     if (signing && signing.bundleHash) {
       html += '<details><summary>Cryptographic details</summary>' +
         '<div class="crypto-grid">' +
           '<div class="crypto-row">' +
-            '<div class="crypto-label" id="bundle-hash-label">Bundle hash</div>' +
+            '<div class="crypto-label" id="bundle-hash-label">Manifest hash</div>' +
             '<div class="crypto-value" id="bundle-hash-value" aria-labelledby="bundle-hash-label"></div>' +
           '</div>' +
+          (fileHash ? (
+            '<div class="crypto-row">' +
+              '<div class="crypto-label" id="file-hash-label">SHA-256 of the WACZ file</div>' +
+              '<div class="crypto-value" id="file-hash-value" aria-labelledby="file-hash-label"></div>' +
+            '</div>'
+          ) : '') +
           '<div class="crypto-row">' +
             '<div class="crypto-label">Signed at</div>' +
             '<div class="crypto-value" id="signed-at-value"></div>' +
@@ -728,6 +878,16 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
             '<div class="crypto-row">' +
               '<div class="crypto-label">Timestamp issued</div>' +
               '<div class="crypto-value" id="tsa-time-value"></div>' +
+            '</div>'
+          ) : '') +
+          (signing && signing.qualifiedTimestamp ? (
+            '<div class="crypto-row">' +
+              '<div class="crypto-label">Qualified timestamp authority (eIDAS)</div>' +
+              '<div class="crypto-value" id="qtsa-name-value"></div>' +
+            '</div>' +
+            '<div class="crypto-row">' +
+              '<div class="crypto-label">Qualified timestamp issued</div>' +
+              '<div class="crypto-value" id="qtsa-time-value"></div>' +
             '</div>'
           ) : '') +
         '</div>' +
@@ -754,6 +914,15 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var built = buildResult(verifyData, retrievalData);
     el.innerHTML = built.html;
     var allChecks = built.checks;
+
+    // The page and its data are cached apart. When the data says the check
+    // failed, that counts.
+    var statusEl = document.getElementById('status');
+    if (!verifyData.verified) {
+      if (statusEl) statusEl.innerHTML = STATUS_FAILED;
+      var fileCheckEl = document.querySelector('.file-check');
+      if (fileCheckEl) fileCheckEl.remove();
+    }
 
     // Set h1
     var h1 = document.querySelector('h1');
@@ -950,6 +1119,9 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       hashEl.textContent = signing.bundleHash;
     }
 
+    var fileHashEl = document.getElementById('file-hash-value');
+    if (fileHashEl) fileHashEl.textContent = retrievalData.wacz.sha256;
+
     var signedAtEl = document.getElementById('signed-at-value');
     if (signedAtEl && signing.signedAt) {
       signedAtEl.textContent = fmtDate(signing.signedAt);
@@ -961,17 +1133,11 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
       keyLink.href = origin + '/.well-known/signing-key';
       keyLink.textContent = origin + '/.well-known/signing-key';
       keyUrlEl.appendChild(keyLink);
+      if (keyId) keyUrlEl.appendChild(document.createTextNode(' (key ID ' + keyId + ')'));
     }
 
-    var tsaNameEl = document.getElementById('tsa-name-value');
-    if (tsaNameEl && signing.timestamp && signing.timestamp.tsa) {
-      tsaNameEl.textContent = signing.timestamp.tsa;
-    }
-
-    var tsaTimeEl = document.getElementById('tsa-time-value');
-    if (tsaTimeEl && signing.timestamp && signing.timestamp.genTime) {
-      tsaTimeEl.textContent = fmtDate(signing.timestamp.genTime);
-    }
+    showTimestamp(signing.timestamp, 'Timestamp', 'time-standard', 'tsa');
+    showTimestamp(signing.qualifiedTimestamp, 'Qualified timestamp', 'time-qualified', 'qtsa');
 
     // Verify independently -- populate command and wire copy button
     var cliCommand = 'npx @w-r-l/verify ' + origin + '/v1/captures/' + captureId;
@@ -1010,6 +1176,21 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     }
   }
 
+  // One line in the check of the time, and two rows in the cryptographic details
+  function showTimestamp(stamp, label, lineId, rowId) {
+    if (!stamp) return;
+    var time = fmtDate(stamp.genTime);
+    var href = safeUrl(stamp.tsa);
+    var texts = {};
+    texts[lineId] = label + ': ' + (href ? new URL(href).hostname : stamp.tsa) + ', ' + time;
+    texts[rowId + '-name-value'] = stamp.tsa;
+    texts[rowId + '-time-value'] = time;
+    Object.keys(texts).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.textContent = texts[id];
+    });
+  }
+
   function selectFallback(codeEl, statusEl) {
     if (codeEl) {
       var range = document.createRange();
@@ -1042,6 +1223,49 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     document.getElementById('loading').style.display = 'none';
   }
 
+  // Compare a file somebody was given with the one WRL made (phase 0344). The
+  // browser reads it whole to hash it, so a very large one could crash the tab.
+  var FILE_CHECK_MAX = 300 * 1024 * 1024;
+  var fileCheck = document.getElementById('file-check');
+  if (fileCheck && window.crypto && window.crypto.subtle) {
+    fileCheck.hidden = false;
+    document.getElementById('file-check-input').addEventListener('change', function (event) {
+      var file = event.target.files[0];
+      var says = document.getElementById('file-check-says');
+      function say(text, className) {
+        // A newer file was chosen while this one was read
+        if (event.target.files[0] !== file) return;
+        says.textContent = text;
+        says.className = className;
+      }
+      if (!file) return say('', '');
+      if (file.size > FILE_CHECK_MAX) return say('This file has more than 300 MB, too much to check here. Use the command below.', '');
+      say('Checking\u2026', '');
+      file.arrayBuffer().then(function (bytes) {
+        return window.crypto.subtle.digest('SHA-256', bytes);
+      }).then(function (digest) {
+        var hex = Array.from(new Uint8Array(digest), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+        if (hex === fileCheck.dataset.sha256) say('This is the file WRL made for this record. Not one byte is different.', 'same');
+        else say('This is not the file WRL made for this record. It was changed, or it belongs to another record. Its SHA-256 is ' + hex + '.', 'other');
+      }).catch(function () {
+        say('Your browser could not read this file. Use the command below.', '');
+      });
+    });
+  }
+
+  // The address of this page has the quote in it
+  var quoteCopy = document.getElementById('quote-copy');
+  if (quoteCopy && navigator.clipboard) {
+    quoteCopy.hidden = false;
+    quoteCopy.addEventListener('click', function () {
+      navigator.clipboard.writeText(location.href).then(function () {
+        quoteCopy.textContent = 'Link copied';
+      }, function () {
+        quoteCopy.textContent = 'Could not copy. Copy the address of this page.';
+      });
+    });
+  }
+
   var verifyUrl    = origin + '/v1/verify/'   + captureId;
   var retrievalUrl = origin + '/v1/captures/' + captureId;
 
@@ -1069,7 +1293,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': cacheControl,
-      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", /* img-src data: for SVG favicon data URI */
+      'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", /* img-src data: for SVG favicon data URI */
       'X-Frame-Options': 'DENY',
       'Vary': 'Accept',
     },

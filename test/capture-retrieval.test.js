@@ -30,6 +30,7 @@ const TENANT_B_ID = 'tenant-b';
 
 const CAP_A = 'cap_' + 'a'.repeat(32);
 const CAP_B = 'cap_' + 'b'.repeat(32);
+const CAP_FAILED = 'cap_' + 'f'.repeat(32);
 const CAP_A_ARTIFACTS = {
   screenshot: `captures/${CAP_A}/screenshot.png`,
   html: `captures/${CAP_A}/rendered.html`,
@@ -276,12 +277,45 @@ describe('GET /v1/captures/{id}/status -- public access and tenant isolation', (
   });
 });
 
+// Phase 0332: the page of a failed capture had an empty URL line
+describe('GET /v1/captures/{id}/status -- what the owner asked for', () => {
+  const REASON = "The site refused WRL's browser (HTTP 403)";
+  const status = async (key) => (await SELF.fetch(`https://worker.test/v1/captures/${CAP_FAILED}/status`, {
+    headers: key ? { Authorization: `Bearer ${key}` } : {},
+  }));
+
+  beforeEach(async () => {
+    await createCapture(env.DB, CAP_FAILED, 'https://x.com/NASA', '1.2.3.4', TENANT_A_ID);
+  });
+
+  it('has the address and the times of a pending and of a failed capture', async () => {
+    expect(await (await status(TEST_TENANT_KEY)).json()).toEqual({
+      id: CAP_FAILED, status: 'pending', url: 'https://x.com/NASA', createdAt: expect.stringMatching(/^2/),
+    });
+    await failCapture(env.DB, CAP_FAILED, REASON);
+    expect(await (await status(TEST_TENANT_KEY)).json()).toEqual({
+      id: CAP_FAILED, status: 'failed', error: REASON, retryable: false,
+      url: 'https://x.com/NASA', createdAt: expect.stringMatching(/^2/), failedAt: expect.stringMatching(/^2/),
+    });
+  });
+
+  it('keeps them from everyone else', async () => {
+    await failCapture(env.DB, CAP_FAILED, REASON);
+    expect(await (await status()).json()).toEqual({ id: CAP_FAILED, status: 'failed', error: REASON, retryable: false });
+    expect((await status(TEST_TENANT_KEY_B)).status).toBe(404);
+  });
+});
+
 describe('GET /v1/captures/{id}/status -- status of the site\'s answer (phase 0306)', () => {
   it('names it once the capture is complete', async () => {
     await completeCapture(env.DB, CAP_A, { screenshot: 'x', html: 'y' }, null, 'full', { httpStatus: 403, durationMs: 1 });
     const body = await (await SELF.fetch(`https://worker.test/v1/captures/${CAP_A}/status`)).json();
     expect(body.status).toBe('complete');
     expect(body.httpStatus).toBe(403);
+    // Phase 0322: with the words for it, here and in the whole record
+    const warnings = [{ code: 'http_error', label: 'HTTP 403', text: 'The site answered with HTTP 403, so the capture can show an error page or a block page.' }];
+    expect(body.warnings).toEqual(warnings);
+    expect((await (await SELF.fetch(`https://worker.test/v1/captures/${CAP_A}`)).json()).warnings).toEqual(warnings);
   });
 
   it('leaves it out when it is not on record', async () => {

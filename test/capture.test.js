@@ -100,6 +100,15 @@ describe('performCapture -- successful capture', () => {
     expect(record.artifacts.headers).toBe(`captures/${TEST_ID}/headers.json`);
   });
 
+  it('keeps the title of the page with what the browser reported (phase 0322)', async () => {
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    const renderer = async (...args) => ({
+      ...await stubRenderer(...args), html: '<html><head><title>Tom &amp; Jerry</title></head><body></body></html>', render: { httpStatus: 200 },
+    });
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer);
+    expect((await getCapture(env.DB, TEST_ID)).render).toEqual({ httpStatus: 200, title: 'Tom & Jerry' });
+  });
+
   it('returns ok with storedBytes', async () => {
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, stubRenderer);
@@ -758,6 +767,25 @@ describe('performCapture -- full capture quality in the WACZ', () => {
       timedOut: false,
       windowHeight: 5295,
       screenshotFallback: 'earlier',
+    });
+  });
+
+  it('signs which part of the screenshot is blank (phase 0329)', async () => {
+    const blankRenderer = async (...args) => {
+      const result = await consentNotDetectedRenderer(...args);
+      return { ...result, partial: true, render: { ...result.render, screenshotBlank: [{ from: 752, to: 6361 }] } };
+    };
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, blankRenderer);
+
+    const record = await getCapture(env.DB, TEST_ID);
+    expect(record.render.screenshotBlank).toEqual([{ from: 752, to: 6361 }]);
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality).toEqual({
+      renderQuality: 'partial',
+      waitUntilReached: 'load',
+      timedOut: false,
+      screenshotBlank: [{ from: 752, to: 6361 }],
     });
   });
 
