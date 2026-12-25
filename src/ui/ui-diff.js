@@ -27,8 +27,8 @@ function diffFormatDatetime(isoStr) {
 
 // Column names by time: the API compares in the order of the URL.
 function diff_labels(base, target) {
-  var b = base && base.createdAt;
-  var t = target && target.createdAt;
+  var b = base && base.completedAt;
+  var t = target && target.completedAt;
   if (b && t && b <= t) return ['Earlier capture', 'Later capture'];
   return ['First capture', 'Second capture'];
 }
@@ -76,8 +76,8 @@ function diff_summaryParts(normalised, text) {
 // Normalise API response into a flat shape for rendering
 //
 // API response shape (from GET /v1/captures/:id1/diff/:id2):
-//   data.base     = { id, url, createdAt }
-//   data.target   = { id, url, createdAt }
+//   data.base     = { id, url, createdAt, completedAt }
+//   data.target   = { id, url, createdAt, completedAt }
 //   data.summary  = { changed, sections: { html, screenshot, headers } }
 //   data.html     = { changed, truncated, stats: { additions, deletions }, hunks }
 //                   hunks[].lines[].type = 'addition' | 'deletion' | 'context'
@@ -611,7 +611,7 @@ function buildCaptureDetailsSection(base, target) {
     if (data) {
       addRow('ID', data.id || '');
       addRow('URL', data.url || '');
-      addRow('Captured', diffFormatDatetime(data.completedAt || data.createdAt));
+      addRow('Captured', diffFormatDatetime(data.completedAt));
     } else {
       addRow('Status', 'Not available');
     }

@@ -228,7 +228,7 @@ async function sectionsOf(env, tenantId, events, runs) {
   const listed = [...pages.values()].sort((a, b) => a.rank - b.rank).slice(0, PAGES_PER_EMAIL);
   const captureIds = listed.flatMap((page) => page.events.flatMap((event) => [event.capture_id, event.previous_capture_id]));
   const { results } = await env.DB.prepare(
-    "SELECT id, created_at, json_extract(artifacts, '$.html') IS NULL AS is_file FROM captures WHERE id IN (SELECT value FROM json_each(?))",
+    "SELECT id, COALESCE(completed_at, created_at) AS captured_at, json_extract(artifacts, '$.html') IS NULL AS is_file FROM captures WHERE id IN (SELECT value FROM json_each(?))",
   ).bind(JSON.stringify(captureIds)).all();
   const captures = new Map(results.map((capture) => [capture.id, capture]));
   const restless = await restlessPages(env.DB, tenantId, listed.map(({ watch, events: [{ url }] }) => ({ watchId: watch.id, url })));
@@ -293,7 +293,7 @@ async function describePage(env, watch, events, captures) {
         before_text: difference.before, after_text: difference.after,
       });
     } else if (difference === null) {
-      Object.assign(change, { sameTextAs: captures.get(base)?.created_at ?? null, added_words: 0, removed_words: 0, before_text: null, after_text: null });
+      Object.assign(change, { sameTextAs: captures.get(base)?.captured_at ?? null, added_words: 0, removed_words: 0, before_text: null, after_text: null });
     }
   }
   const capture = captures.get(last.capture_id);
@@ -309,8 +309,8 @@ async function describePage(env, watch, events, captures) {
     after: change.after_text,
     isFile: Boolean(capture?.is_file),
     sameTextAs: change.sameTextAs,
-    capturedAt: capture?.created_at ?? last.created_at,
-    comparedAt: captures.get(change.previous_capture_id)?.created_at ?? null,
+    capturedAt: capture?.captured_at ?? last.created_at,
+    comparedAt: captures.get(change.previous_capture_id)?.captured_at ?? null,
     compareUrl: dashboard(env, `diff/${change.previous_capture_id}/${last.capture_id}`),
     verifyUrl: `${baseUrl(env)}/v1/verify/${last.capture_id}`,
     settingsUrl: dashboard(env, historyPath(last.url)),

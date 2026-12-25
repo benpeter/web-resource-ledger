@@ -73,7 +73,7 @@ Run it for two captures of a page. When it prints the same hash twice, the two c
 
 For each page WRL gives the time of the first capture (`firstCaptureAt`), of the latest capture (`lastCaptureAt`) and of the last change (`lastChangeAt`). The current version was first seen at the last change and last seen at the latest capture. An earlier version was last seen at the capture before the one that showed a new text.
 
-These are capture times. WRL doesn't know when you published a text or took it down. Between the last capture of one version and the first capture of the next, the text changed at a moment WRL didn't see, and a wording that was online only between two captures is not on record at all. That is the reason to capture [when you publish](/capture-on-publish/): each new text then has a capture from its first minutes.
+These are the times WRL made the captures, the same time as on the verification page and the certificate. The request can be earlier: a capture usually takes about a minute, and longer when WRL has to try again. WRL doesn't know when you published a text or took it down. Between the last capture of one version and the first capture of the next, the text changed at a moment WRL didn't see, and a wording that was online only between two captures is not on record at all. That is the reason to capture [when you publish](/capture-on-publish/): each new text then has a capture from its first minutes.
 
 ### What a page said on a date
 
@@ -217,7 +217,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/pages?prefix=/prici
 
 ## Page history
 
-The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are capture times: WRL knows nothing about the page between two captures.
+The history of one page lists its versions, newest first: when each was first and last seen, its captures with how they were started (on publish, by a site check, by a schedule, by a crawl or by request) and their verification pages, and a comparison with the version before. Captures that did not complete are listed apart and belong to no version. First and last seen are the times WRL made the captures: it knows nothing about the page between two captures. Each capture has two times. `completedAt` is when WRL made it, the time that the dashboard, the CSV file, the verification page and the certificate give. `createdAt` is when it was requested.
 
 In the dashboard, a page in the site tree opens its history. Dates on the Sites pages are in UTC. "What did this page say on" takes a day, and optionally a time in UTC, and names the last capture by the end of that day (or by that time), the first one after it, and whether both show the same text. When a capture recorded an error answer of the site (HTTP 400 or above, for example a 429 "Too Many Requests" page), the history marks its version as an error answer, and the answer to the question says so and names the last capture before it. "Download history (CSV)" gives one row per complete capture, oldest first, with the columns `captured_at`, `capture_id`, `url`, `version`, `source`, `text_hash`, `bundle_hash`, `http_status`, `render_quality` and `verify_url`. "Compare with version 1" opens the two captures side by side, with the text changes first and a link back to the history.
 
@@ -239,7 +239,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
       "lastSeenAt": "2026-11-29T06:00:41.000Z",
       "changeFromPrevious": { "baseId": "cap_...", "targetId": "cap_...", "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_..." },
       "captures": [
-        { "id": "cap_...", "createdAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
+        { "id": "cap_...", "createdAt": "2026-11-29T06:00:04.000Z", "completedAt": "2026-11-29T06:00:41.000Z", "source": "check", "scheduleId": null, "renderQuality": "full", "httpStatus": 200, "bundleHash": "sha256:4b7e...", "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_..." }
       ]
     }
   ],
@@ -247,8 +247,8 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/history?url=https%3
   "truncated": false,
   "at": {
     "requested": "2026-10-05T23:59:59.999Z",
-    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "version": 3, "httpStatus": 200 },
-    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "version": 3, "httpStatus": 200 },
+    "before": { "id": "cap_...", "createdAt": "2026-10-01T06:00:12.000Z", "completedAt": "2026-10-01T06:00:55.000Z", "version": 3, "httpStatus": 200 },
+    "after": { "id": "cap_...", "createdAt": "2026-10-08T06:00:09.000Z", "completedAt": "2026-10-08T06:01:02.000Z", "version": 3, "httpStatus": 200 },
     "sameText": true
   }
 }

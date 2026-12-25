@@ -554,11 +554,11 @@ export async function siteChanges(env, tenantId, host, { since, before, limit } 
   // `before` is strictly earlier, so a page must not end between two changes
   // with the same time (sites PR 31): take every change at that time, then
   // see whether anything older is left.
-  if (more && rows[n].created_at === rows[n - 1].created_at) {
-    const tieAt = rows[n - 1].created_at;
+  if (more && rows[n].at === rows[n - 1].at) {
+    const tieAt = rows[n - 1].at;
     const justAfter = new Date(Date.parse(tieAt) + 1).toISOString();
     const ties = await listSiteChanges(env.DB, tenantId, host, { since: tieAt, before: justAfter, limit: MAX_CHANGES_PER_PAGE });
-    page = [...page.filter((r) => r.created_at !== tieAt), ...ties.slice(0, MAX_CHANGES_PER_PAGE)];
+    page = [...page.filter((r) => r.at !== tieAt), ...ties.slice(0, MAX_CHANGES_PER_PAGE)];
     const older = await listSiteChanges(env.DB, tenantId, host, { since: sinceAt, before: tieAt, limit: 0 });
     more = older.length > 0;
   }
@@ -569,7 +569,7 @@ export async function siteChanges(env, tenantId, host, { since, before, limit } 
       changes: page.map((r) => ({
         url: r.url,
         path: pagePath(r.url),
-        at: r.created_at,
+        at: r.at,
         captureId: r.id,
         version: r.version,
         previousCaptureId: r.prev_id,
@@ -577,7 +577,7 @@ export async function siteChanges(env, tenantId, host, { since, before, limit } 
         verifyUrl: `${origin}/v1/verify/${r.id}`,
         httpStatus: r.http_status ?? null,
       })),
-      nextBefore: more ? page[page.length - 1].created_at : null,
+      nextBefore: more ? page[page.length - 1].at : null,
     },
   };
 }
@@ -605,7 +605,9 @@ function captureSource(row) {
  * Versions of a page from its captures (newest first, as listPageCaptures
  * returns them). A version starts at the first complete capture and at each
  * complete capture whose text changed; captures that aren't complete are
- * attempts and belong to no version.
+ * attempts and belong to no version. The rows are in the order of the requests.
+ * "Seen" and `at` go by the time a capture was made, which is not always the
+ * same order: a request that waited can finish after a later one (phase 0320).
  */
 export function buildPageHistory(rows, origin, at = null) {
   const oldestFirst = [...rows].reverse();
@@ -623,8 +625,8 @@ export function buildPageHistory(rows, origin, at = null) {
       current = {
         number: versions.length + 1,
         textHash: row.text_hash ?? null,
-        firstSeenAt: row.created_at,
-        lastSeenAt: row.created_at,
+        firstSeenAt: row.captured_at,
+        lastSeenAt: row.captured_at,
         changeFromPrevious: previous ? {
           baseId: previous.captures[previous.captures.length - 1].id,
           targetId: row.id,
@@ -634,11 +636,13 @@ export function buildPageHistory(rows, origin, at = null) {
       };
       versions.push(current);
     }
-    current.lastSeenAt = row.created_at;
+    if (row.captured_at < current.firstSeenAt) current.firstSeenAt = row.captured_at;
+    if (row.captured_at > current.lastSeenAt) current.lastSeenAt = row.captured_at;
     if (!current.textHash && row.text_hash) current.textHash = row.text_hash;
     const capture = {
       id: row.id,
       createdAt: row.created_at,
+      completedAt: row.captured_at,
       source: captureSource(row),
       scheduleId: row.schedule_id ?? null,
       renderQuality: row.render_quality ?? null,
@@ -648,7 +652,7 @@ export function buildPageHistory(rows, origin, at = null) {
     };
     if (row.quarantined === 1) capture.quarantined = true;
     current.captures.push(capture);
-    complete.push({ id: row.id, createdAt: row.created_at, version: current.number, compared: Boolean(row.text_hash), httpStatus: row.http_status ?? null });
+    complete.push({ id: row.id, createdAt: row.created_at, completedAt: row.captured_at, version: current.number, compared: Boolean(row.text_hash), httpStatus: row.http_status ?? null });
   }
   const out = {
     captures: complete.length,
@@ -659,8 +663,9 @@ export function buildPageHistory(rows, origin, at = null) {
     let before = null;
     let after = null;
     for (const c of complete) {
-      if (c.createdAt <= at) before = c;
-      else { after = c; break; }
+      if (c.completedAt <= at) {
+        if (!before || c.completedAt >= before.completedAt) before = c;
+      } else if (!after || c.completedAt < after.completedAt) after = c;
     }
     // sites PR 22: two captures without a text hash were never compared, so
     // "same version" says nothing about their text.
@@ -669,7 +674,7 @@ export function buildPageHistory(rows, origin, at = null) {
     // Nothing on one side, nothing to compare (live test, P3-22).
     if (!before || !after) sameText = null;
     // httpStatus: a capture of an error answer is the site failing (final pass on staging).
-    const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, version: c.version, httpStatus: c.httpStatus } : null);
+    const strip = (c) => (c ? { id: c.id, createdAt: c.createdAt, completedAt: c.completedAt, version: c.version, httpStatus: c.httpStatus } : null);
     out.at = { requested: at, before: strip(before), after: strip(after), sameText };
   }
   return out;

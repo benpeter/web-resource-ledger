@@ -887,7 +887,7 @@ function createMcpServer(env, ctx, auth, origin) {
               type: 'text',
               text: [
                 `Verification FAILED for capture ${captureId}.`,
-                `Captured: ${record.createdAt}`,
+                `Captured: ${record.completedAt}`,
                 '',
                 'Checks:',
                 '  artifactHashes: FAIL — WACZ bundle not found in storage',
@@ -918,8 +918,8 @@ function createMcpServer(env, ctx, auth, origin) {
         `Verification ${verdict} for capture ${captureId}.`,
         `Captured URL: ${record.url}`,
         ...(record.render?.finalUrl ? [`Final address: ${record.render.finalUrl}`] : []),
-        `Captured: ${record.createdAt}`,
-        `Completed: ${record.completedAt}`,
+        `Captured: ${record.completedAt}`,
+        `Requested: ${record.createdAt}`,
         `Render quality: ${record.renderQuality ?? 'full'}`,
         ...(browserLocationText(record.captureSettings?.browserLocation)
           ? [`Captured from: ${browserLocationText(record.captureSettings.browserLocation)}`]
@@ -1548,7 +1548,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const b = out.body;
       const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
       if (b.at) {
-        const desc = (c) => (c ? `${c.id} at ${c.createdAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
+        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
           if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
@@ -1559,7 +1559,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push('');
         lines.push(`Version ${v.number}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
         if (v.changeFromPrevious) lines.push(`  compare with version ${v.number - 1}: ${v.changeFromPrevious.diffUrl}`);
-        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.createdAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
+        for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.completedAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
         if (v.captures.length > 10) lines.push(`  ... ${v.captures.length - 10} more`);
       }
       if (b.attempts.length) {
