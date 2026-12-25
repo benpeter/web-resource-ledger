@@ -733,6 +733,21 @@ describe('tool: get_capture -- requests held back during the screenshots', () =>
   });
 });
 
+describe('tool: get_capture -- resolution of the screenshot (phase 0375)', () => {
+  afterEach(cleanupCaptures);
+
+  it('says that it has one pixel per CSS pixel', async () => {
+    const { createCapture: create, completeCapture: complete } = await import('../src/db.js');
+    await create(env.DB, COMPLETE_ID, 'https://example.com', '93.184.216.34', 'default');
+    await complete(env.DB, COMPLETE_ID, {
+      screenshot: `captures/${COMPLETE_ID}/screenshot.png`,
+      html: `captures/${COMPLETE_ID}/rendered.html`,
+    }, null, 'full', { waitUntilReached: 'load', timedOut: false, durationMs: 4000, screenshotScale: 1 });
+    const res = await mcpPost(toolCall('get_capture', { capture_id: COMPLETE_ID }));
+    expect((await res.json()).result.content[0].text).toContain('The screenshot has one pixel per CSS pixel instead of two. WRL takes it like that when the larger one is too much for its browser, and when it tries a page again.');
+  });
+});
+
 describe('tool: get_capture -- overlays and paywall signals (#51)', () => {
   beforeEach(async () => {
     const { createCapture: create, completeCapture: complete } = await import('../src/db.js');

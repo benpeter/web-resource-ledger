@@ -567,6 +567,14 @@ describe('certificate generation -- what the capture shows (phase 0326)', () => 
     expect(await words({ httpStatus: 200 })).not.toContain('The site answered with HTTP 200');
   });
 
+  it('says that the screenshot has one pixel per CSS pixel, and that the pieces are shorter (phase 0375)', async () => {
+    const note = 'The screenshot has one pixel per CSS pixel instead of two. WRL takes it like that when the larger one is too much for its browser, and when it tries a page again.';
+    expect(await words({ screenshotScale: 1 })).toContain(note);
+    expect(await words({})).not.toContain('one pixel per CSS pixel');
+    const pieces = await words({ screenshotScale: 1, moreScreenshots: [{ from: 4000, to: 8000 }, { from: 8000, to: 9000 }] });
+    expect(pieces).toContain('from the top of the page down to a fixed limit, which was 4,000 CSS pixels for this capture. This page is longer, so WRL scrolled down and took 2 further screenshots.');
+  });
+
   it('says why a capture is partial, and what WRL held back', async () => {
     expect(await words({ timedOut: true }, { renderQuality: 'partial' })).toContain('The page did not finish loading in time.');
     expect(await words({ subresourceLimitReached: true }, { renderQuality: 'partial' })).toContain('more requests than WRL allows');
