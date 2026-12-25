@@ -1857,18 +1857,15 @@ async function handleListCaptures(request, env, ctx) {
     return problemResponse(400, "Query parameter 'status' must be 'pending', 'complete', or 'failed'.");
   }
 
-  // url: optional prefix filter, min 4 chars, max 200, no % or _ wildcards
+  // url: optional prefix filter, min 4 chars, max 2048 like a captured URL
   let urlParam;
   const urlRaw = params.get('url');
   if (urlRaw !== null) {
     if (urlRaw.length < 4) {
       return problemResponse(400, "Query parameter 'url' must be at least 4 characters.");
     }
-    if (urlRaw.length > 200) {
-      return problemResponse(400, "Query parameter 'url' must be 200 characters or fewer.");
-    }
-    if (urlRaw.indexOf('%') !== -1 || urlRaw.indexOf('_') !== -1) {
-      return problemResponse(400, "Query parameter 'url' must not contain '%' or '_' characters.");
+    if (urlRaw.length > 2048) {
+      return problemResponse(400, "Query parameter 'url' must be 2048 characters or fewer.");
     }
     urlParam = urlRaw;
   }

@@ -5749,11 +5749,10 @@ paths:
           schema:
             type: string
             minLength: 4
-            maxLength: 200
+            maxLength: 2048
           description: >
-            Filter by URL prefix match. Minimum 4 characters. Must not contain
-            `%` or `_` wildcard characters. Returns captures whose URL starts
-            with the given string.
+            Only captures whose URL starts with this text, at least 4 characters.
+            Upper and lower case are the same, and there are no wildcards.
         - name: url_contains
           in: query
           required: false
