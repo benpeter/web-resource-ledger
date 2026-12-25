@@ -322,3 +322,4 @@ software development.
 | [0309-files-25-mb](0309-files-25-mb/) | Files up to 25 MB: the Worker holds a file once, a bundle is a list of parts streamed to R2, and the browser hands a file over in slices |
 | [0314-consent-settings-dialog](0314-consent-settings-dialog/) | A cookie settings dialog whose buttons are in a bar of their own is saved, and one WRL can't save is closed again |
 | [0316-email-sign-in-origin](0316-email-sign-in-origin/) | The button of an emailed sign-in link works: the page no longer hides its origin from the server that asks for it |
+| [0337-mcp-for-agents](0337-mcp-for-agents/) | The MCP tools have titles, hints, structured answers and `wait_seconds`, refuse arguments they don't know, and a batch above the limit a minute goes on in the next minutes |

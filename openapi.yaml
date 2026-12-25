@@ -2906,6 +2906,9 @@ components:
             capture.complete includes captureId, status, url, verificationUrl,
             completedAt, and artifacts (screenshot/html/headers URLs).
             If change detection ran, it also includes a changeDetection object.
+            Its `changed` is true when the HTML, the screenshot or a response header
+            differs, which is so for nearly every capture. `summary.textChanged` says
+            whether the text of the page changed.
             capture.failed includes captureId, status, url, verificationUrl,
             failedAt, error, and retryable. capture.quarantined includes
             captureId, status, url, verificationUrl, quarantineReason, and
@@ -6300,9 +6303,11 @@ paths:
 
         Each URL is validated independently. A URL that fails validation does
         not affect other items in the batch. Rate-limit tokens are consumed per
-        URL, not per request, and are checked for the whole batch before any URL
-        is accepted: a batch with more URLs than the tenant has left this minute
-        gets a top-level 429 with `limitType: 'tenant'`. Only a self-hosted
+        URL, not per request. A batch takes what the tenant has left of this
+        minute, and WRL starts its other URLs in the next minutes; they are
+        pending until then. When nothing is left of this minute, no URL is
+        accepted and the answer is a top-level 429 with `limitType: 'tenant'`,
+        whose `Retry-After` names the seconds until there is room again. Only a self-hosted
         operator's legacy single key is rate-limited URL by URL, with per-item
         429 or 503 results for the URLs after the limit.
 
