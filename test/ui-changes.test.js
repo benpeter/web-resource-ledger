@@ -7,10 +7,11 @@ import { describe, it, expect } from 'vitest';
 import { CHANGES_JS } from '../src/ui/ui-changes.js';
 import { SCHEDULES_JS } from '../src/ui/ui-schedules.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
+import { NOTIFICATIONS_JS } from '../src/ui/ui-notifications.js';
 
-const names = ['changes_howOften', 'changes_body', 'changes_differs', 'changes_isEmpty', 'changes_cover', 'changes_sentence', 'changes_editHref', 'changes_restless', 'changes_blockedText', 'scheduleUpdateBody'];
+const names = ['changes_howOften', 'changes_body', 'changes_differs', 'changes_isEmpty', 'changes_cover', 'changes_sentence', 'changes_editHref', 'changes_restless', 'changes_blockedText', 'scheduleUpdateBody', 'notificationDescription'];
 // eslint-disable-next-line no-new-func
-const ui = new Function(`${CHANGES_JS}\n${SCHEDULES_JS}\n${SUBMIT_VIEW_JS}\nreturn { ${names.join(', ')} };`)();
+const ui = new Function(`${CHANGES_JS}\n${SCHEDULES_JS}\n${SUBMIT_VIEW_JS}\n${NOTIFICATIONS_JS}\nreturn { ${names.join(', ')} };`)();
 
 const URL_ = 'https://example.com/news?page=2';
 const SCHEDULE = 'sch_' + 'a'.repeat(32);
@@ -77,6 +78,7 @@ describe('which setting covers a page', () => {
     expect(sentence(null, bySchedule)).toBe('Changes on this page are sent once a day, by the schedule Competitor pricing.');
     expect(sentence(null, bySite)).toBe('Changes on this page are sent as they happen, by the site example.com.');
     expect(sentence(watch({ email: 'daily' }), bySite)).toBe('Changes on this page are sent once a day.');
+    expect(sentence(watch({ email: 'weekly' }), bySite)).toBe('Changes on this page are sent once a week.');
     expect(sentence(watch(), bySite)).toBe('WRL sends no emails about this page.');
     expect(sentence(watch(), null)).toBe('');
     expect(sentence(watch({ email: 'daily', muted: true }), bySite)).toBe('This page is muted. WRL sends no emails and no webhook events about it.');
@@ -91,7 +93,16 @@ describe('which setting covers a page', () => {
 
 describe('texts', () => {
   it('names how often', () => {
-    expect(['off', 'daily', 'immediate'].map(ui.changes_howOften)).toEqual(['off', 'once a day', 'as it happens']);
+    expect(['off', 'weekly', 'daily', 'immediate'].map(ui.changes_howOften)).toEqual(['off', 'once a week', 'once a day', 'as it happens']);
+  });
+
+  it('says when the weekly email comes, and that it comes on a quiet week too (phase 0362)', () => {
+    expect(CHANGES_JS).toContain("label: 'Once a week, on Monday, also when nothing changed'");
+  });
+
+  it('says on the Notifications page which weekly email is which (phase 0362)', () => {
+    expect(ui.notificationDescription('weekly_digest')).toBe('How many captures were made and failed, on Mondays. What changed on a page is in the emails about page changes.');
+    expect(ui.notificationDescription('page_changes')).toBe('What changed on the pages you watch: once a week, once a day or as it happens. Only for the schedules, sites and pages where you turned it on.');
   });
 
   it('says what keeps the emails away', () => {

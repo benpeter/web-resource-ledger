@@ -1899,8 +1899,9 @@ describe('tool: set_change_notifications', () => {
     const text = await create({ change_emails: 'daily' });
     expect(text).toContain('Change emails: once a day\n\nNo emails are sent yet: the account has no email address.');
     expect(await getWatch(env.DB, 'default', 'schedule', /sch_[a-f0-9]{32}/.exec(text)[0])).toMatchObject({ email: 'daily' });
+    expect(await create({ change_emails: 'weekly' })).toContain('Change emails: once a week, on Monday, also when nothing changed');
     expect(await create({})).toContain('Change emails: off');
-    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM change_watches').first()).n).toBe(1);
+    expect((await env.DB.prepare('SELECT COUNT(*) AS n FROM change_watches').first()).n).toBe(2);
   });
 
   it('mutes a page, and changes only what it gets', async () => {
