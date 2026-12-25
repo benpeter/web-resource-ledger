@@ -11,6 +11,7 @@ import { getTenantConfig, readComparison } from './db.js';
 import { getEffectiveLimit } from './rate-limits.js';
 import { MAX_QUERIES_PER_PATH } from './crawl-urls.js';
 import { hostOf } from './host.js';
+import { titleSql } from './page-title.js';
 
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -412,6 +413,7 @@ export async function listCrawlPages(env, crawlId, filter) {
     foundBy: row.found_by,
     captureId: row.capture_id,
     httpStatus: row.http_status,
+    title: row.title,
     finalUrl: row.final_url,
     duplicateOf: row.reason === 'duplicate' ? row.capture_url : null,
     capturedAt: row.capture_status === 'complete' ? row.completed_at : null,
@@ -427,7 +429,7 @@ export async function listCrawlPages(env, crawlId, filter) {
 export async function readCrawlPages(db, crawlId, { state = null, reason = null, change = null, after, limit }) {
   const { results } = await db.prepare(
     `SELECT p.n, p.url, p.state, NULLIF(p.reason, '${UNCHECKED}') AS reason, p.change, p.depth, p.found_by, f.url AS found_on, p.capture_id,
-            p.http_status, p.final_url, c.status AS capture_status, c.error, c.url AS capture_url, c.completed_at,
+            p.http_status, p.final_url, ${titleSql('c')} AS title, c.status AS capture_status, c.error, c.url AS capture_url, c.completed_at,
             json_extract(c.wacz, '$.bundleHash') AS bundle_hash, json_extract(c.wacz, '$.key') AS wacz_key
      FROM crawl_pages p
      LEFT JOIN crawl_pages f ON f.crawl_id = p.crawl_id AND f.n = p.found_on

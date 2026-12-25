@@ -145,7 +145,7 @@ Terms are long. The screenshots of a capture cover the top 40,000 CSS pixels of 
 
 The word-by-word comparison needs your API key or your dashboard sign-in, so only you can use it. The other side can compare the HTML of the two captures themselves, or recompute the text hash of each with the [script on the Sites page](/sites/#recompute-a-hash).
 
-For a lawyer or an auditor who wants the whole history, "Download history (CSV)" in the page's history gives one row per capture, with its time, version, text hash, bundle hash, HTTP status and verification link. The bundle hash is the capture's `wacz.bundleHash`, which ties each row to its signed WACZ file.
+For a lawyer or an auditor who wants the whole history, "Download history (CSV)" in the page's history gives one row per capture, with its time, version, text hash, bundle hash, HTTP status, verification link and page title. The bundle hash is the capture's `wacz.bundleHash`, which ties each row to its signed WACZ file.
 
 If the dispute may end up before a court in the EU, set Qualified Timestamps (eIDAS) to Always on the schedule before you start recording, or turn it on in Settings for every capture. Captures then also have a timestamp from a qualified trust service provider, and Article 41(2) of the eIDAS Regulation gives such a timestamp "the presumption of the accuracy of the date and the time it indicates and the integrity of the data to which the date and time are bound." The DigiCert timestamp on each capture is not a qualified one. The first 50 qualified timestamps each month are free, then they cost €0.10 each. [Legal Evidence](/legal-evidence/) explains how captures map to the US Federal Rules of Evidence and to eIDAS.
 

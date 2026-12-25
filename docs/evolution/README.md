@@ -367,4 +367,5 @@ software development.
 | [0364-cancelled-plan](0364-cancelled-plan/) | Cancelling the paid plan leads back to the free one and a new checkout works; only an unpaid bill blocks, until it is paid. The Billing page and the API say when the plan ends |
 | [0365-monthly-limit](0365-monthly-limit/) | An account can set the most a month may cost. WRL then stops as it does at the free limit, warns at 80%, and doesn't save schedules that cost more |
 | [0366-billing-docs](0366-billing-docs/) | A docs page about bills, failed payments and cancelling, a refund policy that knows about the subscription, X-Quota-Used for everybody, and the price in the question before qualified timestamps go on |
+| [0370-cite](0370-cite/) | A citation to copy on the verification page and the capture page, with BibTeX and RIS; the bundle of a new capture and the CSV files have the title of the page |
 | [0374-how-it-fits](0374-how-it-fits/) | Page history after a deletion, change reports for a screenshot with a blank part, the verifier's note, the certificate without headers and a watched case follow the same rules as the rest of the queue |

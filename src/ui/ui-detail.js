@@ -1,6 +1,7 @@
 // tva
 // Capture detail view for WRL Web UI.
 
+import { citation } from '../citation.js';
 import { CAPTURED_TEXT_JS } from '../captured-text.js';
 import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
 
@@ -255,6 +256,41 @@ function detail_moreScreenshots(id, render) {
       label: Number(part.from).toLocaleString('en-US') + ' to ' + Number(part.to).toLocaleString('en-US') + ' px'
     };
   }));
+}
+
+// The words of a citation, as on the verification page, from src/citation.js
+var detail_citation = ${citation.toString()};
+
+// What to write under a quotation or into a list of sources (phase 0370)
+function detail_citeSection(data) {
+  var cited = detail_citation({
+    id: data.id, title: data.render && data.render.title, url: data.url, completedAt: data.completedAt,
+    fileHash: data.wacz.sha256, link: window.location.origin + '/v1/verify/' + data.id
+  });
+  var section = cases_el('section', 'section detail-section detail-cite');
+  section.appendChild(cases_el('h2', '', 'Cite'));
+  section.appendChild(cases_el('p', '', cited.text));
+  var actions = cases_el('div', 'cases-actions');
+  var result = cases_el('p', 'cases-result');
+  result.setAttribute('role', 'status');
+  if (navigator.clipboard) {
+    actions.appendChild(cases_button('Copy', 'btn--ghost', function() {
+      navigator.clipboard.writeText(cited.text).then(function() {
+        result.textContent = 'Copied.';
+      }, function() { result.textContent = 'The browser did not allow copying. Select the text instead.'; });
+    }));
+  }
+  [
+    ['Download BibTeX', 'application/x-bibtex', '.bib', cited.bibtex],
+    ['Download RIS', 'application/x-research-info-systems', '.ris', cited.ris]
+  ].forEach(function(file) {
+    var link = cases_link('data:' + file[1] + ';charset=utf-8,' + encodeURIComponent(file[3]), file[0], 'btn btn--ghost');
+    link.download = data.id + file[2];
+    actions.appendChild(link);
+  });
+  section.appendChild(actions);
+  section.appendChild(result);
+  return section;
 }
 
 // ---------------------------------------------------------------------------
@@ -634,6 +670,7 @@ function renderDetailComplete(view, id, data) {
     verifySection.appendChild(verifyLink);
 
     card.appendChild(verifySection);
+    if (data.wacz.sha256) card.appendChild(detail_citeSection(data));
   }
 
   if (data.status === 'complete') {

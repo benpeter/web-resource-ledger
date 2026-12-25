@@ -2293,6 +2293,9 @@ components:
           properties:
             id:
               $ref: '#/components/schemas/CaptureId'
+            title:
+              type: ['string', 'null']
+              description: The title of the page. Null when the capture has none on record, as those before December 2026, and for a quarantined one.
             status:
               type: string
             httpStatus:
@@ -2471,10 +2474,13 @@ components:
           $ref: '#/components/schemas/Viewport'
     PageHistoryCapture:
       type: object
-      required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
+      required: [id, title, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
       properties:
         id:
           type: string
+        title:
+          type: ['string', 'null']
+          description: The title the page had. Null when the capture has none on record, as those before December 2026, and for a quarantined one.
         createdAt:
           type: string
           format: date-time
@@ -5320,7 +5326,7 @@ components:
     CrawlPage:
       type: object
       description: One page of a crawl.
-      required: [n, url, state, reason, change, error, depth, foundOn, foundBy, captureId, httpStatus, finalUrl, duplicateOf, capturedAt, bundleHash, verifyUrl]
+      required: [n, url, state, reason, change, error, depth, foundOn, foundBy, captureId, httpStatus, title, finalUrl, duplicateOf, capturedAt, bundleHash, verifyUrl]
       properties:
         n:
           type: integer
@@ -5368,6 +5374,9 @@ components:
         httpStatus:
           type: ['integer', 'null']
           description: HTTP status the page answered with. Null without a complete capture.
+        title:
+          type: ['string', 'null']
+          description: The title of the page. Null when it has none, without a complete capture, and for a quarantined one.
         finalUrl:
           type: ['string', 'null']
           format: uri
@@ -5400,6 +5409,7 @@ components:
         foundBy: link
         captureId: cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
         httpStatus: 200
+        title: Staff
         finalUrl: null
         duplicateOf: null
         capturedAt: '2026-12-28T09:16:40.000Z'

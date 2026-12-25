@@ -302,7 +302,7 @@ describe('Download list', () => {
     page.button('Download CSV').click();
     expect(page.saved[0][0]).toBe('wrl-case-Northwind-Ltd.csv');
     expect(page.ui.many_csv(items, false)).toBe([
-      '\ufeffitem,title,url,final_url,http_status,warnings,captured_at,captured_from,verify_url',
+      'item,title,url,final_url,http_status,warnings,captured_at,captured_from,verify_url',
       '1,"\'=HYPERLINK(""x"")",https://example.org/1,https://example.org/one,403,HTTP 403; Page covered,2026-12-24T10:01:00.000Z,"DFW, US (Cloudflare data center)",https://api.example/v1/verify/1',
       '2,\u041b\u0435\u0434\u043e\u043a\u043e\u043b,https://example.org/2,,,Failed: Timed out,,,',
       '',
