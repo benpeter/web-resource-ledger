@@ -577,13 +577,15 @@ export async function siteChanges(env, tenantId, host, { since, before, limit } 
     status: 200,
     body: {
       host,
-      changes: page.map((r) => ({
+      changes: page.map((r) => [r, JSON.parse(r.changed_places ?? '{}')]).map(([r, { places = [], placeCount = null }]) => ({
         url: r.url,
         path: pagePath(r.url),
         at: r.at,
         captureId: r.id,
         version: r.version,
         previousCaptureId: r.prev_id,
+        places,
+        placeCount,
         diffUrl: `${origin}/v1/captures/${r.prev_id}/diff/${r.id}`,
         verifyUrl: `${origin}/v1/verify/${r.id}`,
         httpStatus: r.http_status ?? null,

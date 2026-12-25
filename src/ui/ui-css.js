@@ -3171,6 +3171,16 @@ a.compare-picker-item:focus-visible {
   word-break: break-all;
 }
 
+.sites-change__places p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sites-change__places p:nth-child(odd) {
+  margin-top: var(--space-1);
+  color: var(--color-text-muted);
+}
+
 /* Ownership on the Settings page (sites PR 15) */
 
 .sites-token code,

@@ -3881,7 +3881,7 @@ export async function listRecentlyCapturedUrls(db, tenantId, host, urls, sinceIs
 export async function listSiteChanges(db, tenantId, host, { since = null, before = null, limit = 50 } = {}) {
   const { results } = await db.prepare(
     `WITH c AS (
-       SELECT id, url, created_at, COALESCE(completed_at, created_at) AS at, text_changed,
+       SELECT id, url, created_at, COALESCE(completed_at, created_at) AS at, text_changed, changed_places,
               CAST(json_extract(render, '$.httpStatus') AS INTEGER) AS http_status, ${windowSql()} AS window_size
        FROM captures
        WHERE tenant_id = ? AND host = ? AND ${showsPageSql()}
@@ -3893,7 +3893,8 @@ export async function listSiteChanges(db, tenantId, host, { since = null, before
                  OVER (PARTITION BY url, window_size ORDER BY created_at, id ROWS UNBOUNDED PRECEDING) AS version
        FROM n
      )
-     SELECT id, url, at, prev_id, version, http_status, window_size FROM v
+     SELECT id, url, at, prev_id, version, http_status, window_size,
+            IIF(json_extract(changed_places, '$.previousCaptureId') = prev_id, changed_places, NULL) AS changed_places FROM v
      WHERE text_changed IS 1 AND rn > 1
        AND (? IS NULL OR at >= ?) AND (? IS NULL OR at < ?)
      ORDER BY at DESC, id DESC LIMIT ?`,
