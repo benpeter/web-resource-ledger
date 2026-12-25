@@ -982,15 +982,17 @@ function handleAdminDashboard() {
   return htmlAdminDashboard();
 }
 
-// Build X-Quota-* headers for successful capture responses.
-// Only called when quotaCheck.allowed is true -- callers must guard.
+// X-Quota-* headers for the answer to an accepted capture. An account with a payment
+// method has no limit, so it only gets the count. The legacy key has no account.
 function buildQuotaHeaders(quotaCheck) {
   if (!quotaCheck?.allowed) return {};
-  if (quotaCheck.quota?.capturesPerMonth === Infinity) return {};
+  const limit = quotaCheck.quota.capturesPerMonth;
   return {
-    'X-Quota-Limit': String(quotaCheck.quota.capturesPerMonth),
     'X-Quota-Used': String(quotaCheck.captureCount),
-    'X-Quota-Remaining': String(Math.max(0, quotaCheck.quota.capturesPerMonth - quotaCheck.captureCount)),
+    ...(limit === Infinity ? {} : {
+      'X-Quota-Limit': String(limit),
+      'X-Quota-Remaining': String(Math.max(0, limit - quotaCheck.captureCount)),
+    }),
   };
 }
 

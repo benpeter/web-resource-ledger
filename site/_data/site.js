@@ -55,6 +55,7 @@ export default {
       children: [
         { title: "API Reference", url: "/api-reference/" },
         { title: "Limits & Quotas", url: "/limits/" },
+        { title: "Billing", url: "/billing/" },
         { title: "Webhooks", url: "/webhooks/" },
         { title: "Email Notifications", url: "/notifications/" },
         { title: "MCP Server", url: "/mcp/" },

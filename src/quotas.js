@@ -73,7 +73,7 @@ export async function checkQuota(db, tenantId, count = 1, qualified = null) {
 
   const [tenantResult, usageResult, pendingResult] = await db.batch([
     db.prepare(
-      'SELECT tier, config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents, deletion_requested_at FROM tenants WHERE id = ?',
+      'SELECT tier, config, stripe_customer_id, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents, deletion_requested_at FROM tenants WHERE id = ?',
     ).bind(tenantId),
     db.prepare(
       'SELECT capture_count, storage_bytes, eidas_capture_count FROM usage_counters WHERE tenant_id = ? AND period = ?',
@@ -151,6 +151,7 @@ export async function checkQuota(db, tenantId, count = 1, qualified = null) {
     billingStatus,
     gracePeriodEnd,
     hasPaymentMethod,
+    hasBillingPortal: tenant.stripe_customer_id != null,
     planEndsAt:      tenant.plan_ends_at ?? null,
     eidasQualified,
     monthlyLimitCents: tenant.monthly_limit_cents ?? null,
@@ -245,7 +246,7 @@ export async function quotaRoom(db, tenantId, qualified = null) {
 export async function readTenantUsage(db, tenantId, period = computePeriod()) {
   const [tenantRow, usageRow, pendingRow] = await db.batch([
     db.prepare(
-      `SELECT config, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents,
+      `SELECT config, stripe_customer_id, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents,
               stripe_invoice_amount_cents, stripe_invoice_currency
        FROM tenants WHERE id = ?`,
     ).bind(tenantId),
@@ -263,6 +264,7 @@ export async function readTenantUsage(db, tenantId, period = computePeriod()) {
     hasPaymentMethod,
     billingStatus:        tenant.billing_status ?? 'active',
     gracePeriodEnd:       tenant.grace_period_end ?? null,
+    hasBillingPortal:     tenant.stripe_customer_id != null,
     planEndsAt:           tenant.plan_ends_at ?? null,
     invoiceCacheCents:    tenant.stripe_invoice_amount_cents ?? null,
     invoiceCacheCurrency: tenant.stripe_invoice_currency ?? null,

@@ -359,3 +359,4 @@ software development.
 | [0357-data-facts](0357-data-facts/) | The whitepaper, the DPA, the subprocessor list and the privacy policy say the same about where data is stored and who is responsible for it, and the export recipe on the retention page works |
 | [0364-cancelled-plan](0364-cancelled-plan/) | Cancelling the paid plan leads back to the free one and a new checkout works; only an unpaid bill blocks, until it is paid. The Billing page and the API say when the plan ends |
 | [0365-monthly-limit](0365-monthly-limit/) | An account can set the most a month may cost. WRL then stops as it does at the free limit, warns at 80%, and doesn't save schedules that cost more |
+| [0366-billing-docs](0366-billing-docs/) | A docs page about bills, failed payments and cancelling, a refund policy that knows about the subscription, X-Quota-Used for everybody, and the price in the question before qualified timestamps go on |
