@@ -280,10 +280,11 @@ function route() {
     mountCases();
     return;
   }
-  if (path === '/cases/new') {
+  var newCaseMatch = path.match(/^\\/cases\\/new(?:\\?capture=(cap_[a-f0-9]{32}))?$/);
+  if (newCaseMatch) {
     updateNavCurrent('/cases');
     renderNewCase();
-    mountNewCase();
+    mountNewCase(newCaseMatch[1]);
     return;
   }
   var caseMatch = path.match(/^\\/cases\\/([^/?#]+)$/);

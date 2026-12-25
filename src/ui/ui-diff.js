@@ -827,6 +827,13 @@ function buildHtmlDiffSection(hunks, truncated) {
       prefix.textContent = lineType === 'add' ? '+' : lineType === 'remove' ? '-' : ' ';
       lineDiv.appendChild(prefix);
 
+      if (lineType !== 'context') {
+        var spoken = document.createElement('span');
+        spoken.className = 'sr-only';
+        spoken.textContent = lineType === 'add' ? 'added: ' : 'removed: ';
+        lineDiv.appendChild(spoken);
+      }
+
       // Content: always textContent, NEVER innerHTML
       var content = document.createElement('span');
       content.className = 'diff-content';

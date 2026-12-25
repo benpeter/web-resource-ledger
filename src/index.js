@@ -24,7 +24,7 @@ import {
   handleAddCaseRecords, handleUpdateCaseRecord, handleRemoveCaseRecord,
   handleCaseReport, handleCaseExport, handleShareCase, handleUnshareCase,
 } from './cases.js';
-import { sharedCaseResponse } from './shared-case.js';
+import { noRecordResponse, sharedCaseResponse } from './shared-case.js';
 import { createFileRecord, handleListFileRecords, handleGetFileRecord, handleGetFileRecordBundle, handleDeleteFileRecord } from './records.js';
 import { rateLimitCounter } from './kv.js';
 import { checkCaptureRateLimit } from './capture-rate-limit.js';
@@ -133,6 +133,8 @@ const routes = [
   ['GET',    /^\/v1\/captures\/(cap_[a-f0-9]{32})\/diff\/(cap_[a-f0-9]{32})$/, handleDiffCaptures],
   ['GET',    /^\/v1\/verify\/(cap_[a-f0-9]{32})$/, handleVerifyCapture],
   ['GET',    /^\/v1\/verify\/(crl_[a-f0-9]{32})$/, handleVerifyCrawl],
+  // Any other address under it, so a cut off link gets a page that says so
+  ['GET',    /^\/v1\/verify(\/|$)/, handleWrongVerifyLink],
   ['GET',    /^\/\.well-known\/signing-key$/, handleGetSigningKey],
   ['GET',    /^\/\.well-known\/signing-keys$/, handleGetSigningKeys],
   ['GET',    /^\/\.well-known\/security\.txt$/, handleSecurityTxt],
@@ -721,7 +723,7 @@ export default {
     // serve verification-related paths -- all other paths return 404.
     if (url.hostname.startsWith('verify')) {
       const VERIFY_ALLOWLIST = [
-        /^\/v1\/verify\/(cap|crl)_[a-f0-9]{32}$/,
+        /^\/v1\/verify(\/|$)/,
         /^\/v1\/crawls\/crl_[a-f0-9]{32}\/manifest$/,
         /^\/v1\/shared-cases\/[^/]+$/,
         // The verification page loads the keyless capture record from its own origin.
@@ -2781,6 +2783,10 @@ async function handleVerifyCrawl(request, env, ctx, match) {
   return await limitPublicCaptureRequest(request, env, ctx, null, 'verify_crawl') ?? crawlVerifyResponse(request, env, ctx, match[1]);
 }
 
+function handleWrongVerifyLink(request) {
+  return wantsHtml(request) ? noRecordResponse() : problemResponse(404, 'The requested resource does not exist.');
+}
+
 // Public endpoint -- no authentication. Rate-limited per IP.
 // Caches verified results publicly; non-verified results are not cached.
 async function handleVerifyCapture(request, env, ctx, match) {
@@ -2874,7 +2880,7 @@ async function handleVerifyCapture(request, env, ctx, match) {
     if (verification.reason === 'not_found') {
       const durationMs = Date.now() - start;
       ctx.waitUntil(log(env, 3, 'verify', { event: 'verify.request', captureId, responseStatus: 404, durationMs, verified: null, contentType, cacheStatus, colo: request.cf?.colo, cip }) ?? Promise.resolve());
-      return withInstrumentHeaders(problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' }));
+      return withInstrumentHeaders(contentType === 'html' ? noRecordResponse() : problemResponse(404, 'Capture not found', { 'Cache-Control': 'no-store' }));
     }
     if (verification.reason === 'key_unavailable') {
       ctx.waitUntil(log(env, 5, 'security', {

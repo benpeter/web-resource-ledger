@@ -59,7 +59,7 @@ function renderSite(site) {
           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:16px;border:1px solid ${colors.border};border-radius:4px;">
             <tr>
               <td style="padding:12px 16px;font-family:${fontSans};font-size:14px;color:${colors.text};line-height:1.5;">
-                <p style="margin:0 0 4px 0;font-weight:700;"><a href="${escapeHtml(site.siteUrl || '')}" style="color:${colors.info};">${escapeHtml(site.host)}</a></p>
+                <h2 style="margin:0 0 4px 0;font-size:14px;font-weight:700;"><a href="${escapeHtml(site.siteUrl || '')}" style="color:${colors.info};">${escapeHtml(site.host)}</a></h2>
                 <p style="margin:0;font-size:13px;color:${colors.textMuted};">${site.captures} captures &middot; text changed on ${site.textChanged} &middot; ${site.newPages} new &middot; <span style="color:${site.needAttention > 0 ? colors.errorText : colors.textMuted};">${site.needAttention} need attention</span></p>
                 ${named ? `<ul style="margin:8px 0 0 0;padding-left:18px;font-size:13px;">${named}${more > 0 ? `<li>and ${more} more</li>` : ''}</ul>` : ''}
               </td>
@@ -120,7 +120,7 @@ export function weeklyDigestEmail({ periodStart, periodEnd, schedules, other, si
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
       <tr>
         <td style="background-color:${colors.infoBg};border-left:4px solid ${colors.info};padding:20px 32px;">
-          <p style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.infoText};line-height:1.2;">Weekly capture digest</p>
+          <h1 style="margin:0;font-family:${fontSans};font-size:18px;font-weight:700;color:${colors.infoText};line-height:1.2;">Weekly capture digest</h1>
           <p style="margin:4px 0 0 0;font-family:${fontSans};font-size:14px;color:${colors.infoText};">${safePeriodStart} &ndash; ${safePeriodEnd}</p>
         </td>
       </tr>

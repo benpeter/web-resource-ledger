@@ -17,6 +17,8 @@ A capture can be in several cases, with its own note in each. When you take a ca
 3. If you made captures in the last 24 hours, you can tick the box that adds them all.
 4. Click **Create case**.
 
+While you have no case, the page of each capture has the link **New case** too. The capture you came from goes into the case you make there.
+
 Then add captures:
 
 - **New captures**: click **Capture into this case** on the page of the case. The forms for a single page, a list of URLs, a sitemap and a [crawl](/crawls/) have a field for the case too.
