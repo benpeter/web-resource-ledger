@@ -4506,8 +4506,8 @@ components:
           description: >
             Put captures of this schedule into this case of your account: the first
             finished one of each address, and then each one whose text differs from
-            the newest one of the address in the case. A case holds 500 captures. A
-            full one gets no more, and the schedule goes on.
+            the newest one of the address in the case. A case holds 500 captures
+            and file records. A full one gets no more, and the schedule goes on.
             An unknown case answers 404, and one that is full already 409. Left
             out or null, the captures go into no case.
         changeNotifications:
@@ -5876,7 +5876,7 @@ components:
           examples:
             caseTooSmall:
               summary: The case holds 490 captures
-              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100.", limitType: case_captures}
+              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100.", limitType: case_captures}
 
     CaseNoFinishedCaptures:
       description: No capture of the case is complete, and it has no file records.
@@ -6234,7 +6234,7 @@ components:
           examples:
             caseFull:
               summary: The case has no room
-              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures. This one has 500, and you asked to add 1. Nothing was added.", limitType: case_captures}
+              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 500, and you asked to add 1. Nothing was added.", limitType: case_captures}
             changeNotificationsFull:
               summary: Too many settings for change notifications
               value: {type: about:blank, status: 409, title: Conflict, detail: Your account has settings for 5000 schedules, sites and pages. Delete one first.}
@@ -13140,8 +13140,8 @@ paths:
       description: >
         Adds captures your account already has, by their IDs, by their website or
         by the time they were submitted. A capture can be in several cases. Captures the case
-        holds already are left as they are. A case can hold 500 captures. A call
-        that would go past that adds none. Needs the `capture` scope.
+        holds already are left as they are. A case can hold 500 captures
+        and file records. A call that would go past that adds none. Needs the `capture` scope.
       tags: [cases]
       security:
         - bearerAuth: []
