@@ -453,7 +453,7 @@ An agent can't ignore `robots.txt`. For a site whose ownership you have verified
 
 #### `get_crawl`
 
-How far a crawl is, how it ended, and its pages. Without `state` and `change` it shows the numbers only.
+How far a crawl is, how it ended, and its pages. Without `state` and `change` it shows the numbers only. `Status: running, waits for other captures` means that pages wait for their turn, and the crawl goes on by itself.
 
 **Requires:** `read` scope
 
