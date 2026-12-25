@@ -402,7 +402,8 @@ describe('htmlDashboard -- a new address before the signed-in view is there', ()
 
 describe('htmlDashboard -- a sign-in check without an answer', () => {
   const user = { githubLogin: 'ada', tenantId: 't1', tosAcceptedAt: '2026-12-01T00:00:00.000Z' };
-  const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  // The body of a real Response arrives in a later task
+  const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((resolve) => { setTimeout(resolve, 0); }); };
 
   /** The whole script on a small DOM. answers: one per request of a path, the last one stays. */
   async function boot(answers, { apiKey = null, hash = '#/captures', search = '' } = {}) {
