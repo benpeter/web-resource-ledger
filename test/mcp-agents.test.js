@@ -61,7 +61,7 @@ describe('tools/list', () => {
     const tools = await listTools();
     const names = (test) => tools.filter(test).map((tool) => tool.name).sort();
     expect(names((tool) => tool.annotations.readOnlyHint)).toEqual([
-      'diff_captures', 'get_capture', 'get_capture_text', 'get_case', 'get_certificate', 'get_crawl', 'get_file_record', 'get_page_history', 'get_usage',
+      'check_quote', 'diff_captures', 'get_capture', 'get_capture_text', 'get_case', 'get_certificate', 'get_crawl', 'get_file_record', 'get_page_history', 'get_usage',
       'list_captures', 'list_cases', 'list_crawls', 'list_schedules', 'list_site_changes', 'list_site_pages', 'list_sites', 'read_sitemap', 'verify_capture',
     ]);
     expect(names((tool) => tool.annotations.destructiveHint)).toEqual(['add_to_case', 'cancel_crawl', 'delete_schedule', 'set_change_notifications', 'update_schedule']);
@@ -71,7 +71,7 @@ describe('tools/list', () => {
   it('describes the structured answers of the capture tools', async () => {
     const tools = await listTools();
     expect(tools.filter((tool) => tool.outputSchema).map((tool) => tool.name).sort())
-      .toEqual(['batch_capture', 'capture_url', 'get_capture', 'get_capture_text', 'list_captures', 'verify_capture']);
+      .toEqual(['batch_capture', 'capture_url', 'check_quote', 'get_capture', 'get_capture_text', 'list_captures', 'verify_capture']);
   });
 
   it('takes no unknown arguments, and has no minimum below 0', async () => {

@@ -193,7 +193,7 @@ describe('with a captured page', () => {
     expect((await api('GET', `/v1/cases/${id}`)).captures[0].quoteUrl).toBe(`https://api.test/v1/verify/${ID}${query}`);
     const share = await api('PUT', `/v1/cases/${id}/share`, { notes: true });
     const open = async () => (await SELF.fetch(share.url, { headers: { Accept: 'text/html' } })).text();
-    expect(await open()).toContain(`/v1/verify/${ID}${query}">Check the quote`);
+    expect(await open()).toContain(`/v1/verify/${ID}${query}">Check the quote in the note`);
     await api('PUT', `/v1/cases/${id}/share`, { notes: false });
     expect(await open()).not.toContain('quote=');
     const patched = await api('PATCH', `/v1/cases/${id}/captures/${ID}`, { note: 'No quote.' });
