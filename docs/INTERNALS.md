@@ -127,7 +127,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `artifacts` | TEXT | nullable | JSON: `{ screenshot, screenshotBefore?, html, headers? }` — R2 key paths |
 | `wacz` | TEXT | nullable | JSON: `{ key, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus }`. Null without `SIGNING_KEY`, and on partial captures made before phase 0138 |
 | `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`, since 0329 `screenshotBlank`, since 0330 `moreScreenshots`, since 0331 `popup`) |
-| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser' }`. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
+| `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser', browserVersion?, pageLoad?: { steps, server?, protocol?, tls? } }`. `pageLoad` (since phase 0343, `src/page-load.js`) is which server answered the browser. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
 | `schedule_id` | TEXT | nullable, FK → `schedules(id)` | Added in 0007. NULL for on-demand captures |
 | `crawl_id` | TEXT | nullable, FK → `crawls(id)` | Added in 0031. The run that made the capture. NULL for on-demand captures, and 30 days after a run of a schedule ended |
 | `quarantined` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Artifact access gate; `1` blocks artifact retrieval |
@@ -219,6 +219,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `paused` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | |
 | `qualified_timestamp` | INTEGER | nullable, CHECK IN `(0,1)` | Added in 0030. NULL follows `tenants.eidas_qualified`; `1` always requests an eIDAS qualified timestamp, `0` never |
 | `crawl` | TEXT | nullable | Added in 0034. JSON: `scope`, `pathPrefix`, `maxDepth`, `maxPages`, `sitemap` and `robots` of a schedule that crawls a website; `url` or `urls` are its start addresses. NULL: it captures its URLs |
+| `case_id` | TEXT | nullable, FK → `cases(id)` ON DELETE SET NULL | Added in 0038. The case that gets the changed pages. Each run copies it to its row in `crawls` |
 | `last_run_at` | TEXT | nullable | ISO 8601 |
 | `last_capture_id` | TEXT | nullable | Most recent capture from this schedule |
 | `last_capture_status` | TEXT | nullable | Status of most recent capture |
@@ -241,6 +242,7 @@ One run over a set of pages (added in 0031, phase 0287). Each run of a schedule 
 | `max_pages` | INTEGER | NOT NULL | The page limit. For a list, its number of pages |
 | `use_sitemap`, `ignore_robots` | INTEGER | NOT NULL, default `0` | `0` for a list |
 | `qualified_timestamp` | INTEGER | nullable, CHECK IN `(0,1)` | The choice of the crawl, or of the schedule when the run started. NULL follows `tenants.eidas_qualified` |
+| `case_id` | TEXT | nullable, FK → `cases(id)` ON DELETE SET NULL | Added in 0038. `advanceCrawls` puts each page into it when its capture starts. In the run of a schedule the queue consumer does it when the capture is done and its text has changed (`addWatchedCapture` in `src/cases.js`) |
 | `status` | TEXT | NOT NULL, CHECK IN `('running','waiting','complete','cancelled','stopped')` | Stays `running` until the last capture in progress is done, also when the run was cancelled. The API shows the final status before that (`SHOWN_STATUS` in `src/crawl-store.js`). `waiting`: a crawl that isn't the run of a schedule has no captures left and waits up to 7 days |
 | `end_reason` | TEXT | nullable | `all_pages_done`, `page_limit`, `quota`, `account`, `site_refused`, `time_limit` or `cancelled`. Set as soon as pages are left out |
 | `waiting_since` | TEXT | nullable | ISO 8601, start of the last wait. Kept when the crawl goes on, because a crawl that waited may take 14 days in all, and others 7 |
@@ -308,7 +310,7 @@ The pages of a run, one row each, in the order of the list or in the order they 
 | `note` | TEXT | NOT NULL, default `''` | Up to 2,000 characters |
 | `added_at` | TEXT | NOT NULL | ISO 8601 |
 
-`createCapture` writes the capture row and its case item in one `db.batch`, and `addCaseItemStatements` takes the account of the case and of the capture from the rows, so an item of another account can't be written.
+`createCapture` writes the capture row and its case item in one `db.batch`, and `addCaseItemStatements` takes the account of the case and of the capture from the rows, so an item of another account can't be written. Crawls and schedules use `addCaseItemIfRoomStatements`, which writes nothing once the case has 500 captures.
 
 #### `case_records`
 

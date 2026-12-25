@@ -205,8 +205,9 @@ WRL records the following documentation automatically for every capture:
 |---|---|
 | URL (full, with protocol, domain, path) | Captured URL stored in D1 and recorded in WACZ `pages.jsonl` and `datapackage.json` |
 | Timestamps | Capture-submitted-at and capture-completed-at in UTC; RFC 3161 timestamp from DigiCert binding the bundle hash to an independently verified time |
-| Browser identity | Headless Chromium on Cloudflare Browser Rendering. The WACZ names the WRL release and commit that made it (`software` in `datapackage.json`, the signed `datapackage-digest.json` and the WARC `warcinfo` record, for example `WRL/1.3.0+564eae4`), not the browser version |
+| Browser identity | Headless Chromium on Cloudflare Browser Rendering. The WACZ names the WRL release and commit that made it (`software` in `datapackage.json`, the signed `datapackage-digest.json` and the WARC `warcinfo` record, for example `WRL/1.3.0+564eae4`). `captureSettings.browserVersion` is the version of Chromium, signed too. Captures made before late December 2026 don't have the browser version |
 | Access IP address | Originates from Cloudflare egress; Cloudflare egress IPs are publicly documented |
+| Server that answered | The IP address and port of the server that sent the page, its TLS certificate (subject, issuer, dates, names, fingerprint), the protocol, and each redirect with its status: `captureSettings.pageLoad`, signed into the WACZ. A CDN can answer in place of the site's own server. DNS answers are not recorded. See [Which server answered](/verification/#which-server-answered) |
 | Physical location of access | The Cloudflare data center and country WRL's browser went out to the web from, as Cloudflare's trace page reported it to that browser: `captureSettings.browserLocation`, for example `LAX` and `US`. Signed into the WACZ, shown on the verification page, the dashboard, the certification form and in MCP. Captures made before 25 November 2026 don't have it |
 | Process description | Automated capture pipeline described in certification form and [Architecture](/architecture/) |
 
@@ -224,7 +225,7 @@ SWGDE 21-F-001 Section 8.1 names three methods "in order of most inclusive": uti
 
 **8.1.2 Web browser: addressed differently.** WRL opens the page in a Chromium browser and keeps the HTML as the browser held it, with the response headers. The document describes saving a page from the examiner's browser; WRL's browser runs on a server, starts clean for each capture, and signs the result. The document's caution applies to WRL too: "Dynamic content captured via this method may be limited to the current user's view at that time". What WRL sees is the view of a visitor who isn't signed in, from a data center.
 
-**8.1.3 Screenshots: partly addressed.** Each capture of a page has a screenshot from its top down to a height limit, 8,000 CSS pixels in a window up to 1,280 pixels wide. The document calls screenshots "the least forensically sound manner" that "should always be used in conjunction with the methods above". In a WRL capture the screenshot comes with the HTML of the same visit, and both are covered by the same signature.
+**8.1.3 Screenshots: partly addressed.** Each capture of a page has a screenshot of its top 8,000 CSS pixels in a window up to 1,280 pixels wide, and up to four further ones of what is below. The document calls screenshots "the least forensically sound manner" that "should always be used in conjunction with the methods above". In a WRL capture the screenshot comes with the HTML of the same visit, and both are covered by the same signature.
 
 Until December 2026 this page said that WRL fulfills section 8.1.1 because it has an API. That was wrong.
 

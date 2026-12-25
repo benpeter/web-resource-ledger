@@ -1,7 +1,10 @@
 // tva
 // Capture detail view for WRL Web UI.
 
+import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
+
 export const DETAIL_VIEW_JS = `
+${PAGE_LOAD_ROWS_JS}
 // ---------------------------------------------------------------------------
 // Detail view helpers
 // ---------------------------------------------------------------------------
@@ -189,6 +192,11 @@ function buildMetadataSection(data) {
   if (vp && Number.isInteger(vp.width) && Number.isInteger(vp.height)) {
     addDataRow(grid, 'Viewport', vp.width + ' x ' + vp.height + ' CSS pixels');
   }
+
+  // Which server answered and in which browser (phase 0343)
+  pageLoad_rows(data.captureSettings).forEach(function (row) {
+    addDataRow(grid, row[0], row[1]);
+  });
 
   // Timestamp status (only when WACZ is present and timestamps field exists)
   if (data.wacz && data.timestamps) {
@@ -390,9 +398,11 @@ var DETAIL_COMPARE_ROWS = 100;
 function detail_compareCaptures(history) {
   var captures = [];
   history.versions.forEach(function(version) {
-    version.captures.forEach(function(c) { if (!c.quarantined) captures.push(c); });
+    version.captures.forEach(function(c) { captures.push(Object.assign({ viewport: version.viewport }, c)); });
   });
-  return captures;
+  return captures.concat(history.withoutPage || [])
+    .filter(function(c) { return !c.quarantined; })
+    .sort(function(a, b) { return a.completedAt < b.completedAt ? 1 : (a.completedAt > b.completedAt ? -1 : 0); });
 }
 
 function detail_compareItem(capture, currentId, currentCapturedAt) {
@@ -409,6 +419,12 @@ function detail_compareItem(capture, currentId, currentCapturedAt) {
   date.className = 'compare-picker-item-date';
   date.textContent = formatDatetime(capture.completedAt);
   item.appendChild(date);
+  if (sites_window(capture.viewport)) {
+    var size = document.createElement('span');
+    size.className = 'compare-picker-item-badge';
+    size.textContent = 'Window ' + sites_window(capture.viewport);
+    item.appendChild(size);
+  }
   if (current || capture.scheduleId) {
     var badge = document.createElement('span');
     badge.className = 'compare-picker-item-badge' + (current ? '' : ' compare-picker-item-badge--scheduled');

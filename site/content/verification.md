@@ -33,7 +33,7 @@ Requires Node.js 20 or later. No installation needed: `npx` fetches the package 
 The commands above fetch WRL's public key from WRL. If you may have to prove something years from now, make sure you can check it then without WRL. Do this today:
 
 1. Download the WACZ file of each capture you rely on. Captures can be deleted, and then the link stops working.
-2. Save WRL's public key. Open [api.webresourceledger.com/.well-known/signing-key](https://api.webresourceledger.com/.well-known/signing-key) and copy the value of `publicKey`, without the quotation marks, into a text file named `wrl-key.txt`. In December 2026 the ID of the key (`keyId`) is `ab487612`.
+2. Save WRL's public key. Open [api.webresourceledger.com/.well-known/signing-key](https://api.webresourceledger.com/.well-known/signing-key) and copy the value of `publicKey`, without the quotation marks, into a text file named `wrl-key.txt`. In December 2026 the ID of the key (`keyId`) is `ab487612`. The verification page shows the ID for each capture under "Cryptographic details".
 3. Install the tool, because `npx` asks the npm registry each time: `npm install -g @w-r-l/verify`
 
 Then this works with the network switched off:
@@ -73,6 +73,12 @@ Exit code `0` means all checks passed. Exit code `1` means one or more checks fa
 For machine-readable output, add `--json`. For a legal report, add `--legal` (see below). For full CLI options, see the [verify package README](https://github.com/benpeter/web-resource-ledger/tree/main/packages/verify).
 
 The CLI also checks file records: ZIPs with files of your own, such as a screenshot or a chat export, whose hashes WRL signed and timestamped. Their output starts with "Unchanged since" and a date. See [Record Your Own Files](/chat-exports/#check-a-record).
+
+### Check a file you were given
+
+The verification page checks the copy that WRL stores. If somebody gave you a WACZ file, it can be a changed one, and the page of the same capture still says "Verified". Open **Check the file you were given** on that page and choose the file. Your browser works out its SHA-256 hash and compares it with the one of WRL's file. Nothing is uploaded.
+
+This works up to 300 MB. For a larger file, or without JavaScript, the page shows the hash and the command to work out yours. The command-line check above finds a change too, and tells you what was changed.
 
 ### Case reports
 
@@ -159,6 +165,8 @@ Pasted into Slack, Teams, LinkedIn, X, WhatsApp, Discord, Telegram, Mastodon or 
 | **Qualified chain** (`qualifiedTimestampChain`) | The same for a qualified timestamp, when the capture has one (CLI only). |
 
 The browser page and the CLI's readable output show time verification as one row. In the JSON of `GET /v1/verify/{id}` and of the CLI's `--json` it is two checks: `timestamp` for the RFC 3161 timestamp, and `qualifiedTimestamp` for captures that also have an eIDAS-qualified one.
+
+The verification page starts with "Verified: unchanged since" and a time. It is the time of the independent authority, or that of WRL's own clock when no authority confirmed one, and the page then says so. A page that answered with an error is verified too, because the record shows what the site answered. [What a record can't show](/what-a-record-cant-show/) lists what the checks leave open and how to back a record up.
 
 When all checks pass, you know: every byte matches what was captured; the WACZ was assembled by the operator who holds the signing key; and an independent authority recorded the time at capture, so the capture cannot have been backdated. WRL's SHA-256 hashing and documentation practices align with SWGDE Best Practices for Acquiring Online Content sections 7.3 and 7.5; see [SWGDE Alignment](/security/swgde-compliance/) for the full mapping.
 
@@ -307,6 +315,23 @@ The headers are written the way Chromium reports them. Names are in lower case, 
 Until late December 2026 WRL fetched the headers of a page in a separate request, without a browser and without following redirects. A site could answer that request differently. When Cloudflare, which runs WRL, couldn't reach the site with it, the headers are Cloudflare's own error answer, for example status `525` with `server: cloudflare`. So in these older captures, take the status from `render.httpStatus`, which has always come from the browser.
 
 You can tell the two apart. When the headers came with the page, the file has `"source": "browser"` and `captureSettings.headersSource` is `browser`. For older captures the verification page says under "Capture details" that the headers are from a separate request, and so does the certification form. When you compare an older capture with a newer one, WRL leaves the headers out of the comparison (`"compared": false`), because the difference would come from WRL and not from the site.
+
+### Which server answered
+
+`captureSettings.pageLoad` says which server sent the page to WRL's browser:
+
+- `steps`: the addresses the browser went through, in order, each with the HTTP status of its answer. A redirect is a step with a status such as `301`. The last step is the page the capture shows, also when the page's own script went there.
+- `server`: the IP address and port the browser was connected to for the last step.
+- `protocol`: for example `HTTP/2.0`.
+- `tls`: the TLS version and the server's certificate, with its subject, issuer, dates, names and SHA-256 fingerprint. At most 20 names are listed, and `namesTotal` has the number when there are more.
+
+`captureSettings.browserVersion` is the version of Chromium. All of this comes from the page load itself, so the site gets no extra request, and it is signed into the WACZ bundle. The verification page shows it in sentences under "Capture details", for example: "The server identified itself as www.example.com with a certificate from Let's Encrypt. Its IP address was 93.184.216.34." The dashboard and MCP `get_capture` and `verify_capture` have the same sentences.
+
+A certificate shows that the server was allowed to answer for that name. Chromium opens a page over `https` only when the certificate is valid for the host, and a capture fails otherwise. It does not show whose computer it was. Many sites use a CDN, a service that delivers the site from its own servers, and then the IP address belongs to the CDN. Over `http` there is no certificate, so nothing shows who answered, and the page says that.
+
+You can look up a fingerprint in the public logs of certificates, for example at [crt.sh](https://crt.sh/), and see when the certificate was issued and for which names.
+
+Some parts can be missing. When the page went on to another host by itself, the certificate has no list of names and no fingerprint, because Chromium gives those only for the first page. A file WRL fetched without its browser has no `pageLoad` and no `browserVersion`. WRL does not record the DNS answers. Captures made before late December 2026 have none of this.
 
 ### Ed25519 signatures
 

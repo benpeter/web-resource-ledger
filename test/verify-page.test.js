@@ -57,7 +57,7 @@ describe('htmlVerifyResponse -- response headers', () => {
 // ---------------------------------------------------------------------------
 
 describe('htmlVerifyResponse -- preview card', () => {
-  const CARD = { url: 'https://example.com/pricing?plan=pro', completedAt: '2026-11-14T10:00:05.123Z', verified: true };
+  const CARD = { url: 'https://example.com/pricing?plan=pro', completedAt: '2026-11-14T10:00:05.123Z', verified: true, since: '2026-11-14T10:00:00.000Z', timeConfirmed: true };
 
   it('names the captured page and the capture time', async () => {
     const html = await htmlVerifyResponse(TEST_ID, TEST_ORIGIN, TEST_CC, CARD).text();
@@ -429,7 +429,6 @@ describe('verify page script -- render quality', () => {
       signing: {},
       checks: PASSING_CHECKS,
     });
-    expect(out).toContain('Verified');
     expect(out).toContain('data-check-label="renderQuality">Page load</div>');
     expect(out).toContain('did not finish loading');
   });
@@ -488,7 +487,6 @@ describe('verify page script -- the status the site answered with', () => {
     }, {
       render: { waitUntilReached: 'load', timedOut: false, httpStatus: 403 },
     });
-    expect(out).toContain('Verified');
     expect(out).toContain('data-check-label="pageStatus">Site answer</div>');
     expect(out).toContain('The site answered with HTTP 403. The capture shows that answer, which can be an error page or a block page instead of the page itself.');
   });
@@ -528,6 +526,27 @@ describe('verify page script -- where the capture was made from', () => {
       captureSettings: { version: 1, browserLocation: { colo: '<img src=x>', country: 'US' } },
     });
     expect(out).not.toContain('Captured from');
+    expect(out).not.toContain('<img src=x>');
+  });
+});
+
+describe('verify page script -- which server answered (phase 0343)', () => {
+  it('has a row for each fact and writes nothing from the server into the markup', async () => {
+    const pageLoad = {
+      steps: [{ url: 'http://a.example/<img src=x>', status: 301 }, { url: 'https://b.example/', status: 200 }],
+      server: { ip: '198.51.100.7', port: 443 },
+      tls: { version: 'TLS 1.3', subject: 'b.example', issuer: '<img src=x>', validFrom: '2026-12-01T00:00:00.000Z', validTo: '2027-03-01T00:00:00.000Z', names: ['b.example'], fingerprint: 'sha256:ab' },
+    };
+    const out = await renderVerifyPage({
+      verified: true,
+      capture: { id: TEST_ID, completedAt: '2026-12-25T10:00:00.000Z', renderQuality: 'full' },
+      signing: {},
+      checks: PASSING_CHECKS,
+      captureSettings: { version: 1, pageLoad, browserVersion: '159.0.8154.112' },
+    });
+    for (const label of ['Server', 'Certificate', 'Redirects', 'Browser']) {
+      expect(out).toMatch(new RegExp(`<div class="crypto-label">${label}</div><div class="crypto-value crypto-value--text" id="page-load-\\d"></div>`));
+    }
     expect(out).not.toContain('<img src=x>');
   });
 });

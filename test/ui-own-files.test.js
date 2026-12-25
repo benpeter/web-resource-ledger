@@ -13,6 +13,7 @@ import { SITES_JS } from '../src/ui/ui-sites.js';
 import { POLL_JS } from '../src/ui/ui-poll.js';
 import { SETTINGS_JS } from '../src/ui/ui-settings.js';
 import { CASES_JS } from '../src/ui/ui-cases.js';
+import { MANY_JS } from '../src/ui/ui-many.js';
 import { SUBMIT_VIEW_JS } from '../src/ui/ui-submit.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { RECORDS_JS } from '../src/ui/ui-records.js';
@@ -26,7 +27,7 @@ const OWN = 'Sign my own screenshot or PDF';
 const OWN_HREF = '#/records?page=https%3A%2F%2Fx.com%2FNASA%3Fa%3D1%26b%3D2';
 const REFUSED = "The site refused WRL's browser (HTTP 403)";
 const TIMED_OUT = 'Page did not finish loading within 20 seconds. WRL tried 4 times.';
-const SOURCE = [AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS, RECORDS_JS].join('\n');
+const SOURCE = [AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, MANY_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS, RECORDS_JS].join('\n');
 const EXPOSED = ['renderDetail', 'mountDetail', 'renderCaptures', 'mountCaptures', 'renderRecords', 'mountRecords', 'buildCaptureItem', 'detail_worthTryingAgain'];
 
 function open(answers = {}, hash = '#/captures') {
