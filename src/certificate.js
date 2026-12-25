@@ -275,28 +275,32 @@ function processSteps(capture) {
       'WRL takes a screenshot (PNG) from the top of the page down to a fixed limit, which is 8,000 CSS pixels in a window up to 1,280 pixels wide. If a banner was answered, there is a second screenshot from before that. WRL also records the HTML of the page as the browser had it. It fetches the HTTP response headers in a request of its own, which does not follow redirects.',
     ];
   return [
+    'The person who orders a capture chooses the address, the moment and, if they want, the size of the window. They have no part in the steps that follow.',
     'WRL accepts public http and https addresses. It refuses private network addresses and checks the address against a list of dangerous sites.',
     ...loading,
     'WRL packs these records into one file in the open WACZ format (Web Archive Collection Zipped). The manifest in that file, datapackage.json, lists each part with its SHA-256 hash.',
     'WRL computes the SHA-256 hash of the manifest and signs it with its Ed25519 key. It then sends the hash to an independent timestamp authority, which signs the hash with the time (RFC 3161).',
-    'WRL stores the file under its own SHA-256 hash and does not change it afterwards.',
+    'WRL stores the file under its own SHA-256 hash and does not change it afterwards. Captures can be deleted, so keep a copy of the file.',
   ];
 }
 
-function timestampTexts({ timestampStatus, qualifiedTimestampStatus }) {
+function timestampTexts({ timestampStatus, qualifiedTimestampStatus }, { timestamp, qualifiedTimestamp }) {
+  const signed = (who, stamp) => (stamp
+    ? `${who} at ${stamp.tsa} signed the manifest hash on ${fmtUtc(stamp.genTime)}.`
+    : `${who.replace(/^the/, 'a')} signed the manifest hash with the time. Its time is in the WACZ file and on the verification page.`);
   return [
     timestampStatus === 'present'
-      ? 'RFC 3161: an independent timestamp authority signed the manifest hash with the time. The timestamp is in the WACZ file and shows that the manifest existed at that time.'
+      ? `RFC 3161: ${signed('the timestamp authority', timestamp)} The authority is independent of WRL. The timestamp is in the WACZ file and shows that the manifest existed at that time.`
       : timestampStatus === 'error'
         ? 'RFC 3161: a timestamp was requested and could not be obtained.'
         : 'No independent timestamp was requested for this capture.',
     ...(qualifiedTimestampStatus === 'present'
-      ? ['eIDAS: a qualified trust service provider added a qualified electronic timestamp. Under Article 41(2) of Regulation (EU) No 910/2014 it is presumed that its date and time are accurate and that the data they are bound to is intact. It is in the WACZ file too.']
+      ? [`eIDAS: ${signed('the qualified trust service provider', qualifiedTimestamp)} It is a qualified electronic timestamp. Under Article 41(2) of Regulation (EU) No 910/2014 it is presumed that its date and time are accurate and that the data they are bound to is intact.`]
       : []),
   ];
 }
 
-function drawAttachment(flow, capture, { op, origin, notes }) {
+function drawAttachment(flow, capture, { op, origin, notes, timestamps }) {
   const { drawText, drawKV, heading, item, gap, fonts } = flow;
   const { wacz, captureSettings: settings, render } = capture;
   const verifyUrl = `${origin}/v1/verify/${capture.captureId}`;
@@ -345,7 +349,7 @@ function drawAttachment(flow, capture, { op, origin, notes }) {
   drawKV('Key ID:', wacz.keyId ?? 'not recorded', { mono: true });
 
   heading('5. Timestamps');
-  for (const text of timestampTexts(wacz)) item('-', text);
+  for (const text of timestampTexts(wacz, timestamps)) item('-', text);
 
   heading('6. Who runs WRL');
   drawText(`${op.name}, ${op.address}, ${op.email}`);
@@ -384,10 +388,12 @@ function drawAttachment(flow, capture, { op, origin, notes }) {
  * @param {Object} capture       Capture record from D1
  * @param {Object} signingKeys   { privateKey, publicKeyBytes, keyId }
  * @param {string} origin        Request origin for building URLs
- * @param {{ form?: 'requester'|'qualified-person', operatorInfo?: object }} [options]
+ * @param {{ form?: 'requester'|'qualified-person', operatorInfo?: object,
+ *           timestamps?: { timestamp?: { genTime: string, tsa: string }, qualifiedTimestamp?: { genTime: string, tsa: string } } }} [options]
+ *   timestamps: what verifyWacz read from the bundle
  * @returns {Promise<{ pdfBytes: Uint8Array, signature: string }>}
  */
-export async function generateCertificate(capture, signingKeys, origin, { form = 'requester', operatorInfo = {} } = {}) {
+export async function generateCertificate(capture, signingKeys, origin, { form = 'requester', operatorInfo = {}, timestamps = {} } = {}) {
   const op = { ...defaultOperator, ...operatorInfo };
   const { title, draw } = FORMS[form];
   const verifyUrl = `${origin}/v1/verify/${capture.captureId}`;
@@ -425,7 +431,7 @@ export async function generateCertificate(capture, signingKeys, origin, { form =
 
   const firstAttachmentPage = pages.length;
   newPage();
-  drawAttachment(flow, capture, { op, origin, notes: captureNotes(capture) });
+  drawAttachment(flow, capture, { op, origin, notes: captureNotes(capture), timestamps });
 
   pages.forEach((page, i) => {
     const left = `Page ${i + 1} of ${pages.length}`;
