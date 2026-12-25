@@ -1,6 +1,8 @@
 // Page-level CSS for the WRL Web UI.
 // Uses design system tokens exclusively -- no hardcoded hex values.
 
+import { CAPTURED_TEXT_CSS } from '../captured-text.js';
+
 export const UI_CSS = `
 /* ---------------------------------------------------------------------------
    Reset + base
@@ -2142,6 +2144,7 @@ input, select, textarea {
   margin-top: var(--space-2);
 }
 
+${CAPTURED_TEXT_CSS}
 /* Artifact links */
 
 .detail-artifact-list {
