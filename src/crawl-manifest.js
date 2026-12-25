@@ -77,7 +77,8 @@ const TITLE = 'WRL crawl of ';
  */
 export async function signCrawlList(env, ctx, now) {
   const row = await env.DB.prepare(
-    `UPDATE crawls SET list_tries = list_tries + 1 WHERE id = (${NEXT_LIST}) RETURNING *`,
+    `UPDATE crawls SET list_tries = list_tries + 1 WHERE id = (${NEXT_LIST})
+     RETURNING *, (SELECT COUNT(*) FROM deleted_captures WHERE crawl_id = crawls.id) AS deleted_before`,
   ).first();
   if (!row) return;
 
@@ -86,11 +87,10 @@ export async function signCrawlList(env, ctx, now) {
   const waited = isAgain ? row.list_tries > TIMESTAMP_TRIES : age >= TIMESTAMP_WAIT_MS;
   const say = (severity, data) => ctx.waitUntil(log(env, severity, 'crawl', { crawlId: row.id, tenantId: row.tenant_id, ...data }) ?? Promise.resolve());
   let hash = null;
-  let deleted = 0;
   try {
     if (row.list_tries > MAX_TRIES) throw new Error('Too many tries');
     const signingKeys = await getSigningKeys(env);
-    if (signingKeys) ({ hash, deleted } = await storeList(env, row, { requireTimestamp: !waited, say, keyId: signingKeys.keyId }));
+    if (signingKeys) hash = await storeList(env, row, { requireTimestamp: !waited, say, keyId: signingKeys.keyId });
     else say(5, { event: 'crawl.list_error', errorMessage: 'Signing key not configured' });
   } catch (err) {
     const again = !waited && row.list_tries <= MAX_TRIES;
@@ -98,12 +98,13 @@ export async function signCrawlList(env, ctx, now) {
     if (again) return;
   }
 
-  // Of two ticks that overlap, one gets the row and tells the account. None does when
-  // a capture was deleted meanwhile, which this list still has: the next tick makes another.
+  // Of two ticks that overlap, one gets the row and tells the account. None does when a
+  // capture was deleted since the row was read, which this list can still have: the next
+  // tick makes another.
   const { meta } = await env.DB.prepare(
     `UPDATE crawls SET manifest_state = ?1, manifest_hash = ?2 WHERE id = ?3 AND manifest_state = 'due'
        AND (?2 IS NULL OR (SELECT COUNT(*) FROM deleted_captures WHERE crawl_id = ?3) = ?4)`,
-  ).bind(hash ? 'done' : 'failed', hash, row.id, deleted).run();
+  ).bind(hash ? 'done' : 'failed', hash, row.id, row.deleted_before).run();
   if (meta.changes === 0 && hash) {
     const signed = await env.DB.prepare('SELECT manifest_hash FROM crawls WHERE id = ?').bind(row.id).first('manifest_hash');
     if (signed !== hash) await env.BUCKET.delete(listKey(row.id, hash));
@@ -113,7 +114,7 @@ export async function signCrawlList(env, ctx, now) {
   await dispatchCrawlWebhooks(env, row, { startUrls: await startUrlsOf(env.DB, row), ...listLinks(env, row.id, hash !== null) });
 }
 
-/** @returns {Promise<{ hash: string, deleted: number }>}  The hash that is signed, and how many deleted captures it names */
+/** @returns {Promise<string>}  The hash that is signed */
 async function storeList(env, row, { requireTimestamp, say, keyId }) {
   const started = Date.now();
   const startUrls = await startUrlsOf(env.DB, row);
@@ -155,7 +156,7 @@ async function storeList(env, row, { requireTimestamp, say, keyId }) {
     ...(failed.length > 0 ? { errorMessage: failed.join('; ') } : {}),
     durationMs: Date.now() - started,
   });
-  return { hash: signed.bundleHash, deleted: record.deleted?.length ?? 0 };
+  return signed.bundleHash;
 }
 
 /** crawl.json. The pages are in the order WRL found them. */
@@ -200,6 +201,9 @@ async function buildRecord(env, row) {
     `SELECT id AS captureId, completed_at AS capturedAt, bundle_hash AS bundleHash, wacz_sha256 AS waczSha256, deleted_at AS deletedAt
      FROM deleted_captures WHERE crawl_id = ? ORDER BY deleted_at, id`,
   ).bind(row.id).all();
+  // The path the crawl was limited to can be most of a deleted page's address
+  const showPath = deleted.length === 0 || row.path_prefix === null
+    || [...captures, ...failed, ...leftOut].some(({ url }) => new URL(url).pathname.startsWith(row.path_prefix));
   return {
     recordType: 'wrl-crawl',
     recordVersion: 1,
@@ -208,7 +212,7 @@ async function buildRecord(env, row) {
       id: row.id,
       startUrls: row.start_urls ? JSON.parse(row.start_urls) : null,
       scope: row.scope,
-      pathPrefix: row.path_prefix,
+      pathPrefix: showPath ? row.path_prefix : '/[deleted]',
       maxDepth: row.max_depth,
       maxPages: row.max_pages,
       sitemap: row.use_sitemap === 1,

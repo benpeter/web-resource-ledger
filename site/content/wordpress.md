@@ -1,7 +1,7 @@
 ---
 layout: layouts/doc.njk
 title: Capture WordPress Pages on Publish
-description: Have WRL capture a WordPress post or page when it is published or updated, with a daily sitemap check, a webhook plugin or a small must-use plugin.
+description: Have WRL capture a WordPress post or page when it is published or updated, or a WooCommerce product when its price changes.
 ---
 
 # Capture WordPress Pages on Publish
@@ -13,6 +13,7 @@ You can keep a WordPress site on record without touching WordPress, with a webho
 | Daily check | Within a day | Within a day, if the sitemap has a `<lastmod>` for the page | Nothing in WordPress |
 | Webhook plugin | A few minutes after publishing | A few minutes after the update, if the sitemap has a `<lastmod>` for the page | A plugin and its settings |
 | Must-use plugin | About two minutes after publishing | About two minutes after each update | One PHP file and one line in `wp-config.php` |
+| [For WooCommerce prices](#woocommerce-when-a-price-changes) | | About two minutes after each new price | A second PHP file |
 
 ## Prerequisites
 
@@ -117,6 +118,67 @@ A new post also changes the home page and its category archives. To capture the 
 
 We ran this file on WordPress 7.1.5 with PHP 8.3. Publishing a post, updating it and publishing a page each sent one call with the right address, and so did a scheduled post when WordPress published it. A draft, a private post, a menu item and a trashed post sent none.
 
+### WooCommerce: when a price changes
+
+The file above covers what you save on a product's own screen. It misses prices that change in another way: through an import, the WooCommerce REST API or your ERP, a variation, or a sale that starts by itself. WooCommerce then changes the price without saving the post again, so `transition_post_status` doesn't fire.
+
+For these, add a second file, `wp-content/mu-plugins/wrl-capture-on-price-change.php`. It uses the same `WRL_HOOK_URL`:
+
+```php
+<?php
+/**
+ * Plugin Name: WRL capture on price change
+ * Description: Asks Web Resource Ledger to capture a WooCommerce product when its price changes.
+ */
+
+add_action( 'woocommerce_before_product_object_save', 'wrl_note_price_change' );
+add_action( 'shutdown', 'wrl_capture_price_changes' );
+
+$GLOBALS['wrl_price_changes'] = array();
+
+function wrl_note_price_change( $product ) {
+	$prices = array( 'price', 'regular_price', 'sale_price' );
+	if ( $product->get_id() && array_intersect( $prices, array_keys( $product->get_changes() ) ) ) {
+		// A variation is shown on the page of its product
+		$GLOBALS['wrl_price_changes'][] = $product->get_parent_id() ? $product->get_parent_id() : $product->get_id();
+	}
+}
+
+function wrl_capture_price_changes() {
+	$urls = array();
+	foreach ( array_unique( $GLOBALS['wrl_price_changes'] ) as $id ) {
+		if ( 'publish' === get_post_status( $id ) ) {
+			$urls[] = get_permalink( $id );
+		}
+	}
+	$GLOBALS['wrl_price_changes'] = array();
+	if ( ! defined( 'WRL_HOOK_URL' ) ) {
+		return;
+	}
+	foreach ( array_chunk( $urls, 100 ) as $part ) {
+		wp_remote_post(
+			WRL_HOOK_URL,
+			array(
+				'blocking' => false,
+				'timeout'  => 3,
+				'headers'  => array( 'Content-Type' => 'application/json' ),
+				'body'     => wp_json_encode( array( 'urls' => $part ) ),
+			)
+		);
+	}
+}
+```
+
+It looks at the price fields a save is about to change, and at the end of the request it sends the addresses of these products, up to 100 in one call. For a variation it sends the page of its product. Drafts send nothing.
+
+Don't use the action `woocommerce_update_product` for this. WooCommerce runs it on each save of a product, also when an order lowers the stock, so you would pay for a capture with each sale.
+
+A site's hook takes 60 calls an hour. An import changes many products per request, so 60 calls go a long way. For a new price list for the whole shop, a [batch](/batch/) or a [crawl](/crawls/) is the better tool.
+
+The daily check finds these products too, within a day: WooCommerce sets the product's date with each save, and WordPress writes it into the sitemap. That includes a product whose stock an order lowered, so the daily check of a busy shop captures each product that was sold that day.
+
+We ran both files on WordPress 7.2 with WooCommerce 11.4.1 and PHP 8.3. A new price in code, over the REST API and for a variation sent one call each with the right address, and so did a scheduled sale when it was entered and when it started. Two products changed in one request made one call with both. A save without a new price, an order and a draft product sent none.
+
 ---
 
 ## Check that it works
@@ -136,3 +198,4 @@ If nothing arrives, check that the constant in `wp-config.php` has the whole hoo
 - [Sites and Page History](/sites/): see what is on record
 - [Capture on Deploy with GitHub Actions](/github-actions/)
 - [Capture on Publish from a Headless CMS](/headless-cms/)
+- [Capture a Shopify Shop](/shopify/)

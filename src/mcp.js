@@ -50,6 +50,7 @@ import { estimateSchedule, durationText } from './estimate.js';
 import { rateLimitCounter } from './kv.js';
 import { performVerification } from './verify.js';
 import { log } from './log.js';
+import { isName, NAME_ERROR } from './names.js';
 import { getEffectiveLimit, RATE_LIMITS } from './rate-limits.js';
 import { readSitemap } from './sitemap.js';
 import { EIDAS_FREE_LIMIT } from './pricing.js';
@@ -2137,7 +2138,7 @@ function createMcpServer(env, ctx, auth, origin) {
       inputSchema: z.strictObject({
         url: z.string().optional().describe('The URL to capture on each scheduled run (http:// or https://). Give url or urls, not both.'),
         urls: z.array(z.string()).optional().describe('A watch list: 1 to 10,000 URLs, each captured on every run. Every URL counts against the monthly capture limit on each run. A call can have 256 KB, about 2,500 URLs. For longer lists use the REST API.'),
-        name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
+        name: z.string().describe('A human-readable name for this schedule: 1 to 128 characters on one line.'),
         cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
         crawl: scheduleCrawlParam('Capture a website by following its links, starting at url (or at up to 100 urls). {} takes the defaults.'),
         case_id: scheduleCaseParam,
@@ -2156,11 +2157,10 @@ function createMcpServer(env, ctx, auth, origin) {
       }
 
       // Validate name
-      const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
-      if (!NAME_RE.test(name)) {
+      if (!isName(name)) {
         return {
           isError: true,
-          content: [{ type: 'text', text: "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -" }],
+          content: [{ type: 'text', text: NAME_ERROR }],
         };
       }
 
@@ -2390,7 +2390,7 @@ function createMcpServer(env, ctx, auth, origin) {
       description: 'Change a schedule: rename it, point it at a different URL or list of URLs, let it crawl a website or stop that, change how often it runs, choose whether its captures get an eIDAS-qualified timestamp, turn emails about page changes on or off, or pause and resume it. Pass only the fields to change. Resuming, or changing the frequency, sets the next run to the next matching time from now; missed runs are not caught up.',
       inputSchema: z.strictObject({
         schedule_id: z.string().describe('Schedule ID (sch_ followed by 32 hex characters).'),
-        name: z.string().optional().describe('New name: 1-128 characters, letters, digits, spaces and _ . : -'),
+        name: z.string().optional().describe('New name: 1 to 128 characters on one line'),
         url: z.string().optional().describe('New URL to capture (http or https, public address). Replaces a watch list with this one URL.'),
         urls: z.array(z.string()).optional().describe('New watch list: 1 to 10,000 URLs, replacing the current URL or list. Give url or urls, not both. For lists over 256 KB use the REST API.'),
         cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
@@ -2811,7 +2811,7 @@ function createMcpServer(env, ctx, auth, origin) {
         scope: z.enum(['host', 'subdomains', 'list']).optional().describe('host (default): the pages of the same host. subdomains: also those of its subdomains. list: only the given urls, without following links.'),
         ...crawlFields,
         case_id: z.string().optional().describe(`Put every capture of the crawl into this case (create_case, list_cases). A case holds ${MAX_CASE_CAPTURES} captures and file records, and max_pages has to fit.`),
-        name: z.string().optional().describe('A name for your own list: 1-128 characters, letters, digits, spaces and _ . : -'),
+        name: z.string().optional().describe('A name for your own list: 1 to 128 characters on one line'),
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         max_cost_eur: z.number().optional().describe('The highest cost in euros that the user has agreed to. Needed only when the account has a payment method and the crawl can cost something.'),
       }),

@@ -604,7 +604,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   nameInput.className = 'input';
   nameInput.placeholder = 'e.g. My App';
   nameInput.setAttribute('aria-label', 'New key name');
-  nameInput.maxLength = 64;
+  nameInput.maxLength = 128;
   nameRow.appendChild(nameInput);
 
   createForm.appendChild(nameRow);
@@ -667,6 +667,7 @@ function buildSettingsContent(view, accountData, keysData, usageData, settingsDa
   keysSection.appendChild(newKeyDisplay);
 
   view.appendChild(keysSection);
+  leave_settings(view);
 
   // Wire the create form
   createForm._nameInput = nameInput;

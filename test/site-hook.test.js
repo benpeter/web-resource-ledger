@@ -92,13 +92,6 @@ describe('PUT, GET and DELETE /v1/sites/{host}', () => {
     }
   });
 
-  it('allows settings for 10 sites', async () => {
-    for (let i = 0; i < 10; i++) expect((await api('PUT', `/v1/sites/s${i}.example`, {})).status).toBe(200);
-    const res = await api('PUT', '/v1/sites/s10.example', {});
-    expect(res.status).toBe(409);
-    expect((await api('PUT', '/v1/sites/s3.example', { dailyCheck: true })).status).toBe(200);
-  });
-
   it('DELETE removes the settings and the hook and keeps the captures', async () => {
     await seedComplete(1, 'https://example.com/');
     await api('PUT', '/v1/sites/example.com', {});

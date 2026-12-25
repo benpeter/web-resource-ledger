@@ -199,9 +199,9 @@ export function browserLocationText(location) {
 
 /**
  * What a reader should know about the capture before relying on it, from the
- * capture service's signed record: a partial render, a screenshot that shows
- * only the top of the page, an error answer from the site. Empty for a full
- * capture of a page that answered normally.
+ * capture service's signed record: a partial render, a screenshot that has a
+ * blank part or shows only the top of the page, an error answer from the site.
+ * Empty for a full capture of a page that answered normally.
  *
  * @param {object|null|undefined} quality  result.capture.quality
  * @returns {string[]}  sentences without a full stop
@@ -209,8 +209,14 @@ export function browserLocationText(location) {
 export function captureQualityNotes(quality) {
   if (!quality) return [];
   const notes = [];
+  const blank = quality.screenshotBlank
+    ? `screenshot is blank ${quality.screenshotBlank.map(({ from, to }) => `from ${from} to ${to} px`).join(' and ')}, although the page has text there; the HTML has that text`
+    : null;
+  const onlyBlank = blank && !quality.screenshotFallback && !quality.timedOut && !quality.subresourceLimitReached && !quality.sizeLimitReached;
   if (quality.renderQuality === 'partial') {
-    if (quality.screenshotFallback === 'earlier') {
+    if (onlyBlank) {
+      notes.push(`Partial capture: the ${blank}`);
+    } else if (quality.screenshotFallback === 'earlier') {
       notes.push('Partial capture: the page stopped answering before the last screenshot, so the screenshot and the HTML are from the moment before the cookie banner was answered or the page changed');
     } else if (quality.screenshotFallback === 'window') {
       notes.push('Partial capture: the browser could not take a screenshot of the whole page, so it shows only the part that was in the window');
@@ -222,6 +228,7 @@ export function captureQualityNotes(quality) {
       notes.push('Partial capture: the page had not finished loading, so content that loads late may be missing');
     }
   }
+  if (blank && !onlyBlank) notes.push(`The ${blank}`);
   if (quality.requestsHeldBack > 0) {
     notes.push(`The capture service held back ${quality.requestsHeldBack} ${quality.requestsHeldBack === 1 ? 'request' : 'requests'} the page started while it took the screenshots, mostly ads; an ad slot that would only have filled then is empty in the screenshot`);
   }
