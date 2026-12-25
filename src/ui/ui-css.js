@@ -817,6 +817,16 @@ input, select, textarea {
   margin-top: var(--space-1);
 }
 
+.detail-warnings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.detail-warnings li + li {
+  margin-top: var(--space-1);
+}
+
 /* Why a capture failed, shown inside a failed item */
 .capture-fail-reason {
   grid-column: 1 / -1;
@@ -3549,6 +3559,16 @@ span.sites-page-link:hover {
   align-items: center;
   gap: var(--space-2) var(--space-3);
   margin: var(--space-1) 0 var(--space-3);
+}
+
+.cases-item__title {
+  margin: var(--space-1) 0 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.cases-item__warning {
+  flex-basis: 100%;
 }
 
 .cases-item__reason {

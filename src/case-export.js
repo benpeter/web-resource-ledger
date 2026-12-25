@@ -8,18 +8,19 @@
  * - One bundle is read at a time and passed on, so memory stays small.
  * - A bundle that is missing or has another size breaks the download. A ZIP
  *   that leaves something out in silence would be worse than none.
- * - captures.csv has no notes, because spreadsheet programs run text that
- *   starts with '='.
+ * - captures.csv has no notes. Spreadsheet programs run text that starts with
+ *   '=', so the title of a page gets a ' in front of it then.
  *
  * Tests: test/case-export.test.js
  */
 
 import { Zip, ZipPassThrough } from 'fflate';
+import { captureFacts } from './capture-warnings.js';
 
 export const MAX_PART_BYTES = 500_000_000;
 
 const encoder = new TextEncoder();
-const CSV_HEADER = 'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file';
+const CSV_HEADER = 'item,capture_id,status,url,captured_at,bundle_hash,wacz_sha256,file,title,final_url,http_status,warnings,captured_from,verify_url';
 const ZIP_END = 22;
 
 const readme = (origin) => `The bundles of a case in Web Resource Ledger (WRL)
@@ -42,6 +43,7 @@ at once. Unpack the downloads of the case into one folder and run:
 const entryBytes = (name, size) => 30 + size + 16 + 46 + 2 * encoder.encode(name).length;
 
 const cell = (value) => (/[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+const inert = (words) => (/^[=+\-@]/.test(words) ? `'${words}` : words);
 
 /** The bundle of a finished capture and its name in the ZIP, or null. */
 function bundleOf(item) {
@@ -53,20 +55,23 @@ function bundleOf(item) {
   };
 }
 
-function csvRow(item) {
+function csvRow(item, origin) {
   const bundle = bundleOf(item);
+  const files = bundle ? [item.wacz.bundleHash, item.wacz.key.match(/sha256:[a-f0-9]{64}/)?.[0] ?? '', bundle.name] : ['', '', ''];
+  const facts = item.status === 'complete' ? { ...item.render, ...captureFacts(item) } : { warnings: [] };
   return [
-    String(item.itemNo), item.captureId, item.status, item.url,
-    ...(bundle ? [item.completedAt, item.wacz.bundleHash, item.wacz.key.match(/sha256:[a-f0-9]{64}/)?.[0] ?? '', bundle.name] : [item.completedAt ?? '', '', '', '']),
+    String(item.itemNo), item.captureId, item.status, item.url, item.completedAt ?? '', ...files,
+    inert(facts.title ?? ''), facts.finalUrl ?? '', String(facts.httpStatus ?? ''), facts.warnings.map(({ label }) => label).join('; '),
+    facts.capturedFrom ?? '', bundle ? `${origin}/v1/verify/${item.captureId}` : '',
   ].map(cell).join(',');
 }
 
 const emptyBytes = (origin) => ZIP_END + entryBytes('captures.csv', CSV_HEADER.length + 2) + entryBytes('README.txt', encoder.encode(readme(origin)).length);
 
 /** What an item adds to its part: a line in the list, and its bundle. */
-function itemBytes(item) {
+function itemBytes(item, origin) {
   const bundle = bundleOf(item);
-  return encoder.encode(csvRow(item)).length + 2 + (bundle ? entryBytes(bundle.name, bundle.size) : 0);
+  return encoder.encode(csvRow(item, origin)).length + 2 + (bundle ? entryBytes(bundle.name, bundle.size) : 0);
 }
 
 /**
@@ -82,7 +87,7 @@ export function exportParts(items, origin) {
   if (!items.some(bundleOf)) return [];
   const parts = [];
   for (const item of items) {
-    const size = itemBytes(item);
+    const size = itemBytes(item, origin);
     const hasBundle = bundleOf(item) !== null;
     if (!parts.length || (hasBundle && parts.at(-1).bytes + size > MAX_PART_BYTES)) {
       parts.push({ from: item.itemNo, to: item.itemNo, captures: 0, bytes: emptyBytes(origin) });
@@ -138,7 +143,7 @@ export async function writeExport(writer, bucket, items, origin) {
   };
 
   const now = new Date();
-  add('captures.csv', now).push(encoder.encode([CSV_HEADER, ...items.map(csvRow), ''].join('\r\n')), true);
+  add('captures.csv', now).push(encoder.encode([CSV_HEADER, ...items.map((item) => csvRow(item, origin)), ''].join('\r\n')), true);
   add('README.txt', now).push(encoder.encode(readme(origin)), true);
   await flush();
   for (const bundle of items.map(bundleOf).filter(Boolean)) {

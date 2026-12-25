@@ -221,7 +221,7 @@ WRL captures what the site answers, also when that is an error. A page that answ
 
 The headers artifact can show a different status. WRL fetches the headers in a request of its own, without a browser and without following redirects, so a site may answer that request with a redirect and the browser with a block page.
 
-The captures list of the dashboard shows an error status as a badge. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
+The captures list of the dashboard shows an error status as a badge, next to other [warnings](/cases/#look-at-the-warnings) such as a login form. `httpStatus` is also in `GET /v1/captures`, in `GET /v1/captures/{id}/status` once the capture is complete, and in MCP `list_captures`.
 
 An error answer with an empty page fails instead, with a reason such as "The site refused WRL's browser (HTTP 403)". So does Cloudflare's block page ("Sorry, you have been blocked"), like its bot check. [Why captures fail](/limits/#why-captures-fail) lists the reasons.
 

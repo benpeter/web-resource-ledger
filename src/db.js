@@ -549,7 +549,8 @@ export async function getCase(db, tenantId, caseId) {
 export async function listCaseItems(db, tenantId, caseId, captureId) {
   const { results } = await db.prepare(
     `SELECT i.item_no, i.note, i.added_at, cap.id, cap.tenant_id, cap.url, cap.status, cap.created_at, cap.completed_at,
-            cap.failed_at, cap.error, cap.retryable, cap.render_quality, cap.render, cap.wacz, cap.quarantined, cap.quarantined_at
+            cap.failed_at, cap.error, cap.retryable, cap.render_quality, cap.render, cap.wacz, cap.capture_settings,
+            cap.quarantined, cap.quarantined_at
      FROM case_items i
      JOIN cases c ON c.id = i.case_id AND c.tenant_id = ?
      JOIN captures cap ON cap.id = i.capture_id

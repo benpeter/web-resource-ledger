@@ -199,6 +199,16 @@ describe('Back to the list', () => {
     expect(page.lists().at(-1)).toBe('limit=100&offset=200');
   });
 
+  it('has the warnings of a capture that finished meanwhile (phase 0322)', async () => {
+    const page = await captures(account(1, [capture(1, { status: 'pending', completedAt: undefined })]));
+    page.ui.updateCaptureItem(id(1), { status: 'complete', httpStatus: 403, warnings: [{ code: 'http_error', label: 'HTTP 403', text: 'x' }] });
+    const badges = () => page.view.querySelectorAll('.badge').map((b) => b.textContent);
+    expect(badges()).toEqual(['Complete', 'HTTP 403']);
+    await page.follow(`#/captures/${id(1)}`);
+    await page.back();
+    expect(badges()).toEqual(['Complete', 'HTTP 403']);
+  });
+
   it('loads the captures anew when the page is opened by a link', async () => {
     const page = await captures(account(250));
     await page.press('Load more');

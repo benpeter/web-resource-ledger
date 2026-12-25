@@ -102,11 +102,13 @@ function cases_detailOf(result, fallback) {
 }
 
 // '34 captures: 31 complete, 3 failed.' on the page of a case
-function cases_countLine(counts) {
+function cases_countLine(counts, captures) {
+  var flagged = (captures || []).filter(function(item) { return item.warnings && item.warnings.length; }).length;
   if (!counts.captures) return 'No captures yet.';
   var parts = [[counts.complete, 'complete'], [counts.pending, 'still running'], [counts.failed, 'failed'], [counts.quarantined, 'withheld']];
   return sites_plural(counts.captures, 'capture') + ': ' + parts.filter(function(p) { return p[0] > 0; })
-    .map(function(p) { return p[0] + ' ' + p[1]; }).join(', ') + '.';
+    .map(function(p) { return p[0] + ' ' + p[1]; }).join(', ') + '.' +
+    (flagged ? ' ' + sites_plural(flagged, 'capture') + (flagged === 1 ? ' has' : ' have') + ' a warning.' : '');
 }
 
 // '34 captures, 3 failed.' in the list
@@ -411,7 +413,7 @@ function cases_buildPage(box, first) {
     page.heading.textContent = record.name;
     page.description.textContent = record.description;
     page.description.hidden = !record.description;
-    page.countEl.textContent = cases_countLine(record.counts);
+    page.countEl.textContent = cases_countLine(record.counts, record.captures);
     var empty = record.captures.length === 0;
     page.countEl.hidden = empty;
     page.captureLink.hidden = empty;
@@ -484,8 +486,14 @@ function cases_buildRow(page, item) {
   var li = cases_el('li', 'cases-item');
   var line = cases_el('div', 'cases-item__line');
   line.appendChild(cases_el('span', 'cases-no', String(item.itemNo)));
-  line.appendChild(cases_link('#/captures/' + item.id, item.url, 'sites-host'));
+  var link = cases_link('#/captures/' + item.id, submit_readableUrl(item.url), 'sites-host');
+  link.dir = 'ltr';
+  link.title = item.url;
+  line.appendChild(link);
   li.appendChild(line);
+  var titleEl = cases_el('p', 'cases-item__title');
+  titleEl.dir = 'auto';
+  li.appendChild(titleEl);
   var statusEl = cases_el('div', 'cases-item__status sites-meta');
   li.appendChild(statusEl);
   var noteEl = cases_el('div', 'cases-note');
@@ -500,11 +508,17 @@ function cases_buildRow(page, item) {
     if (shown === fresh.status) return;
     shown = fresh.status;
     statusEl.textContent = '';
+    titleEl.textContent = fresh.title || '';
+    titleEl.hidden = !fresh.title;
     statusEl.appendChild(document.createTextNode(fresh.completedAt
-      ? 'Captured ' + sites_formatDateTime(fresh.completedAt)
+      ? 'Captured ' + sites_formatDateTime(fresh.completedAt) + (fresh.capturedFrom ? ' from ' + fresh.capturedFrom : '')
       : 'Requested ' + sites_formatDateTime(fresh.createdAt)));
     var badge = CASES_BADGES[fresh.status];
     statusEl.appendChild(cases_el('span', 'badge ' + badge[0], badge[1]));
+    submit_addWarnings(statusEl, fresh.warnings);
+    if (fresh.warnings && fresh.warnings.length) {
+      statusEl.appendChild(cases_el('p', 'cases-item__warning', fresh.warnings.map(function(w) { return w.text; }).join(' ')));
+    }
     if (fresh.status === 'failed') {
       var reason = cases_el('p', 'cases-item__reason', 'Failed: ' + (fresh.error || 'No reason was recorded.'));
       statusEl.appendChild(reason);
@@ -683,7 +697,6 @@ function cases_reportPanel(page, panel) {
   var notes = document.createElement('input');
   notes.type = 'checkbox';
   notes.id = 'case-report-notes';
-  notes.checked = true;
   row.appendChild(notes);
   var label = cases_el('label', '', 'Include my description and notes');
   label.htmlFor = notes.id;

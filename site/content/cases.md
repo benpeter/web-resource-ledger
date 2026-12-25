@@ -27,6 +27,22 @@ Each capture gets an item number. It never changes, so "item 12" in a letter mea
 
 A page that could not be captured is in the case as well, with the reason. **Capture again** tries it once more, as a new item.
 
+## Look at the warnings
+
+A capture is complete when WRL recorded and signed what the site sent. That can be a block page or a login form. The list of a case, the captures list and the page of a capture say so with a label next to **Complete**, and the case counts them at the top:
+
+| Label | What it means |
+|---|---|
+| **HTTP 403**, **HTTP 404** and other numbers from 400 | The site answered with an error status. The capture can show an error page or a block page |
+| **Login asked for** | A login dialog was open over the page, or the page is a login form |
+| **Page covered**, **Page partly covered** | A popup or another fixed element covered 90% of the window or more, or from 30% |
+| **Top of the page only** | The page is longer than the screenshot. The HTML has the whole page |
+| **Partial** | The page did not load completely |
+
+A failed capture has its reason instead. Labels don't change what a capture costs: a complete one counts.
+
+Each capture also shows the title of its page and where it was captured from. Captures made before 26 December 2026 have no title.
+
 ## Add notes
 
 A capture can have a note, for example what the page shows and why it matters. Only your account sees the notes and the description of a case, until you put them into a report or show them on the shared page.
@@ -39,9 +55,9 @@ Click **Make report** on the page of the case. You get a ZIP with these files:
 
 | File | What it is |
 |---|---|
-| `report.pdf` | For people: every capture with its item number, URL, time, bundle hash and verification link |
+| `report.pdf` | For people: every capture with its item number, URL, page title, time, place, warnings, bundle hash and verification link |
 | `record.json` | The same list for programs |
-| `notes.json` | Your description and notes. The file is left out, and the PDF has no notes, when you untick **Include my description and notes** |
+| `notes.json` | Your description and notes. Only when you tick **Include my description and notes**, and then they are in the PDF too |
 | `README.txt` | How to check the ZIP |
 | `datapackage.json`, `datapackage-digest.json` | The hashes of the files above, WRL's signature and the timestamp of an independent authority |
 
@@ -104,7 +120,7 @@ Verdict: This case report has not been modified since WRL signed it. All 2 bundl
 Click **Share**, then **Create link**. Anyone who has the link can open the page, without an account. It shows:
 
 - the name of the case
-- each finished capture with its item number, URL and time, a link to its verification page and its bundle
+- each finished capture with its item number, URL, page title, time, place and warnings, a link to its verification page and its bundle
 - how many pages could not be captured
 - the address of a page that WRL withholds after a security check, without its files
 
@@ -116,7 +132,7 @@ The page always shows the case as it is now, so captures you add later appear to
 
 ## Download the bundles
 
-**Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`. Your notes are not in it. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
+**Download bundles** gives you the original signed WACZ files of the case and a list of them, `captures.csv`, with address, title, HTTP status, warnings, time, place, hashes and verification link. Your notes are not in it. A case with more than 500 MB is split into several ZIP files. If a download stops, start that file again.
 
 You can open a bundle in [ReplayWeb.page](https://replayweb.page), and check it with the [verify tool](/verification/).
 

@@ -153,6 +153,7 @@ describe('the time of a capture in the dashboard', () => {
   it('a capture page says when it was captured and when it was requested', () => {
     const { buildMetadataSection: build } = ui(DETAIL_VIEW_JS, ['buildMetadataSection'], {
       cases_captureCases: () => miniDocument().createElement('span'), safeUrl: (url) => url,
+      submit_readableUrl: (url) => url,
     });
     const text = build(capture).textContent;
     expect(text).toMatch(/Captured[^]*14:23[^]*Requested[^]*14:18/);
