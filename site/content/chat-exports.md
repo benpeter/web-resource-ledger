@@ -29,6 +29,8 @@ When a site refuses WRL's browser, open the page in your own browser and save it
 3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) and choose "Web page". Type in the address and when you saw the page, if you want them in the record.
 4. Choose the files, click Create record, and download the ZIP.
 
+On a phone it works the same way in the phone's browser. [What you can do instead](/limits/#what-you-can-do-instead) has the steps for iPhone and Android.
+
 From the page of a failed capture, the button "Sign my own screenshot or PDF" opens the same form with the address filled in.
 
 A saved page is weaker evidence than a capture. WRL opens a captured page itself, so you can't change what it shows. Anyone can change a page in their own browser before they save it. The signed record says so:

@@ -324,3 +324,4 @@ software development.
 | [0316-email-sign-in-origin](0316-email-sign-in-origin/) | The button of an emailed sign-in link works: the page no longer hides its origin from the server that asks for it |
 | [0332-own-files](0332-own-files/) | A web page the user saved is signed as a file record, and every failed capture leads there; "Chat exports" is "Your files" |
 | [0333-files-in-cases](0333-files-in-cases/) | A case holds file records next to captures, marked everywhere as supplied by its owner and not seen by WRL |
+| [0334-refused-sites](0334-refused-sites/) | The docs say what to do when a site refuses WRL, on a computer and on a phone, and what a file of your own shows |

@@ -18,7 +18,17 @@ Capture the same page again later if you need to show that it changed or was tak
 
 ## Check the screenshot
 
-Some marketplaces put a bot check in front of their pages. WRL doesn't get around those: when it sees one (Cloudflare's "Just a moment..." or DataDome's captcha, which etsy.com shows), the capture fails with "The site showed a Cloudflare bot check instead of the page", or the same message naming DataDome, and doesn't count against your quota. Try again later, or capture the page another way. Open the screenshot of every capture that completed anyway, before you rely on it.
+Some marketplaces put a bot check in front of their pages. WRL doesn't get around those: when it sees one (Cloudflare's "Just a moment..." or DataDome's captcha, which etsy.com shows), the capture fails with "The site showed a Cloudflare bot check instead of the page", or the same message naming DataDome, and doesn't count against your quota. Open the screenshot of every capture that completed anyway, before you rely on it.
+
+## When the site refuses WRL
+
+Try once more later. If that fails too, save the listing yourself while it is still there:
+
+1. Open the listing in your own browser. Save it as a PDF from the print dialog and take a screenshot, on a phone a screenshot of the whole page. Do the same with the seller's profile. [The steps for a computer and a phone](/limits/#what-you-can-do-instead) are on the limits page.
+2. Record the files under [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) on the same day, with the address of the listing and when you saw it.
+3. Keep the ZIP you download. Your lawyer or the platform can [check it](/chat-exports/#check-a-record) without an account.
+
+This shows that your file existed on that day and has not changed since. It doesn't show that the listing looked like that, because WRL did not open it. So keep what else ties the listing to the seller: the order confirmation, the messages, the item number.
 
 ## Qualified timestamps for EU proceedings
 
