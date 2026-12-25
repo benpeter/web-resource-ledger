@@ -15,7 +15,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 13
+    timeout-minutes: 19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,11 +52,12 @@ jobs:
         run: npm ci
       # npm test took about 95 s in mid-November and 2 to 5 minutes by the end
       # of the month, as the suite grew (on 2026-11-29 two runs passed every
-      # test and still hit a 5-minute limit). Some runs since 2026-11-14 hang in
+      # test and still hit a 5-minute limit). On 2026-12-25 it took 4 to 7 minutes,
+      # and two runs hit 8 with 25 small files to go. Some runs since 2026-11-14 hang in
       # it; a step timeout fails the step and keeps the log, a job timeout
       # discards it.
       - if: steps.changes.outputs.code == 'true'
-        timeout-minutes: 8
+        timeout-minutes: 14
         run: npm test
       - if: steps.changes.outputs.code == 'true'
         run: npm run lint:api
@@ -103,7 +104,7 @@ jobs:
     # in 2 of 16 trial runs, against none in 24 runs on 24.04 (2026-11-14).
     # The unit tests run on ubuntu-latest again since the vitest 4 move.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     continue-on-error: true  # Integration tests require real browser rendering; flaky without live CF infrastructure
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
