@@ -312,7 +312,7 @@ Found 2 capture(s) (57 total):
 Next page: pass offset=2 to list_captures for the next page.
 ```
 
-A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`.
+A failed capture shows `Failed:` and `Error:` instead of `Completed:`, `Render quality:` and `HTTP status:`. A complete one has a `Warning:` line for each thing that is wrong with it, for example "HTTP 403. The site answered with HTTP 403, so the capture can show an error page or a block page."
 
 ---
 
@@ -795,7 +795,7 @@ List your cases, last changed first, with the case ID and the number of captures
 
 #### `get_case`
 
-Read a case: the description, and each capture with its item number, ID, state, verification link and note. Lists up to 100 captures and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
+Read a case: the description, and each capture with its item number, ID, state, page title, place, warnings, verification link and note. Lists up to 100 captures and says how many more there are. Answers "Case not found" both for an ID that doesn't exist and for another account's case.
 
 **Requires:** `read` scope
 
@@ -815,6 +815,9 @@ Description:
 1. https://example.com/
   Capture ID: cap_86fc003e357f41f8960cc88f6b444814
   Status: complete, 2026-12-24T10:00:48.000Z
+  Page title: "Northwind Ltd - Offices"
+  Captured from: DFW, US (Cloudflare data center)
+  Warning: Page partly covered. A popup or another fixed element covered 45% of the window in the screenshot.
   Verification: https://api.webresourceledger.com/v1/verify/cap_86fc003e357f41f8960cc88f6b444814
   Note:
     Lists the Leeds office, which the company denies having.

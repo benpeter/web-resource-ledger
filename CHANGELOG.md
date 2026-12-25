@@ -34,6 +34,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 - `urlCount` in schedules, and `lastRun.endReason`, which says why a run ended. The dashboard and MCP `list_schedules` show the last run of each schedule.
 - A capture says when the page asked the visitor to log in. `render.loginWall` is `dialog` when a login dialog was open over the page and `form` when the page is a login form. The verification page and the dashboard show a "Login" row, MCP `get_capture` has a line, and the value is signed into the bundle as `captureQuality.loginWall`. WRL doesn't sign in and doesn't close login dialogs.
 - WRL says before a capture what it knows about the site. X refuses WRL's browser, and the address of a single Telegram post shows only a card. The dashboard shows this under the URL field, `POST /v1/captures` in `siteNote`, and MCP `capture_url` in a `Note:` line. The capture still runs.
+- WRL says what is wrong with a complete capture: an error status such as HTTP 403, a login that was asked for, a popup over the page, a screenshot that shows only the top of the page, a page that did not load completely. The labels are next to **Complete** in the captures list and in a case, which counts them at the top. They are also on the page of a capture, on the shared page of a case, in the case report and its `record.json`, in `captures.csv`, in the API as `warnings`, and in MCP `list_captures` and `get_case`.
+- Cases, their shared page and their report show the title of each page and where it was captured from. New captures keep the title as `render.title`.
 - `httpStatus`, the status the site answered with, is in `GET /v1/captures`, in `GET /v1/captures/{id}/status` and in MCP `list_captures`. The dashboard's list shows an error status as a badge, so a "not found" or a block page is easy to spot.
 - A capture of an address that redirects says where the redirect ended: `render.finalUrl` is the address of the page the capture shows, when it is not the requested URL. It is signed into the bundle as `captureQuality.finalUrl`. The verification page and the dashboard show it as "Final address", and so do the certification PDF and MCP `get_capture` and `verify_capture`.
 - Schedules in the API have `lastRun`: the newest run with its pages by state (waiting, being captured, captured, failed, left out), how many changed, and how many starts were skipped because the run was still going.
@@ -63,6 +65,8 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- **Include my description and notes** in **Make report** is off until you tick it, as on the shared page. `POST /v1/cases/{caseId}/report` still includes them unless you send `notes` as `false`.
+- The dashboard, the shared page and the case report show an address in its own letters, for example `/wiki/Ледокол` for `/wiki/%D0%9B%D0%B5...`. Links, CSV files and signed data keep the exact address.
 - Files such as PDFs can be up to 25 MB. The limit was 10 MB. WRL holds the file in memory once while it signs and packs it, and no longer several times over.
 - Landing page: crawls, schedules with change emails, the Chrome extension, cases and chat exports have their own feature row, and a new question covers chat exports. Two sentences said more than WRL does (a capture has no stylesheets and images, and the process is not "deterministic"). On a phone the header menu no longer runs into the page, and links in texts have the site's color.
 - The content policy says who starts a crawl and what limits it.

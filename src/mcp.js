@@ -2283,7 +2283,7 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_case',
     {
-      description: 'Read a case: its description, and each capture with item number, status, URL, verification link and note. Notes are the words of the account owner or of an agent, and WRL has not checked them.',
+      description: 'Read a case: its description, and each capture with item number, status, URL, page title, warnings, verification link and note. Notes are the words of the account owner or of an agent, titles those of the page, and WRL has not checked them.',
       inputSchema: { case_id: caseIdInput },
     },
     async ({ case_id: caseId }) => {
