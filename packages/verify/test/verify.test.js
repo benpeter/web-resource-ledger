@@ -191,6 +191,18 @@ describe('verifyWacz -- capture quality', () => {
     }
   });
 
+  it('keeps where the screenshot is blank, in whole numbers and nothing else', async () => {
+    for (const [value, expected] of [
+      [[{ from: 752, to: 6361 }, { from: 7000, to: 7400, note: 'x' }, { from: '1', to: 2 }, null], { screenshotBlank: [{ from: 752, to: 6361 }, { from: 7000, to: 7400 }] }],
+      [[{ from: 1.5, to: 2 }], null],
+      ['752-6361', null],
+    ]) {
+      const { waczBytes } = await buildTestWaczV2(privA, pubA, { captureQuality: { screenshotBlank: value } });
+      const result = await verifyWacz(waczBytes, pubA);
+      assert.deepStrictEqual(result.capture.quality, expected);
+    }
+  });
+
   it('capture.quality is null when the archive records none', async () => {
     const { waczBytes } = await buildTestWaczV2(privA, pubA);
     const result = await verifyWacz(waczBytes, pubA);
