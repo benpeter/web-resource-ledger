@@ -578,10 +578,10 @@ describe('GET /v1/captures -- headers', () => {
 // ---------------------------------------------------------------------------
 
 describe('GET /v1/captures -- X-RateLimit headers', () => {
-  it('returns X-RateLimit-Limit: 10', async () => {
+  it('returns X-RateLimit-Limit: 30', async () => {
     const res = await listCaptures();
     expect(res.status).toBe(200);
-    expect(res.headers.get('X-RateLimit-Limit')).toBe('10');
+    expect(res.headers.get('X-RateLimit-Limit')).toBe('30');
   });
 });
 

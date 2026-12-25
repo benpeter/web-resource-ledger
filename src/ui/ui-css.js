@@ -654,6 +654,37 @@ input, select, textarea {
   margin-bottom: var(--space-1);
 }
 
+/* The filters above the list (phase 0317); search and buttons use the Sites styles below */
+
+.captures-controls .sites-controls {
+  margin-bottom: var(--space-2);
+}
+
+.captures-dates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+}
+
+.captures-dates .input {
+  width: auto;
+  min-width: 0;
+}
+
+/* What the list is doing or what went wrong, next to "Load more" */
+.captures-note {
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  text-align: center;
+  margin: var(--space-2) 0 0;
+}
+
+.captures-note:empty {
+  display: none;
+}
+
 /* Shared column layout for header row and items */
 
 .capture-header-row,

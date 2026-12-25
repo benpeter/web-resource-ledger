@@ -41,7 +41,7 @@ const SOURCE = [auth.AUTH_JS, qualified.QUALIFIED_JS, schedules.SCHEDULES_JS, si
 const EXPOSED = [
   'renderCases', 'mountCases', 'renderNewCase', 'mountNewCase', 'renderCase', 'mountCase', 'renderCaptures', 'mountCaptures',
   'cases_countLine', 'cases_rowLine', 'cases_noteLeft', 'cases_captureCases', 'submit_captureBody', 'bulk_batchBody', 'submit_maybeShowScheduleNudge',
-  'buildCaptureItem', 'buildMetadataSection', 'updateCaptureItem',
+  'buildCaptureItem', 'buildMetadataSection',
 ];
 
 /**
@@ -78,7 +78,7 @@ function open(answers, hash = '#/cases', authMethod = 'session') {
     apiFetch = request;
     _authMethod = '${authMethod}';
     return { ${EXPOSED.join(', ')} };`)(
-    document, location, { addEventListener() {} }, request,
+    document, location, { addEventListener() {}, history: { replaceState() {} } }, request,
     (fn, ms) => { timers.push({ fn, ms }); return timers.length; }, () => 0, () => {}, () => {}, FileURL, { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } },
   );
   const view = document.getElementById('view');
