@@ -237,7 +237,7 @@ A full capture records `"renderQuality": "full"`, `"waitUntilReached": "load"` a
 
 ### Cookie banners
 
-WRL acts on the page in one way: it answers the cookie banner, and it declines whenever the banner lets it. It never clicks anything outside the banner. Where a banner has no "Reject" button, declining takes more than one click: WRL opens the banner's settings, unticks what is ticked and saves. It accepts only a wall that offers no way to decline at all, and the capture then says so.
+WRL answers the cookie banner, and it declines whenever the banner lets it. It never clicks anything outside the banner. Where a banner has no "Reject" button, declining takes more than one click: WRL opens the banner's settings, unticks what is ticked and saves. It accepts only a wall that offers no way to decline at all, and the capture then says so.
 
 After the page has loaded and been scrolled, WRL takes a screenshot. Then it runs [@duckduckgo/autoconsent](https://github.com/duckduckgo/autoconsent), which looks for a cookie banner it knows and chooses the opt-out. autoconsent knows a banner from one of about 1,000 rules: some cover a consent tool that many sites use (OneTrust, Cookiebot, Sourcepoint, CookieHub), others one site. When the opt-out worked, WRL takes a second screenshot. Some banners stay open for a few seconds to say that the choice was saved, so WRL waits until the banner is gone, up to about 6 seconds after the click. The capture's `captureSettings.consent` says what happened:
 

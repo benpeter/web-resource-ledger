@@ -8,7 +8,8 @@
 - `render.popup` says what was pressed, whether it helped and how far the screenshot reaches. It
   is signed in `captureQuality`. The API has the address in `artifacts.screenshotUncovered`.
 - The verification page and the dashboard show it below the first screenshot. The warnings,
-  the certificate and MCP `get_capture` say what WRL pressed.
+  the certificate and MCP `get_capture` say what WRL pressed. In the certificate it is a step of
+  its own, because a person signs that list.
 - Docs: limits, verification, cases, MCP, SWGDE page, API reference, terms, internals and the
   list of log events.
 
