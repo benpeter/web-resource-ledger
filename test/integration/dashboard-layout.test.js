@@ -10,14 +10,18 @@ import { ORIGIN, openDashboard } from './dashboard.js';
 
 const EMAIL = 'compliance.department.nord@example-company.eu';
 const ID = 'cap_' + 'aeaec5c50ea04c2e'.repeat(2);
+const LATER_ID = 'cap_' + 'beaec5c50ea04c2e'.repeat(2);
 const URL_ = 'https://www.example.org/wai/fundamentals/accessibilityintroductionwithoutanybreak/index.html';
 
 let browser;
 let page;
 
 beforeAll(async () => {
-  await createCapture(env.DB, ID, URL_, '1.2.3.4', 'layout');
-  await completeCapture(env.DB, ID, { html: `captures/${ID}/page.html` });
+  for (const id of [ID, LATER_ID]) {
+    await env.BUCKET.put(`captures/${id}/page.html`, `<p>${id}</p>`);
+    await createCapture(env.DB, id, URL_, '1.2.3.4', 'layout');
+    await completeCapture(env.DB, id, { html: `captures/${id}/page.html` });
+  }
   ({ browser, page } = await openDashboard({ email: EMAIL, tenantId: 'layout' }));
 }, 60000);
 afterAll(() => browser?.close());
@@ -45,8 +49,11 @@ describe('the header with an email address of 45 characters', () => {
   });
 });
 
-it('the page of a capture shows the whole ID and address at 320 px', async () => {
-  await open(320, `#/captures/${ID}`, 'Capture Details');
+it.each([
+  ['the page of a capture', `#/captures/${ID}`],
+  ['a comparison', `#/diff/${ID}/${LATER_ID}`],
+])('%s shows the whole ID and address at 320 px', async (_, hash) => {
+  await open(320, hash, 'Capture Details');
   const cut = await page.evaluate(() => {
     const card = document.querySelector('.detail-card').getBoundingClientRect();
     return [...document.querySelectorAll('.detail-card *')]
@@ -54,6 +61,7 @@ it('the page of a capture shows the whole ID and address at 320 px', async () =>
       .map((el) => `${el.tagName} ${el.textContent.slice(0, 40)}`);
   });
   expect(cut).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
 it('Shift+Tab never leaves the focus behind the header', async () => {
