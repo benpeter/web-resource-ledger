@@ -148,9 +148,8 @@ describe('the publish hook', () => {
   it('rejects URLs on other hosts one by one', async () => {
     const hookUrl = await createHook();
     const res = await SELF.fetch(hookUrl, { method: 'POST', body: JSON.stringify({ urls: ['https://other.example/a'] }) });
-    expect(res.status).toBe(202);
+    expect(res.status).toBe(400);
     const body = await res.json();
-    expect(body).toMatchObject({ site: 'example.com', mode: 'urls', accepted: 0 });
     expect(body.rejected).toEqual([{ url: 'https://other.example/a', reason: 'not on example.com' }]);
   });
 

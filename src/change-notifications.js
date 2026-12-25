@@ -10,6 +10,9 @@
  *          when two captures in a row show one, because those often pass
  *   back   the page answers below 400 again
  *
+ * Only captures in a window of the same size are compared (phase 0350), and a page
+ * that showed only a login form is left out.
+ *
  * A change goes into change_events if a setting covers the page (src/change-watches.js),
  * from where src/change-emails.js sends it, and to the webhooks that take
  * capture.changed, which need no setting.
@@ -23,6 +26,7 @@ import { diffText } from './diff.js';
 import { findWatch, selectorRemover } from './change-watches.js';
 import { buildChangePayload, enqueueWebhooks } from './webhook-dispatch.js';
 import { hostOf } from './host.js';
+import { windowSql } from './page-version.js';
 import { log } from './log.js';
 
 const EVENT = 'capture.changed';
@@ -38,10 +42,10 @@ const CONTEXT_CHARS = 40;
 const NEAR_WORDS = 3;
 
 const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER)";
-const COLUMNS = `id, tenant_id, url, host, schedule_id, crawl_id, created_at, text_hash, artifacts, ${STATUS} AS http_status`;
+const COLUMNS = `id, tenant_id, url, host, schedule_id, crawl_id, created_at, text_hash, artifacts, ${STATUS} AS http_status, ${windowSql()} AS window_size`;
 // The captures that count as a version of a page. The text of a partial one may be cut off.
-const VERSIONS = "status = 'complete' AND quarantined = 0 AND render_quality IS NOT 'partial'";
-const OF_PAGE = `FROM captures WHERE tenant_id = ?1 AND host IS ?2 AND url = ?3 AND ${VERSIONS}`;
+const VERSIONS = "status = 'complete' AND quarantined = 0 AND render_quality IS NOT 'partial' AND json_extract(render, '$.loginWall') IS NOT 'form'";
+const OF_PAGE = `FROM captures WHERE tenant_id = ?1 AND host IS ?2 AND url = ?3 AND ${windowSql()} = ?4 AND ${VERSIONS}`;
 
 const isError = (capture) => capture.http_status >= 400;
 const isGone = (capture) => capture.http_status === 404 || capture.http_status === 410;
@@ -77,7 +81,7 @@ export async function reportChange(env, captureId) {
 }
 
 async function findChange(env, capture, watch) {
-  const { results: before } = await pageQuery(env.DB, capture, 'created_at < ?4 AND id != ?5 ORDER BY created_at DESC LIMIT 2', capture.created_at, capture.id).all();
+  const { results: before } = await pageQuery(env.DB, capture, 'created_at < ?5 AND id != ?6 ORDER BY created_at DESC LIMIT 2', capture.created_at, capture.id).all();
   const known = await knownVersion(env.DB, capture, watch, before);
   if (!known) return null;
 
@@ -92,7 +96,7 @@ async function findChange(env, capture, watch) {
     return { kind: 'text', previousCaptureId: known.id, previousHttpStatus: known.http_status, ...difference };
   }
   // What changed since the version before the error, if there was one
-  const last = await pageQuery(env.DB, capture, `created_at < ?4 AND (${STATUS} IS NULL OR ${STATUS} < 400) ORDER BY created_at DESC LIMIT 1`, known.created_at).first();
+  const last = await pageQuery(env.DB, capture, `created_at < ?5 AND (${STATUS} IS NULL OR ${STATUS} < 400) ORDER BY created_at DESC LIMIT 1`, known.created_at).first();
   const difference = last && await textDifference(env, last, capture, rules);
   return {
     kind: 'back', previousCaptureId: (last ?? known).id, previousHttpStatus: known.http_status,
@@ -100,8 +104,9 @@ async function findChange(env, capture, watch) {
   };
 }
 
-function pageQuery(db, { tenant_id, host, url }, rest, ...args) {
-  return db.prepare(`SELECT ${COLUMNS} ${OF_PAGE} AND ${rest}`).bind(tenant_id, host, url, ...args);
+/** Of the captures that can be compared with this one. `rest` starts at ?5. */
+function pageQuery(db, { tenant_id, host, url, window_size }, rest, ...args) {
+  return db.prepare(`SELECT ${COLUMNS} ${OF_PAGE} AND ${rest}`).bind(tenant_id, host, url, window_size, ...args);
 }
 
 /**
@@ -112,13 +117,16 @@ function pageQuery(db, { tenant_id, host, url }, rest, ...args) {
 async function knownVersion(db, capture, watch, [previous, beforePrevious]) {
   if (!previous) return null;
   if (watch) {
-    const reported = await db.prepare('SELECT capture_id FROM change_events WHERE watch_id = ? AND url = ? ORDER BY created_at DESC, rowid DESC LIMIT 1')
-      .bind(watch.id, capture.url).first('capture_id');
+    const reported = await db.prepare(
+      `SELECT e.capture_id FROM change_events e LEFT JOIN captures c ON c.id = e.capture_id
+       WHERE e.watch_id = ? AND e.url = ? AND (c.id IS NULL OR ${windowSql('c')} = ?)
+       ORDER BY e.created_at DESC, e.rowid DESC LIMIT 1`,
+    ).bind(watch.id, capture.url, capture.window_size).first('capture_id');
     if (!reported) {
-      return await pageQuery(db, capture, `created_at <= ?4 AND ${STEADY} ORDER BY created_at DESC LIMIT 1`, watch.createdAt).first()
-        ?? await pageQuery(db, capture, `created_at > ?4 AND created_at < ?5 AND ${STEADY} ORDER BY created_at LIMIT 1`, watch.createdAt, capture.created_at).first();
+      return await pageQuery(db, capture, `created_at <= ?5 AND ${STEADY} ORDER BY created_at DESC LIMIT 1`, watch.createdAt).first()
+        ?? await pageQuery(db, capture, `created_at > ?5 AND created_at < ?6 AND ${STEADY} ORDER BY created_at LIMIT 1`, watch.createdAt, capture.created_at).first();
     }
-    const version = await pageQuery(db, capture, 'id = ?4', reported).first();
+    const version = await pageQuery(db, capture, 'id = ?5', reported).first();
     // A capture can finish after a later one, whose report covers it. A deleted one falls through.
     if (version) return version.created_at < capture.created_at ? version : null;
   }

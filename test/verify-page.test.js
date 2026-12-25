@@ -875,6 +875,26 @@ describe('verify page script -- blank part of the screenshot (phase 0329)', () =
   });
 });
 
+describe('verify page script -- further screenshots of a long page (phase 0330)', () => {
+  const page = (render, moreScreenshots) => renderVerifyPage({
+    verified: true,
+    capture: { id: TEST_ID, completedAt: '2026-12-26T10:00:00.000Z', renderQuality: 'full' },
+    signing: {},
+    checks: PASSING_CHECKS,
+  }, {
+    artifacts: { screenshot: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot', moreScreenshots },
+    render,
+  });
+
+  it('has a place for them below the first, and says how far they all reach', async () => {
+    const out = await page({ pageHeight: 50060, screenshotHeight: 40000, screenshotClipped: true }, [
+      { url: 'https://worker.test/v1/captures/' + TEST_ID + '/artifacts/screenshot-2', from: 8000, to: 16000 },
+    ]);
+    expect(out.indexOf('id="screenshot-more-wrap"')).toBeGreaterThan(out.indexOf('id="screenshot-wrap"'));
+    expect(out).toContain('Shows the top 40,000 px of a 50,060 px page');
+  });
+});
+
 describe('verify page script -- requests held back during the screenshot', () => {
   it('captions a screenshot taken while WRL held requests back', async () => {
     const out = await renderVerifyPage({

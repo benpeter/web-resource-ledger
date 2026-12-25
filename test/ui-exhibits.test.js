@@ -9,6 +9,7 @@ import { describe, it, expect } from 'vitest';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { AUTH_JS } from '../src/ui/ui-auth.js';
 import { CASES_JS } from '../src/ui/ui-cases.js';
+import { MANY_JS } from '../src/ui/ui-many.js';
 import { DETAIL_VIEW_JS } from '../src/ui/ui-detail.js';
 import { EXHIBITS_JS } from '../src/ui/ui-exhibits.js';
 import { POLL_JS } from '../src/ui/ui-poll.js';
@@ -35,7 +36,7 @@ const { exhibits_paper, exhibits_layout, exhibits_make } = new Function(`${QUALI
   return { exhibits_paper, exhibits_layout, exhibits_make };`)();
 
 /** Stands in for the browser: pictures of `bytes` bytes, and letters that are all half as wide as high. */
-function fakeTools(records, { height = 16000, bytes = 1000 } = {}) {
+function fakeTools(records, { height = 16000, bytes = 1000, more = [] } = {}) {
   const drawn = [];
   const closed = [];
   return {
@@ -48,7 +49,7 @@ function fakeTools(records, { height = 16000, bytes = 1000 } = {}) {
       if (data.artifacts.resource) return Promise.resolve({ data, close() {} });
       const slices = [];
       return Promise.resolve({
-        data, sha256: 'e'.repeat(64), width: 2560, height, slices,
+        data, sha256: 'e'.repeat(64), more, width: 2560, height, slices,
         slice(top, high, width) { slices.push([top, high]); return Promise.resolve({ jpeg: new Blob([new Uint8Array(bytes)]), width, height: Math.round(width * high / 2560) }); },
         close() { closed.push(id); },
       });
@@ -142,6 +143,19 @@ describe('the PDF', () => {
     expect(text).toContain(`/URI (https://api.wrl.test/v1/verify/${cap(1)})`);
   });
 
+  // Phase 0330: a page of more than 8,000 px has several screenshots
+  it('has all screenshots of a long page one below the other, and the hash of each', async () => {
+    const records = [record(1)];
+    const { files: [{ text, doc }] } = await make(records, {}, fakeTools(records, { height: 2 * 18060, more: ['f'.repeat(64), 'a'.repeat(64)] }));
+    expect(doc.getPageCount()).toBe(1 + 12);
+    const first = lines(text.slice(0, text.indexOf('Page 1 of 13'))).join(' ');
+    for (const words of [
+      'The next 12 pages show the 3 screenshots WRL took of the page, one below the other, cut from top to bottom.',
+      'Together the screenshots are 1,280 px wide and 18,060 px high.',
+      'Screenshot hash sha256:' + 'e'.repeat(64), 'Screenshot 2 hash sha256:' + 'f'.repeat(64), 'Screenshot 3 hash sha256:' + 'a'.repeat(64),
+    ]) expect(first).toContain(words);
+  });
+
   it('draws what its fonts do not have, and writes the rest as text', async () => {
     const { files: [{ text, doc }], tools } = await make([record(1, { render: { title: 'Ледокол' } })], { label: 'Anlage „Ä“ – 5 €' });
     expect(tools.drawn).toEqual(['Ледокол']);
@@ -224,7 +238,7 @@ describe('in the dashboard', () => {
     const made = [];
     const answers = [];
     const ui = new Function('document', 'location', 'window', 'navigator', 'setTimeout', 'setInterval', 'clearTimeout', 'clearInterval', 'URL', 'made', 'answers', `
-      ${[AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, EXHIBITS_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS].join('\n')}
+      ${[AUTH_JS, QUALIFIED_JS, SCHEDULES_JS, SITES_JS, POLL_JS, SETTINGS_JS, CASES_JS, EXHIBITS_JS, MANY_JS, SUBMIT_VIEW_JS, DETAIL_VIEW_JS].join('\n')}
       _authMethod = 'session';
       exhibits_make = function(items, options) { made.push([items, options]); return new Promise(function(resolve) { answers.push(resolve); }); };
       return { cases_buildPage, exhibits_captureForm };`)(

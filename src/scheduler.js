@@ -125,6 +125,7 @@ async function startRun(env, ctx, schedule, now, rooms) {
     scheduleId: schedule.id,
     urls: await getScheduleUrls(env.DB, schedule.id),
     qualifiedTimestamp: schedule.qualifiedTimestamp,
+    caseId: schedule.caseId,
     now,
   });
   ctx.waitUntil(log(env, 3, 'crawl', {

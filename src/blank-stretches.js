@@ -29,14 +29,16 @@ const PIECE_BYTES = 16 * 1024;
 /**
  * @param {import('@cloudflare/playwright').Page} page  as the screenshot shows it
  * @param {Uint8Array} png
+ * @param {number} [top]  where the screenshot begins on the page, in CSS pixels
+ * @param {number} [shift]  how far the page has moved down since `top` was measured
  * @returns {Promise<Array<{ from: number, to: number }>>} in CSS pixels from the top of the page
  */
-export async function findBlankStretches(page, png) {
+export async function findBlankStretches(page, png, top = 0, shift = 0) {
   const scale = new DataView(png.buffer, png.byteOffset).getUint32(16) / page.viewportSize().width;
   const stretches = (await blankStretches(png, MIN_STRETCH_PX * scale))
-    .map(({ from, to }) => ({ from: Math.ceil(from / scale), to: Math.floor(to / scale) }));
+    .map(({ from, to }) => ({ from: top + Math.ceil(from / scale), to: top + Math.floor(to / scale) }));
   if (stretches.length === 0) return [];
-  const chars = await page.evaluate(textInStretches, stretches);
+  const chars = await page.evaluate(textInStretches, stretches.map(({ from, to }) => ({ from: from + shift, to: to + shift })));
   return stretches.filter((_, i) => chars[i] >= MIN_STRETCH_CHARS);
 }
 

@@ -56,7 +56,7 @@ describe('performCapture -- resolution of the screenshot', () => {
     const renderer = (...args) => { options = args[3]; return stubRenderer(...args); };
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer, attempt);
 
-    expect(options).toEqual({ viewport: { width: 1280, height: 720 }, ...scale });
+    expect(options).toEqual({ viewport: { width: 1280, height: 720 }, keepScreenshot: expect.any(Function), ...scale });
   });
 });
 
@@ -726,6 +726,32 @@ describe('performCapture -- full capture quality in the WACZ', () => {
     });
   });
 
+  it('stores and signs each further screenshot of a long page (phase 0330)', async () => {
+    const second = new Uint8Array([137, 80, 78, 71, 2]);
+    const third = new Uint8Array([137, 80, 78, 71, 3]);
+    const moreScreenshots = [{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }];
+    const longRenderer = async (...args) => {
+      const { keepScreenshot } = args[3];
+      await keepScreenshot(second);
+      await keepScreenshot(third);
+      const result = await consentNotDetectedRenderer(...args);
+      return { ...result, render: { ...result.render, pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false, moreScreenshots } };
+    };
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    const { storedBytes } = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, longRenderer);
+
+    const record = await getCapture(env.DB, TEST_ID);
+    expect(record.artifacts).toMatchObject({ screenshot2: `captures/${TEST_ID}/screenshot-2.png`, screenshot3: `captures/${TEST_ID}/screenshot-3.png` });
+    expect(new Uint8Array(await (await env.BUCKET.get(record.artifacts.screenshot3)).arrayBuffer())).toEqual(third);
+    const bundle = new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer());
+    expect(record.wacz.size).toBe(bundle.byteLength);
+    expect(storedBytes).toBeGreaterThan(bundle.byteLength + second.byteLength + third.byteLength);
+    const files = unzipSync(bundle);
+    const warc = new TextDecoder('latin1').decode(files['archive/data.warc']);
+    for (const n of [2, 3]) expect(warc).toMatch(new RegExp(`WARC-Target-URI: urn:wrl:screenshot:${n}:https?://\\S+\r\nWARC-Date: \\S+\r\nContent-Type: image/png\r\nContent-Length: 5\r\n\r\n.PNG\\x0${n}\r\n`));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality.moreScreenshots).toEqual(moreScreenshots);
+  });
+
   it('records a clipped screenshot and the page height (backlog #32)', async () => {
     const clippedRenderer = async (...args) => {
       const result = await consentNotDetectedRenderer(...args);
@@ -1270,7 +1296,7 @@ describe('performCapture -- caller-chosen viewport (backlog #66)', () => {
     await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
     await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer, 1, false, { width: 390, height: 844 });
 
-    expect(seen).toEqual({ viewport: { width: 390, height: 844 } });
+    expect(seen).toEqual({ viewport: { width: 390, height: 844 }, keepScreenshot: expect.any(Function) });
     const record = await getCapture(env.DB, TEST_ID);
     expect(record.captureSettings.viewport).toEqual({ width: 390, height: 844 });
     const obj = await env.BUCKET.get(record.wacz.key);

@@ -378,6 +378,20 @@ describe('certificate generation -- where the response headers come from (phase 
   });
 });
 
+describe('certificate generation -- further screenshots (phase 0330)', () => {
+  const moreScreenshots = [{ from: 8000, to: 16000 }, { from: 16000, to: 18200 }];
+
+  it('says how a long page was recorded', async () => {
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200, screenshotClipped: false, pageHeight: 18200, screenshotHeight: 18200, moreScreenshots } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'scrolled down and took 2')).toBe(true);
+  });
+
+  it('says nothing about them for a page that fits into one', async () => {
+    const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200 } }), await getSigningKeys(env));
+    expect(pdfContains(streams, 'scrolled down')).toBe(false);
+  });
+});
+
 describe('certificate generation -- fetch capture (backlog #58)', () => {
   it('describes fetching the file instead of rendering it in a browser', async () => {
     const signingKeys = await getSigningKeys(env);
@@ -398,6 +412,8 @@ describe('certificate generation -- blank part of the screenshot (phase 0329)', 
     const signingKeys = await getSigningKeys(env);
     const streams = await pdfStreams(mockCapture({ renderQuality: 'partial', render: { screenshotBlank: [{ from: 752, to: 6361 }] } }), signingKeys);
     expect(pdfContains(streams, 'The screenshot is blank from 752 to 6,361 px')).toBe(true);
+    // Partial for that reason only
+    expect(pdfContains(streams, 'did not finish loading')).toBe(false);
   });
 });
 

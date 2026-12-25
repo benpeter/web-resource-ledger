@@ -68,7 +68,8 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
 import { pageLoadRows } from './page-load.js';
-import { viewportText, screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { viewportText, moreScreenshots, screenshotFallbackText, screenshotBlankText } from './viewport.js';
+import { unusualWindow } from './page-version.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
@@ -336,7 +337,9 @@ const scheduleCrawlParam = (what) => z.strictObject({
   ...crawlFields,
 }).nullable().optional().describe(`${what} Each run captures all pages it finds, and WRL compares it with the run before: new, changed and gone pages.`);
 
-const API_NAMES = { path_prefix: 'pathPrefix', max_depth: 'maxDepth', max_pages: 'maxPages' };
+const scheduleCaseParam = z.string().nullable().optional().describe(`Put captures of this schedule into a case (create_case, list_cases): the first one of each page, and then those whose text has changed. A case holds ${MAX_CASE_CAPTURES} captures and file records, and a full one gets no more. null: no case.`);
+
+const API_NAMES = { path_prefix: 'pathPrefix', max_depth: 'maxDepth', max_pages: 'maxPages', case_id: 'caseId' };
 
 /** The settings of a crawl as the API takes them, without the fields that were not given. */
 const toApiCrawl = (crawl) => crawl && Object.fromEntries(Object.entries(crawl).filter(([, value]) => value !== undefined).map(([name, value]) => [API_NAMES[name] ?? name, value]));
@@ -401,6 +404,7 @@ function crawlText(crawl) {
     `Started: ${crawl.createdAt}`,
     ...(crawl.finishedAt ? [`Ended: ${crawl.finishedAt}`] : []),
     ...(crawl.scheduleId ? [`Schedule: ${crawl.scheduleId}`] : []),
+    ...(crawl.caseId ? [`Case: ${crawl.caseId}`] : []),
     ...(crawl.compared ? [`Compared with ${crawl.compared.previousCrawlId} of ${crawl.compared.previousStartedAt}: ${comparedText(crawl.compared)}`] : []),
     ...(crawl.verifyUrl ? [`Signed list: ${crawl.verifyUrl}`] : []),
     `Dashboard: ${crawl.dashboardUrl}`,
@@ -499,7 +503,17 @@ function captureFacts(record, origin) {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined && value !== null));
 }
 
-const ARTIFACT_PATHS = { screenshot: 'screenshot', screenshotBefore: 'screenshot-before', html: 'html', headers: 'headers', resource: 'resource' };
+const ARTIFACT_PATHS = {
+  screenshot: 'screenshot',
+  screenshot2: 'screenshot-2',
+  screenshot3: 'screenshot-3',
+  screenshot4: 'screenshot-4',
+  screenshot5: 'screenshot-5',
+  screenshotBefore: 'screenshot-before',
+  html: 'html',
+  headers: 'headers',
+  resource: 'resource',
+};
 
 /** A capture for captureDetailOutput: with the addresses of its files. */
 function captureDetailFacts(record, origin) {
@@ -618,7 +632,12 @@ function captureText(record, origin) {
     // A fetch capture (backlog #58) has the fetched file instead
     ...(record.artifacts?.resource
       ? [`  File (${record.render?.contentType ?? 'unknown type'}): ${artifactBase}/resource`]
-      : [`  Screenshot: ${artifactBase}/screenshot`, `  HTML: ${artifactBase}/html`, `  Text: ${artifactBase}/text`]),
+      : [
+        `  Screenshot: ${artifactBase}/screenshot`,
+        ...moreScreenshots(record).map(({ name, from, to }) => `  Screenshot (${from} to ${to} px): ${artifactBase}/${name}`),
+        `  HTML: ${artifactBase}/html`,
+        `  Text: ${artifactBase}/text`,
+      ]),
   ];
 
   if (record.artifacts?.headers) {
@@ -1910,7 +1929,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const b = out.body;
       const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
       if (b.at) {
-        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
+        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${inWindow(c.viewport, ', ')}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
           if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
@@ -1919,10 +1938,15 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       for (const v of b.versions) {
         lines.push('');
-        lines.push(`Version ${v.number}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
+        lines.push(`Version ${v.number}${inWindow(v.viewport, ' (', ')')}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
         if (v.changeFromPrevious) lines.push(`  compare with version ${v.number - 1}: ${v.changeFromPrevious.diffUrl}`);
         for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.completedAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
         if (v.captures.length > 10) lines.push(`  ... ${v.captures.length - 10} more`);
+      }
+      if (b.withoutPage.length) {
+        const [latest] = b.withoutPage;
+        lines.push('');
+        lines.push(`${b.withoutPage.length} capture(s) without the page, latest: ${latest.id} at ${latest.completedAt} (${latest.warnings.map((w) => w.label).join(', ')}). They are no version of the page.`);
       }
       if (b.attempts.length) {
         lines.push('');
@@ -1965,7 +1989,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       const lines = [`${b.changes.length} text change(s) on ${b.host}, newest first:`];
       // An error answer is the site failing, not an edit (as in the dashboard).
-      for (const c of b.changes) lines.push(`${c.at}  ${c.path}  version ${c.version}${c.httpStatus >= 400 ? `  HTTP ${c.httpStatus}` : ''}  ${c.captureId}  ${c.diffUrl}`);
+      for (const c of b.changes) lines.push(`${c.at}  ${c.path}  version ${c.version}${inWindow(c.viewport, ' (', ')')}${c.httpStatus >= 400 ? `  HTTP ${c.httpStatus}` : ''}  ${c.captureId}  ${c.diffUrl}`);
       if (b.nextBefore) lines.push(`More: pass before=${b.nextBefore} to list_site_changes.`);
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },
@@ -1999,7 +2023,10 @@ function createMcpServer(env, ctx, auth, origin) {
         ctx.waitUntil(log(env, 5, 'site', { event: 'site.check_request_fail', tenantId: auth.tenantId, host: key, errorClass: err.constructor.name, via: 'mcp' }) ?? Promise.resolve());
         return { isError: true, content: [{ type: 'text', text: 'Could not start the check. Please try again.' }] };
       }
-      if (out.error) return { isError: true, content: [{ type: 'text', text: out.error }] };
+      if (out.error) {
+        const why = (out.body?.rejected ?? []).map((x) => `  rejected ${x.url}: ${x.reason}`);
+        return { isError: true, content: [{ type: 'text', text: [out.error, ...why].join('\n') }] };
+      }
       if (out.body.mode === 'check') {
         return { content: [{ type: 'text', text: `Check of ${key} requested. WRL reads its sitemap within about a minute and captures the pages that have no capture yet or changed since (by the sitemap's lastmod). list_site_pages shows the result.` }] };
       }
@@ -2084,6 +2111,7 @@ function createMcpServer(env, ctx, auth, origin) {
         lines.push(`  Change emails: ${changeEmailsText(watches.get(r.id))}`);
         lines.push(`  Created:  ${r.createdAt}`);
         lines.push(`  eIDAS qualified ts: ${qualifiedChoiceText(r.qualifiedTimestamp)}`);
+        if (r.caseId) lines.push(`  Case: ${r.caseId}`);
       }
 
       return {
@@ -2108,12 +2136,13 @@ function createMcpServer(env, ctx, auth, origin) {
         name: z.string().min(1).max(128).describe('A human-readable name for this schedule (1-128 characters, letters, digits, spaces, and _ . : - only).'),
         cron: z.string().describe('5-field cron expression in UTC, at most once a minute (e.g. "0 0 * * *" for daily at midnight).'),
         crawl: scheduleCrawlParam('Capture a website by following its links, starting at url (or at up to 100 urls). {} takes the defaults.'),
+        case_id: scheduleCaseParam,
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         change_emails: changeEmailsParam,
         max_cost_eur: maxCostParam,
       }),
     },
-    async ({ url, urls, name, cron, crawl: crawlInput, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
+    async ({ url, urls, name, cron, crawl: crawlInput, case_id: caseId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur }) => {
       // Scope check
       if (!hasScope(auth.scopes, 'capture')) {
         return {
@@ -2159,6 +2188,8 @@ function createMcpServer(env, ctx, auth, origin) {
       const crawl = crawlCheck.value ?? null;
       const startCheck = await checkScheduleCrawl(env.DB, auth.tenantId, crawl, urlCheck.urls);
       if (!startCheck.ok) return toolError(startCheck.detail);
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
+      if (caseRefusal) return caseRefusal;
 
       // Validate cron expression
       const cronCheck = validateCron(cron);
@@ -2199,7 +2230,7 @@ function createMcpServer(env, ctx, auth, origin) {
           watch = await saveWatch(env.DB, auth.tenantId, 'schedule', id, { email: changeEmails });
           if (!watch) return { isError: true, content: [{ type: 'text', text: WATCHES_FULL }] };
         }
-        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null, crawl);
+        record = await createSchedule(env.DB, id, auth.tenantId, urlCheck.url, name, cronCheck.cron, nextRunAt, urlCheck.urls, qualifiedTimestamp ?? null, crawl, caseId ?? null);
       } catch (err) {
         ctx.waitUntil(log(env, 5, 'schedule', {
           event: 'schedule.create_fail',
@@ -2249,6 +2280,7 @@ function createMcpServer(env, ctx, auth, origin) {
             `Cost:     ${scheduleCostText(estimate)}`,
             ...estimate.notes,
             `eIDAS qualified ts: ${qualifiedChoiceText(record.qualifiedTimestamp)}`,
+            ...(record.caseId ? [`Case: ${record.caseId}`] : []),
             `Change emails: ${changeEmailsText(watch)}`,
             ...noEmailLines(watch, watch && await emailBlocked(env.DB, auth.tenantId), origin),
             '',
@@ -2359,13 +2391,14 @@ function createMcpServer(env, ctx, auth, origin) {
         urls: z.array(z.string()).optional().describe('New watch list: 1 to 10,000 URLs, replacing the current URL or list. Give url or urls, not both. For lists over 256 KB use the REST API.'),
         cron: z.string().optional().describe('New 5-field cron expression in UTC, at most once a minute.'),
         crawl: scheduleCrawlParam('Capture a website by following its links. Replaces all crawl settings there are. null: capture only the URL or the list again.'),
+        case_id: scheduleCaseParam,
         paused: z.boolean().optional().describe('true pauses the schedule, false resumes it.'),
         qualified_timestamp: z.boolean().nullable().optional().describe('true: every capture of the schedule gets an eIDAS-qualified timestamp. false: none does. null: back to the account setting. The first 50 a month are free, then EUR 0.10 each.'),
         change_emails: changeEmailsParam,
         max_cost_eur: maxCostParam,
       }),
     },
-    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, crawl, ...rest }) => {
+    async ({ schedule_id: scheduleId, qualified_timestamp: qualifiedTimestamp, change_emails: changeEmails, max_cost_eur: maxCostEur, crawl, case_id: caseId, ...rest }) => {
       if (!hasScope(auth.scopes, 'capture')) {
         return { isError: true, content: [{ type: 'text', text: 'Your API key does not have the capture scope required to change schedules.' }] };
       }
@@ -2379,13 +2412,15 @@ function createMcpServer(env, ctx, auth, origin) {
       }
 
       const changeNotifications = changeEmails && { email: changeEmails };
-      const body = Object.fromEntries(Object.entries({ ...rest, crawl: toApiCrawl(crawl), qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
+      const body = Object.fromEntries(Object.entries({ ...rest, crawl: toApiCrawl(crawl), caseId, qualifiedTimestamp, changeNotifications }).filter(([, v]) => v !== undefined));
       const checked = await validateScheduleUpdate(body, env);
       if (!checked.ok) {
         return { isError: true, content: [{ type: 'text', text: toolDetail(checked.detail) }] };
       }
       const crawlCheck = await checkCrawlUpdate(env.DB, auth.tenantId, existing, checked.fields);
       if (!crawlCheck.ok) return toolError(crawlCheck.detail);
+      const caseRefusal = await mcpCaseRefusal(env, auth, caseId);
+      if (caseRefusal) return caseRefusal;
 
       // Only a change that makes it cost more needs the user's agreement: renaming or
       // pausing a schedule doesn't
@@ -2418,6 +2453,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Next run: ${updated.paused ? '(paused)' : updated.nextRunAt}`,
         ...(updated.paused ? [] : [`Cost: ${scheduleCostText(estimate)}`, ...estimate.notes]),
         `eIDAS qualified ts: ${qualifiedChoiceText(updated.qualifiedTimestamp)}`,
+        ...(updated.caseId ? [`Case: ${updated.caseId}`] : []),
         `Change emails: ${changeEmailsText(change.watch)}`,
         ...noEmailLines(change.watch, change.watch && await emailBlocked(env.DB, auth.tenantId), origin),
       ];
@@ -2770,6 +2806,7 @@ function createMcpServer(env, ctx, auth, origin) {
         urls: z.array(z.string()).optional().describe('Up to 100 pages to start at, or with scope list the pages to capture, up to 10,000. A call can have 256 KB, about 2,500 addresses.'),
         scope: z.enum(['host', 'subdomains', 'list']).optional().describe('host (default): the pages of the same host. subdomains: also those of its subdomains. list: only the given urls, without following links.'),
         ...crawlFields,
+        case_id: z.string().optional().describe(`Put every capture of the crawl into this case (create_case, list_cases). A case holds ${MAX_CASE_CAPTURES} captures and file records, and max_pages has to fit.`),
         name: z.string().optional().describe('A name for your own list: 1-128 characters, letters, digits, spaces and _ . : -'),
         qualified_timestamp: qualifiedTimestampParam('the account setting'),
         max_cost_eur: z.number().optional().describe('The highest cost in euros that the user has agreed to. Needed only when the account has a payment method and the crawl can cost something.'),
@@ -2795,6 +2832,7 @@ function createMcpServer(env, ctx, auth, origin) {
         `Scope:   ${crawlScopeText(settings)}`,
         `Time:    about ${durationText(estimate.minutes)}${estimate.atMost ? ' at most' : ''}`,
         `Cost:    ${crawlCostText(estimate)}`,
+        ...(crawl.caseId ? [`Case:    ${crawl.caseId}`] : []),
         '',
         'Use get_crawl to see the progress, or cancel_crawl to stop it.',
       ];
@@ -2900,6 +2938,9 @@ function caseCountsText({ captures, complete, pending, failed, quarantined, file
 }
 
 const MAX_CASE_TEXT_ITEMS = 100;
+
+/** The window of a capture, only when it isn't the usual one. */
+const inWindow = (viewport, open, close = '') => (unusualWindow(viewport) ? `${open}window ${unusualWindow(viewport)}${close}` : '');
 
 /** Somebody's words, with every line indented so that none passes for the text around it. */
 const quoted = (words) => words.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `    ${line}`);

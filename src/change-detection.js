@@ -3,8 +3,9 @@
  * change-detection.js -- did a page change since its previous capture?
  *
  * Runs for every completed capture (sites, phase 0221), not only scheduled
- * ones: the previous capture is the latest complete capture of the same URL in
- * the same account. Besides the HTML, header and screenshot diffs it records a
+ * ones: the previous capture is the latest one of the same URL in the same
+ * account that can be compared with it (src/page-version.js): a window of the
+ * same size, and no refusal or login form. Besides the HTML, header and screenshot diffs it records a
  * text level: a SHA-256 of the page's text (pageText below), so a change of
  * markup, scripts or tracking parameters doesn't count as a new version.
  *
@@ -17,6 +18,7 @@
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
 import { decodeEntities } from './html-entities.js';
 import { indexText } from './search-index.js';
+import { windowSql, showsPageSql } from './page-version.js';
 import { log } from './log.js';
 
 const DROP_ELEMENTS = /<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
@@ -128,17 +130,18 @@ const parse = (json) => {
 
 /**
  * Records the text hash of a completed capture and, when the account has an
- * earlier complete capture of the same URL, its change summary against that
- * capture: `{ changed, html, screenshot, headers, text: { changed },
+ * earlier capture of the same URL that can be compared, its change summary against
+ * that capture: `{ changed, html, screenshot, headers, text: { changed },
  * previousCaptureId }`. A previous capture without a text hash gets one.
  *
  * @param {object} env  Worker env with DB and BUCKET
  * @param {string} captureId
- * @returns {Promise<object|null>} the change summary, or null for a first capture
+ * @returns {Promise<object|null>} the change summary, or null when there is nothing to compare
  */
 export async function detectChange(env, captureId) {
   const current = await env.DB.prepare(
-    "SELECT id, tenant_id, url, host, created_at, artifacts FROM captures WHERE id = ? AND status = 'complete'",
+    `SELECT id, tenant_id, url, host, created_at, artifacts, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
+     FROM captures WHERE id = ? AND status = 'complete'`,
   ).bind(captureId).first();
   if (!current) return null;
   const currentArtifacts = parse(current.artifacts);
@@ -148,11 +151,12 @@ export async function detectChange(env, captureId) {
     await makeFindable(env, captureId, text);
   }
 
-  const previous = await env.DB.prepare(
+  const previous = current.shows_page && await env.DB.prepare(
     `SELECT id, artifacts, text_hash FROM captures
      WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at < ? AND id != ?
+       AND ${windowSql()} = ? AND ${showsPageSql()}
      ORDER BY created_at DESC LIMIT 1`,
-  ).bind(current.tenant_id, current.host, current.url, current.created_at, captureId).first();
+  ).bind(current.tenant_id, current.host, current.url, current.created_at, captureId, current.window_size).first();
 
   if (!previous) {
     await env.DB.prepare('UPDATE captures SET text_hash = ? WHERE id = ?').bind(hash, captureId).run();
@@ -190,9 +194,9 @@ const BACKFILL_CURSOR_KEY = 'backfill:text-hash';
  * The minute cron's backfill (sites PR 22): complete captures made before
  * change detection ran for every capture have no text hash. Hash up to
  * `limit` of them from their stored artifact, oldest first, and set
- * text_changed against the latest earlier complete capture of the same page
- * that has a hash (one whose artifact is gone is skipped). A KV cursor moves past captures whose artifact is
- * gone, so they are tried once.
+ * text_changed against the latest earlier capture of the same page that can be
+ * compared and has a hash (one whose artifact is gone is skipped). A KV cursor
+ * moves past captures whose artifact is gone, so they are tried once.
  *
  * @returns {Promise<number>} how many captures were looked at
  */
@@ -200,7 +204,7 @@ export async function backfillTextHashes(env, limit = 20) {
   const cursor = (await env.KV.get(BACKFILL_CURSOR_KEY)) ?? '|';
   const [afterAt, afterId] = cursor.split('|');
   const { results } = await env.DB.prepare(
-    `SELECT id, tenant_id, host, url, created_at, artifacts FROM captures
+    `SELECT id, tenant_id, host, url, created_at, artifacts, ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page FROM captures
      WHERE status = 'complete' AND text_hash IS NULL
        AND (created_at > ? OR (created_at = ? AND id > ?))
      ORDER BY created_at, id LIMIT ?`,
@@ -215,12 +219,12 @@ export async function backfillTextHashes(env, limit = 20) {
       hash = null;
     }
     if (hash) {
-      const previous = await env.DB.prepare(
+      const previous = c.shows_page ? await env.DB.prepare(
         `SELECT text_hash FROM captures
          WHERE tenant_id = ? AND host IS ? AND url = ? AND status = 'complete' AND created_at < ? AND id != ?
-           AND text_hash IS NOT NULL
+           AND text_hash IS NOT NULL AND ${windowSql()} = ? AND ${showsPageSql()}
          ORDER BY created_at DESC LIMIT 1`,
-      ).bind(c.tenant_id, c.host, c.url, c.created_at, c.id).first();
+      ).bind(c.tenant_id, c.host, c.url, c.created_at, c.id, c.window_size).first() : null;
       const changed = previous?.text_hash ? (previous.text_hash !== hash ? 1 : 0) : null;
       await env.DB.prepare(
         'UPDATE captures SET text_hash = ?, text_changed = COALESCE(text_changed, ?) WHERE id = ? AND text_hash IS NULL',

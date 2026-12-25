@@ -93,7 +93,9 @@ curl -X POST "$WRL_HOOK_URL" \
   -d '{"urls": ["https://example.com/pricing", "/terms"]}'
 ```
 
-The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow uses), or plain text with one URL per line. Paths are read relative to your site. A call can name up to 100 URLs, all on the site's host. WRL reads a plain-text body as a list of URLs only when every line starts with `/`, `http://` or `https://`. Any other text, such as `status: done`, names no pages and asks for a check. An empty list, `{"urls": []}`, starts nothing.
+The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow uses), or plain text with one URL per line. Paths are read relative to your site. A call can name up to 100 URLs, all on the site's host. WRL reads a plain-text body as a list of URLs when at least one line starts with `/`, `http://` or `https://`. It captures the pages on those lines and lists the other lines under `rejected`. Any other text, such as `status: done`, names no pages and asks for a check. An empty list, `{"urls": []}`, starts nothing.
+
+The field is `urls`, also for one page. A body with only `url` gets a `400` that says so.
 
 ```json
 {
@@ -108,7 +110,7 @@ The body can be `{"urls": [...]}`, `{"urlList": [...]}` (the field name IndexNow
 ```
 
 - `skipped`: a capture of the page is pending or was made in the last 2 minutes.
-- `rejected`: not on the site, not an http or https URL, or refused by the checks every capture goes through.
+- `rejected`: not an address, not on the site, or refused by the checks every capture goes through. `reason` says which. The other pages of the call are captured.
 - `leftOut`: a quota is used up or your account can't capture. `reason` says which: the month's captures or the storage are used up, or the account is blocked for non-payment or set for deletion.
 
 Pages named in a hook call wait `hookDelaySeconds` (60 by default) before WRL captures them, because a deploy notification often arrives while the CDN still serves the old page. Captures through `POST /v1/sites/{host}/check` start right away.
@@ -117,8 +119,9 @@ Pages named in a hook call wait `hookDelaySeconds` (60 by default) before WRL ca
 
 | Status | Meaning |
 |---|---|
+| `200` | Nothing to start: the list is empty, the pages were captured less than 2 minutes ago, or a quota is used up |
 | `202` | Captures started, or a check asked for |
-| `400` | More than 100 URLs |
+| `400` | WRL can't use any of the addresses (`rejected` has the reasons), more than 100 URLs, or `url` instead of `urls` |
 | `404` | Unknown hook: it was never created, or it was replaced or removed |
 | `405` | A `GET`. Link previews and crawlers that open the URL start nothing |
 | `413` | The body is larger than 256 KB |

@@ -291,9 +291,9 @@ components:
       description: >
         Browser viewport in CSS pixels, rendered at 2x device scale. Default
         1280 by 720. A screenshot over about 24 MB, or one of a second or later
-        attempt, has one pixel per CSS pixel. The screenshot covers at most 8000 px of the page's height
+        attempt, has one pixel per CSS pixel. One screenshot covers at most 8000 px of the page's height
         up to 1280 px wide and less past it (5333 px at 1920 wide), so it never
-        holds more pixels. For the screenshot the window can be higher than this
+        has more pixels; a longer page has several (`artifacts.moreScreenshots`). For the screenshot the window can be higher than this
         (`render.windowHeight`). In `captureSettings` it is signed into the WACZ
         bundle; captures made before 26 November 2026 don't record it and were
         all 1280 by 720.
@@ -796,12 +796,44 @@ components:
           format: uri
           description: >
             PNG screenshot from the top of the page down to a height limit (8,000
-            CSS pixels in a window up to 1,280 wide); `render.screenshotClipped`
-            says whether the page was taller. When consent was dismissed, this is
+            CSS pixels in a window up to 1,280 wide); a longer page goes on in
+            `moreScreenshots`. When consent was dismissed, this is
             the post-dismissal screenshot. Served via the API Worker with
             Content-Type: image/png and Content-Disposition: attachment.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
+        moreScreenshots:
+          type: array
+          maxItems: 4
+          description: >
+            Further screenshots of a page of more than 8000 px, from the top
+            down, with one pixel per CSS pixel. Each begins where the one before
+            ends, and the first of them where `screenshot` ends. What is fixed to
+            the window, such as a menu bar or a popup, is in `screenshot` only.
+            Absent on a shorter page and on captures made before 26 December 2026.
+          items:
+            type: object
+            required: [url, from, to]
+            properties:
+              url:
+                type: string
+                format: uri
+                description: The PNG, served like `screenshot`
+              from:
+                type: integer
+                minimum: 0
+                description: Where on the page it begins, in CSS pixels from the top
+              to:
+                type: integer
+                minimum: 0
+                description: Where on the page it ends
+          examples:
+            - - url: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot-2
+                from: 8000
+                to: 16000
+              - url: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot-3
+                from: 16000
+                to: 21860
         screenshotBefore:
           type: string
           format: uri
@@ -1100,19 +1132,46 @@ components:
           type: integer
           minimum: 0
           description: >
-            Height of the page the screenshot covers, in CSS pixels, from the top:
-            the smaller of pageHeight and the cap, which is 8000 px up to a
-            1280 px wide viewport and less for a wider one. The PNG has two
-            pixels per CSS pixel, or one when it would be larger than about
-            24 MB with two. Absent on captures made before November 2026.
+            How far down the page the screenshots reach, in CSS pixels from the
+            top. One screenshot covers 8000 px up to a 1280 px wide viewport and
+            less for a wider one; a longer page has up to five
+            (`moreScreenshots`). The first PNG has two pixels per CSS pixel, or
+            one when it would be larger than about 24 MB with two. Captures made
+            before 26 December 2026 have one screenshot. Absent on captures made
+            before November 2026.
           examples:
-            - 8000
+            - 21860
         screenshotClipped:
           type: boolean
           description: >
-            True when the page was taller than the screenshot, so the screenshot
-            shows only the top screenshotHeight pixels. The rendered HTML holds
-            the whole page. Absent on captures made before November 2026.
+            True when the page goes on below the last screenshot, so the
+            screenshots show only the top screenshotHeight pixels. The rendered
+            HTML has the whole page. Absent on captures made before November 2026.
+        moreScreenshots:
+          type: array
+          maxItems: 4
+          description: >
+            The part of the page each further screenshot shows, in CSS pixels
+            from the top. The first entry is the artifact `screenshot-2`, the
+            next `screenshot-3` and so on. Signed into the WACZ bundle's
+            captureQuality. Absent when the page has only one screenshot.
+          items:
+            type: object
+            required: [from, to]
+            properties:
+              from:
+                type: integer
+                minimum: 0
+                description: Where on the page the screenshot begins
+              to:
+                type: integer
+                minimum: 0
+                description: Where on the page it ends
+          examples:
+            - - from: 8000
+                to: 16000
+              - from: 16000
+                to: 21860
         windowHeight:
           type: integer
           minimum: 0
@@ -1256,6 +1315,12 @@ components:
           description: >
             Time in ms to capture screenshot(s). Includes before-consent and
             after-consent screenshots (two non-contiguous intervals summed).
+        moreScreenshotsMs:
+          type: integer
+          minimum: 0
+          description: >
+            Time in ms for the further screenshots of a long page, with the
+            scrolling. Present only when there are any.
         contentMs:
           type:
             - integer
@@ -1517,10 +1582,48 @@ components:
       allOf:
         - $ref: '#/components/schemas/Case'
         - type: object
-          required: [export, captures, fileRecords]
+          required: [export, schedules, crawls, captures, fileRecords]
           properties:
             export:
               $ref: '#/components/schemas/CaseExport'
+            schedules:
+              type: array
+              description: The schedules that put their captures into this case.
+              items:
+                type: object
+                required: [id, name, cron, paused]
+                properties:
+                  id:
+                    type: string
+                    pattern: '^sch_[a-f0-9]{32}$'
+                    description: The schedule's ID.
+                  name:
+                    type: string
+                    description: The name of the schedule.
+                  cron:
+                    type: string
+                    description: When it runs, as a cron expression in UTC.
+                  paused:
+                    type: boolean
+                    description: Whether the schedule is paused.
+            crawls:
+              type: array
+              description: The crawls into this case that are still running.
+              items:
+                type: object
+                required: [id, name, pagesLeft]
+                properties:
+                  id:
+                    type: string
+                    pattern: '^crl_[a-f0-9]{32}$'
+                    description: The crawl's ID.
+                  name:
+                    type: ['string', 'null']
+                    description: The name of the crawl, or null without one.
+                  pagesLeft:
+                    type: integer
+                    minimum: 0
+                    description: Pages found so far that are not captured yet.
             captures:
               type: array
               description: The captures of the case by item number.
@@ -1769,8 +1872,8 @@ components:
 
     CaseCapturesAdd:
       description: >
-        Either `captureIds`, or `createdAfter` with an optional `createdBefore`
-        and `host`. Not both.
+        Either `captureIds`, or a time, a website or both: `host`, `createdAfter`
+        and `createdBefore`. `createdBefore` needs one of the other two.
       type: object
       additionalProperties: false
       properties:
@@ -1793,11 +1896,13 @@ components:
         createdBefore:
           type: string
           format: date-time
-          description: Only captures submitted before this time.
+          description: Only captures submitted before this time. Not on its own.
         host:
           type: string
           maxLength: 260
-          description: Only captures of this host, with a port only when it isn't the default.
+          description: >
+            Only captures of this host, with a port only when it isn't the default.
+            On its own it adds every capture your account has of the host.
           examples:
             - example.com
 
@@ -2146,7 +2251,12 @@ components:
           description: Complete captures.
         versions:
           type: integer
-          description: Versions of the page, the same number as in its history. The oldest complete capture starts version 1, and each later one whose text changed starts another. 0 without a complete capture.
+          description: >
+            Versions of the page, as in its history. The oldest capture that
+            shows the page starts version 1, and each later one whose text
+            changed starts another. With captures in windows of several sizes,
+            the highest number of one size. 0 without a capture that shows the
+            page.
         firstCaptureAt:
           type: ['string', 'null']
           format: date-time
@@ -2209,7 +2319,7 @@ components:
 
     PageHistory:
       type: object
-      required: [url, host, captures, versions, attempts, truncated]
+      required: [url, host, captures, versions, withoutPage, attempts, truncated]
       properties:
         url:
           type: string
@@ -2217,17 +2327,21 @@ components:
           type: string
         captures:
           type: integer
-          description: Complete captures of the page.
+          description: Complete captures of the page, with those in `withoutPage`.
         versions:
           type: array
-          description: Newest first.
+          description: >
+            Newest first. Only captures in a window of the same size are
+            compared, so each size has its own versions, counted from 1.
           items:
             type: object
-            required: [number, textHash, firstSeenAt, lastSeenAt, changeFromPrevious, captures]
+            required: [number, viewport, textHash, firstSeenAt, lastSeenAt, changeFromPrevious, captures]
             properties:
               number:
                 type: integer
-                description: 1 for the oldest version.
+                description: 1 for the oldest version in a window of this size.
+              viewport:
+                $ref: '#/components/schemas/Viewport'
               textHash:
                 type: ['string', 'null']
                 description: The text hash of the version. Null for captures made before November 2026 until WRL has computed their hash in the background.
@@ -2256,6 +2370,24 @@ components:
                 description: Newest first.
                 items:
                   $ref: '#/components/schemas/PageHistoryCapture'
+        withoutPage:
+          type: array
+          description: >
+            Complete captures on which the site refused WRL (HTTP 401, 403, 429
+            or 503) or showed only a login form, newest first. They are no
+            version of the page, and nothing is compared with them.
+          items:
+            allOf:
+              - $ref: '#/components/schemas/PageHistoryCapture'
+              - type: object
+                required: [viewport, warnings]
+                properties:
+                  viewport:
+                    $ref: '#/components/schemas/Viewport'
+                  warnings:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/CaptureWarning'
         attempts:
           type: array
           description: Captures that are not complete (pending or failed), newest first.
@@ -2288,11 +2420,16 @@ components:
               format: date-time
             before:
               $ref: '#/components/schemas/PageHistoryPoint'
+              description: The last capture made by that time. Null when there is none.
             after:
               $ref: '#/components/schemas/PageHistoryPoint'
+              description: >
+                The first capture after it in a window of the same size as
+                `before`. Without one, the first of any size. Null when there is
+                no later capture.
             sameText:
               type: ['boolean', 'null']
-              description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, so there is nothing WRL compared.
+              description: True when both captures exist and belong to the same version. Null when one of the two is missing or has no text hash yet, or when their windows have different sizes, so there is nothing WRL compared.
     PageHistoryPoint:
       type: ['object', 'null']
       required: [id, createdAt, completedAt, version]
@@ -2312,6 +2449,8 @@ components:
         httpStatus:
           type: ['integer', 'null']
           description: Status the site answered this capture with; 400 or above is an error answer of the site, not the page.
+        viewport:
+          $ref: '#/components/schemas/Viewport'
     PageHistoryCapture:
       type: object
       required: [id, createdAt, completedAt, source, scheduleId, renderQuality, httpStatus, bundleHash, verifyUrl]
@@ -2523,7 +2662,7 @@ components:
           type: array
           items:
             type: object
-            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl, httpStatus]
+            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl, httpStatus, viewport]
             properties:
               url:
                 type: string
@@ -2554,6 +2693,8 @@ components:
                 description: >
                   The HTTP status the site answered this capture with. 400 or
                   above means the new text is an error answer, not the page.
+              viewport:
+                $ref: '#/components/schemas/Viewport'
         nextBefore:
           type: ['string', 'null']
           format: date-time
@@ -2612,6 +2753,7 @@ components:
             $ref: '#/components/schemas/SiteUrlReason'
         rejected:
           type: array
+          description: Lines and entries WRL can't use, with the reason. The other pages of the call are captured.
           items:
             $ref: '#/components/schemas/SiteUrlReason'
         leftOut:
@@ -4071,6 +4213,11 @@ components:
         qualifiedTimestamp:
           $ref: '#/components/schemas/QualifiedTimestampChoice'
           description: The stored choice for the captures of this schedule. Null when the schedule follows the account setting.
+        caseId:
+          oneOf:
+            - $ref: '#/components/schemas/CaseId'
+            - type: 'null'
+          description: The case that gets the changed pages of this schedule. Null without one, also after the case was deleted.
         changeNotifications:
           oneOf:
             - $ref: '#/components/schemas/ScheduleChangeNotifications'
@@ -4453,6 +4600,17 @@ components:
           description: >
             Whether the captures of this schedule get an eIDAS qualified
             timestamp. Left out or null, the schedule follows the account setting.
+        caseId:
+          oneOf:
+            - $ref: '#/components/schemas/CaseId'
+            - type: 'null'
+          description: >
+            Put captures of this schedule into this case of your account: the first
+            finished one of each address, and then each one whose text differs from
+            the newest one of the address in the case. A case holds 500 captures
+            and file records. A full one gets no more, and the schedule goes on.
+            An unknown case answers 404, and one that is full already 409. Left
+            out or null, the captures go into no case.
         changeNotifications:
           oneOf:
             - $ref: '#/components/schemas/ChangeRules'
@@ -4660,7 +4818,7 @@ components:
       description: >
         A crawl of a website, of a list of pages, or a run of a schedule. The list
         of its pages is at `GET /v1/crawls/{crawlId}/pages`.
-      required: [id, name, scheduleId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, compared, dashboardUrl, manifestUrl, verifyUrl]
+      required: [id, name, scheduleId, caseId, startUrls, scope, pathPrefix, maxDepth, maxPages, sitemap, robots, qualifiedTimestamp, status, endReason, waitingUntil, counts, leftOutReasons, linksOutsideScope, notListed, hosts, createdAt, finishedAt, estimatedEndAt, compared, dashboardUrl, manifestUrl, verifyUrl]
       properties:
         id:
           type: string
@@ -4675,6 +4833,13 @@ components:
           type: ['string', 'null']
           pattern: '^sch_[a-f0-9]{32}$'
           description: The schedule this run belongs to. Null for a crawl that was started by hand or over the API.
+        caseId:
+          oneOf:
+            - $ref: '#/components/schemas/CaseId'
+            - type: 'null'
+          description: >
+            The case that the captures go into. In a run of a schedule, only pages whose
+            text has changed go in. Null without a case, also after it was deleted.
         startUrls:
           type: array
           items:
@@ -4791,6 +4956,7 @@ components:
         id: crl_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6
         name: old.example.edu before shutdown
         scheduleId: null
+        caseId: null
         startUrls: ['https://old.example.edu/']
         scope: host
         pathPrefix: null
@@ -4890,6 +5056,15 @@ components:
           description: >
             Whether the captures of this crawl get an eIDAS qualified timestamp.
             Left out or null, the crawl follows the account setting.
+        caseId:
+          oneOf:
+            - $ref: '#/components/schemas/CaseId'
+            - type: 'null'
+          description: >
+            Put every capture of the crawl into this case of your account, at the
+            moment its page starts, also when the page then fails. A case holds 500
+            captures, so `maxPages` has to fit into the room it has. Left out or
+            null, the captures go into no case.
         name:
           type: ['string', 'null']
           maxLength: 128
@@ -5575,6 +5750,30 @@ components:
               description: Who wrote the configuration; `admin_key` for this endpoint.
 
   responses:
+    SiteUrlsRefused:
+      description: >
+        WRL can't use any of the addresses, and `rejected` has the reason for
+        each. Also for more than 100 URLs, for `url` instead of `urls`, and for
+        a value that isn't allowed. Then there is no `rejected`.
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/ProblemDetail'
+              - type: object
+                properties:
+                  rejected:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SiteUrlReason'
+          example:
+            type: about:blank
+            status: 400
+            title: Bad Request
+            detail: WRL can't use any of the addresses in this call, so it captured nothing. 'rejected' says why.
+            rejected:
+              - url: https://other.example/a
+                reason: not on example.com
     Problem400:
       description: Bad request — missing or malformed body, missing `url` field, invalid URL scheme.
       headers:
@@ -5751,6 +5950,34 @@ components:
             caseFull:
               summary: The case holds 490 captures
               value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 490, and you asked to add 34. Nothing was added.", limitType: case_captures}
+
+    CrawlCaseFull:
+      description: >
+        The case in `caseId` has no room for as many pages as the crawl can have.
+        Nothing was started.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemCaseLimit'
+          examples:
+            caseTooSmall:
+              summary: The case holds 490 captures
+              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 490, so a crawl into it can have 10 pages at most. This crawl can have 100.", limitType: case_captures}
 
     CaseNoFinishedCaptures:
       description: No capture of the case is complete, and it has no file records.
@@ -6079,6 +6306,39 @@ components:
             status: 409
             title: Conflict
             detail: Your account has settings for 5000 schedules, sites and pages. Delete one first.
+    ScheduleConflict:
+      description: >
+        Conflict, and nothing was saved. The case in `caseId` is full, or the
+        account has change notifications for 5,000 schedules, sites and pages, the
+        most it can have.
+      headers:
+        Referrer-Policy:
+          $ref: '#/components/headers/ReferrerPolicy'
+        X-Robots-Tag:
+          $ref: '#/components/headers/XRobotsTag'
+        X-Content-Type-Options:
+          $ref: '#/components/headers/XContentTypeOptions'
+        X-Frame-Options:
+          $ref: '#/components/headers/XFrameOptions'
+        Strict-Transport-Security:
+          $ref: '#/components/headers/StrictTransportSecurity'
+        Link:
+          $ref: '#/components/headers/TermsLink'
+        WRL-API-Version:
+          $ref: '#/components/headers/WRLAPIVersion'
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/ProblemCaseLimit'
+              - $ref: '#/components/schemas/ProblemDetail'
+          examples:
+            caseFull:
+              summary: The case has no room
+              value: {type: about:blank, status: 409, title: Conflict, detail: "A case can hold 500 captures and file records. This one has 500, and you asked to add 1. Nothing was added.", limitType: case_captures}
+            changeNotificationsFull:
+              summary: Too many settings for change notifications
+              value: {type: about:blank, status: 409, title: Conflict, detail: Your account has settings for 5000 schedules, sites and pages. Delete one first.}
     ScheduleBodyTooLarge:
       description: The request body is larger than 1 MB, or its URLs are too long to be stored as one list.
       headers:
@@ -7633,10 +7893,12 @@ paths:
           required: true
           schema:
             type: string
-            enum: [screenshot-before, screenshot, html, text, headers, wacz, resource]
+            enum: [screenshot-before, screenshot, screenshot-2, screenshot-3, screenshot-4, screenshot-5, html, text, headers, wacz, resource]
           description: >
             Artifact name to retrieve. `text` is the text of the page without markup.
             `resource` is the file of a fetch capture, which has no `text`.
+            `screenshot-2` to `screenshot-5` are the further screenshots of a long
+            page; `artifacts.moreScreenshots` of the capture lists those it has.
       responses:
         '200':
           description: Artifact found. Content-Type depends on artifact name.
@@ -11160,6 +11422,10 @@ paths:
                     status: 403
                     title: Forbidden
                     detail: "Field 'robots' can be 'ignore' only for hosts you have verified. example.com is not verified."
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CrawlCaseFull'
         '413':
           description: The body is larger than 1 MB.
           headers:
@@ -11458,6 +11724,10 @@ paths:
                     status: 403
                     title: Forbidden
                     detail: "Field 'robots' can be 'ignore' only for hosts you have verified. example.com is not verified."
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
+        '409':
+          $ref: '#/components/responses/CrawlCaseFull'
         '413':
           description: The body is larger than 1 MB.
           headers:
@@ -12046,6 +12316,13 @@ paths:
                     - 'https://example.com/pricing'
                   name: 'Policy pages daily'
                   cron: '0 6 * * *'
+              case:
+                summary: Put a page into a case whenever its text has changed
+                value:
+                  url: 'https://shop-x.example/shoes'
+                  name: 'Shop X'
+                  cron: '0 0 * * *'
+                  caseId: case_0f1e2d3c4b5a69788796a5b4c3d2e1f0
               crawl:
                 summary: Crawl a website every Monday, up to 500 pages
                 value:
@@ -12112,8 +12389,10 @@ paths:
           $ref: '#/components/responses/Problem401'
         '403':
           $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/CaseNotFound'
         '409':
-          $ref: '#/components/responses/ChangeNotificationsFull'
+          $ref: '#/components/responses/ScheduleConflict'
         '413':
           $ref: '#/components/responses/ScheduleBodyTooLarge'
         '429':
@@ -12286,6 +12565,9 @@ paths:
                   maxLength: 128
                 qualifiedTimestamp:
                   $ref: '#/components/schemas/QualifiedTimestampChoice'
+                caseId:
+                  type: ['string', 'null']
+                  description: As in `POST /v1/schedules`. It changes nothing in the estimate and is not checked here.
                 scheduleId:
                   type: ['string', 'null']
                   pattern: '^sch_[a-f0-9]{32}$'
@@ -12468,6 +12750,13 @@ paths:
                     Whether the captures of this schedule get an eIDAS qualified
                     timestamp, from the next run. null goes back to the account
                     setting; left out, the stored choice stays.
+                caseId:
+                  oneOf:
+                    - $ref: '#/components/schemas/CaseId'
+                    - type: 'null'
+                  description: >
+                    The case that gets the changed pages of this schedule, from the next
+                    run. null: no case. What is in a case already stays there.
                 changeNotifications:
                   oneOf:
                     - $ref: '#/components/schemas/ChangeRules'
@@ -12532,7 +12821,7 @@ paths:
         '404':
           $ref: '#/components/responses/Problem404'
         '409':
-          $ref: '#/components/responses/ChangeNotificationsFull'
+          $ref: '#/components/responses/ScheduleConflict'
         '413':
           $ref: '#/components/responses/ScheduleBodyTooLarge'
         '429':
@@ -12782,6 +13071,9 @@ paths:
                   bytes: 4204800
                   parts:
                     - {from: 1, to: 3, captures: 1, fileRecords: 1, bytes: 4216541, url: 'https://api.webresourceledger.com/v1/cases/case_0f1e2d3c4b5a69788796a5b4c3d2e1f0/export?from=1&to=3'}
+                schedules:
+                  - {id: sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4, name: Shop X, cron: '0 0 * * *', paused: false}
+                crawls: []
                 captures:
                   - itemNo: 1
                     note: 'Our photo from 12 March 2025, second row.'
@@ -12950,10 +13242,10 @@ paths:
       operationId: addCaseCaptures
       summary: Add captures to a case
       description: >
-        Adds captures your account already has, by their IDs or by the time they
-        were submitted. A capture can be in several cases. Captures the case
-        holds already are left as they are. A case can hold 500 captures. A call
-        that would go past that adds none. Needs the `capture` scope.
+        Adds captures your account already has, by their IDs, by their website or
+        by the time they were submitted. A capture can be in several cases. Captures the case
+        holds already are left as they are. A case can hold 500 captures
+        and file records. A call that would go past that adds none. Needs the `capture` scope.
       tags: [cases]
       security:
         - bearerAuth: []
@@ -12974,6 +13266,10 @@ paths:
                 value:
                   createdAfter: '2026-12-24T00:00:00Z'
                   createdBefore: '2026-12-25T00:00:00Z'
+                  host: shop-x.example
+              byHost:
+                summary: Every capture of one host
+                value:
                   host: shop-x.example
       responses:
         '200':
@@ -14990,7 +15286,9 @@ paths:
         The captures of the site whose page text differs from the complete
         capture of the same page before them, newest first, across all pages.
         Each has its version number as in the page history and the comparison
-        with the last capture of the version before. A site without captures
+        with the last capture of the version before. Only captures in a window
+        of the same size are compared, and those on which the site refused WRL
+        or showed only a login form are left out. A site without captures
         or without changes answers with an empty list.
       tags: [sites]
       security:
@@ -15321,8 +15619,16 @@ paths:
           text/plain:
             schema:
               type: string
-              description: One URL or path per line. Read as URLs only when every line starts with `/`, `http://` or `https://`, any other text asks for a check.
+              description: One URL or path per line. Read as a list when at least one line starts with `/`, `http://` or `https://`. The other lines are then listed under `rejected`. Text without such a line asks for a check.
       responses:
+        '200':
+          description: >
+            Nothing to start. The list is empty, its pages were captured less
+            than 2 minutes ago, or a quota is used up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteHookResult'
         '202':
           description: Captures started, or a check asked for.
           content:
@@ -15330,7 +15636,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SiteHookResult'
         '400':
-          $ref: '#/components/responses/Problem400'
+          $ref: '#/components/responses/SiteUrlsRefused'
         '401':
           $ref: '#/components/responses/Problem401'
         '403':
@@ -15509,7 +15815,16 @@ paths:
           text/plain:
             schema:
               type: string
+              description: One URL or path per line. Read as a list when at least one line starts with `/`, `http://` or `https://`. The other lines are then listed under `rejected`. Text without such a line asks for a check.
       responses:
+        '200':
+          description: >
+            Nothing to start. The list is empty, its pages were captured less
+            than 2 minutes ago, or a quota is used up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteHookResult'
         '202':
           description: Captures started, or a check asked for.
           content:
@@ -15517,7 +15832,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SiteHookResult'
         '400':
-          $ref: '#/components/responses/Problem400'
+          $ref: '#/components/responses/SiteUrlsRefused'
         '404':
           description: Unknown hook. It was never created, or it was replaced or removed.
           content:

@@ -21,6 +21,7 @@ import { emailBlocked, listWatches, watchesById } from './change-watches.js';
 import { compareVersions, restlessPages } from './change-notifications.js';
 import { dispatchNotification } from './email-dispatch.js';
 import { hostOf } from './host.js';
+import { windowSql, windowSize, unusualWindow, USUAL_WINDOW } from './page-version.js';
 import { log } from './log.js';
 
 const MINUTE_MS = 60_000;
@@ -228,12 +229,12 @@ async function sectionsOf(env, tenantId, events, runs) {
   const listed = [...pages.values()].sort((a, b) => a.rank - b.rank).slice(0, PAGES_PER_EMAIL);
   const captureIds = listed.flatMap((page) => page.events.flatMap((event) => [event.capture_id, event.previous_capture_id]));
   const { results } = await env.DB.prepare(
-    "SELECT id, COALESCE(completed_at, created_at) AS captured_at, json_extract(artifacts, '$.html') IS NULL AS is_file FROM captures WHERE id IN (SELECT value FROM json_each(?))",
+    `SELECT id, COALESCE(completed_at, created_at) AS captured_at, json_extract(artifacts, '$.html') IS NULL AS is_file, ${windowSql()} AS window_size FROM captures WHERE id IN (SELECT value FROM json_each(?))`,
   ).bind(JSON.stringify(captureIds)).all();
   const captures = new Map(results.map((capture) => [capture.id, capture]));
   const restless = await restlessPages(env.DB, tenantId, listed.map(({ watch, events: [{ url }] }) => ({ watchId: watch.id, url })));
   for (const [i, { section, watch, events: ofPage }] of listed.entries()) {
-    section.pages.push({ ...await describePage(env, watch, ofPage, captures), changesEachTime: restless.has(i) });
+    section.pages.push({ ...await describePage(env, watch, ofOneWindow(ofPage, captures), captures), changesEachTime: restless.has(i) });
   }
   const parts = [...sections.values()].filter((section) => section.pages.length > 0 || section.added || section.gone);
   const more = parts.reduce((n, { added, gone }) => n + (added?.total ?? 0) + (gone?.total ?? 0), 0);
@@ -279,6 +280,14 @@ async function foundPages(env, tenantId, events, runs) {
   return { lists, goneCaptures: new Set(captures.map((row) => row.capture_id)) };
 }
 
+/** The changes seen in the usual window, or in that of the last change when there are none (phase 0350). */
+function ofOneWindow(events, captures) {
+  const window = (event) => captures.get(event.capture_id)?.window_size ?? USUAL_WINDOW;
+  const inWindow = (size) => events.filter((event) => window(event) === size);
+  const usual = inWindow(USUAL_WINDOW);
+  return usual.length > 0 ? usual : inWindow(window(events.at(-1)));
+}
+
 /** What happened to a page, from its first change to its last. */
 async function describePage(env, watch, events, captures) {
   const last = events.at(-1);
@@ -308,6 +317,7 @@ async function describePage(env, watch, events, captures) {
     before: change.before_text,
     after: change.after_text,
     isFile: Boolean(capture?.is_file),
+    window: capture ? unusualWindow(windowSize(capture.window_size)) : '',
     sameTextAs: change.sameTextAs,
     capturedAt: capture?.captured_at ?? last.created_at,
     comparedAt: captures.get(change.previous_capture_id)?.captured_at ?? null,
