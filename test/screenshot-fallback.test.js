@@ -25,7 +25,7 @@ function fakePage(fail = {}) {
     // Nothing is fixed to the window
     evaluateHandle: async () => ({ evaluate: async () => 0 }),
     screenshot: async (options) => {
-      const kind = options.fullPage || size.height === 5000 ? 'page' : 'window';
+      const kind = options.fullPage || size.height > 720 ? 'page' : 'window';
       calls.push(`screenshot of the ${kind}, ${options.timeout} ms`);
       if (fail[kind]) throw new Error(fail[kind]);
       return PNG;

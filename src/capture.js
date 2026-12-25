@@ -1836,13 +1836,36 @@ function screenshotCoverage({ pageHeight, capped, heightCap, windowHeight, fallb
   };
 }
 
+/** How far the page is scrolled, and how wide it is. Runs in the page. */
+function pageExtent() {
+  return { scrolled: scrollY, pageWidth: Math.max(document.body?.scrollWidth ?? 0, document.documentElement.scrollWidth) };
+}
+
 /**
- * Full-page PNG screenshot limited to the top of the document: the
+ * The options of page.screenshot() for a part of the page: of the window when all of that
+ * part is in it. For a screenshot of the page Playwright lets Chromium draw beyond the
+ * window (captureBeyondViewport), also when the part would fit, and Cloudflare's browser
+ * crashes at that on some pages, such as long Wikipedia articles (phase 0375).
+ *
+ * @param {import('@cloudflare/playwright').Page} page
+ * @param {number} from   in CSS pixels from the top of the document
+ * @param {number} to
+ * @param {boolean} [whole]  whether that is the page from top to bottom: it is as wide as
+ *   the document then, which can be wider than the window
+ */
+async function screenshotArea(page, from, to, whole = false) {
+  const { width, height } = page.viewportSize() ?? DEFAULT_VIEWPORT;
+  const { scrolled, pageWidth } = await answerWithin(page.evaluate(pageExtent), PAGE_CHECK_MAX_MS, 'The page stopped answering before the screenshot');
+  const y = from - Math.round(scrolled);
+  if (y >= 0 && y + to - from <= height && !(whole && pageWidth > width)) return { clip: { x: 0, y, width, height: to - from } };
+  return { fullPage: true, ...(whole ? {} : { clip: { x: 0, y: from, width, height: to - from } }) };
+}
+
+/**
+ * PNG screenshot of the page, limited to the top of the document: the
  * screenshotHeightCap() for the viewport width, MAX_PAGE_HEIGHT pixels at
- * 1280 px wide. A fullPage screenshot ignores the viewport height, so resizing the
- * viewport (the earlier approach) did not limit it, and pages taller than about
- * 11,000 px failed with "Unable to capture screenshot". A clip measured against
- * the document does limit it. The rendered HTML still holds the whole page.
+ * 1280 px wide. Pages taller than about 11,000 px failed with "Unable to capture
+ * screenshot" without a limit. The rendered HTML still holds the whole page.
  *
  * Cloudflare's browser sends 32 MiB at most. A page with a drawing or a photo all
  * the way down can be more than that (webrecorder.net). It gets one pixel per CSS
@@ -1861,10 +1884,8 @@ export async function takeCappedScreenshot(page, timeout = 90000, logLine = () =
   const width = page.viewportSize()?.width ?? 1280;
   const heightCap = Math.min(screenshotHeightCap(width), pieceHeight);
   const capped = pageHeight > heightCap;
-  const options = { fullPage: true, type: 'png', timeout, ...(scale ? { scale } : {}) };
-  if (capped) {
-    options.clip = { x: 0, y: 0, width, height: heightCap };
-  }
+  const area = await screenshotArea(page, 0, Math.min(pageHeight, heightCap), !capped);
+  const options = { ...area, type: 'png', timeout, ...(scale ? { scale } : {}) };
   const shot = { pageHeight, capped, heightCap, ...(scale ? { scale } : {}) };
   try {
     return { screenshot: await page.screenshot(options), ...shot };
@@ -2115,7 +2136,7 @@ export async function takeMoreScreenshots(page, { pageHeight, heightCap, windowH
       const shift = await ask(walk.evaluate((steps) => steps.arrive()));
       freeze(true);
       const png = await page.screenshot({
-        fullPage: true, type: 'png', scale: 'css', timeout: MORE_SCREENSHOTS_MAX_MS, clip: { x: 0, y: from + shift, width, height: to - from },
+        ...await screenshotArea(page, from + shift, to + shift), type: 'png', scale: 'css', timeout: MORE_SCREENSHOTS_MAX_MS,
       });
       const stretches = await ask(findBlankStretches(page, png, from, shift));
       // Nothing to see from top to bottom, and it stays like that further down: the page

@@ -1,9 +1,11 @@
 # Outcome
 
-A page that crashes the browser at the screenshot is loaded again in the same attempt, and
-the browser draws a quarter of the pixels, then an eighth. The capture says that its
-screenshot has one pixel per CSS pixel.
+WRL takes screenshots of the window and no longer of the page, wherever the window shows
+enough. That option of Chromium was what crashed the browser on long Wikipedia articles. A page
+that crashes it anyway is loaded again in the same attempt, and the browser draws a quarter of
+the pixels, then an eighth. The capture says that its screenshot has one pixel per CSS pixel.
 
+- `screenshotArea()` in `src/capture.js`, for the first and the further screenshots.
 - `SCREENSHOT_STEPS` in `src/capture.js`, with `deviceScaleFactor` and `pieceHeight` as options
   of the renderer.
 - `render.screenshotScale`, signed in `captureQuality`. The verification page, the
@@ -15,13 +17,12 @@ Tests: which step each attempt begins with, the next step after a crash, no repe
 another failure or a long attempt. In real Chromium: both lighter steps on a page of 18,060
 px with sections that are drawn only in the window, and a page that is blank from 7,060 px on.
 
-## Not proven here
+## Surprise
 
-Whether the lighter steps get the pages through on Cloudflare's browser. A local Chromium
-doesn't crash at them, so the tests fail the first rendering by hand. The experiment on
-staging has to show it.
+The first version of this phase only made the picture lighter. Its experiment showed that this
+wouldn't have helped the pages it was for. A local Chromium doesn't crash, so its tests couldn't
+say that. The numbers are in [decisions.md](decisions.md).
 
 ## Backlog changes
 
-`docs/backlog.md` is frozen; no change there. For the private tracker: if the experiment
-shows that `captureBeyondViewport` is the cause, the first attempt can do without it.
+`docs/backlog.md` is frozen; no change there. Nothing new for the private tracker.
