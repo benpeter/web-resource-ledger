@@ -47,9 +47,12 @@ export function captureWarnings({ renderQuality, render }) {
   return warnings;
 }
 
-/** A blank part of the screenshot is the only reason why the capture is partial, and has its own sentence. */
+/** Why a capture is partial, besides a blank part of the screenshot. */
+export const PARTIAL_REASONS = ['screenshotFallback', 'timedOut', 'subresourceLimitReached', 'sizeLimitReached'];
+
+/** A blank part of the screenshot is the only reason why the capture is partial, and has its own sentence. wholeTextSql has this too. */
 export function partialBecauseBlank(render) {
-  return screenshotBlankText(render) !== null && !render.screenshotFallback && !render.timedOut && !render.subresourceLimitReached && !render.sizeLimitReached;
+  return screenshotBlankText(render) !== null && !PARTIAL_REASONS.some((reason) => render[reason]);
 }
 
 const px = (height) => `${Number(height).toLocaleString('en-US')} px`;

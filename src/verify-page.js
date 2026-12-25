@@ -2,6 +2,7 @@
 import { citation } from './citation.js';
 import { DESIGN_SYSTEM_CSS } from './design-system.js';
 import { FAVICON_SVG } from './favicon.js';
+import { CAPTURED_TEXT_CSS, CAPTURED_TEXT_JS } from './captured-text.js';
 import { PAGE_LOAD_ROWS_JS } from './page-load.js';
 
 export function escapeHtml(str) {
@@ -428,7 +429,7 @@ noscript { overflow-wrap: anywhere; }
 .quote-form label { display: block; margin: var(--space-3) 0 var(--space-1); font-size: var(--text-sm); }
 .quote-form textarea { width: 100%; min-height: 5rem; padding: var(--space-2); font: inherit; color: var(--color-text); background: var(--color-surface); border: 1px solid var(--color-border-strong, var(--color-text-muted)); border-radius: var(--radius-md); }
 .quote-form textarea:focus-visible, .quote-form .btn:focus-visible, .quote .btn:focus-visible, .cite .btn:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2px; }
-
+${CAPTURED_TEXT_CSS}
 /* What the check shows, and a file somebody was given (phase 0344) */
 .about p + p, .file-check p, .file-check label { margin-top: var(--space-3); }
 .about a, .file-check a { color: var(--color-text); }
@@ -484,6 +485,10 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     </div>
 
     <div id="result" class="result-content" aria-live="polite"></div>
+
+    <section id="captured-text" aria-labelledby="captured-text-heading" hidden>
+      <h2 id="captured-text-heading">Text of this page</h2>
+    </section>
 
     <details class="quote-form">
       <summary>Check a quote</summary>
@@ -614,6 +619,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
   }
 
   ${PAGE_LOAD_ROWS_JS}
+  ${CAPTURED_TEXT_JS}
   function safeUrl(raw) {
     try {
       var u = new URL(raw);
@@ -871,7 +877,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           (hasFinalAddress ? '<div class="crypto-row"><div class="crypto-label">Final address</div><div class="crypto-value" id="final-address-value"></div></div>' : '') +
           (locText ? '<div class="crypto-row"><div class="crypto-label">Captured from</div><div class="crypto-value">' + locText + '</div></div>' : '') +
           (vpText ? '<div class="crypto-row"><div class="crypto-label">Viewport</div><div class="crypto-value">' + vpText + '</div></div>' : '') +
-          // Which server answered (phase 0343); the texts are set below
+          // The redirects and the browser (phase 0343); the texts are set below
           pageLoadTexts.map(function (row, i) {
             return '<div class="crypto-row"><div class="crypto-label">' + row[0] + '</div><div class="crypto-value crypto-value--text" id="page-load-' + i + '"></div></div>';
           }).join('') +
@@ -1047,13 +1053,13 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
           img.className = 'screenshot-img';
           var altDate = capture.completedAt ? fmtDate(capture.completedAt) : 'unknown date';
           var altUrl  = capturedUrl || 'unknown URL';
+          img.alt = 'Screenshot of ' + capturedText_name(render && render.title, altUrl) + ' captured on ' + altDate;
           if (shownConsent === 'success' || shownConsent === 'paywall') {
-            img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate + ', after cookie consent dismissal';
+            img.alt += ', after cookie consent dismissal';
           } else if (shownConsent === 'accepted') {
-            img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate + ', after accepting cookie consent';
-          } else {
-            img.alt = 'Screenshot of ' + altUrl + ' captured on ' + altDate;
+            img.alt += ', after accepting cookie consent';
           }
+          img.alt += CAPTURED_TEXT_POINTER;
           img.setAttribute('src', safeImgSrc);
           img.onerror = function () {
             var p = document.createElement('p');
@@ -1311,6 +1317,12 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     });
   }
 
+  // A capture that is held back, or a file, has no text here (phase 0348)
+  function showCapturedText(record) {
+    if (!record || !record.artifacts || !record.artifacts.text) return;
+    capturedText_show(document.getElementById('captured-text'), record.render && record.render.title, fetch(record.artifacts.text));
+  }
+
   // A button that needs a script. It says what came of it.
   function showCopyButton(id, textToCopy, done, failed) {
     var button = document.getElementById(id);
@@ -1339,6 +1351,7 @@ footer a:focus-visible { outline: 2px solid var(--color-text); outline-offset: 2
     var retrievalData = results[1];
 
     populate(verifyData, retrievalData);
+    showCapturedText(retrievalData);
 
     document.getElementById('result').classList.add('visible');
     document.getElementById('loading').style.display = 'none';

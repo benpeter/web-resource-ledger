@@ -11,9 +11,10 @@
  *   sections  [{ scope, name, run, from, to, pages, added, gone, runUrl }], for a summary one per
  *             schedule and site
  *     run     { startedAt, captured } when all changes are from one run, else null
- *     pages   [{ url, times, kind, httpStatus, previousStatus, addedWords, removedWords, before,
- *                after, isFile, window, sameTextAs, changesEachTime, capturedAt, comparedAt,
- *                compareUrl, verifyUrl, settingsUrl }]. window: '390 x 844', '' for the usual one
+ *     pages   [{ url, times, kind, httpStatus, previousStatus, addedWords, removedWords, places,
+ *                placeCount, isFile, window, sameTextAs, changesEachTime, capturedAt, comparedAt,
+ *                compareUrl, verifyUrl, settingsUrl }]. window: '390 x 844', '' for the usual one.
+ *             places: [{ before, after }], the first ones of placeCount
  *     added, gone   New and gone pages of a crawl: { total, pages: [{ url, httpStatus }] }, or null.
  *             httpStatus of a gone page: null when no link leads to it any more
  *     runUrl  The crawl with these pages
@@ -61,8 +62,12 @@ function statements(page) {
 const difference = ({ addedWords, removedWords }) => (addedWords || removedWords
   ? `${count(addedWords, 'word')} added, ${count(removedWords, 'word')} removed` : null);
 
-const excerpts = ({ before, after }) => (before === null || after === null ? []
-  : [`Before: ${before || '(no text)'}`, `Now:    ${after || '(no text)'}`]);
+/** The lines for each place that differs, and for those that are not shown. */
+const placeLines = ({ places, placeCount }) => [
+  ...places.map(({ before, after }) => [`Before: ${before || '(no text)'}`, `Now:    ${after || '(no text)'}`]),
+  ...(placeCount > places.length ? [[`And ${count(placeCount - places.length, 'more place')}`]] : []),
+];
+const excerpts = (page) => placeLines(page).flat();
 
 const ignoreLink = (page) => (page.changesEachTime
   ? [{ text: 'Changed in each of the last 5 captures. You can ignore a part of this page or mute it', url: page.settingsUrl }] : []);
@@ -86,7 +91,7 @@ function singlePage({ settingsUrl, sections: [{ scope, name, pages: [page] }] })
         ],
         links: ignoreLink(page),
       },
-      { lines: excerpts(page) },
+      ...placeLines(page).map((lines) => ({ lines })),
       { links: [{ text: 'Compare the two captures', button: 'Compare the captures', url: page.compareUrl }, { text: 'Verify the new capture', url: page.verifyUrl }] },
       {
         lines: [`You turned on change emails for ${{ schedule: `the schedule "${name}"`, site: `the site ${name}` }[scope] ?? 'this page'}.`],

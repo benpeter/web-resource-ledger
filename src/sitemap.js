@@ -157,8 +157,9 @@ async function fetchChecked(rawUrl, { fetchImpl, resolvers }) {
  *   maxUrls and maxChildSitemaps raise the limits for site checks (phase 0224).
  *   stopAtMaxUrls: no more child sitemaps once there are maxUrls URLs, so a site
  *   can't fill the memory with URLs that only count for the total (phase 0292)
+ *   files: the same URLs by the sitemap file that lists them
  * @returns {Promise<
- *   { ok: true, urls: string[], total: number, truncated: boolean, sitemapsRead: number } |
+ *   { ok: true, urls: string[], files: string[][], total: number, truncated: boolean, sitemapsRead: number } |
  *   { ok: false, status: number, detail: string }
  * >}
  */
@@ -174,6 +175,7 @@ export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrl
 
   const urls = [];
   const lastmod = {};
+  const files = [];
   const seen = new Set();
   let total = 0;
   let sitemapsRead = 1;
@@ -191,7 +193,9 @@ export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrl
   };
   const addAll = (p) => {
     const mods = new Map(p.entries.map((e) => [e.loc, e.lastmod]));
+    const start = urls.length;
     for (const loc of p.locs) add(loc, mods.get(loc) ?? null);
+    files.push(urls.slice(start));
   };
 
   if (parsed.type === 'index') {
@@ -206,5 +210,5 @@ export async function readSitemap(rawUrl, { fetchImpl = fetch, resolvers, maxUrl
     addAll(parsed);
   }
 
-  return { ok: true, urls, lastmod, total, truncated: total > urls.length || unread > 0, sitemapsRead };
+  return { ok: true, urls, files, lastmod, total, truncated: total > urls.length || unread > 0, sitemapsRead };
 }

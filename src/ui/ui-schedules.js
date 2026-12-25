@@ -114,6 +114,10 @@ function schedules_costLines(estimate, cron) {
     lines.push('With your other schedules: ' + (all.atMost ? 'at most ' : 'about ') + schedules_count(all.captures, 'capture') +
       (paying ? ' and ' + schedules_eur(all.amount) : '') + ' a month.');
   }
+  var limit = estimate.monthlyLimit;
+  if (paying && limit !== null && limit !== undefined && all.amount > limit) {
+    lines.push('That is more than your monthly limit of ' + schedules_eur(limit) + '. Raise the limit on the Billing page, or capture less.');
+  }
   return lines.concat(estimate.notes);
 }
 

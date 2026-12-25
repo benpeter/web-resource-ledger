@@ -23,6 +23,7 @@ import { log } from './log.js';
 import { deleteExpiredSessions, deleteExpiredLoginTokens } from './db.js';
 import { listKey } from './crawl-manifest.js';
 import { waczFileHash } from './wacz.js';
+import { showsPageSql, windowSql } from './page-version.js';
 
 export const QUARANTINE_RETENTION_DAYS = 90;
 export const USAGE_RETENTION_PERIODS = 12;
@@ -61,6 +62,10 @@ function r2KeysOf(row) {
 const CHANGES_OF_PAGE = `watch_id IN (SELECT w.id FROM change_watches w JOIN captures c ON c.tenant_id = w.tenant_id WHERE c.id = ?1)
   AND url = (SELECT url FROM captures WHERE id = ?1)`;
 
+// The captures of the page that were compared with this one, whose words they have
+const COMPARED_WITH = `id IN (SELECT n.id FROM captures n JOIN captures c ON n.tenant_id = c.tenant_id AND n.host IS c.host AND n.url = c.url WHERE c.id = ?1)
+  AND json_extract(changed_places, '$.previousCaptureId') = ?1`;
+
 /**
  * Delete one capture: its R2 objects, then its threat checks, the changes that
  * were reported about it and its row. The row takes its places in cases and in
@@ -88,7 +93,8 @@ async function deleteCapture(env, row, first = []) {
   await env.DB.batch([
     ...first,
     env.DB.prepare(`DELETE FROM change_events WHERE capture_id = ?1 AND ${CHANGES_OF_PAGE}`).bind(row.id),
-    env.DB.prepare(`UPDATE change_events SET before_text = NULL WHERE previous_capture_id = ?1 AND ${CHANGES_OF_PAGE}`).bind(row.id),
+    env.DB.prepare(`UPDATE change_events SET before_text = NULL, places = NULL WHERE previous_capture_id = ?1 AND ${CHANGES_OF_PAGE}`).bind(row.id),
+    env.DB.prepare(`UPDATE captures SET changed_places = NULL WHERE ${COMPARED_WITH}`).bind(row.id),
     env.DB.prepare('DELETE FROM threat_checks WHERE capture_id = ?').bind(row.id),
     env.DB.prepare('DELETE FROM captures WHERE id = ?').bind(row.id),
   ]);
@@ -110,7 +116,8 @@ const SECURITY_CLOSED = `A security check closed this capture, so you can't dele
  */
 export async function deleteOwnCapture(env, tenantId, captureId) {
   const row = await env.DB.prepare(
-    `SELECT id, tenant_id, url, host, created_at, completed_at, status, quarantined, artifacts, wacz, crawl_id
+    `SELECT id, tenant_id, url, host, created_at, completed_at, status, quarantined, artifacts, wacz, crawl_id,
+            ${windowSql()} AS window_size, ${showsPageSql()} AS shows_page
      FROM captures WHERE id = ? AND tenant_id = ?`,
   ).bind(captureId, tenantId).first();
   if (!row) return { row: null };

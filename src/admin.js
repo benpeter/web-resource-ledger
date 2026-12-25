@@ -13,16 +13,18 @@
  *   - Raw key is NEVER logged; only returned in the 201 response body.
  *   - keyHash in path is validated by route regex before reaching handler.
  *   - All responses set Cache-Control: private, no-store.
- *   - keyName is INVARIANT-safe: validated by NAME_RE at key creation.
+ *   - keyName goes through nameForLog before it is logged.
  */ // tva
 
 import { jsonResponse, problemResponse } from './responses.js';
 import { hashApiKey } from './auth.js';
-import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRecord, TENANT_ID_RE, getUsage, computePeriod, tenantExists, requestTenantDeletion, cancelTenantDeletion, getTenantDeletion, releaseQuarantine, listTenantObjectKeys, deleteTenantRows, DELETION_GRACE_DAYS } from './db.js';
+import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRecord, TENANT_ID_RE, getUsage, computePeriod, tenantExists, requestTenantDeletion, cancelTenantDeletion, getTenantDeletion, releaseQuarantine, deletionDate, DELETION_GRACE_DAYS } from './db.js';
 import { log } from './log.js';
+import { isName, NAME_ERROR, nameForLog } from './names.js';
 import { purgeTenantCaptures, CAPTURE_PURGE_BATCH } from './retention.js';
+import { purgeTenant } from './account-deletion.js';
+import { canPurge, purgeZone } from './cache.js';
 import { computeCip } from './ip-hash.js';
-const NAME_RE = /^[a-zA-Z0-9 _.:-]{1,128}$/;
 const VALID_SCOPES = ['capture', 'read', 'admin'];
 const ALLOWED_CREATE_FIELDS = new Set(['tenantId', 'scopes', 'name']);
 
@@ -95,11 +97,8 @@ export async function handleAdminCreateKey(request, env, ctx) {
   if (!Object.prototype.hasOwnProperty.call(body, 'name')) {
     return problemResponse(400, "Field 'name' is required");
   }
-  if (typeof body.name !== 'string') {
-    return problemResponse(400, "Field 'name' must be a string");
-  }
-  if (!NAME_RE.test(body.name)) {
-    return problemResponse(400, "Field 'name' must be 1-128 characters using letters, digits, spaces, and _ . : -");
+  if (!isName(body.name)) {
+    return problemResponse(400, NAME_ERROR);
   }
 
   // Generate key
@@ -135,7 +134,7 @@ export async function handleAdminCreateKey(request, env, ctx) {
     keyHashPrefix: keyHash.slice(0, 8),
     tenantId: body.tenantId,
     scopes: body.scopes,
-    name: body.name,
+    name: nameForLog(body.name),
     authMethod: 'admin_key',
     responseStatus: 201,
     cip,
@@ -235,7 +234,7 @@ export async function handleAdminRevokeKey(request, env, ctx, match) {
       event: 'admin.key_revoke',
       keyHashPrefix: keyHash.slice(0, 8),
       tenantId: record.tenantId,
-      keyName: record.name,
+      keyName: nameForLog(record.name),
       scopes: record.scopes,
       idempotent: true,
       authMethod: 'admin_key',
@@ -266,7 +265,7 @@ export async function handleAdminRevokeKey(request, env, ctx, match) {
         event: 'admin.key_revoke_blocked',
         keyHashPrefix: keyHash.slice(0, 8),
         tenantId: record.tenantId,
-        keyName: record.name,
+        keyName: nameForLog(record.name),
         authMethod: 'admin_key',
         responseStatus: 409,
         cip,
@@ -286,7 +285,7 @@ export async function handleAdminRevokeKey(request, env, ctx, match) {
     event: 'admin.key_revoke',
     keyHashPrefix: keyHash.slice(0, 8),
     tenantId: result.record.tenantId,
-    keyName: result.record.name,
+    keyName: nameForLog(result.record.name),
     scopes: result.record.scopes,
     idempotent: false,
     authMethod: 'admin_key',
@@ -414,32 +413,6 @@ function buildPurgePayload(targets, verifyOrigin) {
   return { files };
 }
 
-/** Whether this environment can purge the CDN cache. */
-const canPurge = (env) => Boolean(env.CLOUDFLARE_ZONE_ID && env.CLOUDFLARE_CACHE_PURGE_TOKEN);
-
-/**
- * Asks Cloudflare to purge the zone's cache.
- *
- * @param {object} env
- * @param {object} payload  From buildPurgePayload()
- * @returns {Promise<{ ok: boolean, httpStatus: number, body: object }>}
- */
-async function purgeZone(env, payload) {
-  const res = await fetch(
-    `https://api.cloudflare.com/client/v4/zones/${env.CLOUDFLARE_ZONE_ID}/purge_cache`,
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${env.CLOUDFLARE_CACHE_PURGE_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(payload),
-    },
-  );
-  const body = await res.json().catch(() => ({}));
-  return { ok: res.ok && Boolean(body.success), httpStatus: res.status, body };
-}
-
 /**
  * Takes the verification page of a deleted capture out of the cache in all places
  * (phase 0355). WRL never serves it from there, because it looks for the capture
@@ -521,16 +494,10 @@ export async function handleAdminCachePurge(request, env, ctx) {
 }
 
 // ---------------------------------------------------------------------------
-// Account deletion (phase 0152). The data-retention page promises: on request
-// the account stops capturing but stays readable; 30 days later its data is
-// removed. Requests arrive by email, so an operator runs these routes.
+// Account deletion (phase 0152), for an owner who asks by email. Owners do it
+// themselves in Settings, and the hourly job deletes the account 30 days after
+// either request (account-deletion.js, phase 0356).
 // ---------------------------------------------------------------------------
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-function purgeAfter(deletionRequestedAt) {
-  return new Date(Date.parse(deletionRequestedAt) + DELETION_GRACE_DAYS * DAY_MS).toISOString();
-}
 
 /**
  * POST /v1/admin/tenants/:id/deletion -- request deletion (day 0)
@@ -542,7 +509,7 @@ export async function handleAdminRequestDeletion(request, env, ctx, match) {
   if (!deletionRequestedAt) return problemResponse(404, 'Tenant not found.', ADMIN_CACHE);
 
   ctx.waitUntil(log(env, 3, 'admin', { event: 'admin.tenant_deletion_requested', tenantId, deletionRequestedAt, cip }) ?? Promise.resolve());
-  return jsonResponse({ tenantId, deletionRequestedAt, purgeAfter: purgeAfter(deletionRequestedAt) }, 200, ADMIN_CACHE);
+  return jsonResponse({ tenantId, deletionRequestedAt, purgeAfter: deletionDate(deletionRequestedAt) }, 200, ADMIN_CACHE);
 }
 
 /**
@@ -558,11 +525,12 @@ export async function handleAdminCancelDeletion(request, env, ctx, match) {
 }
 
 /**
- * DELETE /v1/admin/tenants/:id?confirm=:id -- remove all of a tenant's data
+ * DELETE /v1/admin/tenants/:id?confirm=:id -- remove all of a tenant's data now,
+ * and not in the next hourly run
  *
  * Only after a deletion request at least DELETION_GRACE_DAYS old, and only
- * when confirm repeats the tenant id. R2 objects go first: if that fails, the
- * capture rows that list the keys are still there for a retry.
+ * when confirm repeats the tenant id. An account with very many captures takes
+ * more than one call: remaining says how many captures are left.
  */
 export async function handleAdminPurgeTenant(request, env, ctx, match) {
   const tenantId = match[1];
@@ -576,22 +544,14 @@ export async function handleAdminPurgeTenant(request, env, ctx, match) {
   if (!deletion.deletionRequestedAt) {
     return problemResponse(409, 'No deletion has been requested for this tenant.', ADMIN_CACHE);
   }
-  const earliest = purgeAfter(deletion.deletionRequestedAt);
+  const earliest = deletionDate(deletion.deletionRequestedAt);
   if (Date.now() < Date.parse(earliest)) {
     return problemResponse(409, `The ${DELETION_GRACE_DAYS}-day grace period runs until ${earliest}.`, ADMIN_CACHE, { purgeAfter: earliest });
   }
 
-  const { captureCount, keys } = await listTenantObjectKeys(env.DB, tenantId);
-  for (let i = 0; i < keys.length; i += 1000) {
-    await env.BUCKET.delete(keys.slice(i, i + 1000));
-  }
-  await deleteTenantRows(env.DB, tenantId);
-  await env.KV.delete(`first_key:${tenantId}`);
-
-  const deleted = { captures: captureCount, r2Objects: keys.length };
-  ctx.waitUntil(log(env, 3, 'admin', { event: 'admin.tenant_purged', tenantId, ...deleted, cip }) ?? Promise.resolve());
-  // Stripe isn't touched here: the operator cancels the customer by hand (OPERATIONS.md).
-  return jsonResponse({ tenantId, deleted, stripeCustomerId: deletion.stripeCustomerId }, 200, ADMIN_CACHE);
+  const { deleted, remaining, stripeCustomerId } = await purgeTenant(env, tenantId);
+  ctx.waitUntil(log(env, 3, 'admin', { event: 'admin.tenant_purged', tenantId, ...deleted, remaining, cip }) ?? Promise.resolve());
+  return jsonResponse({ tenantId, deleted, remaining, stripeCustomerId }, 200, ADMIN_CACHE);
 }
 
 /**
