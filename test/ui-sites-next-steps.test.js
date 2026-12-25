@@ -86,8 +86,8 @@ describe('empty states', () => {
     expect(SITES_JS).toContain("No sites yet. Choose Add a site and enter your website\\'s address.");
   });
 
-  it('introduces the list as a record of a website', () => {
-    expect(SITES_JS).toContain('A record of your website, page by page. Add your site to keep it current.');
+  it('introduces the list as all websites with captures', () => {
+    expect(SITES_JS).toContain('All websites you captured, page by page.');
   });
 
   it('links the settings when the record is not kept current', () => {
