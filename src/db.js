@@ -26,6 +26,7 @@
  */ // tva
 
 import { hostOf } from './host.js';
+import { addressParts, searchCondition } from './search.js';
 /** Regex for valid tenant IDs -- single source of truth, also exported from kv.js */
 export const TENANT_ID_RE = /^[a-z0-9_-]{1,64}$/;
 
@@ -284,23 +285,6 @@ export async function getCapture(db, captureId) {
 }
 
 /**
- * What a part of an address looks like in a stored URL: lower case, without the
- * scheme, and with umlauts and the like encoded, as punycode in the host and as
- * UTF-8 in the path. Which of the two it is can't be known, so there can be two.
- *
- * @param {string} text  What the user typed or pasted
- * @returns {string[]}
- */
-function addressParts(text) {
-  const part = text.trim().replace(/^https?:\/\//i, '');
-  const parts = [part.replace(/[^\0-\x7f]+/g, encodeURIComponent)];
-  if (parts[0] !== part && URL.canParse(`https://${part}`)) {
-    parts.push(new URL(`https://${part}`).href.slice('https://'.length).replace(/\/$/, ''));
-  }
-  return parts.map((p) => p.toLowerCase());
-}
-
-/**
  * List captures for a tenant with optional filtering, sorting, and offset pagination.
  *
  * @param {D1Database} db
@@ -311,6 +295,7 @@ function addressParts(text) {
  *   status?: string,
  *   url?: string,
  *   url_contains?: string,
+ *   q?: string,
  *   created_after?: string,
  *   created_before?: string,
  *   sort?: string,
@@ -327,6 +312,7 @@ export async function listCaptures(db, tenantId, {
   status,
   url,
   url_contains,
+  q,
   created_after,
   created_before,
   sort = '-created_at',
@@ -369,6 +355,12 @@ export async function listCaptures(db, tenantId, {
     const matches = parts.map(() => "instr(lower(substr(url, instr(url, '://') + 3)), ?) > 0").join(' OR ');
     conditions.push(`rowid IN (SELECT rowid FROM captures WHERE tenant_id = ? AND (${matches}))`);
     params.push(tenantId, ...parts);
+  }
+
+  if (q) {
+    const search = searchCondition(tenantId, q);
+    conditions.push(search.sql);
+    params.push(...search.params);
   }
 
   if (created_after) {
@@ -553,7 +545,7 @@ export async function getCase(db, tenantId, caseId) {
 export async function listCaseItems(db, tenantId, caseId, captureId) {
   const { results } = await db.prepare(
     `SELECT i.item_no, i.note, i.added_at, cap.id, cap.tenant_id, cap.url, cap.status, cap.created_at, cap.completed_at,
-            cap.failed_at, cap.error, cap.retryable, cap.render_quality, cap.render, cap.wacz, cap.capture_settings,
+            cap.failed_at, cap.error, cap.retryable, cap.render_quality, cap.render, cap.wacz, cap.artifacts, cap.capture_settings,
             cap.quarantined, cap.quarantined_at
      FROM case_items i
      JOIN cases c ON c.id = i.case_id AND c.tenant_id = ?

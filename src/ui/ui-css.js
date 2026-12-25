@@ -862,6 +862,20 @@ input, select, textarea {
   margin-top: var(--space-1);
 }
 
+/* What a search found on the page (phase 0338) */
+.capture-snippet {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.capture-snippet mark {
+  background: var(--color-warning-bg);
+  color: var(--color-text);
+  font-weight: var(--weight-medium);
+}
+
 .capture-fail-more {
   display: block;
   text-decoration: underline;
@@ -3623,6 +3637,23 @@ span.sites-page-link:hover {
 .cases-item__reason {
   flex-basis: 100%;
   overflow-wrap: anywhere;
+}
+
+.cases-find {
+  margin-bottom: var(--space-3);
+}
+
+.cases-find .sites-meta {
+  margin-top: var(--space-2);
+}
+
+.cases-item__snippet {
+  max-width: 48rem;
+  margin: 0 0 var(--space-3);
+}
+
+.cases-item__snippet:empty {
+  display: none;
 }
 
 .cases-note {

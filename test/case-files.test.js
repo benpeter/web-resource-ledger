@@ -253,6 +253,31 @@ describe('one file record of a case', () => {
   });
 });
 
+describe('a search in the case', () => {
+  it('finds a file record by its note and by the address its owner stated', async () => {
+    const id = await makeCase();
+    for (const n of [1, 2]) await seedRecord(n);
+    await seedRecord(3, { what: 'slack' });
+    await addFiles(id, [rec(1)], { note: 'The old logo' });
+    await addFiles(id, [rec(2), rec(3)]);
+    await addCapture(id, 1);
+    const found = async (q) => {
+      const { body } = await api('GET', `/v1/cases/${id}?q=${encodeURIComponent(q)}`);
+      return [body.captures.map((c) => c.itemNo), body.fileRecords.map((f) => f.itemNo)];
+    };
+    expect(await found('LOGO')).toEqual([[], [1]]);
+    expect(await found('X.com/nasa')).toEqual([[], [1, 2]]);
+    expect(await found('example.com')).toEqual([[4], []]);
+    expect(await found('nothing')).toEqual([[], []]);
+    expect((await caseOf(id)).fileRecords).toHaveLength(3);
+
+    const { text } = await tool('get_case', { case_id: id, q: 'logo' });
+    expect(text).toContain('1 of 4 items match.');
+    expect(text).toContain(rec(1));
+    expect(text).not.toContain(rec(2));
+  });
+});
+
 describe('POST /v1/records with caseId', () => {
   const body = { tool: 'webpage', pageUrl: PAGE, files: [{ sha256: hash(5), bytes: 70, extension: 'png' }] };
 

@@ -16,6 +16,8 @@
 
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
 import { decodeEntities } from './html-entities.js';
+import { indexText } from './search-index.js';
+import { log } from './log.js';
 
 const DROP_ELEMENTS = /<(script|style|noscript|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
 
@@ -64,7 +66,11 @@ async function sha256Hex(bytes) {
  * @returns {Promise<string>}
  */
 export async function textHash(html) {
-  return `sha256:${await sha256Hex(new TextEncoder().encode(pageText(html)))}`;
+  return hashOfText(pageText(html));
+}
+
+async function hashOfText(text) {
+  return `sha256:${await sha256Hex(new TextEncoder().encode(text))}`;
 }
 
 /**
@@ -72,15 +78,27 @@ export async function textHash(html) {
  * bytes for a fetch capture. Null when the artifact is gone.
  */
 async function storedTextHash(env, artifacts) {
+  return (await storedTextAndHash(env, artifacts)).hash;
+}
+
+/** The text and its hash. A file capture has a hash, but no text. */
+async function storedTextAndHash(env, artifacts) {
   if (artifacts?.resource) {
     const obj = await env.BUCKET.get(artifacts.resource);
-    return obj ? `sha256:${await sha256Hex(await obj.arrayBuffer())}` : null;
+    return { text: null, hash: obj ? `sha256:${await sha256Hex(await obj.arrayBuffer())}` : null };
   }
-  if (artifacts?.html) {
-    const obj = await env.BUCKET.get(artifacts.html);
-    return obj ? textHash(await obj.text()) : null;
+  const text = await storedText(env, artifacts);
+  return { text, hash: text === null ? null : await hashOfText(text) };
+}
+
+/** Makes a finished capture findable by the words on its page (phase 0338). */
+async function makeFindable(env, captureId, text) {
+  try {
+    await indexText(env, captureId, text);
+  } catch (err) {
+    // The capture and its comparison are fine without it
+    await log(env, 5, 'capture', { event: 'search.index_fail', captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
   }
-  return null;
 }
 
 async function storedHtmlDiff(env, base, target) {
@@ -124,7 +142,11 @@ export async function detectChange(env, captureId) {
   ).bind(captureId).first();
   if (!current) return null;
   const currentArtifacts = parse(current.artifacts);
-  const hash = await storedTextHash(env, currentArtifacts);
+  const { text, hash } = await storedTextAndHash(env, currentArtifacts);
+  if (text !== null) {
+    await env.DB.prepare('UPDATE captures SET text_hash = ? WHERE id = ?').bind(hash, captureId).run();
+    await makeFindable(env, captureId, text);
+  }
 
   const previous = await env.DB.prepare(
     `SELECT id, artifacts, text_hash FROM captures
@@ -185,9 +207,10 @@ export async function backfillTextHashes(env, limit = 20) {
   ).bind(afterAt, afterAt, afterId, limit).all();
   const rows = results ?? [];
   for (const c of rows) {
+    let text = null;
     let hash = null;
     try {
-      hash = await storedTextHash(env, parse(c.artifacts));
+      ({ text, hash } = await storedTextAndHash(env, parse(c.artifacts)));
     } catch {
       hash = null;
     }
@@ -202,6 +225,7 @@ export async function backfillTextHashes(env, limit = 20) {
       await env.DB.prepare(
         'UPDATE captures SET text_hash = ?, text_changed = COALESCE(text_changed, ?) WHERE id = ? AND text_hash IS NULL',
       ).bind(hash, changed, c.id).run();
+      if (text !== null) await makeFindable(env, c.id, text);
     }
   }
   if (rows.length) {

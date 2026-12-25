@@ -198,5 +198,8 @@ describe('with a captured page', () => {
     expect(await open()).not.toContain('quote=');
     const patched = await api('PATCH', `/v1/cases/${id}/captures/${ID}`, { note: 'No quote.' });
     expect(patched).not.toHaveProperty('quoteUrl');
+    // A file has no text to compare a quote with
+    await env.DB.prepare("UPDATE captures SET artifacts = json_set(artifacts, '$.resource', 'x.pdf') WHERE id = ?").bind(ID).run();
+    expect(await api('PATCH', `/v1/cases/${id}/captures/${ID}`, { note: 'They say "Providers shall ensure" here.' })).not.toHaveProperty('quoteUrl');
   });
 });

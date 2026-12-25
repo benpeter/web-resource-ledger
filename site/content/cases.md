@@ -153,6 +153,12 @@ For a single capture, open it and click **Make an exhibit (PDF)**.
 
 Your browser makes the PDF, so it takes the dashboard; the API can't do it. The text on the screenshots can't be searched, and the PDF is not a PDF/A file. If your court asks for one of those, convert it first.
 
+## Find in a case
+
+**Find in this case** above the captures works like [the search of all captures](/sites/#find-a-capture), and covers your notes too. It shows only the captures that match, with the words around the match. Your own files are found by the address you gave them and by your note, because WRL doesn't have their content. The case itself stays as it is, and so do its report and its link.
+
+With the API, add `?q=` to `GET /v1/cases/{caseId}`.
+
 ## Share a case
 
 Click **Share**, then **Create link**. Anyone who has the link can open the page, without an account. It shows:

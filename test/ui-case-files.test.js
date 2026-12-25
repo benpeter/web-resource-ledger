@@ -43,6 +43,7 @@ const record = (n, over = {}) => ({
 function open(answers, hash) {
   const document = miniDocument();
   const sent = [];
+  const timers = [];
   const location = { hash };
   const request = (path, options = {}) => {
     const method = options.method ?? 'GET';
@@ -64,10 +65,10 @@ function open(answers, hash) {
     _authMethod = 'session';
     _wrlUser = { tenantId: 'me' };
     return { ${EXPOSED.join(', ')} };`)(
-    document, location, { addEventListener() {}, removeEventListener() {} }, request, () => 0, () => 0, () => {}, Option);
+    document, location, { addEventListener() {}, removeEventListener() {} }, request, (run) => timers.push(run), () => 0, () => {}, Option);
   const view = document.getElementById('view');
   return {
-    ui, document, view, sent, location,
+    ui, document, view, sent, location, timers,
     text: () => view.textContent,
     button: (label) => view.querySelectorAll('button').find((b) => b.textContent === label),
     link: (label) => view.querySelectorAll('a').find((a) => a.textContent === label),
@@ -90,6 +91,24 @@ async function openRecords(records, cases, hash = '#/records', more = {}) {
   await page.settle();
   return page;
 }
+
+describe('Find in this case', () => {
+  it('shows the own files that match beside the captures', async () => {
+    const all = caseOf({ counts: counts({ captures: 1, complete: 1, fileRecords: 2 }), captures: [capture(1)], fileRecords: [ownFile(2, { note: 'The logo' }), ownFile(3)] });
+    const page = await openCase(all, {
+      [`GET /v1/cases/${CASE}`]: [[200, all], [200, { ...all, captures: [], fileRecords: [ownFile(2, { note: 'The logo' })] }]],
+    });
+    const input = page.view.querySelectorAll('input').find((el) => el.id === 'case-find');
+    input.value = 'logo';
+    page.timers.length = 0;
+    input.dispatch('input');
+    page.timers.forEach((run) => run());
+    await page.settle();
+    expect(page.sent.at(-1)).toEqual(['GET', `/v1/cases/${CASE}?q=logo`]);
+    expect(page.view.querySelectorAll('li').filter((li) => !li.hidden).map((li) => li.querySelector('.cases-no').textContent)).toEqual(['2']);
+    expect(page.text()).toContain('1 of 3 items matches.');
+  });
+});
 
 describe('the counts', () => {
   const { ui } = open({}, '');

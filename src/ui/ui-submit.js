@@ -240,8 +240,21 @@ function buildCaptureItem(capture) {
 
   var failReason = submit_failReason(capture);
   if (failReason) item.appendChild(submit_failReasonEl(failReason));
+  if (capture.snippet) item.appendChild(submit_snippetEl(capture.snippet));
 
   return item;
+}
+
+// The words of a page around what a search found
+function submit_snippetEl(snippet) {
+  var el = document.createElement('span');
+  el.className = 'capture-snippet';
+  el.appendChild(document.createTextNode(snippet.before));
+  var mark = document.createElement('mark');
+  mark.textContent = snippet.match;
+  el.appendChild(mark);
+  el.appendChild(document.createTextNode(snippet.after));
+  return el;
 }
 
 // Why a capture failed, for the capture list. null when it did not fail.
@@ -605,7 +618,7 @@ function submit_filterHash(filter, hash) {
 // The same for GET /v1/captures. Days are in UTC, and the last one counts too.
 function submit_filterQuery(filter) {
   return SUBMIT_SHOWS.filter(function(s) { return s[0] === filter.show; })[0][2] +
-    (filter.find ? '&url_contains=' + encodeURIComponent(filter.find) : '') +
+    (filter.find ? '&q=' + encodeURIComponent(filter.find) : '') +
     (filter.from ? '&created_after=' + (submit_hasTime(filter.from) ? filter.from : filter.from + 'T00:00:00.000Z') : '') +
     (filter.to ? '&created_before=' + new Date(Date.parse(filter.to) + 86400000).toISOString() : '');
 }
@@ -889,9 +902,9 @@ function submit_controls() {
     timer = setTimeout(function() { apply(); }, SUBMIT_TYPING_MS);
   }
 
-  var find = field('search', 'captures-find', 'Find by address', 'input sites-search');
+  var find = field('search', 'captures-find', 'Find by word or address', 'input sites-search');
   find.label.className = 'sr-only';
-  find.input.placeholder = 'Find by address';
+  find.input.placeholder = 'Find by word or address';
   find.input.maxLength = 2048;
   find.input.autocomplete = 'off';
   controls.appendChild(find.label);

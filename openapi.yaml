@@ -1480,6 +1480,24 @@ components:
                 format: uri
                 description: Where to download it, with the same API key or session.
 
+    SearchSnippet:
+      type: object
+      description: >
+        Only with `q`, when its words are on the page. The words of the page around
+        the first match, as plain text. They come from the captured site.
+      required: [before, match, after]
+      properties:
+        before:
+          type: string
+          description: Up to 80 characters before the match. Starts with `…` when the page has more.
+        match:
+          type: string
+          description: The match as the page has it.
+        after:
+          type: string
+          description: Up to 160 characters after the match. Ends with `…` when the page has more.
+      example: {before: '… per container. The ', match: 'fuel surcharge', after: ' applies from 1 December 2026 …'}
+
     CaseCapture:
       type: object
       description: >
@@ -1583,6 +1601,8 @@ components:
           type: string
           format: date-time
           description: When the capture was blocked because its URL is on a threat list.
+        snippet:
+          $ref: '#/components/schemas/SearchSnippet'
 
     CaseCapturesAdd:
       description: >
@@ -2591,6 +2611,8 @@ components:
           description: ID of the schedule that triggered this capture, if any. Null for manually submitted captures.
         timestamps:
           $ref: '#/components/schemas/CaptureTimestamps'
+        snippet:
+          $ref: '#/components/schemas/SearchSnippet'
 
     FileRecordRequest:
       type: object
@@ -6156,6 +6178,23 @@ paths:
             wildcards. `http://` or `https://` at the start is ignored, so a pasted
             address finds captures of both. Letters that a URL stores encoded, such as
             in `münchen.de`, are found too.
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+            example: '"fuel surcharge" december'
+          description: >
+            Only captures whose page has all these words in its title or text, or
+            whose URL contains the whole text as `url_contains` does. Upper and lower
+            case and accents make no difference. The words can stand in any order, and
+            the last one can be the beginning of a word from three characters on. Words
+            in quotation marks have to stand together. The first 100,000 characters of
+            a page are searched. A file such as a PDF is found by its URL only, and a
+            quarantined capture isn't found. A capture is findable by its words a few
+            seconds after it is complete.
         - name: created_after
           in: query
           required: false
@@ -12427,6 +12466,19 @@ paths:
       tags: [cases]
       security:
         - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 2048
+          description: >
+            Only the items of the case that match: captures as with `q` in
+            `GET /v1/captures`, file records by the address their owner stated, and
+            both by their note, when it has all the words. `counts` and `export`
+            stay those of the whole case.
       responses:
         '200':
           description: The case.
@@ -12508,6 +12560,8 @@ paths:
                     bundleHash: sha256:3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b
                     keyId: ab487612
                     timestamps: {standard: true, qualified: false}
+        '400':
+          $ref: '#/components/responses/Problem400'
         '401':
           $ref: '#/components/responses/Problem401'
         '404':

@@ -32,6 +32,7 @@ import { performVerification } from './verify.js';
 import { getSigningKeys } from './signing.js';
 import { htmlVerifyResponse } from './verify-page.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote } from './quote.js';
+import { backfillSearch, searchError, snippets } from './search.js';
 import { FAVICON_SVG } from './favicon.js';
 import { log } from './log.js';
 import { runRetentionJobs, purgeExpiredSignIns, purgeExpiredCaptures } from './retention.js';
@@ -640,6 +641,11 @@ export default {
     // Text hashes of captures made before change detection ran for all (sites PR 22)
     ctx.waitUntil(backfillTextHashes(env, 20).catch((err) => log(env, 5, 'site', {
       event: 'site.text_hash_backfill_error',
+      errorMessage: String(err?.message ?? '').slice(0, 128),
+    })));
+    // Captures from before the search (phase 0338); stops by itself when it is through
+    ctx.waitUntil(backfillSearch(env, 20).catch((err) => log(env, 5, 'capture', {
+      event: 'search.backfill_error',
       errorMessage: String(err?.message ?? '').slice(0, 128),
     })));
     // Ownership rechecks of verified sites: every 30 days, daily after a miss (sites PR 13)
@@ -1887,6 +1893,10 @@ async function handleListCaptures(request, env, ctx) {
     return problemResponse(400, "Query parameter 'url_contains' must be 1 to 2048 characters.");
   }
 
+  // q: words on the page, or a part of the address (phase 0338)
+  const q = params.get('q') ?? undefined;
+  if (q !== undefined && searchError(q)) return problemResponse(400, `Query parameter 'q' ${searchError(q)}`);
+
   // created_after / created_before: ISO 8601 strings
   const createdAfter = params.get('created_after') || undefined;
   const createdBefore = params.get('created_before') || undefined;
@@ -1947,6 +1957,7 @@ async function handleListCaptures(request, env, ctx) {
 
   // Step 5: List captures
   let result;
+  let found = new Map();
   try {
     result = await listCaptures(env.DB, auth.tenantId, {
       offset,
@@ -1954,6 +1965,7 @@ async function handleListCaptures(request, env, ctx) {
       status: statusParam,
       url: urlParam,
       url_contains: urlContains,
+      q,
       created_after: createdAfter,
       created_before: createdBefore,
       sort,
@@ -1962,6 +1974,7 @@ async function handleListCaptures(request, env, ctx) {
       changed: changedParam === 'true',
       host: hostParam,
     });
+    if (q) found = await snippets(env, result.data, q);
   } catch (err) {
     const durationMs = Date.now() - start;
     ctx.waitUntil(log(env, 5, 'capture', { event: 'capture.list_fail', tenantId: auth.tenantId, keyName, keyHashPrefix, authMethod, responseStatus: 500, errorClass: err.constructor.name, durationMs, cip }) ?? Promise.resolve());
@@ -1996,6 +2009,7 @@ async function handleListCaptures(request, env, ctx) {
       summary.quarantineReason = r.quarantineReason;
       summary.quarantinedAt = r.quarantinedAt;
     }
+    if (found.has(r.captureId)) summary.snippet = found.get(r.captureId);
     return summary;
   });
 
