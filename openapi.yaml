@@ -2730,7 +2730,7 @@ components:
           type: array
           items:
             type: object
-            required: [url, path, at, captureId, version, previousCaptureId, diffUrl, verifyUrl, httpStatus, viewport]
+            required: [url, path, at, captureId, version, previousCaptureId, places, placeCount, diffUrl, verifyUrl, httpStatus, viewport]
             properties:
               url:
                 type: string
@@ -2749,6 +2749,10 @@ components:
                 description: The version this capture starts, as in the page history.
               previousCaptureId:
                 $ref: '#/components/schemas/CaptureId'
+              places:
+                $ref: '#/components/schemas/ChangedPlaces'
+              placeCount:
+                $ref: '#/components/schemas/ChangedPlaceCount'
               diffUrl:
                 type: string
                 format: uri
@@ -3734,6 +3738,10 @@ components:
             removedWords: 1
             before: Team plan $49 per month, billed yearly
             after: Team plan $59 per month, billed yearly
+            places:
+              - before: Team plan $49 per month, billed yearly
+                after: Team plan $59 per month, billed yearly
+            placeCount: 1
             diffUrl: https://api.webresourceledger.com/v1/captures/cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3/diff/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
             verificationUrl: https://api.webresourceledger.com/v1/verify/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
             scheduleId: sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4
@@ -3767,13 +3775,42 @@ components:
             error: null
             siteUrl: https://api.webresourceledger.com/v1/sites/example.com
 
+    ChangedPlaces:
+      type: array
+      maxItems: 3
+      description: >
+        The places of the page that differ, up to three. Those with a price come
+        first (a currency sign or code next to a number), then the others in the
+        order of the page. Empty in the cases in which placeCount is null.
+      items:
+        type: object
+        required: [before, after]
+        properties:
+          before:
+            type: string
+            maxLength: 160
+            description: >
+              The place as it was, with a few words around it. Empty when there was
+              no text. Web addresses in it are replaced with [link].
+          after:
+            type: string
+            maxLength: 160
+            description: The same place as it is now. Empty when the text is gone.
+
+    ChangedPlaceCount:
+      type: ['integer', 'null']
+      description: >
+        How many places of the page differ, also those not in places. Null for an
+        error answer, for a file such as a PDF, when the text of the page is over
+        500 KB, and in lists for changes from before WRL kept the places.
+
     CaptureChangedData:
       type: object
       description: >
         The data of a capture.changed event. A capture is compared with the last
         full capture of the same URL in the account, or, if change notifications
         are set for the page, with the version that was reported last.
-      required: [url, kind, captureId, previousCaptureId, httpStatus, previousHttpStatus, addedWords, removedWords, before, after, diffUrl, verificationUrl, scheduleId, crawlId]
+      required: [url, kind, captureId, previousCaptureId, httpStatus, previousHttpStatus, addedWords, removedWords, before, after, places, placeCount, diffUrl, verificationUrl, scheduleId, crawlId]
       properties:
         url:
           type: string
@@ -3819,6 +3856,10 @@ components:
           type: ['string', 'null']
           maxLength: 160
           description: The same place as it is now.
+        places:
+          $ref: '#/components/schemas/ChangedPlaces'
+        placeCount:
+          $ref: '#/components/schemas/ChangedPlaceCount'
         diffUrl:
           type: string
           format: uri
