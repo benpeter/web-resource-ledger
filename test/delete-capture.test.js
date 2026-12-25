@@ -264,11 +264,11 @@ describe('the history of the page', () => {
     await reportChange(env, cap(2));
     await capture(3, 'The team is Meier');
     await reportChange(env, cap(3));
-    const events = async () => (await env.DB.prepare('SELECT capture_id, before_text, after_text FROM change_events ORDER BY created_at, rowid').all()).results;
-    expect(JSON.stringify(await events()).match(/Schmidt/g)).toHaveLength(2);
+    const events = async () => (await env.DB.prepare('SELECT capture_id, before_text, after_text, places FROM change_events ORDER BY created_at, rowid').all()).results;
+    expect(JSON.stringify(await events()).match(/Schmidt/g)).toHaveLength(4);
 
     await remove(2);
-    expect(await events()).toEqual([{ capture_id: cap(3), before_text: null, after_text: expect.stringContaining('Meier') }]);
+    expect(await events()).toEqual([{ capture_id: cap(3), before_text: null, after_text: expect.stringContaining('Meier'), places: null }]);
   });
 });
 
