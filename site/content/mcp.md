@@ -281,6 +281,7 @@ List recent captures with optional filters. Returns summaries in reverse chronol
 | `limit` | integer | no | Number of results (1-100, default 20) |
 | `offset` | integer | no | Number of captures to skip for pagination (default 0) |
 | `url` | string | no | Filter by URL prefix (min 4 characters) |
+| `url_contains` | string | no | Only captures whose address contains this text in the host or the path, such as `example.com/news`. Upper and lower case are the same |
 | `created_after` | string | no | ISO 8601 datetime; only captures after this time |
 | `created_before` | string | no | ISO 8601 datetime; only captures before this time |
 | `sort` | string | no | Sort order: `-created_at` (default, newest first) or `created_at` |
@@ -453,7 +454,7 @@ A site is the captures your account has of one host. See [Sites](/sites/).
 
 #### `list_sites`
 
-List the hosts your account has captures of. Sites with settings come first, with how they are kept current, how many pages need attention, the ownership status and, after a check, how many pages the sitemap lists and how many of them are captured; then the others, most pages first.
+List the hosts your account has captures of. Sites with settings come first, with the daily sitemap check and the publish hook, how many pages need attention, the ownership status and, after a check, how many pages the sitemap lists and how many of them are captured; then the others, most pages first.
 
 **Requires:** `read` scope
 
@@ -464,7 +465,7 @@ No parameters.
 ```
 2 site(s):
   example.com: 298 pages, 1204 captures, last capture 2026-11-29T06:00:41.000Z
-    kept current: on publish and daily check; 2 need attention; ownership confirmed
+    daily sitemap check: on; publish hook: set up; 2 need attention; ownership confirmed
     sitemap: 312 pages, 297 captured
   docs.example.com: 41 pages, 41 captures, last capture 2026-10-12T08:14:11.000Z
 ```
@@ -513,7 +514,7 @@ The versions of one page, newest first: when each was first and last seen, its c
 
 ```
 https://example.com/pricing: 14 capture(s), 4 version(s).
-At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:12.000Z (version 3), first after cap_9a... at 2026-10-08T06:00:09.000Z (version 3).
+At 2026-10-05T23:59:59.999Z: last capture before cap_3f... at 2026-10-01T06:00:55.000Z (version 3), first after cap_9a... at 2026-10-08T06:01:02.000Z (version 3).
 Both show the same text, so the page most likely said this in between.
 
 Version 4: first seen 2026-11-27T15:02:10.000Z, last seen 2026-11-29T06:00:41.000Z, 3 capture(s), text sha256:9f2c...
@@ -592,8 +593,8 @@ Verify the cryptographic integrity of a capture. Checks artifact hashes, WACZ bu
 ```
 Verification PASSED for capture cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6.
 Captured URL: https://example.com
-Captured: 2026-03-22T10:30:00.000Z
-Completed: 2026-03-22T10:30:12.481Z
+Captured: 2026-03-22T10:30:12.481Z
+Requested: 2026-03-22T10:30:00.000Z
 Render quality: full
 Captured from: LAX, US (Cloudflare data center)
 HTTP status: 200

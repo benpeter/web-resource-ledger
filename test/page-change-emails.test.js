@@ -34,6 +34,7 @@ async function capture(at, body, { url = PAGE, status = 200, tenantId = 'default
   const artifacts = { html: `captures/${id}/rendered.html`, headers: `captures/${id}/headers.json` };
   await env.BUCKET.put(artifacts.html, `<html><body>${body}</body></html>`);
   await completeCapture(env.DB, id, artifacts, null, 'full', { httpStatus: status });
+  await env.DB.prepare('UPDATE captures SET completed_at = ? WHERE id = ?').bind(at, id).run();
   await detectChange(env, id);
   return id;
 }

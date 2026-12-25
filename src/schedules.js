@@ -208,6 +208,7 @@ async function verifyAuth(request, env, options) {
         keyHashPrefix: null,
       };
     }
+    if (session.response.status >= 500) return session;
   }
   return verifyApiKey(request, env, options);
 }
