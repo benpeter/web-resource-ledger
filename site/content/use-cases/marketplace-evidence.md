@@ -44,9 +44,13 @@ Capture the same page again later if you need to show that it changed or was tak
 
 ## When a site refuses WRL
 
-Open the listing in your own browser. Save it as a PDF or take a screenshot, with the address and the date in it. Then record the file: WRL signs its hash and an independent authority confirms the time. [Save a web page](/chat-exports/#save-a-web-page) has the steps.
+Try once more later. If that fails too, save the listing yourself while it is still there:
 
-This is weaker than a capture, because WRL didn't open the page itself, and the record says so. It does show that your file hasn't changed since that day. Record it on the day you take it.
+1. Open the listing in your own browser. Save it as a PDF from the print dialog and take a screenshot, on a phone a screenshot of the whole page. Do the same with the seller's profile. [The steps for a computer and a phone](/limits/#what-you-can-do-instead) are on the limits page.
+2. Record the files under [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) on the same day, with the address of the listing and when you saw it.
+3. Keep the ZIP you download. Your lawyer or the platform can [check it](/chat-exports/#check-a-record) without an account.
+
+This shows that your file existed on that day and has not changed since. It doesn't show that the listing looked like that, because WRL did not open it. So keep what else ties the listing to the seller: the order confirmation, the messages, the item number.
 
 ## What a platform asks for
 

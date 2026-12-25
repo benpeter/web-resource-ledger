@@ -371,6 +371,36 @@ The dashboard says so when you type or paste such an address, for a list before 
 
 WRL doesn't sign in anywhere, and it doesn't close login dialogs, even those with a "Close" button. The capture shows what a visitor sees first. When WRL recognizes a login dialog or a login page, the capture says so: `render.loginWall` in the API, a "Login" row on the verification page and in the dashboard. It doesn't recognize all of them, so open the screenshot before you rely on a capture.
 
+### What you can do instead
+
+Save the page yourself, and let WRL sign and timestamp the file. The file stays on your device. WRL gets its SHA-256 hash, a fingerprint that changes when a single byte of the file does.
+
+On a computer:
+
+1. Open the page in your browser, close what covers it, and reload it.
+2. Print it (Ctrl+P, on a Mac Cmd+P) and save it as a PDF. Turn on headers and footers in the print dialog, so that each page of the PDF has the address and the date. Take a screenshot too, because the PDF can look different from the page.
+3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) and enter the address and when you saw the page.
+4. Choose the PDF and the screenshot, click **Create record**, and download the ZIP.
+
+On a phone:
+
+1. Open the page in the browser of the phone, not in the app of the site if you can avoid it. The browser shows the address.
+2. Take a screenshot. For the whole page, tap the preview and then **Full Page** on an [iPhone](https://support.apple.com/guide/iphone/take-a-screenshot-iphc872c0115/ios), or **Capture more** on [Android](https://support.google.com/android/answer/9075928) 12 or later. In Chrome on Android you can also [save a PDF](https://support.google.com/chrome/answer/1069693?co=GENIE.Platform%3DAndroid): **Share**, then **Print**.
+3. Open [Your files](https://api.webresourceledger.com/ui?from=docs#/records?page=) in the same browser. Type in the address, because a screenshot of the whole page often doesn't show it.
+4. Choose the file, tap **Create record**, and download the ZIP. Keep it somewhere safe, since WRL has no copy.
+
+Do this on the day you see the page. If the capture is already in the dashboard, its page has the button **Sign my own screenshot or PDF**, which fills in the address. If you collect captures in a [case](/cases/#add-your-own-files), the file can go into it.
+
+What such a record shows, and what it doesn't:
+
+| It shows | It doesn't show |
+|---|---|
+| The file existed at the time of the timestamp | That the page looked like this. WRL did not open it |
+| The file has not changed since | That nobody changed the page or the picture before the file was recorded |
+| Which address and time you stated | That the address and the time are right |
+
+A capture is stronger, because WRL opens the page and you can't change what it shows. If another copy of the content is on a page that WRL can open, such as a public Telegram channel or a news article that quotes it, capture that as well. [Record Your Own Files](/chat-exports/) has the details, also for chats, and says [what to give to whom](/chat-exports/#what-to-give-to-whom).
+
 ## Custom Quotas (Operators)
 
 Operators can override the default tier quotas and the capture rate limit for individual tenants via the admin API, and limit how many schedules a tenant can have. This is useful for granting higher limits to enterprise tenants or restricting a specific tenant below the tier default.

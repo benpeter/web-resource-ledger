@@ -214,7 +214,7 @@ Digital forensics examiners evaluating WRL against professional standards can re
 |---|---|---|---|---|
 | Screenshot + affidavit | Affiant's testimony that the screenshot was not altered | Affiant's testimony about when the screenshot was taken | None: no method exists for a third party to confirm the screenshot matches the original page | Manual; one screenshot per URL per person |
 | Web archive services | None provided to the requester; the service controls the archive | The service's own records | The service's own confirmation; no cryptographic mechanism available to third parties | High, but dependent on service availability and crawl scheduling |
-| WRL | SHA-256 hashes + Ed25519 signature over the full WACZ bundle | RFC 3161 timestamp from an independent TSA (DigiCert) | Any party can run `npx @w-r-l/verify` against the capture URL and verify all checks independently | Programmatic via API; authenticated captures available on demand |
+| WRL | SHA-256 hashes + Ed25519 signature over the full WACZ bundle | RFC 3161 timestamp from an independent TSA (DigiCert) | Any party can run `npx @w-r-l/verify` against the capture URL and verify all checks independently | Signed captures of public pages on demand, through the dashboard, the API or a schedule. WRL doesn't sign in to sites |
 
 The check of a WRL capture doesn't depend on WRL. The verifier runs on the reader's machine and, once the key is saved, contacts nobody. It shows that the record hasn't changed and how old it is. That WRL's browser recorded what it received is WRL's statement.
 
