@@ -20,11 +20,15 @@ of the page does.
 - The list failed completely for an address with `%` or `_`. The report didn't have that.
 - The version count was first suspected to be wrong everywhere. A query over production
   found no such page; staging showed that deleted captures are the cause.
+- The first version of the new count gave 0 versions for a page with one capture left, if
+  that one was marked as changed. The first test had a failed capture before it, which hid
+  the mistake.
 
 ## Commits
 
 - Tests first: 0dd6e351
 - Code: 6a3ad636
+- One capture left, test and fix: 1bfc784a, 6a51a21b
 
 ## Verified
 
