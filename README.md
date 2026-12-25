@@ -21,6 +21,7 @@ A single API call produces:
 - **Dual screenshots** (PNG): before and after cookie consent dismissal, so both
   the banner presence and the underlying page content are preserved
 - **Rendered HTML**: the DOM after JavaScript execution
+- **Page text**: the words of the page without markup, for quoting and searching
 - **HTTP response headers**: the server's response at capture time
 - **Signed WACZ bundle**: all artifacts packaged, hashed, and signed with Ed25519
 - **Verification URL**: a shareable link anyone can use to confirm authenticity

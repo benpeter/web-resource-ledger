@@ -594,7 +594,7 @@ components:
 
         A fetch capture (`captureSettings.method` is `fetch`: the URL answered
         with a file, not a web page) has `resource` and `headers` instead of
-        `screenshot` and `html`.
+        `screenshot`, `html` and `text`.
       properties:
         resource:
           type: string
@@ -634,6 +634,18 @@ components:
             prevent stored XSS.
           examples:
             - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+        text:
+          type: string
+          format: uri
+          description: >
+            The text of the page: what a reader sees, without markup, with each run
+            of white space as one space. It is worked out from the HTML with the rule
+            of the page history, so its SHA-256 is the `textHash` of the capture.
+            Served as text/plain; charset=utf-8 with Content-Disposition: attachment.
+            The signed bundle has it too, as `text` in `pages/pages.jsonl`. Bundles of
+            older captures don't; WRL works their text out when it is asked for.
+          examples:
+            - https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
         headers:
           type: string
           format: uri
@@ -2938,6 +2950,7 @@ components:
             artifacts:
               screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
               html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+              text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
               headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
         - id: evt_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7
           type: capture.failed
@@ -6852,6 +6865,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
                     wacz:
                       url: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/wacz
@@ -6874,6 +6888,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
                 partialCapture:
                   summary: Partial capture after navigation timeout
@@ -6891,6 +6906,7 @@ paths:
                     artifacts:
                       screenshot: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/screenshot
                       html: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/html
+                      text: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/text
                       headers: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/artifacts/headers
         '401':
           $ref: '#/components/responses/Problem401'
@@ -6920,8 +6936,10 @@ paths:
           required: true
           schema:
             type: string
-            enum: [screenshot-before, screenshot, html, headers, wacz, resource]
-          description: Artifact name to retrieve. `resource` is the file of a fetch capture.
+            enum: [screenshot-before, screenshot, html, text, headers, wacz, resource]
+          description: >
+            Artifact name to retrieve. `text` is the text of the page without markup.
+            `resource` is the file of a fetch capture, which has no `text`.
       responses:
         '200':
           description: Artifact found. Content-Type depends on artifact name.
@@ -6963,7 +6981,7 @@ paths:
             text/plain:
               schema:
                 type: string
-                description: Rendered HTML served as plain text (artifact name "html").
+                description: Rendered HTML served as plain text (artifact name "html"), or the text of the page in UTF-8 (artifact name "text").
             application/json:
               schema:
                 type: object

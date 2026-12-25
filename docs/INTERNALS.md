@@ -611,6 +611,7 @@ For request/response schemas, see `openapi.yaml`.
 | `captures/{captureId}/screenshot.png` | `image/png` | Post-interaction screenshot |
 | `captures/{captureId}/screenshot-before.png` | `image/png` | Pre-interaction screenshot (when cookie consent dialog dismissed) |
 | `captures/{captureId}/rendered.html` | `text/plain` | Rendered HTML source (`Content-Disposition: attachment`) |
+| `captures/{captureId}/text.txt` | `text/plain; charset=utf-8` | Text of the page (`pageText()` of the HTML). Captures from before phase 0335 have none |
 | `captures/{captureId}/headers.json` | `application/json` | HTTP response headers from capture |
 | `captures/{waczHash}.wacz` | `application/wacz+zip` | WACZ bundle (keyed by content hash, not capture ID) |
 | `crawls/{crawlId}/{manifestHash}.zip` | `application/zip` | Signed list of a crawl. `customMetadata.keyId` names the key it was signed with |
