@@ -99,16 +99,16 @@ describe('a phone capture between two desktop captures', () => {
     expect(h.versions[1].changeFromPrevious).toMatchObject({ baseId: id(3), targetId: id(5) });
   });
 
-  it('answers "what did it say then" with two captures of one size', async () => {
+  it('answers "what did it say then" with the last capture, and the next one of its size', async () => {
     const { before, after, sameText } = (await history({ at: '2026-12-20T08:02:30Z' })).at;
     expect([before.id, after.id, sameText]).toEqual([id(2), id(4), true]);
     expect(before.viewport).toEqual(PHONE);
-    // After the last phone capture there is only a later one of the other size
+    const desktop = (await history({ at: '2026-12-20T08:01:30Z' })).at;
+    expect([desktop.before.id, desktop.after.id, desktop.sameText]).toEqual([id(1), id(3), true]);
+    // After the last phone capture there is only one of the other size
     await capture(5, 'Sale 1 / of 2', { viewport: DESKTOP });
     const late = (await history({ at: '2026-12-20T08:04:30Z' })).at;
-    expect([late.before.id, late.after.id, late.sameText]).toEqual([id(3), id(5), true]);
-    const last = (await history({ at: '2026-12-20T08:01:30Z' })).at;
-    expect([last.before.id, last.after.id]).toEqual([id(1), id(3)]);
+    expect([late.before.id, late.after.id, late.sameText]).toEqual([id(4), id(5), null]);
   });
 
   it('is named in the answers of the MCP tools', async () => {

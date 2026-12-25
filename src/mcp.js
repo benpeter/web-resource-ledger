@@ -67,6 +67,7 @@ import { releaseVersion } from './build-info.js';
 import { browserLocationText } from './browser-location.js';
 import { captureWarnings } from './capture-warnings.js';
 import { viewportText, screenshotFallbackText } from './viewport.js';
+import { unusualWindow } from './page-version.js';
 import { captureNotes } from './capture-notes.js';
 import { waczFileHash } from './wacz.js';
 import { parseQualifiedTimestamp } from './qualified-timestamp.js';
@@ -1880,7 +1881,7 @@ function createMcpServer(env, ctx, auth, origin) {
       const b = out.body;
       const lines = [`${b.url}: ${b.captures} capture(s), ${b.versions.length} version(s).`];
       if (b.at) {
-        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
+        const desc = (c) => (c ? `${c.id} at ${c.completedAt} (version ${c.version}${inWindow(c.viewport, ', ')}${c.httpStatus >= 400 ? `, error answer HTTP ${c.httpStatus}` : ''})` : 'none');
         lines.push(`At ${b.at.requested}: last capture before ${desc(b.at.before)}, first after ${desc(b.at.after)}.`);
         if (b.at.before && b.at.after) {
           if (b.at.sameText === null) lines.push('WRL has not compared the text of these two captures yet; compare them with diff_captures.');
@@ -1889,10 +1890,15 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       for (const v of b.versions) {
         lines.push('');
-        lines.push(`Version ${v.number}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
+        lines.push(`Version ${v.number}${inWindow(v.viewport, ' (', ')')}: first seen ${v.firstSeenAt}, last seen ${v.lastSeenAt}, ${v.captures.length} capture(s)${v.textHash ? `, text ${v.textHash}` : ''}`);
         if (v.changeFromPrevious) lines.push(`  compare with version ${v.number - 1}: ${v.changeFromPrevious.diffUrl}`);
         for (const c of v.captures.slice(0, 10)) lines.push(`  ${c.completedAt}  ${c.id}  ${c.source}  ${c.verifyUrl}`);
         if (v.captures.length > 10) lines.push(`  ... ${v.captures.length - 10} more`);
+      }
+      if (b.withoutPage.length) {
+        const [latest] = b.withoutPage;
+        lines.push('');
+        lines.push(`${b.withoutPage.length} capture(s) without the page, latest: ${latest.id} at ${latest.completedAt} (${latest.warnings.map((w) => w.label).join(', ')}). They are no version of the page.`);
       }
       if (b.attempts.length) {
         lines.push('');
@@ -1935,7 +1941,7 @@ function createMcpServer(env, ctx, auth, origin) {
       }
       const lines = [`${b.changes.length} text change(s) on ${b.host}, newest first:`];
       // An error answer is the site failing, not an edit (as in the dashboard).
-      for (const c of b.changes) lines.push(`${c.at}  ${c.path}  version ${c.version}${c.httpStatus >= 400 ? `  HTTP ${c.httpStatus}` : ''}  ${c.captureId}  ${c.diffUrl}`);
+      for (const c of b.changes) lines.push(`${c.at}  ${c.path}  version ${c.version}${inWindow(c.viewport, ' (', ')')}${c.httpStatus >= 400 ? `  HTTP ${c.httpStatus}` : ''}  ${c.captureId}  ${c.diffUrl}`);
       if (b.nextBefore) lines.push(`More: pass before=${b.nextBefore} to list_site_changes.`);
       return { content: [{ type: 'text', text: lines.join('\n') }] };
     },
@@ -2873,6 +2879,9 @@ function caseCountsText({ captures, complete, pending, failed, quarantined, file
 }
 
 const MAX_CASE_TEXT_ITEMS = 100;
+
+/** The window of a capture, only when it isn't the usual one. */
+const inWindow = (viewport, open, close = '') => (unusualWindow(viewport) ? `${open}window ${unusualWindow(viewport)}${close}` : '');
 
 /** Somebody's words, with every line indented so that none passes for the text around it. */
 const quoted = (words) => words.split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/).map((line) => `    ${line}`);

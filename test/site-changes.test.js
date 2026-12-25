@@ -66,6 +66,7 @@ describe('GET /v1/sites/{host}/changes', () => {
       diffUrl: `https://worker.test/v1/captures/${id(4)}/diff/${id(6)}`,
       verifyUrl: `https://worker.test/v1/verify/${id(6)}`,
       httpStatus: 200,
+      viewport: { width: 1280, height: 720 },
     });
     expect(body.changes[2]).toMatchObject({ version: 2, previousCaptureId: id(2) });
     expect(body.nextBefore).toBeNull();

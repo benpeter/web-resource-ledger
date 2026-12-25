@@ -60,7 +60,7 @@ describe('next step for a page', () => {
   });
 
   it('hides the CSV and the date question of a page without a complete capture', () => {
-    expect(SITES_JS).toContain('if (h.versions.length) actions.appendChild(csv);');
+    expect(SITES_JS).toContain('if (h.captures) actions.appendChild(csv);');
     expect(SITES_JS).toContain('if (h.versions.length) body.appendChild(form);');
   });
 });

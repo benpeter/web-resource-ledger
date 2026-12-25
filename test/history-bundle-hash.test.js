@@ -47,7 +47,7 @@ describe('page history: bundle hash', () => {
     });
     expect(csv.split('\n')).toEqual([
       'captured_at,capture_id,url,version,source,text_hash,bundle_hash,http_status,render_quality,verify_url,window',
-      `t,cap_1,${URL_},1,check,sha256:t,sha256:abc,,,v`,
+      `t,cap_1,${URL_},1,check,sha256:t,sha256:abc,,,v,1280 x 720`,
     ]);
   });
 });
