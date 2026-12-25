@@ -18,7 +18,7 @@ A field name has one type across all events. Coralogix fixes the type of a field
 | 5 | `signing.compromised_keys_invalid` | `COMPROMISED_KEYS` can't be read, names a key that is not in the list or has no time (`errorMessage`). `/.well-known/signing-keys` answers 503 until it is right |
 | 4 | `security.rate_limit` | Request rate-limited (per-IP, per-tenant, admin, verify, or signing key limiter; keyless capture routes log `limiter` as `capture_public`, `status_public`, `artifact_public` or `certificate_public`; `via: mcp` for keyless MCP discovery) |
 | 4 | `security.capacity_limit` | Global browser capacity full, 503 returned |
-| 4 | `security.quota_exceeded` | Monthly capture or storage quota exceeded |
+| 4 | `security.quota_exceeded` | Monthly capture or storage quota exceeded, or the monthly limit the account has set (`reason`: `monthly_limit`; `limit` and `used` are EUR then) |
 | 4 | `security.account_refused` | Capture refused because the account can't capture: `reason` is `billing_blocked` or `deletion_requested` (403) |
 | 4 | `security.legacy_auth_used` | Request used deprecated auth mechanism |
 | 5 | `threatcheck.block` | URL flagged malicious by Google Safe Browsing |
@@ -50,6 +50,7 @@ A field name has one type across all events. Coralogix fixes the type of a field
 | 4 | `capture.qtsa_fail` | eIDAS qualified timestamp request failed (5s timeout) |
 | 4 | `capture.threat_check_storage_fail` | Threat check result couldn't be stored in D1 |
 | 4 | `capture.diff_headers_parse_fail` | JSON parse error when comparing capture headers |
+| 4 | `capture.lighter_screenshot` | The screenshot crashed the browser; the page is loaded again in the same attempt, one step lighter (attempt, step, errorMessage). Step 1 draws one device pixel per CSS pixel, step 2 also takes pieces of 4000 px |
 | 4 | `capture.attempt_error_record_fail` | Couldn't store the reason of a failed attempt before the retry |
 | 4 | `capture.stale_fail` | Hourly sweep failed captures still pending 24 hours after creation (count, captureIds); their queue message was lost (phase 0139) |
 | 5 | `capture.stage.fail` | Browser render stage failed (with errorCategory + retryable flag); `stage: fetch` when fetching a file failed |
@@ -89,8 +90,6 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `render.default.file` | The browser received a file, not a page; its bytes are signed (contentType, bytes) |
 | 4 | `render.default.file_reread_fail` | A text file could not be read in the page as bytes (Content-Security-Policy, for example); the browser's decoded copy is signed (errorMessage) |
 | 4 | `render.default.all_headers_fail` | The browser's full list of response headers did not come within 2 s; the capture has the headers without the cookie ones (errorMessage) |
-| 4 | `render.default.page_load_watch_fail` | The browser refused the session or a command WRL reads the certificate with; the capture has the certificate without names and fingerprint (method, errorMessage) |
-| 4 | `render.default.page_load_fail` | The browser did not say within 2 s which server answered, or its certificate could not be read; `pageLoad` has only the steps (errorMessage) |
 | 4 | `render.default.file_body_fail` | The browser received a file, but its bytes did not arrive; the capture goes on with what the page shows (errorMessage) |
 | 3 | `render.default.render_check_fail` | Rendered page is not target content (reason, httpStatus, navigationError) |
 | 3 | `render.default.lazy_load_complete` | Lazy loading scroll completed (scrollMs, scrollSteps, scrollCutShort). scrollCutShort is true when the 10 seconds for the scroll down ran out before the bottom or 12,000 px |
@@ -199,10 +198,11 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 3 | `billing.checkout_completed` | Stripe checkout completed, subscription active |
 | 3 | `billing.portal_created` | Stripe customer portal session created |
 | 3 | `billing.invoice_finalized` | Stripe invoice finalized |
-| 3 | `billing.reactivated` | Subscription reactivated after cancellation |
+| 3 | `billing.reactivated` | A bill was paid and the account may capture again. `previousStatus` is `grace_period` or `blocked` |
+| 3 | `billing.subscription_updated` | Stripe reported a change of the subscription. `planEndsAt` is the end of a cancelled plan, or null |
 | 3 | `billing.webhook_unhandled` | Stripe webhook event type not handled (ignored) |
-| 4 | `billing.grace_period_started` | Subscription entering grace period before deactivation |
-| 4 | `billing.subscription_deleted` | Subscription cancelled/deleted |
+| 4 | `billing.grace_period_started` | A payment failed. Captures go on until `gracePeriodEnd`, then the account is blocked |
+| 4 | `billing.subscription_deleted` | A subscription ended. `reason` is Stripe's: after `cancellation_requested` the account is on the free plan, after `payment_failed` and `payment_disputed` it is blocked until the bill is paid |
 | 4 | `billing.webhook_signature_failed` | Stripe webhook signature verification failed |
 | 4 | `billing.webhook_tenant_not_found` | Stripe webhook for unknown tenant (no matching customer) |
 | 5 | `billing.checkout_error` | Checkout session creation failed |
@@ -231,7 +231,7 @@ The renderer sends these lines as the events happen and does not wait for each t
 | 4 | `email.operator_report_error` | The weekly operator report failed: `reason` is `no_api_key`, `build_failed` (a short failure mail is sent instead), `send_failed` (Resend refused it) or `unexpected` |
 | 5 | `email.send_dlq` | Email send permanently failed after retries |
 | 5 | `email.dispatch_error` | Critical email dispatch failure |
-| 1 | `email.dispatch_skipped` | Approaching-limit email already sent this period, not sent again (debug) |
+| 1 | `email.dispatch_skipped` | Approaching-limit email already sent this period, not sent again (debug); `dedupKey` says which one |
 | 4 | `email.bounced` | Resend reported a permanent bounce; the address no longer counts as verified for the tenants that have it (bounceSubType, tenants, emailId) |
 | 3 | `email.bounced_transient` | Resend reported a temporary bounce; nothing changed (bounceSubType, emailId) |
 | 4 | `email.complained` | The recipient marked a WRL email as spam; every notification type is turned off for the tenants with that address (tenants, emailId) |
@@ -283,7 +283,7 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 | 3 | `crawl.started` | Run created (`crawlId`, `scheduleId`, `pages`), or a crawl over the API (`crawlId`, `scope`, `startPages`, `maxPages`) |
 | 3 | `crawl.finished` | Run ended: `status`, `endReason` (`all_pages_done`, `page_limit`, `quota`, `account`, `site_refused`, `time_limit`, `cancelled`), `pages`, `captured`, `failed`, `leftOut`, `durationMs` |
 | 3 | `crawl.cancelled` | The user cancelled a crawl; `crawl.finished` follows when its last capture is done |
-| 3 | `crawl.waiting` | A crawl has no captures left and waits up to 7 days (`reason`: `payment_required`, `capture_limit` or `storage_limit`) |
+| 3 | `crawl.waiting` | A crawl has no captures left and waits up to 7 days (`reason`: `payment_required`, `capture_limit`, `storage_limit` or `monthly_limit`) |
 | 3 | `crawl.host_slowed` | The site answered 429 or 503: one start a minute for `slowSeconds` |
 | 3 | `crawl.host_refused` | The site refused five pages in a row (`host`, `httpStatus`); the crawl leaves this host alone |
 | 3 | `crawl.robots_error` | robots.txt could not be read (`host`, `httpStatus`, `reason`). Logged at the first try, and with `givenUp: true` after 10 minutes, when the pages of the host are left out |
@@ -357,7 +357,7 @@ A run of a schedule is a crawl with a list of pages (`src/crawls.js`, phase 0287
 | 3 | `admin.tenant_purged` | Admin removed all of a tenant's data (`captures`, `r2Objects`) |
 | 3 | `admin.tenant_captures_purged` | Admin deleted up to 100 of a tenant's captures and kept the account (`captures`, `failed`, `r2Objects`, `remaining`) |
 | 3 | `admin.quarantine_released` | Admin released a quarantined capture, or with `scope: url` every quarantined capture of its URL (`captureId`, `url`, `releasedCount`, `captureIds`) |
-| 3 | `tenant.settings_change` | Tenant settings modified |
+| 3 | `tenant.settings_change` | Tenant settings modified: `setting` is `eidas_qualified` (`oldValue`, `newValue`) or `monthly_limit` (`oldLimitEur`, `newLimitEur`, null for no limit) |
 | 4 | `admin.get_tenant_fail` | Admin tenant lookup failed |
 | 4 | `admin.usage_query_fail` | Admin usage query failed |
 | 5 | `admin.cache_purge` | CDN cache purge (also logged at error for audit) |

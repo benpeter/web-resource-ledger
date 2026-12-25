@@ -3,10 +3,12 @@
 
 import { citation } from '../citation.js';
 import { worthTryingAgain } from '../failed-capture.js';
+import { CAPTURED_TEXT_JS } from '../captured-text.js';
 import { PAGE_LOAD_ROWS_JS } from '../page-load.js';
 
 export const DETAIL_VIEW_JS = `
 ${PAGE_LOAD_ROWS_JS}
+${CAPTURED_TEXT_JS}
 // ---------------------------------------------------------------------------
 // Detail view helpers
 // ---------------------------------------------------------------------------
@@ -219,7 +221,7 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Viewport', vp.width + ' x ' + vp.height + ' CSS pixels');
   }
 
-  // Which server answered and in which browser (phase 0343)
+  // The redirects and the browser (phase 0343)
   pageLoad_rows(data.captureSettings).forEach(function (row) {
     addDataRow(grid, row[0], row[1]);
   });
@@ -440,12 +442,11 @@ function buildCompareSection(currentId, data) {
   if (nudgeHref) {
     var nudge = document.createElement('p');
     nudge.className = 'schedule-nudge';
-    nudge.appendChild(document.createTextNode('To hear about it when this page changes, '));
     var nudgeLink = document.createElement('a');
     nudgeLink.href = nudgeHref;
-    nudgeLink.textContent = 'watch this page';
+    nudgeLink.textContent = 'Capture this page every Monday and email me what changed';
     nudge.appendChild(nudgeLink);
-    nudge.appendChild(document.createTextNode('.'));
+    nudge.appendChild(document.createTextNode('. ' + SCHEDULE_NUDGE_COST));
     section.appendChild(nudge);
   }
 
@@ -521,6 +522,8 @@ function renderDetailComplete(view, id, data) {
   var isFetchCapture = !!(data.artifacts && data.artifacts.resource);
   if (!isFetchCapture) {
     var hasBeforeScreenshot = !!(data.artifacts && data.artifacts.screenshotBefore);
+    var pageTitle = data.render && data.render.title;
+    var pageName = capturedText_name(pageTitle, data.url || '');
     var screenshotSection = document.createElement('section');
     screenshotSection.className = 'section detail-section';
 
@@ -550,7 +553,7 @@ function renderDetailComplete(view, id, data) {
       var afterImg = document.createElement('img');
       afterImg.loading = 'lazy';
       afterImg.src = '/v1/captures/' + id + '/artifacts/screenshot';
-      afterImg.alt = 'After consent screenshot of ' + (data.url || '');
+      afterImg.alt = 'After consent screenshot of ' + pageName + CAPTURED_TEXT_POINTER;
       afterImg.className = 'detail-screenshot-img';
       var afterCaption = document.createElement('figcaption');
       afterCaption.className = 'detail-screenshot-caption';
@@ -567,7 +570,7 @@ function renderDetailComplete(view, id, data) {
       var singleImg = document.createElement('img');
       singleImg.loading = 'lazy';
       singleImg.src = '/v1/captures/' + id + '/artifacts/screenshot';
-      singleImg.alt = 'Screenshot of ' + (data.url || '');
+      singleImg.alt = 'Screenshot of ' + pageName + CAPTURED_TEXT_POINTER;
       singleImg.className = 'detail-screenshot-img';
       singleFigure.appendChild(singleImg);
       screenshotSection.appendChild(singleFigure);
@@ -591,6 +594,15 @@ function renderDetailComplete(view, id, data) {
     });
 
     card.appendChild(screenshotSection);
+
+    var textSection = document.createElement('section');
+    textSection.className = 'section detail-section';
+    textSection.hidden = true;
+    var textH2 = document.createElement('h2');
+    textH2.textContent = 'Text of this page';
+    textSection.appendChild(textH2);
+    capturedText_show(textSection, pageTitle, apiFetch('/v1/captures/' + id + '/artifacts/text', { own429: true }));
+    card.appendChild(textSection);
   }
 
   // Artifacts section

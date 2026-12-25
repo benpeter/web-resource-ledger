@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { fetchMock } from './fetch-mock.js';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { performCapture, captureHeaders, categorizeError, parseCloudflareTrace, holdsBackRequest, frozenAfterRequest } from '../src/capture.js';
 import { createCapture, getCapture } from '../src/db.js';
 import { unzipSync } from 'fflate';
@@ -46,17 +46,70 @@ afterEach(() => {
 // performCapture -- orchestration tests
 // ---------------------------------------------------------------------------
 
-// At two pixels per CSS pixel 10 of 30 attempts at heavy pages failed, most of
-// them because the screenshot crashed the browser tab. At one pixel none of 40
-// screenshots did (phase 0308).
-describe('performCapture -- resolution of the screenshot', () => {
-  it.each([[1, {}], [2, { scale: 'css' }], [4, { scale: 'css' }]])('attempt %i', async (attempt, scale) => {
-    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
-    let options;
-    const renderer = (...args) => { options = args[3]; return stubRenderer(...args); };
-    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer, attempt);
+// A Wikipedia article crashed Cloudflare's browser at the screenshot in all four
+// attempts, because each of them drew the page as large as the first (phase 0375).
+describe('performCapture -- a page whose screenshot crashes the browser', () => {
+  const LIGHT = { deviceScaleFactor: 1 };
+  const LIGHTEST = { deviceScaleFactor: 1, pieceHeight: 4000 };
+  const NO_SCREENSHOT = 'page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot';
 
-    expect(options).toEqual({ viewport: { width: 1280, height: 720 }, keepScreenshot: expect.any(Function), ...scale });
+  /** Runs one attempt; the renderer fails with each of `errors` in turn, then it works. */
+  const run = async (attempt, ...errors) => {
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    const steps = [];
+    const renderer = async (...args) => {
+      const { viewport, keepScreenshot, ...step } = args[3];
+      steps.push(step);
+      if (errors.length > 0) throw new Error(errors.shift());
+      return stubRenderer(...args);
+    };
+    const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer, attempt);
+    return { result, steps, record: await getCapture(env.DB, TEST_ID) };
+  };
+
+  it.each([[1, {}], [2, LIGHT], [3, LIGHTEST], [4, LIGHTEST]])('attempt %i starts lighter than the one before', async (attempt, step) => {
+    expect((await run(attempt)).steps).toEqual([step]);
+  });
+
+  it.each([
+    NO_SCREENSHOT,
+    'page.screenshot: Timeout 90000ms exceeded.',
+    'page.evaluate: Target crashed ',
+    'The page stopped answering before the screenshot',
+  ])('loads it again in the same attempt, one step lighter (%s)', async (error) => {
+    const { steps, record } = await run(1, error);
+    expect(steps).toEqual([{}, LIGHT]);
+    expect(record.status).toBe('complete');
+  });
+
+  it('goes on with the next attempt when it crashes again, with the message it had', async () => {
+    const { result, steps, record } = await run(2, NO_SCREENSHOT, NO_SCREENSHOT);
+    expect(steps).toEqual([LIGHT, LIGHTEST]);
+    expect(result).toEqual({ ok: false, retryable: true, error: 'The browser could not take a screenshot of this page' });
+    expect(record.status).toBe('pending');
+  });
+
+  it('does not repeat the lightest step in the same attempt', async () => {
+    expect((await run(4, NO_SCREENSHOT)).steps).toEqual([LIGHTEST]);
+  });
+
+  it('does not load a page again that failed for another reason', async () => {
+    expect((await run(1, 'Deadline exceeded')).steps).toEqual([{}]);
+  });
+
+  it('leaves it to the next attempt when the first one took long', async () => {
+    const start = Date.now();
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    let calls = 0;
+    const renderer = async () => {
+      calls++;
+      vi.spyOn(Date, 'now').mockReturnValue(start + 241000);
+      throw new Error(NO_SCREENSHOT);
+    };
+    const result = await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, renderer, 1);
+    vi.restoreAllMocks();
+    expect(result.retryable).toBe(true);
+    expect(calls).toBe(1);
   });
 });
 
@@ -827,6 +880,21 @@ describe('performCapture -- full capture quality in the WACZ', () => {
     expect(record.render.scrollBox).toEqual({ shown: 612, height: 2575 });
     const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
     expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality.scrollBox).toEqual({ shown: 612, height: 2575 });
+  });
+
+  it('signs that the screenshot has one pixel per CSS pixel (phase 0375)', async () => {
+    const lightRenderer = async (...args) => {
+      const result = await consentNotDetectedRenderer(...args);
+      return { ...result, render: { ...result.render, screenshotScale: 1 } };
+    };
+    await createCapture(env.DB, TEST_ID, TEST_URL, TEST_IP, 'default');
+    await performCapture(env, TEST_URL, TEST_IP, TEST_ID, 'default', undefined, lightRenderer);
+
+    const record = await getCapture(env.DB, TEST_ID);
+    expect(record.renderQuality).toBe('full');
+    expect(record.render.screenshotScale).toBe(1);
+    const files = unzipSync(new Uint8Array(await (await env.BUCKET.get(record.wacz.key)).arrayBuffer()));
+    expect(JSON.parse(new TextDecoder().decode(files['datapackage.json'])).captureQuality.screenshotScale).toBe(1);
   });
 
   it('records a page that hit the subresource cap as partial (backlog #98)', async () => {

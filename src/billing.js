@@ -33,7 +33,8 @@ import {
   setPaymentMethodAdded,
   setBillingStatus,
   getTenantByStripeCustomerId,
-  clearStripeInvoiceCache,
+  setPlanEndsAt,
+  endPaidPlan,
 } from './db.js';
 import { dispatchNotification } from './email-dispatch.js';
 import { trackServerEvent } from './pirsch.js';
@@ -76,6 +77,11 @@ export async function handleBillingCheckout(request, env, ctx) {
   const billing = await getTenantBilling(env.DB, tenantId);
   if (!billing) {
     return problemResponse(404, 'Tenant not found', BILLING_CACHE);
+  }
+
+  // The way back after an unpaid bill is to pay it, not to subscribe again
+  if (billing.billingStatus !== 'active') {
+    return problemResponse(409, "A bill isn't paid. Open the billing portal and pay it first.", BILLING_CACHE);
   }
 
   // Already has payment method -- direct to portal instead
@@ -239,7 +245,9 @@ export async function handleBillingPortal(request, env, ctx) {
  *   - checkout.session.completed  → mark payment method added, activate billing
  *   - invoice.payment_failed     → start grace period
  *   - invoice.paid               → clear grace period, reactivate
- *   - customer.subscription.deleted → block captures
+ *   - customer.subscription.updated → save when the paid plan ends
+ *   - customer.subscription.deleted → back to the free plan, or block captures
+ *     when a bill isn't paid
  *
  * @param {Request} request
  * @param {object} env
@@ -313,6 +321,9 @@ async function dispatchWebhookEvent(event, env, ctx) {
       break;
     case 'invoice.paid':
       await handleInvoicePaid(event, env, ctx);
+      break;
+    case 'customer.subscription.updated':
+      await handleSubscriptionUpdated(event, env, ctx);
       break;
     case 'customer.subscription.deleted':
       await handleSubscriptionDeleted(event, env, ctx);
@@ -429,7 +440,7 @@ async function handleInvoiceFinalized(event, env, ctx) {
     amountFormatted,
     currency,
     period,
-    portalUrl: `${baseUrl}/ui#billing`,
+    portalUrl: `${baseUrl}/ui#/billing`,
   }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId: tenant.id })));
 
   ctx.waitUntil(log(env, 3, 'billing', {
@@ -472,7 +483,7 @@ async function handleInvoicePaymentFailed(event, env, ctx) {
     gracePeriodEnd: tenant.billingStatus === 'active'
       ? new Date(Date.now() + GRACE_PERIOD_DAYS * 24 * 60 * 60 * 1000).toISOString()
       : tenant.gracePeriodEnd,
-    portalUrl: `${paymentBaseUrl}/ui#billing`,
+    portalUrl: `${paymentBaseUrl}/ui#/billing`,
   }).catch(err => log(env, 4, 'email', { event: 'email.dispatch_error', error: err?.message, tenantId: tenant.id })));
 }
 
@@ -500,8 +511,38 @@ async function handleInvoicePaid(event, env, ctx) {
 }
 
 /**
- * customer.subscription.deleted: subscription cancelled.
- * Block captures immediately.
+ * customer.subscription.updated: the customer cancelled for the end of the
+ * month, or took that back. Stripe says either cancel_at or cancel_at_period_end.
+ */
+async function handleSubscriptionUpdated(event, env, ctx) {
+  const subscription = event.data?.object;
+  const customerId = subscription?.customer;
+  if (!customerId) return;
+
+  const tenant = await getTenantByStripeCustomerId(env.DB, customerId);
+  if (!tenant) return;
+
+  const endsAt = subscription.cancel_at
+    ?? (subscription.cancel_at_period_end ? subscription.items?.data?.[0]?.current_period_end : null);
+  const planEndsAt = endsAt ? new Date(endsAt * 1000).toISOString() : null;
+  await setPlanEndsAt(env.DB, tenant.id, planEndsAt);
+
+  ctx.waitUntil(log(env, 3, 'billing', {
+    event: 'billing.subscription_updated',
+    tenantId: tenant.id,
+    stripeCustomerId: customerId,
+    planEndsAt,
+  }) ?? Promise.resolve());
+}
+
+// cancellation_details.reason of a subscription that ended because of an unpaid bill.
+// The third value is 'cancellation_requested'.
+const UNPAID_REASONS = ['payment_failed', 'payment_disputed'];
+
+/**
+ * customer.subscription.deleted: the paid plan is over. A customer who
+ * cancelled is on the free plan again. One who didn't pay is blocked, and
+ * invoice.paid brings the free plan back.
  */
 async function handleSubscriptionDeleted(event, env, ctx) {
   const subscription = event.data?.object;
@@ -511,22 +552,13 @@ async function handleSubscriptionDeleted(event, env, ctx) {
   const tenant = await getTenantByStripeCustomerId(env.DB, customerId);
   if (!tenant) return;
 
-  // Transition to grace_period first (setBillingStatus requires this path)
-  // then to blocked, OR if already in grace_period, go to blocked
-  if (tenant.billingStatus === 'active') {
-    // Set a zero-length grace period so the blocked transition works
-    await setBillingStatus(env.DB, tenant.id, 'grace_period', new Date().toISOString());
-  }
-  if (tenant.billingStatus !== 'blocked') {
-    await setBillingStatus(env.DB, tenant.id, 'blocked');
-  }
-
-  // Clear cached invoice so UI doesn't show stale amounts
-  await clearStripeInvoiceCache(env.DB, tenant.id);
+  const reason = subscription.cancellation_details?.reason ?? null;
+  await endPaidPlan(env.DB, tenant.id, { unpaid: UNPAID_REASONS.includes(reason) });
 
   ctx.waitUntil(log(env, 4, 'billing', {
     event: 'billing.subscription_deleted',
     tenantId: tenant.id,
     stripeCustomerId: customerId,
+    reason,
   }) ?? Promise.resolve());
 }

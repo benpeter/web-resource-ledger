@@ -76,6 +76,18 @@ describe('takePageScreenshot', () => {
     expect(scales).toEqual([undefined, 'css']);
   });
 
+  it('makes the window and the screenshot only as high as a piece when asked to (phase 0375)', async () => {
+    const page = fakePage();
+    const { screenshot } = page;
+    let clip;
+    page.screenshot = (options) => { clip = options.clip; return screenshot(options); };
+    const shot = await takePageScreenshot(page, { pieceHeight: 4000 });
+
+    expect(shot).toEqual({ screenshot: PNG, pageHeight: 5000, capped: true, heightCap: 4000, windowHeight: 4000, fallback: null });
+    expect(clip).toEqual({ x: 0, y: 0, width: 1280, height: 4000 });
+    expect(page.calls).toEqual(['window 4000', 'screenshot of the page, 90000 ms']);
+  });
+
   it('calls ready between the change of the window and the screenshot', async () => {
     const page = fakePage();
     await takePageScreenshot(page, { ready: () => page.calls.push('ready') });

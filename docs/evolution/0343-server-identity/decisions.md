@@ -1,48 +1,31 @@
 # Decisions
 
-**One field, `captureSettings.pageLoad`.** It is signed in `datapackage.json` like
-`browserLocation`, and the API returns it already. The verifier checks hashes, not fields, so
-older and newer bundles both pass. No migration.
+**The question of the brief has no answer in the record.** "Was this really that site's server?"
+needs the server's IP address and its certificate. The first version stored both, and with a local
+Chromium seven of seven sites gave them. On staging none of eight did. Cloudflare's browser reports
+neither, and it gives no error. It also says HTTP/1.1 for github.com, which speaks HTTP/2, so
+it talks to a proxy, and the protocol is a fact about the proxy.
 
-**What the browser gives without another request:**
+So the IP address, the certificate, the protocol and all their code are out again. A field that is
+always empty would promise something in the docs that nobody gets. The docs say in one sentence that a
+record doesn't show which server answered.
 
-| Fact | Where it comes from |
-|---|---|
-| Redirects, status of each step | the main frame's responses |
-| IP address and port, protocol | `serverAddr()`, `httpVersion()` |
-| TLS version, issuer, subject, dates | `securityDetails()` |
-| Names, organizations, fingerprint | the certificate, from the DevTools command `Network.getCertificate` |
-| Browser version | `browser.version()` |
+*Not chosen:* a request of the Worker for the certificate, or a DNS lookup. Both are a second
+connection. It can reach another server than the browser did, which is the fault phase 0342 removed.
 
-DNS answers would need a lookup of our own, which could get another answer than the browser did.
-They are left out, and the docs say so.
+**What stays: the redirects and the browser's version**, in `captureSettings.pageLoad.steps` and
+`captureSettings.browserVersion`. They are signed in `datapackage.json` like `browserLocation`.
+The verifier checks hashes, not fields, so older and newer bundles both pass. No migration.
 
-**WRL listens for the certificate only until the page answers.** Chromium hands out a certificate
-only to a session that was listening when the answer came. Such a session also gets each network
-message of the page a second time. Listening for the whole load of a page with 1200 requests took
-24 to 31 seconds instead of 14 to 15 (local Chrome 126, three loads each). So WRL asks for the
-certificate at the page's first answer and stops listening.
+**A step the browser made itself has the status `null`.** Chromium goes from http to https by itself
+for a host that wants https only (HSTS), and reports that as an answer with status 307. No server
+sent it. The first version signed "HTTP 307 from http://github.com/", which is false. Chromium
+marks such an answer with the header `Non-Authoritative-Reason`. `null` is the smallest form: the
+status of an answer that didn't exist. The sentence is "The browser itself went from
+http://github.com/ to https".
 
-*Tried and dropped:* listening again when the page goes to another address. The certificate never
-came, in 8 of 8 tries. When WRL holds the navigation until the browser has confirmed the
-command, both wait for each other and the page doesn't load. So after a page went to another host by
-itself, the record has what `securityDetails()` says, without names and fingerprint. A reload on the
-same address uses the certificate of the first answer when both dates are the same to the second.
+A server could send that header too. WRL believes it only for an http address. Then the record
+lacks the status of a redirect that this server hid on purpose, and still has the address.
 
-**A private IP address is not stored.** WRL opens public addresses only, so a private one would be
-a proxy between the browser and the site. That would be a false statement about the site.
-
-**Sentences, not a table of fields.** A judge or a client reads the public page. It says who issued
-the certificate, to whom, and that a CDN can answer for a site. Over http it says that the server
-did not prove who it is. One function writes the rows for MCP and one for the browser; a test
-compares them.
-
-**At most 20 names.** A CDN's certificate can have a hundred. The names for the page's host come
-first and `namesTotal` has the count.
-
-## Not in this phase
-
-- The certification PDF. Phase `fix/certificate` rewrites that file at the same time.
-- Rows in the `@w-r-l/verify` report. Version 0.10.0 is being built at the same time. `pageLoadRows`
-  has the texts.
-- The certificate itself (as a file) and the rest of its chain.
+**Sentences, not a table of fields**, on the verification page, in the dashboard and in MCP. One
+function writes the rows for MCP and one for the browser; a test compares them.

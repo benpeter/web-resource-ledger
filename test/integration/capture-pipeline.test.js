@@ -1187,11 +1187,54 @@ describe('integration: page longer than one picture', () => {
     expect(record.artifacts.screenshot6).toBeUndefined();
   });
 
+  it('stops at a further picture that shows nothing (phase 0375)', async () => {
+    const record = await capture('18-wall');
+    expect(record.render).toMatchObject({ pageHeight: 18060, screenshotHeight: 8000, screenshotClipped: true });
+    expect(record.render.moreScreenshots).toBeUndefined();
+    expect(record.render.screenshotBlank).toBeUndefined();
+    expect(record.artifacts.screenshot2).toBeUndefined();
+  });
+
   it('follows a page that loads older entries above', async () => {
     const record = await capture('18-above');
     expect(record.render.pageHeight).toBe(18060);
     expect(await screenshotColors(record.artifacts.screenshot2, [5, 100, 7990])).toEqual([section(8), section(9), section(16)]);
     expect(await screenshotColors(record.artifacts.screenshot3, [5, 100])).toEqual([section(16), section(17)]);
+  });
+});
+
+describe('integration: page whose screenshot crashes the browser (phase 0375)', () => {
+  const captureId = 'cap_0000000000000000000000000000e5c1';
+
+  beforeEach(async () => {
+    await ensureBrowserSession();
+    await cleanupCapture(captureId);
+  });
+  afterEach(async () => { await cleanupCapture(captureId); });
+
+  // A local browser doesn't crash at these pages, so the first renderings fail here
+  it.each([
+    [1, { windowHeight: 8000, moreScreenshots: [{ from: 8000, to: 16000 }, { from: 16000, to: 18060 }] }],
+    [2, { windowHeight: 4000, moreScreenshots: [4000, 8000, 12000, 16000].map((from) => ({ from, to: Math.min(from + 4000, 18060) })) }],
+  ])('has the whole page at one pixel per CSS pixel after a crash in attempt %i', async (attempt, expected) => {
+    const url = `http://127.0.0.1:${inject('testServerPort')}/long-page.html?18`;
+    await createCapture(env.DB, captureId, url, '127.0.0.1', 'default');
+    let crashed = false;
+    const renderer = async (...args) => {
+      if (crashed) return defaultRenderer(...args);
+      crashed = true;
+      throw new Error('page.screenshot: Protocol error (Page.captureScreenshot): Unable to capture screenshot');
+    };
+    await performCapture(env, url, '127.0.0.1', captureId, 'default', undefined, renderer, attempt);
+
+    const record = await getCapture(env.DB, captureId);
+    expect(record.renderQuality).toBe('full');
+    expect(record.render).toMatchObject({ screenshotScale: 1, pageHeight: 18060, screenshotHeight: 18060, screenshotClipped: false, ...expected });
+    const png = new DataView(await (await env.BUCKET.get(record.artifacts.screenshot)).arrayBuffer());
+    expect([png.getUint32(16), png.getUint32(20)]).toEqual([1280, expected.windowHeight]);
+    // Sections 2 and 4 begin at 1060 and 3060 px and are drawn only in the window
+    expect(await screenshotColors(record.artifacts.screenshot, [1500, 3500])).toEqual([[2, 100, 0], [4, 100, 0]]);
+    expect(await screenshotColors(record.artifacts.screenshot2, [500])).toEqual([[expected.windowHeight / 1000 + 1, 100, 0]]);
   });
 });
 
@@ -1555,10 +1598,10 @@ describe('integration: response headers', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Which server answered (phase 0343)
+// The way to the page (phase 0343)
 // ---------------------------------------------------------------------------
 
-describe('integration: which server answered', () => {
+describe('integration: the way to the page', () => {
   const captureId = 'cap_0000000000000000000000000000e5d2';
   const origin = `http://127.0.0.1:${inject('testServerPort')}`;
 
@@ -1575,11 +1618,10 @@ describe('integration: which server answered', () => {
     return (await getCapture(env.DB, captureId)).captureSettings;
   }
 
-  it('records the redirects and the version of the browser, and no private address', async () => {
+  it('records the redirects and the version of the browser', async () => {
     const { pageLoad, browserVersion } = await settingsOf('/moved');
     expect(pageLoad).toEqual({
       steps: [{ url: `${origin}/moved`, status: 301 }, { url: `${origin}/fast.html?from=moved`, status: 200 }],
-      protocol: 'HTTP/1.1',
     });
     expect(browserVersion).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
   });
@@ -1592,28 +1634,17 @@ describe('integration: which server answered', () => {
     ]);
   });
 
-  // The renderer has no way to accept the certificate of a test server, so this
-  // opens the page itself, in the same browser
-  it('reads the certificate from the browser, for the same address also after a reload', async () => {
+  // Chromium goes to https by itself for every .dev address. The host doesn't
+  // exist, so there is no page after that step, and no renderer needed
+  it('knows the step to https that the browser made itself', async () => {
     const session = await acquire(env.BROWSER);
     const browser = await connect(env.BROWSER, session.sessionId);
     try {
-      const context = await browser.newContext({ ignoreHTTPSErrors: true });
-      const page = await context.newPage();
-      const lines = [];
-      const load = await watchPageLoad(context, page, (severity, data) => lines.push(data));
-      const certificateAt = async (host) => (await load.record(await page.goto(`https://${host}:${inject('testTlsPort')}/`))).tls;
-      const full = {
-        issuerOrganization: 'WRL Test, Inc.', subject: 'wrl-test.example', names: ['127.0.0.1', 'localhost'], fingerprint: inject('testTlsFingerprint'),
-      };
-      const certificate = await certificateAt('127.0.0.1');
-      expect(certificate).toMatchObject(full);
-      expect(certificate.version).toMatch(/^TLS/);
-      expect(await certificateAt('127.0.0.1')).toMatchObject(full);
-      // Another host after that: only what the browser says without listening
-      const { validFrom, validTo, version } = certificate;
-      expect(await certificateAt('localhost')).toEqual({ version, subject: 'wrl-test.example', issuer: 'wrl-test.example', validFrom, validTo });
-      expect(lines).toEqual([]);
+      const page = await (await browser.newContext()).newPage();
+      const load = watchPageLoad(page);
+      const step = page.waitForEvent('response');
+      await page.goto('http://no-such-host.wrl-test.dev/').catch((err) => expect(err.message).toContain('net::ERR'));
+      expect(load.record(await step)).toEqual({ steps: [{ url: 'http://no-such-host.wrl-test.dev/', status: null }] });
     } finally {
       await browser.close();
     }

@@ -10,7 +10,7 @@
  */
 
 import { partialBecauseBlank } from './capture-warnings.js';
-import { popupText, screenshotBlankText, screenshotFallbackText, scrollBoxText } from './viewport.js';
+import { popupText, screenshotBlankText, screenshotFallbackText, screenshotScaleText, scrollBoxText } from './viewport.js';
 
 const PAYWALL_SIGNALS = {
   isAccessibleForFree: 'schema.org isAccessibleForFree false',
@@ -37,6 +37,7 @@ export function captureNotes(capture) {
     screenshotFallbackText(render),
     screenshotBlankText(render),
     scrollBoxText(render),
+    screenshotScaleText(render),
     capture.renderQuality === 'partial' && !render.screenshotFallback && !partialBecauseBlank(render) ? partialNote(render) : null,
     consentNote(capture.captureSettings?.consent, render.screenshotFallback === 'earlier'),
     render.overlayCoverage >= 0.3

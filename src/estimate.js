@@ -8,7 +8,7 @@
 
 import { Cron } from 'croner';
 import { computePeriod } from './db.js';
-import { readTenantUsage, FREE_CAPTURE_LIMIT } from './quotas.js';
+import { readTenantUsage, formatEur, monthlySpending, FREE_CAPTURE_LIMIT } from './quotas.js';
 import { calculateCharges, calculateEidasCharge } from './pricing.js';
 import { getEffectiveLimit } from './rate-limits.js';
 
@@ -137,10 +137,28 @@ export async function estimateSchedule(db, tenantId, { cron, urlCount, qualified
     allSchedules: { captures: all.captures, amount: all.amount, atMost: [mine, ...rest].some((plan) => plan.crawls && plan.captures > 0) },
     free: { perMonth, leftThisMonth },
     hasPaymentMethod,
+    monthlyLimit: usage ? monthlySpending(usage).monthlyLimit : null,
     freeCapturesLastUntil: hasPaymentMethod ? null : freeCapturesLastUntil([mine, ...rest], leftThisMonth, perMonth, now),
     nextRuns: paused ? [] : new Cron(cron, { legacyMode: false }).nextRuns(3, now).map((run) => run.toISOString()),
     notes: tooOftenNotes(cron, pagesPerRun, mine, now),
   };
+}
+
+/**
+ * Why a schedule can't be saved: with it, all schedules together cost more than the
+ * monthly limit of the account. A change that makes the schedule no dearer is fine.
+ *
+ * @param {object} estimate  From estimateSchedule()
+ * @param {object|null} [before]  The estimate without the change
+ * @returns {string|null}
+ */
+export function monthlyLimitRefusal({ hasPaymentMethod, monthlyLimit, cost, allSchedules, atMost }, before = null) {
+  if (!hasPaymentMethod || monthlyLimit === null || allSchedules.amount <= monthlyLimit) return null;
+  if (cost.amount <= (before?.cost.amount ?? 0)) return null;
+  const about = (most, amount) => `${most ? 'at most' : 'about'} ${formatEur(amount)}`;
+  const all = allSchedules.amount > cost.amount ? `, and all your schedules together ${about(allSchedules.atMost, allSchedules.amount)}` : '';
+  return `This schedule costs ${about(atMost, cost.amount)} a month${all}. Your monthly limit is ${formatEur(monthlyLimit)}. ` +
+    'Capture less often or fewer pages, or raise the limit on the Billing page of the dashboard.';
 }
 
 /**

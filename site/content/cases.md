@@ -43,7 +43,7 @@ The pages run as a [crawl](/crawls/) at about 10 a minute, and you can close the
 
 **Watch these pages** opens the form for a [schedule](/schedules/) with the addresses of the case filled in. Choose how often to capture them, look at the cost, and save.
 
-The case then gets a new item when the text of a page has changed since its newest capture in the case. Captures without a change stay in your account and under the schedule, and they count like any other capture. A run in which a page fails adds nothing for that page.
+The case then gets a new item when the text of a page has changed since its newest capture in the case. Captures without a change stay in your account and under the schedule, and they count like any other capture. A run in which a page fails, or in which the site shows WRL a block page or a login form, adds nothing for that page.
 
 When the case has 500 captures and file records, it gets no more, and its page says so. The schedule goes on, so nothing is lost: make a new case and choose it under **Edit** in the schedule.
 

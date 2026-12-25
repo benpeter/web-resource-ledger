@@ -29,12 +29,14 @@ const { colors, fontSans, maxWidth } = tokens;
  *
  * @param {object} opts
  * @param {string} opts.bodyHtml         Inner HTML rendered by a template
- * @param {string} opts.unsubscribeUrl   Full unsubscribe URL (will be escaped)
+ * @param {string} [opts.unsubscribeUrl] Full unsubscribe URL (will be escaped). A transactional email has none.
  * @param {string} opts.preheaderText    Short preview text shown in inbox (plain text)
  * @returns {string}  Complete HTML email document
  */
 export function emailLayout({ bodyHtml, unsubscribeUrl, preheaderText }) {
-  const safeUnsub = escapeHtml(unsubscribeUrl || '');
+  const unsubscribe = unsubscribeUrl ? `<a href="${escapeHtml(unsubscribeUrl)}" style="color:${colors.textMuted};text-decoration:underline;">Unsubscribe</a>
+                    &nbsp;&middot;&nbsp;
+                    ` : '';
   const safePreheader = escapeHtml(preheaderText || '');
 
   return `<!DOCTYPE html>
@@ -94,9 +96,7 @@ td, th { font-family: ${fontSans}; }
                 <td style="font-family:${fontSans};font-size:12px;color:${colors.textMuted};line-height:1.5;">
                   <p style="margin:0 0 8px 0;">Web Resource Ledger &mdash; Gerhard Benjamin Peter &mdash; Marburg, Germany</p>
                   <p style="margin:0;">
-                    <a href="${safeUnsub}" style="color:${colors.textMuted};text-decoration:underline;">Unsubscribe</a>
-                    &nbsp;&middot;&nbsp;
-                    <a href="https://webresourceledger.com" style="color:${colors.textMuted};text-decoration:underline;">webresourceledger.com</a>
+                    ${unsubscribe}<a href="https://webresourceledger.com" style="color:${colors.textMuted};text-decoration:underline;">webresourceledger.com</a>
                   </p>
                 </td>
               </tr>

@@ -2,7 +2,7 @@
 // People who are not developers find the page written for them: the landing page
 // shows one real record and links the guides by what somebody wants to prove.
 // Reads the sources as text, like page-meta-sync.test.js.
-import { readFileSync, existsSync, statSync } from 'fs';
+import { readFileSync, readdirSync, existsSync, statSync } from 'fs';
 import { resolve, dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { describe, it, expect } from 'vitest';
@@ -69,5 +69,29 @@ describe('what a record cannot show', () => {
       expect(read(`site/content/${page}.md`), page).toContain('(/what-a-record-cant-show/)');
     }
     expect(read('site/_data/site.js')).toContain('url: "/what-a-record-cant-show/"');
+  });
+});
+
+describe('accessibility', () => {
+  const page = 'site/content/accessibility.md';
+
+  it('has a page that the footers of the docs, the landing page and the dashboard link', () => {
+    expect(existsSync(join(root, page))).toBe(true);
+    const footers = ['site/_includes/layouts/base.njk', 'src/ui/ui-auth.js',
+      ...readdirSync(join(root, 'landing/public')).filter((name) => name.endsWith('.html')).map((name) => `landing/public/${name}`)];
+    for (const file of footers) {
+      const footer = read(file).split('site-footer__links')[1];
+      expect(footer, file).toContain('https://docs.webresourceledger.com/accessibility/');
+    }
+    expect(read('site/_data/site.js')).toContain('url: "/accessibility/"');
+  });
+
+  it('says how it was tested and whom to write to, and claims no conformity', () => {
+    const text = read(page);
+    expect(text).toMatch(/keyboard/);
+    expect(text).toMatch(/axe-core/);
+    expect(text).toMatch(/not (yet )?been tested with a (real )?screen reader/i);
+    expect(text).toContain('mailto:hello@webresourceledger.com');
+    expect(text).not.toMatch(/complian|conform|WCAG|ADA\b|BFSG|EN 301/i);
   });
 });

@@ -375,6 +375,13 @@ describe('certificate generation -- where the response headers come from (phase 
   it('says that the browser received them with the page', async () => {
     const streams = await pdfStreams(mockCapture({ artifacts, captureSettings: { version: 1, headersSource: 'browser' } }), await getSigningKeys(env));
     expect(pdfContains(streams, 'separate request')).toBe(false);
+    expect(pdfContains(streams, 'not recorded')).toBe(false);
+  });
+
+  it('says that they were not recorded for a capture without them', async () => {
+    const words = await pdfWords(mockCapture({ artifacts: { html: 'captures/x/rendered.html' }, captureSettings: { version: 1 } }));
+    expect(words).toContain('WRL also records the HTML of the page as the browser had it. The HTTP response headers were not recorded for this capture.');
+    expect(words).not.toContain('headers the browser received');
   });
 });
 
@@ -566,6 +573,14 @@ describe('certificate generation -- what the capture shows (phase 0326)', () => 
     expect(await words({ loginWall: 'form' })).toContain('The page is a login form.');
     expect(await words({ httpStatus: 403 })).toContain('The site answered with HTTP 403.');
     expect(await words({ httpStatus: 200 })).not.toContain('The site answered with HTTP 200');
+  });
+
+  it('says that the screenshot has one pixel per CSS pixel, and that the pieces are shorter (phase 0375)', async () => {
+    const note = 'The screenshot has one pixel per CSS pixel instead of two. WRL takes it like that when the larger one is too much for its browser, and when it tries a page again.';
+    expect(await words({ screenshotScale: 1 })).toContain(note);
+    expect(await words({})).not.toContain('one pixel per CSS pixel');
+    const pieces = await words({ screenshotScale: 1, moreScreenshots: [{ from: 4000, to: 8000 }, { from: 8000, to: 9000 }] });
+    expect(pieces).toContain('from the top of the page down to a fixed limit, which was 4,000 CSS pixels for this capture. This page is longer, so WRL scrolled down and took 2 further screenshots.');
   });
 
   it('says why a capture is partial, and what WRL held back', async () => {

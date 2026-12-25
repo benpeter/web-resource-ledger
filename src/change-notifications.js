@@ -21,30 +21,21 @@
  */
 
 import { getActiveWebhooksForEvent } from './db.js';
-import { pageText } from './change-detection.js';
-import { diffText } from './diff.js';
-import { findWatch, selectorRemover } from './change-watches.js';
+import { comparedText } from './change-detection.js';
+import { textChange, UNCOUNTED } from './changed-places.js';
+import { findWatch } from './change-watches.js';
 import { buildChangePayload, enqueueWebhooks } from './webhook-dispatch.js';
 import { hostOf } from './host.js';
-import { windowSql } from './page-version.js';
+import { windowSql, wholeTextSql } from './page-version.js';
 import { log } from './log.js';
 
 const EVENT = 'capture.changed';
 const NO_WATCH = { minWords: 1, ignoreNumbers: false, ignoreSelectors: [] };
 
-// A page that was replaced entirely would use all of diffText's time, on each capture
-const DIFF_SECONDS = 1;
-const EXCERPT_CHARS = 160;
-// Words shown before and after the place that differs
-const CONTEXT_WORDS = 6;
-const CONTEXT_CHARS = 40;
-// Changes with at most this many equal words between them are one place
-const NEAR_WORDS = 3;
-
-const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER)";
-const COLUMNS = `id, tenant_id, url, host, schedule_id, crawl_id, created_at, text_hash, artifacts, ${STATUS} AS http_status, ${windowSql()} AS window_size`;
-// The captures that count as a version of a page. The text of a partial one may be cut off.
-const VERSIONS = "status = 'complete' AND quarantined = 0 AND render_quality IS NOT 'partial' AND json_extract(render, '$.loginWall') IS NOT 'form'";
+export const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER)";
+const COLUMNS = `id, tenant_id, url, host, schedule_id, crawl_id, created_at, text_hash, changed_places, artifacts, ${STATUS} AS http_status, ${windowSql()} AS window_size`;
+// The captures that count as a version of a page
+export const VERSIONS = `status = 'complete' AND quarantined = 0 AND ${wholeTextSql()} AND json_extract(render, '$.loginWall') IS NOT 'form'`;
 const OF_PAGE = `FROM captures WHERE tenant_id = ?1 AND host IS ?2 AND url = ?3 AND ${windowSql()} = ?4 AND ${VERSIONS}`;
 
 const isError = (capture) => capture.http_status >= 400;
@@ -87,7 +78,7 @@ async function findChange(env, capture, watch) {
 
   if (isError(capture)) {
     if (isError(known) || !(isGone(capture) || isError(before[0]))) return null;
-    return { kind: 'error', previousCaptureId: known.id, previousHttpStatus: known.http_status, addedWords: null, removedWords: null, before: null, after: null };
+    return { kind: 'error', previousCaptureId: known.id, previousHttpStatus: known.http_status, ...UNCOUNTED };
   }
   const rules = watch ?? NO_WATCH;
   if (!isError(known)) {
@@ -100,7 +91,7 @@ async function findChange(env, capture, watch) {
   const difference = last && await textDifference(env, last, capture, rules);
   return {
     kind: 'back', previousCaptureId: (last ?? known).id, previousHttpStatus: known.http_status,
-    ...(difference || { addedWords: 0, removedWords: 0, before: null, after: null }),
+    ...(difference || { ...UNCOUNTED, addedWords: 0, removedWords: 0 }),
   };
 }
 
@@ -178,92 +169,20 @@ export async function restlessPages(db, tenantId, pages) {
 }
 
 /**
- * How the text of two captures differs, or null when it doesn't. The words are null
- * when they can't be counted: for a file, and for a text over the limit of diffText.
+ * How the text of two captures differs (textChange), or null when it doesn't. The words
+ * are null when they can't be counted: for a file, and for a text over 500 KB.
  */
 async function textDifference(env, base, target, { ignoreNumbers, ignoreSelectors }) {
   if (base.text_hash && base.text_hash === target.text_hash) return null;
-  const [baseText, targetText] = await Promise.all([base, target].map((capture) => storedText(env, capture, ignoreSelectors)));
-  const uncounted = { addedWords: null, removedWords: null, before: null, after: null };
-  if (baseText === null || targetText === null) return base.text_hash && target.text_hash ? uncounted : null;
-
-  const [a, b] = ignoreNumbers ? [withoutNumbers(baseText), withoutNumbers(targetText)] : [baseText, targetText];
-  const { changed, stats, segments } = diffText(a, b, { seconds: DIFF_SECONDS });
-  if (!changed) return null;
-  // Over its size limit diffText counts nothing
-  if (stats.addedWords === 0 && stats.removedWords === 0) return uncounted;
-  return { ...stats, ...excerpts(a, b, baseText, targetText, segments) };
-}
-
-/** The text of a page capture; null for a file, or when the HTML is gone. */
-async function storedText(env, capture, ignoreSelectors) {
-  const key = JSON.parse(capture.artifacts ?? '{}').html;
-  const object = key ? await env.BUCKET.get(key) : null;
-  if (!object) return null;
-  const html = await object.text();
-  if (ignoreSelectors.length === 0) return pageText(html);
-  return pageText(await selectorRemover(ignoreSelectors).transform(new Response(html)).text());
-}
-
-// "12:01", "1,204.50" and "26.12.2026" are one number each. No spaces are added or
-// removed, so a word keeps its place in the text.
-const withoutNumbers = (text) => text.replace(/\p{Nd}+(?:[.,:]\p{Nd}+)*/gu, '0');
-
-const countWords = (text) => text.split(' ').filter(Boolean).length;
-
-/**
- * The first place that differs, before and after, with a few words around it. The
- * places come from the compared texts, the words from the texts as they are on the
- * page: with ignoreNumbers the compared texts have no real numbers.
- */
-function excerpts(a, b, baseText, targetText, segments) {
-  const [aWords, bWords] = [a.split(' '), b.split(' ')];
-  let start = 0;
-  while (aWords[start] === bWords[start] && start < aWords.length) start++;
-  let removed = 0;
-  let added = 0;
-  const isChange = ({ op }) => op === 'delete' || op === 'insert';
-  // diffText leaves out segments over 100 KB, so there may be no change among them
-  const first = segments.findIndex(isChange);
-  for (const segment of first === -1 ? [] : segments.slice(first)) {
-    const { op, text } = segment;
-    const words = op === 'skip' ? Infinity : countWords(text);
-    if (!isChange(segment) && words > NEAR_WORDS) break;
-    if (op !== 'insert') removed += words;
-    if (op !== 'delete') added += words;
+  if (!ignoreNumbers && ignoreSelectors.length === 0) {
+    // detectChange has compared the capture with the one before it
+    const { previousCaptureId, ...difference } = JSON.parse(target.changed_places ?? '{}');
+    if (previousCaptureId === base.id) return difference;
   }
-  const [baseWords, targetWords] = [baseText.split(' '), targetText.split(' ')];
-  let same = 0;
-  while (same < baseWords[start]?.length && baseWords[start][same] === targetWords[start]?.[same]) same++;
-  return { before: excerpt(baseWords, start, removed, same), after: excerpt(targetWords, start, added, same) };
+  const [baseText, targetText] = await Promise.all([base, target].map(({ artifacts }) => comparedText(env, JSON.parse(artifacts ?? '{}'), ignoreSelectors)));
+  if (baseText === null || targetText === null) return base.text_hash && target.text_hash ? UNCOUNTED : null;
+  return textChange(baseText, targetText, { ignoreNumbers });
 }
-
-/**
- * At most EXCERPT_CHARS characters of a text around its words start to start + count.
- *
- * @param {string[]} words
- * @param {number} start
- * @param {number} count
- * @param {number} same  Characters at the start of the first word that did not change
- */
-function excerpt(words, start, count, same) {
-  const from = Math.max(0, start - CONTEXT_WORDS);
-  const to = start + count + CONTEXT_WORDS;
-  // A text in Chinese or Japanese has few spaces, so a word can be a whole paragraph
-  const change = words.slice(from, start).reduce((chars, word) => chars + word.length + 1, same);
-  const skipped = change > 2 * CONTEXT_CHARS ? change - CONTEXT_CHARS : 0;
-  const place = words.slice(from, to).join(' ').slice(skipped, skipped + 3 * EXCERPT_CHARS).toWellFormed();
-  const text = (skipped > 0 ? '…' : from > 0 ? '… ' : '') + withoutAddresses(place);
-  const room = EXCERPT_CHARS - ' …'.length;
-  if (text.length <= room) return to < words.length ? `${text} …` : text;
-  const lastSpace = text.lastIndexOf(' ', room);
-  return `${text.slice(0, lastSpace > room - CONTEXT_CHARS ? lastSpace : room).toWellFormed()} …`;
-}
-
-const ADDRESS = /(?:\p{L}[\p{L}\p{N}+.-]*:\/\/|www\.)\S+|(?:[\p{L}\p{N}._%+-]+@)?(?:[\p{L}\p{N}-]+\.)+(?:\p{Ll}{2,}|\p{Lu}{2,})(?![\p{L}\p{N}])(?::\d+)?(?:[/?#]\S*)?/gu;
-
-/** The text comes from someone else's page, and mail programs turn addresses into links. */
-const withoutAddresses = (text) => text.replace(ADDRESS, '[link]');
 
 /**
  * Stores the change. The watch must still be there, and a capture is reported once.
@@ -276,12 +195,14 @@ async function recordChange(db, watch, capture, change, now) {
     db.prepare(
       `INSERT OR IGNORE INTO change_events
          (id, tenant_id, watch_id, capture_id, previous_capture_id, crawl_id, url, kind, added_words, removed_words,
-          before_text, after_text, http_status, previous_status, created_at, emailed_at)
-       SELECT ?1, tenant_id, id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, IIF(email = 'off', ?14, NULL)
+          before_text, after_text, places, http_status, previous_status, created_at, emailed_at)
+       SELECT ?1, tenant_id, id, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, IIF(email = 'off', ?15, NULL)
        FROM change_watches WHERE id = ?2`,
     ).bind(
       `chg_${crypto.randomUUID().replace(/-/g, '')}`, watch.id, capture.id, change.previousCaptureId, capture.crawl_id, capture.url,
-      change.kind, change.addedWords, change.removedWords, change.before, change.after, capture.http_status, change.previousHttpStatus, at,
+      change.kind, change.addedWords, change.removedWords, change.before, change.after,
+      change.places.length > 0 ? JSON.stringify({ count: change.placeCount, shown: change.places }) : null,
+      capture.http_status, change.previousHttpStatus, at,
     ),
     db.prepare('UPDATE change_watches SET last_change_at = ? WHERE id = ?').bind(at, watch.id),
   ]);

@@ -17,8 +17,8 @@
 
 import { getDueSchedules, getScheduleUrls, claimDueSchedule, skipStartIfWaiting, markScheduleSkipped } from './db.js';
 import { createCrawl } from './crawls.js';
-import { quotaRoom, limitReachedEmailData } from './quotas.js';
-import { dispatchNotification } from './email-dispatch.js';
+import { quotaRoom } from './quotas.js';
+import { sendLimitEmail } from './limit-emails.js';
 import { nextRunAfter } from './cron.js';
 import { log } from './log.js';
 
@@ -109,9 +109,8 @@ async function startRun(env, ctx, schedule, now, rooms) {
   if (room === 0) {
     await markScheduleSkipped(env.DB, schedule.id, now.toISOString());
     skip(quota.reason === 'deletion_requested' ? 'deletion_requested' : 'quota_exhausted');
-    const limitEmail = limitReachedEmailData(env, quota);
     // Awaited: a second one in this tick then finds that the email of this month is sent
-    if (limitEmail) await dispatchNotification(env, tenantId, 'limit_reached', limitEmail);
+    await sendLimitEmail(env, tenantId, quota);
     return false;
   }
 

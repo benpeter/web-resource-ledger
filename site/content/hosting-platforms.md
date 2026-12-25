@@ -86,9 +86,9 @@ A check captures the pages in your sitemap that your account has no capture of, 
 
 - Each page has its own `<lastmod>`, the date the page last changed. A check finds new pages and edited ones. A date without a time counts from the start of that day in UTC, so a check misses an edit made on a day when the page already has a capture.
 - The sitemap has no `<lastmod>`. A check finds new pages and never an edited one.
-- Each page has the time of the build as its `<lastmod>`. After each deploy all pages look edited, and WRL captures the site again, up to `maxCapturesPerCheck` pages with each check. A site of 300 pages then costs up to 300 captures per deploy.
+- Each page has the time of the build as its `<lastmod>`. After each deploy all pages look edited, so the date doesn't say which of them are. A check finds new pages, and WRL captures the others in turn, each about once a month. A site of 300 pages costs about 300 captures a month then, see [When many pages have the same date](/capture-on-publish/#when-many-pages-have-the-same-date).
 
-After the first deploy, look at what the check found, as in [Check that it works](#check-that-it-works). `withLastmod` counts the pages that have a date, and `allStamped` is `true` when more than half of the pages changed at once and one check couldn't take them all.
+After the first deploy, look at what the check found, as in [Check that it works](#check-that-it-works). `withLastmod` counts the pages that have a date, `stampedPages` those whose date is the same as that of many others, and `allStamped` is `true` when that is more than half of the pages.
 
 For the last two kinds of sitemap, change the generator's settings so that `<lastmod>` is each page's own date. If it can't do that, leave `<lastmod>` out and name the edited pages in the hook call, as the [GitHub Actions workflow](/github-actions/#send-the-pages-that-changed) does.
 
@@ -120,6 +120,7 @@ Part of the answer:
       "withLastmod": 312,
       "newPages": 2,
       "changedPages": 5,
+      "stampedPages": 0,
       "allStamped": false,
       "captured": 7,
       "leftOutCount": 0

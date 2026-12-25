@@ -165,11 +165,11 @@ Fired when a new capture shows that the page changed. You don't have to set anyt
 
 | `kind` | When |
 |---|---|
-| `text` | The text of the page differs. A new script, another response header or another picture is not a change. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule. |
+| `text` | The text of the page differs. A new script, another response header, another picture or the notice of a consent tool is not a change. [How WRL decides the text changed](/sites/#how-wrl-decides-the-text-changed) has the rule. |
 | `error` | The page answered below 400 before and answers with an error now. 404 and 410 are reported at once. Other errors, such as 403, 429 or 503, often pass, so they are reported when two captures in a row show one. |
 | `back` | The page answers below 400 again after an error. |
 
-The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off; the next full one is.
+The first capture of a page is never a change, and neither is a capture that failed. A partial capture is not compared, because its text may be cut off; the next full one is. If it is partial only because its screenshot has a blank part, WRL has the whole text and compares it.
 
 ```json
 {
@@ -187,6 +187,10 @@ The first capture of a page is never a change, and neither is a capture that fai
     "removedWords": 1,
     "before": "Team plan $49 per month, billed yearly",
     "after": "Team plan $59 per month, billed yearly",
+    "places": [
+      { "before": "Team plan $49 per month, billed yearly", "after": "Team plan $59 per month, billed yearly" }
+    ],
+    "placeCount": 1,
     "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3/diff/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
     "verificationUrl": "https://api.webresourceledger.com/v1/verify/cap_b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7",
     "scheduleId": "sch_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4",
@@ -195,7 +199,7 @@ The first capture of a page is never a change, and neither is a capture that fai
 }
 ```
 
-`before` and `after` show the first place that differs, up to 160 characters. Web addresses in them are replaced with `[link]`. `diffUrl` has the whole comparison; open it with your API key. The words and the two texts are `null` for an error, for a file such as a PDF, and for a page with more than 500 KB of text. For `back` they compare the page with the last version before the error. `crawlId` is the run of the schedule that made the capture.
+`before` and `after` show the first place that differs, up to 160 characters. `places` shows up to three places in the same way, those with a price first, and `placeCount` says how many differ in all. Web addresses in them are replaced with `[link]`. `diffUrl` has the whole comparison; open it with your API key. The words, the two texts and `placeCount` are `null`, and `places` is empty, for an error, for a file such as a PDF, and for a page with more than 500 KB of text. For `back` they compare the page with the last version before the error. `crawlId` is the run of the schedule that made the capture.
 
 #### Choose which changes count
 
