@@ -646,6 +646,8 @@ describe('changeNotifications of a schedule', () => {
 
   it('goes with the schedule, and its events too', async () => {
     const { json } = await api('POST', '/v1/schedules', { ...schedule, changeNotifications: {} });
+    // The API dates it now, and the captures below are on 26 December 2026
+    await env.DB.prepare('UPDATE change_watches SET created_at = ?').bind(at(0.5)).run();
     await version(1, 'one', { url: schedule.url, scheduleId: json.id });
     await version(2, 'two', { url: schedule.url, scheduleId: json.id });
     expect(await events()).toHaveLength(1);
