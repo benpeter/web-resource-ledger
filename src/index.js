@@ -2350,25 +2350,30 @@ async function handleSharedCase(request, env, ctx, match) {
   return await limitPublicCaptureRequest(request, env, ctx, null, 'shared_case') ?? sharedCaseResponse(request, env, match[1]);
 }
 
-// The times and authorities of a capture's timestamps are only in its bundle. A
-// form without them says where they are, so a bundle that can't be read stops nothing.
-async function bundleTimestamps(env, ctx, captureId) {
+// The time a bundle was made, the version of WRL that made it and the times of its
+// timestamps are only in the bundle. A form without them has blanks or says where they
+// are, so a bundle that can't be read stops nothing.
+async function bundleFacts(env, ctx, captureId) {
   let problem;
   try {
     const check = await performVerification({ DB: env.DB, BUCKET: env.BUCKET, SIGNING_KEY: env.SIGNING_KEY }, captureId);
-    if (check.ok && check.result.verified) return check.result.capture;
+    if (check.ok && check.result.verified) {
+      const { software, capture: { signedAt, timestamp, qualifiedTimestamp } } = check.result;
+      // The key WRL checked with, not the copy in the bundle
+      return { signedAt, software, publicKey: btoa(String.fromCharCode(...check.publicKeyBytes)), timestamp, qualifiedTimestamp };
+    }
     problem = check.ok ? 'not_verified' : check.reason;
   } catch (err) {
     problem = String(err?.message ?? '').slice(0, 128);
   }
-  ctx.waitUntil(log(env, 4, 'verify', { event: 'certificate.no_timestamps', captureId, problem }) ?? Promise.resolve());
+  ctx.waitUntil(log(env, 4, 'verify', { event: 'certificate.bundle_not_read', captureId, problem }) ?? Promise.resolve());
   return {};
 }
 
 // Public endpoint -- no authentication required (#169).
 // Rate-limited per IP using the verify limiter (same as artifact endpoint).
-// Returns a deterministic, signed PDF for a certification under FRE 902(13), in
-// the form `form` names (phase 0326).
+// Returns a deterministic, signed PDF: the declaration of the person who ordered the
+// capture, or with form=qualified-person a certification under FRE 902(13) and (14).
 async function handleGetCertificate(request, env, ctx, match) {
   const captureId  = match[1];
   const captureAuth = env._captureAuth;
@@ -2417,8 +2422,8 @@ async function handleGetCertificate(request, env, ctx, match) {
   }
 
   const origin = new URL(request.url).origin;
-  const timestamps = await bundleTimestamps(env, ctx, captureId);
-  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin, { form, timestamps });
+  const bundle = await bundleFacts(env, ctx, captureId);
+  const { pdfBytes, signature } = await generateCertificate(record, signingKeys, origin, { form, bundle });
 
   return new Response(pdfBytes, {
     status: 200,

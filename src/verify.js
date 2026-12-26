@@ -51,6 +51,7 @@ const enc = new TextEncoder();
  * @returns {Promise<{
  *   verified: boolean,
  *   checks: Array<{ name: string, status: 'pass'|'fail'|'skip', detail?: string }>,
+ *   software?: string|null,
  *   capture?: {
  *     bundleHash: string,
  *     signature: string,
@@ -257,6 +258,8 @@ export async function verifyWacz(waczBytes, publicKeyBytes) {
 
   // Attach capture metadata when the digest doc is coherent enough to extract
   if (signedData) {
+    // Which version of WRL made the bundle. Not in capture, which the API returns as it is
+    result.software = signedData.software ?? null;
     result.capture = {
       bundleHash:  signedData.hash    ?? null,
       signature:   selfSig?.signature ?? null,
@@ -304,7 +307,7 @@ export async function publicKeyFor({ DB, SIGNING_KEY }, keyId) {
  * @param {{ DB: D1Database, BUCKET: R2Bucket, SIGNING_KEY: string }} deps
  * @param {string} captureId
  * @returns {Promise<
- *   { ok: true, record: object, result: object } |
+ *   { ok: true, record: object, result: object, publicKeyBytes: Uint8Array } |
  *   { ok: false, reason: 'not_found' | 'key_unavailable' | 'r2_missing' | 'too_large', detail?: string }
  * >}
  */
@@ -339,5 +342,5 @@ export async function performVerification(deps, captureId) {
   const waczBytes = new Uint8Array(await obj.arrayBuffer());
   const result = await verifyWacz(waczBytes, publicKeyBytes);
 
-  return { ok: true, record, result };
+  return { ok: true, record, result, publicKeyBytes };
 }

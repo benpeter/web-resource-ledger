@@ -3,7 +3,7 @@
  * capture-notes.js -- what someone has to know about a capture before relying
  * on it, as sentences (phase 0326): how much of the page the screenshot shows,
  * what WRL did with a cookie banner, what covered the page, an error answer.
- * The certification PDF prints them. The verification page says the same with
+ * The PDF forms (src/certificate.js) print them. The verification page says the same with
  * its own script (src/verify-page.js, buildResult).
  *
  * Tests: test/certificate.test.js
@@ -59,7 +59,7 @@ export function captureNotes(capture) {
 
 function screenshotNote(render) {
   if (render.screenshotClipped) {
-    return `The screenshot shows the top ${px(render.screenshotHeight)} of ${render.pageHeight ? `a ${px(render.pageHeight)} page` : 'the page'}. The HTML in the file has the whole page.`;
+    return `The screenshot shows the top ${px(render.screenshotHeight)} of ${render.pageHeight ? `a ${px(render.pageHeight)} page` : 'the page'}. The file also has the HTML of the whole page, with its text.`;
   }
   if (render.screenshotFallback === 'window' || scrollBoxText(render)) return null;
   if (render.screenshotClipped === false && render.pageHeight) {
