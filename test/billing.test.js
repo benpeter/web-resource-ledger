@@ -457,8 +457,8 @@ describe('POST /v1/stripe/webhook', () => {
     expect(invoiceCall).toBeDefined();
     const invoiceBody = invoiceCall[1]?.body;
     expect(invoiceBody).toContain('auto_advance=false');
-    // The note a small business needs on each bill (phase 0378)
-    expect(new URLSearchParams(invoiceBody).get('footer')).toMatch(/^No VAT is charged.*§ 19 UStG.*\n.*§ 19 UStG/);
+    // The note about VAT, from the configuration (phase 0378)
+    expect(new URLSearchParams(invoiceBody).get('footer')).toBe('Test footer');
   });
 
   it('silently acknowledges unhandled event types', async () => {

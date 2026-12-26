@@ -101,7 +101,7 @@ function draft(customer, { id = `in_${customer}`, shown = 0, start = '2026-12-10
     ...others.map(([description, amount]) => ({ description, amount, metadata: {}, parent: { type: 'invoice_item_details' } })),
   ];
   const invoice = {
-    id, customer, status: 'draft', footer: 'No VAT is charged', currency: 'eur', livemode: true, created: at(end), period_start: at(start), period_end: at(end),
+    id, customer, status: 'draft', footer: 'Test footer', currency: 'eur', livemode: true, created: at(end), period_start: at(start), period_end: at(end),
     parent: { type: 'subscription_details', subscription_details: { subscription: `sub_${customer}` } },
     total: lines.reduce((sum, l) => sum + l.amount, 0), lines: { data: lines, has_more: false }, ...rest,
   };
@@ -332,8 +332,16 @@ describe('the note about VAT (phase 0378)', () => {
     const sent = draft(big, { shown: 4000, footer: null });
     const closed = draft(small, { shown: 250, footer: null });
     await run();
-    expect(sent.footer).toMatch(/^No VAT is charged.*§ 19 UStG/);
-    expect(closed).toMatchObject({ status: 'paid', footer: sent.footer });
+    expect(sent.footer).toBe('Test footer');
+    expect(closed).toMatchObject({ status: 'paid', footer: 'Test footer' });
+  });
+
+  it('is on no bill of a self-hosted WRL that has none', async () => {
+    const { customer } = await payer(1, 'big', { captures: 1000 });
+    const invoice = draft(customer, { shown: 4000, footer: null });
+    await run(SIX, { INVOICE_FOOTER: undefined });
+    expect(invoice.footer).toBeNull();
+    expect(mails[0].subject).toBe('WRL bills: 1 to send, EUR 40.00');
   });
 });
 

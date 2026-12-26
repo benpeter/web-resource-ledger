@@ -46,6 +46,7 @@ export default defineConfig({
           STRIPE_CAPTURE_PRICE_ID: 'price_test_placeholder_for_testing',
           STRIPE_EIDAS_PRICE_ID: 'price_eidas_test_placeholder_for_testing',
           STRIPE_PUBLISHABLE_KEY: 'pk_test_placeholder_for_testing',
+          INVOICE_FOOTER: 'Test footer',
           RESEND_WEBHOOK_SECRET: 'whsec_dGVzdC1yZXNlbmQtd2ViaG9vay1zZWNyZXQtZm9yLXZpdGVzdA==',
           PIRSCH_ACCESS_KEY: 'test-pirsch-key-for-vitest',
           // Production excludes internal tenants from analytics; tests mirror that for 'default'.

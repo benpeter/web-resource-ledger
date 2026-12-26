@@ -69,11 +69,13 @@ describe('VAT (phase 0378)', () => {
     }
   });
 
-  it('the note on each bill names the law, in both languages', () => {
-    const [, note] = read('src/billing.js').match(/const VAT_NOTE = (.*?);\n/s) ?? [];
-    expect(note).toContain('No VAT is charged');
-    expect(note).toContain('Kleinunternehmer');
-    expect(note.match(/§ 19 UStG/g)).toHaveLength(2);
+  it('the note on each bill names the law, in both languages, in production and on staging', () => {
+    const notes = [...read('wrangler.toml').matchAll(/^INVOICE_FOOTER = "(.*)"$/gm)].map((m) => m[1]);
+    expect(notes).toHaveLength(2);
+    expect(notes[1]).toBe(notes[0]);
+    expect(notes[0]).toContain('No VAT is charged');
+    expect(notes[0]).toContain('Kleinunternehmer');
+    expect(notes[0].match(/§ 19 UStG/g)).toHaveLength(2);
   });
 });
 
