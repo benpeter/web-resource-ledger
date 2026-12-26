@@ -246,8 +246,7 @@ export async function quotaRoom(db, tenantId, qualified = null) {
 export async function readTenantUsage(db, tenantId, period = computePeriod()) {
   const [tenantRow, usageRow, pendingRow] = await db.batch([
     db.prepare(
-      `SELECT config, stripe_customer_id, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents,
-              stripe_invoice_amount_cents, stripe_invoice_currency
+      `SELECT config, stripe_customer_id, payment_method_added_at, plan_ends_at, billing_status, grace_period_end, eidas_qualified, monthly_limit_cents
        FROM tenants WHERE id = ?`,
     ).bind(tenantId),
     db.prepare(
@@ -266,8 +265,6 @@ export async function readTenantUsage(db, tenantId, period = computePeriod()) {
     gracePeriodEnd:       tenant.grace_period_end ?? null,
     hasBillingPortal:     tenant.stripe_customer_id != null,
     planEndsAt:           tenant.plan_ends_at ?? null,
-    invoiceCacheCents:    tenant.stripe_invoice_amount_cents ?? null,
-    invoiceCacheCurrency: tenant.stripe_invoice_currency ?? null,
     config,
     quota:                getEffectiveQuota(hasPaymentMethod, config),
     captureCount:         usage?.capture_count ?? 0,

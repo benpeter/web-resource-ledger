@@ -8,7 +8,7 @@ import { env } from 'cloudflare:test';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { reportPendingMeterEvents } from '../src/meter-reporter.js';
 import { computePeriod } from '../src/db.js';
-import { setStripeCustomerId, setPaymentMethodAdded } from '../src/db.js';
+import { cacheStripeInvoice, endPaidPlan, setStripeCustomerId, setPaymentMethodAdded } from '../src/db.js';
 import { cleanDb } from './fixtures.js';
 
 // ---------------------------------------------------------------------------
@@ -334,5 +334,138 @@ describe('free captures of the month before', () => {
     await reportPendingMeterEvents(env, {});
 
     expect(mock.mock.calls.filter(([u]) => String(u).includes('meter_events'))).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10. The time of a report (phase 0376)
+// ---------------------------------------------------------------------------
+
+describe('the time of a report', () => {
+  const reports = (mock) => mock.mock.calls
+    .filter(([u]) => String(u).includes('meter_events'))
+    .map(([, opts]) => {
+      const body = new URLSearchParams(opts.body);
+      return [body.get('event_name'), body.get('payload[value]'), new Date(body.get('timestamp') * 1000).toISOString()];
+    });
+
+  it('is in the month of the captures, also when the last hour is reported after midnight', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-10T10:00:00Z'), toFake: ['Date'] });
+    await makePaid(env.DB, 'december', 'cus_dec');
+    await seedUsage(env.DB, 'december', { period: '2026-12', captureCount: 230, reportedCaptureCount: 200 });
+    await env.DB.prepare("UPDATE usage_counters SET eidas_capture_count = 60 WHERE tenant_id = 'december'").run();
+    await seedUsage(env.DB, 'december', { period: '2027-01', captureCount: 2 });
+    vi.setSystemTime(new Date('2027-01-01T00:00:20Z'));
+    const mock = stripeMock200();
+    vi.stubGlobal('fetch', mock);
+
+    await reportPendingMeterEvents(env, {});
+
+    expect(reports(mock).sort()).toEqual([
+      ['captures', '2', '2027-01-01T00:00:20.000Z'],
+      ['captures', '30', '2026-12-31T23:59:59.000Z'],
+      ['eidas_timestamps', '60', '2026-12-31T23:59:59.000Z'],
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 10b. The last hour of a paid plan (phase 0376)
+// ---------------------------------------------------------------------------
+
+describe('the last hour of a paid plan', () => {
+  const values = (mock) => mock.mock.calls.filter(([u]) => String(u).includes('meter_events')).map(([, opts]) => new URLSearchParams(opts.body).get('payload[value]'));
+
+  it('is reported after the plan has ended, and the free captures after it are not', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-10T10:00:00Z'), toFake: ['Date'] });
+    await makePaid(env.DB, 'leaves', 'cus_leaves');
+    await seedUsage(env.DB, 'leaves', { period: '2026-12', captureCount: 240 });
+    vi.stubGlobal('fetch', stripeMock200());
+    await reportPendingMeterEvents(env, {});
+
+    // Ten more in the last hour, then Stripe ends the plan before the report at midnight
+    await env.DB.prepare("UPDATE usage_counters SET capture_count = 250 WHERE tenant_id = 'leaves'").run();
+    vi.setSystemTime(new Date('2027-01-01T00:00:05Z'));
+    await endPaidPlan(env.DB, 'leaves', { unpaid: false });
+    await seedUsage(env.DB, 'leaves', { period: '2027-01', captureCount: 3 });
+    const mock = stripeMock200();
+    vi.stubGlobal('fetch', mock);
+
+    await reportPendingMeterEvents(env, {});
+    expect(values(mock)).toEqual(['10']);
+  });
+
+  it('is not reported for a month that never had a paid plan', async () => {
+    vi.useFakeTimers({ now: new Date('2027-01-01T00:00:05Z'), toFake: ['Date'] });
+    await env.DB.prepare("INSERT INTO tenants (id) VALUES ('free')").run();
+    await setStripeCustomerId(env.DB, 'free', 'cus_free');
+    await seedUsage(env.DB, 'free', { period: '2026-12', captureCount: 180 });
+    const mock = stripeMock200();
+    vi.stubGlobal('fetch', mock);
+
+    await reportPendingMeterEvents(env, {});
+    expect(values(mock)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. What else is on the next bill (phase 0376)
+// ---------------------------------------------------------------------------
+
+describe('what else is on the next bill', () => {
+  const NOW = new Date('2027-01-15T10:00:00Z');
+  const usageLine = (amount) => ({ amount, parent: { type: 'subscription_item_details' } });
+  const otherLine = (amount) => ({ amount, parent: { type: 'invoice_item_details' } });
+  const PREVIEW = { currency: 'eur', amount_due: 400, period_end: Date.UTC(2027, 1, 1) / 1000, lines: { data: [usageLine(150), otherLine(250)] } };
+
+  /** Stripe with one subscription; `preview` null: Stripe refuses it. */
+  function stripeWith({ subscriptions = [{ id: 'sub_1' }], preview = PREVIEW } = {}) {
+    const mock = vi.fn(async (url) => {
+      const { pathname } = new URL(url);
+      if (pathname === '/v1/billing/meter_events') return Response.json({});
+      if (pathname === '/v1/subscriptions') return Response.json({ data: subscriptions });
+      if (pathname === '/v1/invoices/create_preview' && preview) return Response.json(preview);
+      return Response.json({ error: { message: 'refused' } }, { status: 400 });
+    });
+    vi.stubGlobal('fetch', mock);
+    return mock;
+  }
+  const cached = () => env.DB.prepare("SELECT stripe_invoice_amount_cents AS cents, stripe_invoice_currency AS currency, stripe_invoice_cached_at AS at FROM tenants WHERE id = 'payer'").first();
+
+  beforeEach(async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    await makePaid(env.DB, 'payer', 'cus_payer');
+    await seedUsage(env.DB, 'payer', { period: '2027-01', captureCount: 230 });
+  });
+
+  it('is saved without the captures of this month, which Stripe counts later', async () => {
+    const mock = stripeWith();
+    await reportPendingMeterEvents(env, {});
+
+    expect(await cached()).toEqual({ cents: 250, currency: 'eur', at: NOW.toISOString() });
+    const sent = (path) => mock.mock.calls.find(([u]) => new URL(u).pathname === path);
+    expect(new URL(sent('/v1/subscriptions')[0]).searchParams.get('customer')).toBe('cus_payer');
+    expect(new URLSearchParams(sent('/v1/invoices/create_preview')[1].body).get('subscription')).toBe('sub_1');
+  });
+
+  it('is not taken from the bill of the month that just ended', async () => {
+    stripeWith({ preview: { ...PREVIEW, period_end: Date.UTC(2027, 0, 1) / 1000 } });
+    await reportPendingMeterEvents(env, {});
+    expect((await cached()).at).toBeNull();
+  });
+
+  it('is nothing without a subscription', async () => {
+    await cacheStripeInvoice(env.DB, 'payer', 250, 'eur');
+    stripeWith({ subscriptions: [] });
+    await reportPendingMeterEvents(env, {});
+    expect(await cached()).toEqual({ cents: null, currency: null, at: null });
+  });
+
+  it('stays as it was when Stripe refuses', async () => {
+    await cacheStripeInvoice(env.DB, 'payer', 100, 'eur');
+    stripeWith({ preview: null });
+    await reportPendingMeterEvents(env, {});
+    expect((await cached()).cents).toBe(100);
+    expect((await getCounter(env.DB, 'payer', '2027-01')).reported_capture_count).toBe(230);
   });
 });

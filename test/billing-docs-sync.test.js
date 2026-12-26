@@ -54,3 +54,16 @@ describe('the X-Quota-* headers', () => {
     expect(headers.split(LIMITED)).toHaveLength(3);
   });
 });
+
+describe('the Stripe prices', () => {
+  // Prices can't change their meter. These two are on the meters that counted reports
+  // instead of captures, and stripe-setup.mjs archives them (phase 0376).
+  const OLD = ['price_1TE4aAR6ZdLyu7lGVLN895yU', 'price_1TE3yVJQK0cymoiEc5eoRpBv'];
+
+  it('are set for captures and for timestamps, in production and on staging', () => {
+    const ids = [...read('wrangler.toml').matchAll(/^STRIPE_(?:CAPTURE|EIDAS)_PRICE_ID = "(.*)"$/gm)].map((m) => m[1]);
+    expect(new Set(ids).size, 'four different ids').toBe(4);
+    for (const id of ids) expect(id, 'run stripe-setup.mjs and put its ids into wrangler.toml').toMatch(/^price_\w+$/);
+    for (const id of OLD) expect(ids).not.toContain(id);
+  });
+});

@@ -146,6 +146,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Fixed
 
+- Bills count every capture and every qualified timestamp of the month, from the 1st at midnight UTC. Before, Stripe counted WRL's hourly reports, qualified timestamps were not on the bill, and captures of the last hour of a month were on the next one. `billing.currentCharges` in `GET /v1/account/usage` also has what else is on the next bill. Self-hosters need meters with the formula `sum`, new prices on them, and `STRIPE_EIDAS_PRICE_ID`.
 - The code examples in `openapi.yaml` keep their line breaks. Commands of several lines were joined into one, for every tool that reads the file and in the [API reference](https://docs.webresourceledger.com/api-reference/).
 - The API reference shows its descriptions as text with code and lists instead of Markdown source, and uses the full width for its tables. Wide tables in the docs and in the privacy policy scroll on a phone instead of making the page wider.
 - Accounts with a payment method get `X-Quota-Used` in the answer to a capture, a batch and a file record. The docs promised it, and the header was missing. `X-Quota-Limit` and `X-Quota-Remaining` are only there for accounts with a limit, and the docs say so.

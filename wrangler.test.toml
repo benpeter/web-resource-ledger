@@ -130,6 +130,7 @@ TSA_URL = "http://timestamp.digicert.com"
 QUALIFIED_TSA_URL = "https://timestamp.sectigo.com/qualified"
 GITHUB_CLIENT_ID = "test-client-id"
 STRIPE_CAPTURE_PRICE_ID = "price_test_for_vitest"
+STRIPE_EIDAS_PRICE_ID = "price_eidas_test_for_vitest"
 # Comma-separated origins allowed for CORS preflight (browser clients).
 # Omit or leave empty to disable CORS. No wildcards.
 # CORS_ORIGINS = "https://my-extension.example.com"
@@ -236,6 +237,7 @@ TSA_URL = "http://timestamp.digicert.com"
 QUALIFIED_TSA_URL = "https://timestamp.sectigo.com/qualified"
 GITHUB_CLIENT_ID = "test-client-id"
 STRIPE_CAPTURE_PRICE_ID = "price_test_for_vitest"
+STRIPE_EIDAS_PRICE_ID = "price_eidas_test_for_vitest"
 # Comma-separated origins allowed for CORS preflight (browser clients).
 # Omit or leave empty to disable CORS. No wildcards.
 # CORS_ORIGINS = "https://my-extension.example.com"

@@ -152,20 +152,15 @@ export function reportMeterEvent(env, params) {
 }
 
 /**
- * GET /v1/invoices/upcoming
- * Returns the upcoming invoice for a customer, or null if no active subscription.
+ * The next bill of a customer as it is now (POST /v1/invoices/create_preview), or
+ * null without a subscription. It is behind: usage reported a minute ago can be missing.
  *
  * @param {{ STRIPE_SECRET_KEY: string }} env
  * @param {string} customerId
  * @returns {Promise<object|null>}
  */
 export async function getUpcomingInvoice(env, customerId) {
-  try {
-    return await stripeRequest(env, 'GET', '/v1/invoices/upcoming', {
-      customer: customerId,
-    });
-  } catch (err) {
-    if (err.status === 404) return null;
-    throw err;
-  }
+  const { data: [subscription] } = await stripeRequest(env, 'GET', '/v1/subscriptions', { customer: customerId, limit: 1 });
+  if (!subscription) return null;
+  return stripeRequest(env, 'POST', '/v1/invoices/create_preview', { subscription: subscription.id });
 }

@@ -24,7 +24,7 @@
 
 import { jsonResponse, problemResponse } from './responses.js';
 import { hashApiKey } from './auth.js';
-import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRecord, acceptTos, acceptTosEmail, getEidasQualified, setEidasQualified, setMonthlyLimit } from './db.js';
+import { createApiKeyRecord, getApiKeyRecord, listApiKeyRecords, revokeApiKeyRecord, acceptTos, acceptTosEmail, getEidasQualified, getNextBillExtras, setEidasQualified, setMonthlyLimit } from './db.js';
 import { log } from './log.js';
 import { computeCip } from './ip-hash.js';
 import { checkQuota, computeQuotaReset, monthlySpending, readTenantUsage } from './quotas.js';
@@ -477,8 +477,6 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
   }
 
   let hasPaymentMethod, hasBillingPortal, billingStatus, gracePeriodEnd, planEndsAt, quota, captureCount, storageBytes, eidasCaptureCount, period, spending;
-  let invoiceCacheCents = null;
-  let invoiceCacheCurrency = null;
 
   if (result.allowed) {
     // Common case: under both limits, checkQuota returns full data.
@@ -493,21 +491,12 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
     eidasCaptureCount = result.eidasCaptureCount;
     period           = result.period;
     spending         = result;
-
-    // Read invoice cache for paid tenants
-    if (hasPaymentMethod) {
-      const cacheRow = await env.DB.prepare(
-        'SELECT stripe_invoice_amount_cents, stripe_invoice_currency FROM tenants WHERE id = ?',
-      ).bind(tenantId).first();
-      invoiceCacheCents    = cacheRow?.stripe_invoice_amount_cents ?? null;
-      invoiceCacheCurrency = cacheRow?.stripe_invoice_currency ?? null;
-    }
   } else {
     // Already over a limit or billing blocked. checkQuota returns a limited shape.
     // Read the tenant + usage rows directly to build a complete response.
     const usage = await readTenantUsage(env.DB, tenantId, result.period);
     if (!usage) return jsonResponse({ error: 'tenant_not_found' }, 404, ACCOUNT_CACHE);
-    ({ hasPaymentMethod, hasBillingPortal, billingStatus, gracePeriodEnd, planEndsAt, invoiceCacheCents, invoiceCacheCurrency,
+    ({ hasPaymentMethod, hasBillingPortal, billingStatus, gracePeriodEnd, planEndsAt,
       quota, captureCount, storageBytes, eidasCaptureCount, period } = usage);
     spending = monthlySpending(usage);
   }
@@ -526,19 +515,15 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
   const charges = calculateCharges(captureCount);
   // Without a payment method nothing is billed: the meter leaves those accounts out
   const eidasCharge = hasPaymentMethod ? calculateEidasCharge(eidasCaptureCount) : 0;
-  const localAmount = Math.round((charges.amount + eidasCharge) * 100) / 100;
-
-  // Use Stripe-authoritative amount for paid tenants when cache is available
-  const useStripeCache = hasPaymentMethod && invoiceCacheCents !== null;
-  const chargeAmount   = useStripeCache ? invoiceCacheCents / 100 : localAmount;
-  const chargeCurrency = useStripeCache ? (invoiceCacheCurrency ?? 'eur').toUpperCase() : charges.currency;
-  const chargeSource   = useStripeCache ? 'stripe' : 'local';
+  // Amounts from earlier bills and credits, which only Stripe knows
+  const extraCents = hasPaymentMethod ? await getNextBillExtras(env.DB, tenantId, period) : null;
+  const chargeAmount = Math.round((charges.amount + eidasCharge) * 100 + (extraCents ?? 0)) / 100;
 
   const billing = {
     currentCharges: {
       amount:   chargeAmount,
-      currency: chargeCurrency,
-      source:   chargeSource,
+      currency: charges.currency,
+      source:   extraCents === null ? 'local' : 'stripe',
     },
     tier:  charges.currentTier,
     tiers: charges.tiers,

@@ -54,7 +54,7 @@ const GRACE_PERIOD_DAYS = 7;
  *
  * If the tenant doesn't have a Stripe customer yet, one is created first.
  * The Checkout session collects a payment method and creates a subscription
- * with the usage-based capture price.
+ * with the usage-based prices for captures and qualified timestamps.
  *
  * With `{"uiMode": "embedded"}` in the body (the dashboard, backlog #60) the
  * session is an Embedded Checkout one: the answer is `{clientSecret,
@@ -122,7 +122,7 @@ export async function handleBillingCheckout(request, env, ctx) {
       await setStripeCustomerId(env.DB, tenantId, customerId);
     }
 
-    // Create Checkout session in subscription mode with usage-based price
+    // Create Checkout session in subscription mode with usage-based prices
     const pages = embedded
       ? { ui_mode: 'embedded', redirect_on_completion: 'if_required', return_url: returnUrl }
       : { success_url: returnUrl, cancel_url: returnUrl };
@@ -130,7 +130,12 @@ export async function handleBillingCheckout(request, env, ctx) {
       customer: customerId,
       mode: 'subscription',
       'line_items[0][price]': env.STRIPE_CAPTURE_PRICE_ID,
+      'line_items[1][price]': env.STRIPE_EIDAS_PRICE_ID,
+      // Stripe's month is the one WRL counts in: from the 1st at midnight UTC
       'subscription_data[billing_cycle_anchor_config][day_of_month]': '1',
+      'subscription_data[billing_cycle_anchor_config][hour]': '0',
+      'subscription_data[billing_cycle_anchor_config][minute]': '0',
+      'subscription_data[billing_cycle_anchor_config][second]': '0',
       ...pages,
     });
 
