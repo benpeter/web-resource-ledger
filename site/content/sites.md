@@ -42,7 +42,7 @@ This ignores a new tracking script, a reordered attribute or a response header t
 
 The comparison works on text only. When a price is part of an image, a new price changes the screenshot but doesn't start a new version.
 
-Text that the page hides counts too, such as the answers of an FAQ, the yearly prices behind a switch or a second menu for phones. One click shows it, and on many pages most of the words are hidden that way. If a hidden part changes on every load, [ignore it](/change-notifications/#ignore-small-changes) in your change notifications.
+Text that the page hides counts too, such as the answers of an FAQ, the yearly prices behind a switch or a second menu for phones. One click shows it, and on many pages most of the words are hidden that way. Emails, events and [Recent changes](#recent-changes) [say so](/change-notifications/#text-that-the-page-hides) when only hidden text changed, and your change notifications can [leave it out](/change-notifications/#ignore-small-changes). It starts a new version of the page in any case.
 
 ### Cookie and privacy notices
 
@@ -317,6 +317,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
         { "before": "Team plan $49 per month, billed yearly", "after": "Team plan $59 per month, billed yearly" }
       ],
       "placeCount": 1,
+      "hiddenOnly": false,
       "diffUrl": "https://api.webresourceledger.com/v1/captures/cap_.../diff/cap_...",
       "verifyUrl": "https://api.webresourceledger.com/v1/verify/cap_...",
       "httpStatus": 200,
@@ -327,7 +328,7 @@ curl "https://api.webresourceledger.com/v1/sites/example.com/changes?since=2026-
 }
 ```
 
-`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. A page holds more than `limit` changes when several share the time of its last one, so the next page misses none of them. `version` is the same number as in the page history. A page's first capture is never a change. `places` shows up to three places of the page that differ, each with up to 160 characters before and after, those with a price first, and `placeCount` says how many there are in all. The list is empty, and the number `null`, for an error answer and the first capture after it, for a file or a page with more than 500 KB of text, and for changes from before WRL kept them. `httpStatus` is the status the site answered the capture with; a change to an error answer (400 or above) is the site failing, not an edit, and the dashboard shows the status next to it. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
+`since` takes a date (the start of that day in UTC) or a time in the same form as `at`. `limit` is 1 to 200 (50 by default); when there are more, pass `nextBefore` as `before` for the next page. A page holds more than `limit` changes when several share the time of its last one, so the next page misses none of them. `version` is the same number as in the page history. A page's first capture is never a change. `places` shows up to three places of the page that differ, each with up to 160 characters before and after, those with a price first, and `placeCount` says how many there are in all. The list is empty, and the number `null`, for an error answer and the first capture after it, for a file or a page with more than 500 KB of text, and for changes from before WRL kept them. `hiddenOnly` is `true` when only [text that the page hides](/change-notifications/#text-that-the-page-hides) changed, and `null` when WRL doesn't know. A place that is hidden has `"hidden": true` and comes after the others. `httpStatus` is the status the site answered the capture with; a change to an error answer (400 or above) is the site failing, not an edit, and the dashboard shows the status next to it. For a site with settings, the [weekly digest](/notifications/) email says on how many pages the text changed in the past week and names the five most recent.
 
 ## Keep a site current
 
