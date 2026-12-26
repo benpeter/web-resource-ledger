@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url';
 import { describe, it, expect } from 'vitest';
 
 const contentDir = resolve(dirname(fileURLToPath(import.meta.url)), '../site/content');
-const NOT_PAGES = new Set(['llms', 'robots', 'sitemap']);
+const NOT_PAGES = new Set(['404', 'llms', 'robots', 'sitemap']);
 
 function pages(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

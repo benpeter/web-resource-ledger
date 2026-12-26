@@ -379,3 +379,4 @@ software development.
 | [0377-bills-email](0377-bills-email/) | Amounts under EUR 5 move to the next bill, and every day an email lists the drafts the operator has to send, each with Stripe's count against WRL's |
 | [0378-vat-id](0378-vat-id/) | A company gives its name, address and VAT ID at checkout and they are on its bills, each bill has the note of a small business, and the daily email names the bills that need the tax adviser or the seller's tax number |
 | [0379-hidden-text](0379-hidden-text/) | WRL notes what a page hides when it captures it. A change report says when only hidden text changed, and a setting leaves such text out |
+| [0380-not-found-page](0380-not-found-page/) | An unknown address on the landing site or in the docs gets a page with links instead of an empty answer |
