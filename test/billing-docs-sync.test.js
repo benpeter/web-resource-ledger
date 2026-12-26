@@ -26,6 +26,12 @@ describe('the docs page Billing', () => {
     expect(text).toContain(`${FREE_CAPTURE_LIMIT} free captures a month`);
   });
 
+  it('has the words on the bills', () => {
+    const [, moved, from] = read('src/bills.js').match(/const MOVED = '(.*?):[\s\S]*?const FROM = '(.*?)'/) ?? [];
+    expect(plain(BILLING)).toContain(`"${moved}"`);
+    expect(plain(BILLING)).toContain(`"${from} December 2026"`);
+  });
+
   it('is linked from the price table, the limits, the refund policy and the navigation', () => {
     const [, pricing] = read('landing/public/index.html').match(/<section id="pricing"([\s\S]*?)<\/section>/);
     expect(pricing).toContain(`href="${DOCS_URL}"`);

@@ -107,6 +107,25 @@ describe('BILLING_JS -- eIDAS section visibility', () => {
 // The paid plan ends, and unpaid bills (phase 0364)
 // ---------------------------------------------------------------------------
 
+describe('BILLING_JS -- what is on the next bill (phase 0377)', () => {
+  // eslint-disable-next-line no-new-func
+  const ui = new Function('document', 'formatPeriod', BILLING_JS + '\nreturn { period: buildPeriodSummary, threshold: buildThresholdSection };')(miniDocument(), String);
+  const usage = (currentCharges) => ({ billingStatus: 'active', hasPaymentMethod: true, period: '2027-01', billing: { currentCharges, invoiceThreshold: { amount: 5, currency: 'EUR', met: currentCharges.amount >= 5 } } });
+
+  it('says how much is from earlier bills, or taken off', () => {
+    const text = (amount) => ui.period(usage({ amount, usage: 1.5, source: 'stripe' })).textContent;
+    expect(text(4)).toContain('EUR 2.50 of this is from earlier bills.');
+    expect(text(0.5)).toContain('A credit of EUR 1.00 is taken off.');
+    for (const none of ['earlier bills', 'credit']) expect(text(1.5)).not.toContain(none);
+  });
+
+  it('says what happens to a small amount', () => {
+    const text = (amount) => ui.threshold(usage({ amount, usage: amount })).textContent;
+    expect(text(2.5)).toContain('Less than EUR 5.00 is not charged. It moves to the next bill.');
+    expect(text(5)).not.toContain('It moves to the next bill.');
+  });
+});
+
 describe('BILLING_JS -- the end of the paid plan', () => {
   // eslint-disable-next-line no-new-func
   const ui = new Function('document', BILLING_JS + '\nreturn { payment: buildPaymentSection, banner: billing_buildStatusBanner };')(miniDocument());

@@ -248,7 +248,7 @@ export function renderOperatorReport(report) {
  * @param {{ subject: string, text: string }} mail
  * @returns {Promise<void>}  rejects when Resend does not accept the mail
  */
-async function sendMail(env, to, { subject, text }) {
+export async function sendMail(env, to, { subject, text }) {
   const resp = await fetch(RESEND_ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.RESEND_API_KEY}` },

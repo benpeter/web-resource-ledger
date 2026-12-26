@@ -82,6 +82,7 @@ import { CERTIFICATE_FORMS, generateCertificate } from './certificate.js';
 import { trackCaptureEvent } from './analytics.js';
 import { MINUTE_CRON, WEEKLY_CRON } from './crons.js';
 import { sendOperatorReport } from './operator-report.js';
+import { runBills } from './bills.js';
 
 // tva
 
@@ -633,6 +634,12 @@ export default {
     })));
     if (new Date(controller.scheduledTime).getUTCMinutes() === 0) {
       ctx.waitUntil(reportPendingMeterEvents(env, ctx));
+      // Small amounts to the next bill and the operator's email about drafts, once a day (phase 0377)
+      ctx.waitUntil(runBills(env, new Date(controller.scheduledTime)).catch((err) => log(env, 5, 'billing', {
+        event: 'billing.bills_error',
+        reason: 'unexpected',
+        error: String(err?.message ?? '').slice(0, 200),
+      })));
       ctx.waitUntil(failStaleCaptures(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredSignIns(env, new Date(controller.scheduledTime)));
       ctx.waitUntil(purgeExpiredCaptures(env, new Date(controller.scheduledTime)));

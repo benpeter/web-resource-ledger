@@ -315,6 +315,11 @@ function buildPeriodSummary(usageData) {
 
   section.appendChild(statsRow);
 
+  // What is on the next bill besides this month's captures and timestamps
+  var other = Math.round(((charges.amount || 0) - (charges.usage || 0)) * 100) / 100;
+  if (other > 0) section.appendChild(billing_smallText(formatCurrency(other) + ' of this is from earlier bills.'));
+  if (other < 0) section.appendChild(billing_smallText('A credit of ' + formatCurrency(-other) + ' is taken off.'));
+
   // Reset date note
   if (usageData.resetsAt) {
     var resetNote = document.createElement('p');
@@ -561,7 +566,7 @@ function buildThresholdSection(usageData) {
     deferNote.className = 'text-muted';
     deferNote.style.fontSize = 'var(--text-sm)';
     deferNote.style.marginTop = 'var(--space-2)';
-    deferNote.textContent = 'Charges under ' + formatCurrency(thresholdAmount) + ' are deferred to next period.';
+    deferNote.textContent = 'Less than ' + formatCurrency(thresholdAmount) + ' is not charged. It moves to the next bill.';
     section.appendChild(deferNote);
   }
 

@@ -690,6 +690,22 @@ describe('3e: invoice.payment_failed -- notification dispatch', () => {
 // ---------------------------------------------------------------------------
 
 describe('billing emails', () => {
+  it.each([[0, 0], [600, 1]])('a bill of %i cents: %i emails (phase 0377)', async (total, emails) => {
+    await env.DB.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind('default').run();
+    await setStripeCustomerId(env.DB, 'default', 'cus_zero');
+    await seedNotificationPrefs(env.DB, 'default');
+    const rawBody = JSON.stringify({ id: `evt_${randomBytes(8).toString('hex')}`, type: 'invoice.finalized', data: { object: { customer: 'cus_zero', total, amount_due: total, currency: 'eur' } } });
+    const sent = [];
+    const ctx = createExecutionContext();
+    await handleStripeWebhook(new Request('https://wrl.test/v1/stripe/webhook', {
+      method: 'POST',
+      headers: { 'Stripe-Signature': await computeStripeSignature(rawBody, env.STRIPE_WEBHOOK_SECRET) },
+      body: rawBody,
+    }), makeEmailEnv(sent), ctx);
+    await waitOnExecutionContext(ctx);
+    expect(sent).toHaveLength(emails);
+  });
+
   it.each(['invoice.finalized', 'invoice.payment_failed'])('%s: the email links the Billing page', async (type) => {
     await env.DB.prepare('INSERT OR IGNORE INTO tenants (id) VALUES (?)').bind('default').run();
     await setStripeCustomerId(env.DB, 'default', 'cus_links');
