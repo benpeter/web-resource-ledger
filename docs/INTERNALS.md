@@ -72,7 +72,8 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `TSA_URL` | `http://timestamp.digicert.com` | Standard timestamp authority |
 | `QUALIFIED_TSA_URL` | `https://timestamp.sectigo.com/qualified` | eIDAS-qualified TSA for qualified timestamps |
 | `GITHUB_CLIENT_ID` | `Ov23liIG5Of9wSbgcFqW` | GitHub OAuth App client ID (public) |
-| `STRIPE_CAPTURE_PRICE_ID` | `price_1TE4aAR...` | Stripe price ID for capture volume |
+| `STRIPE_CAPTURE_PRICE_ID` | see `wrangler.toml` | Stripe price for captures, on the meter `captures` |
+| `STRIPE_EIDAS_PRICE_ID` | see `wrangler.toml` | Stripe price for qualified timestamps, on the meter `eidas_timestamps`. Both meters add up the reported values (formula `sum`) |
 | `STRIPE_PUBLISHABLE_KEY` | `pk_live_51TDsOBR...` | Stripe publishable key (public) for Embedded Checkout in the dashboard; without it the dashboard redirects to Stripe's hosted page |
 | `RESCAN_CRON` | `"0 3 * * *"` | Cron expression for nightly URL re-scan (must match `[triggers].crons`) |
 | `CORS_ORIGINS` | _(unset)_ | Comma-separated allowed origins for CORS preflight; empty = CORS disabled |
@@ -106,9 +107,9 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `plan_ends_at` | TEXT | nullable | ISO 8601. The end of a cancelled plan, from `customer.subscription.updated` (migration 0047, phase 0364) |
 | `monthly_limit_cents` | INTEGER | nullable, CHECK `>= 0` | The most the account wants to pay a month, in euro cents (migration 0047, phase 0365). NULL: no limit. Does nothing without `payment_method_added_at` |
 | `eidas_qualified` | INTEGER | NOT NULL, default `0` | App-layer 0/1. Per-tenant opt-in for eIDAS qualified timestamps. The default for captures without a choice of their own, of their schedule or of their site |
-| `stripe_invoice_amount_cents` | INTEGER | nullable | Cached Stripe upcoming invoice `amount_due` in cents. Updated hourly by meter reporter |
-| `stripe_invoice_currency` | TEXT | nullable | Cached Stripe invoice currency (e.g. `eur`). Updated with `stripe_invoice_amount_cents` |
-| `stripe_invoice_cached_at` | TEXT | nullable | ISO 8601. When the invoice cache was last refreshed |
+| `stripe_invoice_amount_cents` | INTEGER | nullable | What Stripe has on the next bill besides this month's usage, in cents: amounts from earlier bills, credits. Read by the meter reporter when an account has new usage; only counts in the month it was read |
+| `stripe_invoice_currency` | TEXT | nullable | Its currency (e.g. `eur`) |
+| `stripe_invoice_cached_at` | TEXT | nullable | ISO 8601. When it was read |
 | `deletion_requested_at` | TEXT | nullable | ISO 8601. Pending account deletion, asked for by the owner in Settings or by the operator: no captures, schedules skipped; the hourly job deletes the account 30 days later (`purgeDueAccounts`) |
 
 #### `captures`
@@ -813,7 +814,7 @@ The rows are marked in one `UPDATE ... RETURNING` before the email is made, so o
 | Rate limiter namespace IDs | `1001`–`1006` | `2001`–`2006` |
 | Domains | `api.webresourceledger.com`, `verify.webresourceledger.com` | `staging.webresourceledger.com`, `verify-staging.webresourceledger.com` |
 | `APPLICATION_NAME` | `"wrl"` | `"wrl-staging"` |
-| `STRIPE_CAPTURE_PRICE_ID` | `price_1TE4aAR...` | `price_1TE3yVJ...` |
+| `STRIPE_CAPTURE_PRICE_ID`, `STRIPE_EIDAS_PRICE_ID` | prices of the live account | prices of the test account |
 | `STRIPE_PUBLISHABLE_KEY` | `pk_live_51TDsOBR...` | `pk_test_51TDsOOJ...` |
 | `GITHUB_CLIENT_ID` | `Ov23liIG5Of9wSbgcFqW` | `Ov23li0lii7I7Y43lbUs` |
 | `RESCAN_CRON` | `"0 3 * * *"` | `"0 4 * * *"` |

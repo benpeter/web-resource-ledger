@@ -1942,11 +1942,11 @@ export async function getTenantBilling(db, tenantId) {
 }
 
 /**
- * Cache the upcoming Stripe invoice amount for a tenant.
+ * Save what Stripe has on the tenant's next bill besides the usage of this month.
  *
  * @param {D1Database} db
  * @param {string} tenantId
- * @param {number} amountCents  Stripe amount_due in cents
+ * @param {number} amountCents  can be negative (a credit)
  * @param {string} currency     e.g. 'eur'
  * @returns {Promise<void>}
  */
@@ -1961,8 +1961,22 @@ export async function cacheStripeInvoice(db, tenantId, amountCents, currency) {
 }
 
 /**
+ * What cacheStripeInvoice() saved this month, or null: an older amount was on another bill.
+ *
+ * @param {D1Database} db
+ * @param {string} tenantId
+ * @param {string} period  'YYYY-MM', the current one
+ * @returns {Promise<number|null>}  cents
+ */
+export async function getNextBillExtras(db, tenantId, period) {
+  return db.prepare(
+    'SELECT stripe_invoice_amount_cents AS cents FROM tenants WHERE id = ? AND substr(stripe_invoice_cached_at, 1, 7) = ?',
+  ).bind(tenantId, period).first('cents');
+}
+
+/**
  * Clear the cached Stripe invoice data for a tenant.
- * Used when Stripe returns 404 (no subscription).
+ * Used when the customer has no subscription.
  *
  * @param {D1Database} db
  * @param {string} tenantId
