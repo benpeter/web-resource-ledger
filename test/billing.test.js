@@ -685,6 +685,22 @@ describe('the paid plan ends', () => {
   });
 });
 
+describe('a bill of EUR 0.00', () => {
+  it("doesn't bring back an account whose other bill isn't paid (phase 0377)", async () => {
+    const session = await setupSessionAndTenant(env.DB, env);
+    await setStripeCustomerId(env.DB, session.tenantId, 'cus_zero');
+    await setBillingStatus(env.DB, session.tenantId, 'blocked');
+    const paid = async (total) => {
+      const rawBody = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, type: 'invoice.paid', data: { object: { customer: 'cus_zero', total } } });
+      const { header } = await computeStripeSignature(rawBody, env.STRIPE_WEBHOOK_SECRET);
+      await SELF.fetch('https://wrl.test/v1/stripe/webhook', { method: 'POST', headers: { 'Stripe-Signature': header }, body: rawBody });
+      return env.DB.prepare('SELECT billing_status FROM tenants WHERE id = ?').bind(session.tenantId).first('billing_status');
+    };
+    expect(await paid(0)).toBe('blocked');
+    expect(await paid(600)).toBe('active');
+  });
+});
+
 describe('the grace period after a failed payment', () => {
   it('leaves captures without a limit, and says when it ends', async () => {
     const session = await setupSessionAndTenant(env.DB, env);
@@ -770,11 +786,11 @@ describe('GET /v1/account/usage source field', () => {
       const res = await SELF.fetch('https://wrl.test/v1/account/usage', { headers: { Cookie: session.cookie, 'CF-Connecting-IP': ip } });
       return (await res.json()).billing.currentCharges;
     };
-    expect(await charges()).toEqual({ amount: 4, currency: 'EUR', source: 'stripe' });
+    expect(await charges()).toEqual({ amount: 4, usage: 1.5, currency: 'EUR', source: 'stripe' });
 
     // From last month: that was on another bill
     await env.DB.prepare("UPDATE tenants SET stripe_invoice_cached_at = '2026-01-31T23:00:00.000Z' WHERE id = ?").bind(session.tenantId).run();
-    expect(await charges()).toEqual({ amount: 1.5, currency: 'EUR', source: 'local' });
+    expect(await charges()).toEqual({ amount: 1.5, usage: 1.5, currency: 'EUR', source: 'local' });
   });
 
   it('returns source: local for free tenants', async () => {
