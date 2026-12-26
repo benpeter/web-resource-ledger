@@ -65,7 +65,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 |---|---|---|
 | `ENABLE_EDGE_CACHE` | `"true"` | Enable Cloudflare edge caching for capture responses |
 | `ANALYTICS_EXCLUDE_TENANTS` | `"gh-398734,default"` | Tenants whose captures are not sent to Pirsch (the founder's tenant and the legacy `CAPTURE_API_KEY` tenant) |
-| `OPERATOR_REPORT_EMAIL` | `"bp@ben-peter.com"` | Where the weekly operator report goes (production only; staging leaves it unset and sends nothing) |
+| `OPERATOR_REPORT_EMAIL` | `"bp@ben-peter.com"` | Where the weekly operator report and the daily email about bills go (production only; staging leaves it unset and sends nothing) |
 | `CLOUDFLARE_ZONE_ID` | `9b1b321a...` | Zone ID for cache purge API calls |
 | `CORALOGIX_ENDPOINT` | `https://ingress.eu2.coralogix.com/logs/v1/singles` | Log ingestion endpoint |
 | `APPLICATION_NAME` | `"wrl"` | Application label in Coralogix log payloads |
@@ -645,6 +645,7 @@ For request/response schemas, see `openapi.yaml`.
 | `rl:{tenantId}:{group}:{windowId}` | Integer string | `period * 2` seconds | Per-tenant fixed-window rate limit counter (one key per clock minute for a 60 s period) | `src/kv.js` |
 | `oauth_state:{state}` | JSON `{ codeVerifier, createdAt }` | 600s | OAuth PKCE state and code verifier, single-use | `src/oauth.js` |
 | `first_key:{tenantId}` | Raw API key string | 86400s (24 hours) | One-time first API key display for new self-serve tenants; deleted when shown | `src/oauth.js`, `src/email-login.js` |
+| `bills:{YYYY-MM-DD}` | JSON `{ moved, closed, done }` | 172800s (2 days) | How far the daily look at the bills got; `done` when the email of the day is out | `src/bills.js` |
 | `stripe_evt:{eventId}` | `'1'` | 604800s (7 days) | Stripe webhook event idempotency dedup | `src/stripe-webhook.js` |
 | `link-check:{run}:{seq}` | JSON `{ checkedAt, results }` | none | One batch (up to 10 URLs) of a Link Rot Checker run; `GET /tools/link-check/{run}` reads seq 0 to 9. Kept so shared links keep working | `src/link-check.js` |
 
@@ -699,7 +700,7 @@ Webhook and email deliveries work differently: they retry on a fixed schedule of
 
 | Expression | Handler | Purpose |
 |---|---|---|
-| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls`, `sendChangeEmails` + hourly `reportPendingMeterEvents`, `failStaleCaptures`, `purgeExpiredSignIns`, `purgeDueAccounts` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)), and send the emails about page changes that are due (see [Change emails](#change-emails)). On the hour: flush pending Stripe meter events, fail captures still pending 24 hours after creation (phase 0139), delete expired sessions and sign-in links a day past their expiry, and delete the accounts whose owner asked for it 30 days ago (`src/account-deletion.js`), up to 1,000 captures an hour |
+| `*/1 * * * *` | `handleScheduledTick`, `advanceCrawls`, `sendChangeEmails` + hourly `reportPendingMeterEvents`, `runBills`, `failStaleCaptures`, `purgeExpiredSignIns`, `purgeDueAccounts` | Create a run for each due schedule, then start the pages of the runs (see [Run engine](#run-engine)), and send the emails about page changes that are due (see [Change emails](#change-emails)). On the hour: flush pending Stripe meter events, from 06:00 UTC and until it worked once that day move bills under EUR 5 to the next one and email the operator about the drafts (phase 0377), fail captures still pending 24 hours after creation (phase 0139), delete expired sessions and sign-in links a day past their expiry, and delete the accounts whose owner asked for it 30 days ago (`src/account-deletion.js`), up to 1,000 captures an hour |
 | `0 3 * * *` | `handleRescanTick` | Nightly re-scan of complete non-quarantined captures for threat changes: each URL not checked in the last 12 hours, up to 500 a run (a 24-hour cutoff skipped most URLs every second night until phase 0170). Captures an operator released from quarantine (a `threat_checks` row with `source = 'operator'`) are neither checked nor quarantined again (phase 0206) |
 | `0 9 * * MON` | `handleWeeklyDigest`, `runRetentionJobs`, `sendOperatorReport` | Weekly email digest, retention jobs and the operator report (Monday 09:00 UTC). Cloudflare numbers weekdays from 1 = Sunday, so the day is named; until 2026-10-23 this was `0 9 * * 1` and ran on Sundays |
 

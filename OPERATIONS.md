@@ -33,6 +33,8 @@ The response includes a `build` object with `commit`, `version`, `env`, and `dep
 
 The founder's tenant and `default` (`ANALYTICS_EXCLUDE_TENANTS`) are left out of every number. If the report can't be built, a short "WRL weekly report failed" mail comes instead; if Resend refuses it, Coralogix has `email.operator_report_error` with a `reason`. A Monday without any mail means the cron or Resend is down. Staging sends nothing, because it has no `OPERATOR_REPORT_EMAIL`.
 
+**Daily email about bills:** every day at 06:00 UTC the Worker (`src/bills.js`) goes through the draft invoices in Stripe and mails `OPERATOR_REPORT_EMAIL` which ones wait to be sent, also when there are none. See [Send the Bills](#send-the-bills). A day without this email means that the cron, Stripe or Resend is down. Look for `billing.bills_error` in Coralogix; its `reason` is `build_failed` or `send_failed`.
+
 **GitHub Actions:**
 - Production: https://github.com/benpeter/web-resource-ledger/actions/workflows/deploy-production.yml
 - Staging: https://github.com/benpeter/web-resource-ledger/actions/workflows/deploy-staging.yml
@@ -121,6 +123,30 @@ gh release create vX.Y.Z --title vX.Y.Z --notes-file <changelog-section.md>
 Publishing the release runs `.github/workflows/publish-mcp-registry.yml`, which publishes `server.json` to the [MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.benpeter/web-resource-ledger) through GitHub OIDC (no secret). It stops if the tag doesn't match `server.json` and skips a version that is already listed; it can also be run by hand from the Actions tab.
 
 The `v*` tag itself triggers nothing; `verify/v*` tags publish `@w-r-l/verify` (see `packages/verify/`).
+
+---
+
+## Send the Bills
+
+Stripe makes a draft invoice for each paid account on the 1st at midnight UTC. WRL holds it (`auto_advance: false`), so nobody is charged until you send it. The email of the day (see [Monitoring](#monitoring)) lists the drafts that wait, oldest first.
+
+To send one:
+
+1. Open its link. The email says how many captures and qualified timestamps should be on it. The draft can show fewer, because Stripe adds the last hour of the month when it finalizes the bill.
+2. Click the menu with the three dots (⋯) and choose **Turn on automatic collection**.
+3. Stripe finalizes the bill, gives it its number and charges the card, in a test within ten minutes. WRL emails the customer. If the card fails, Stripe tries again on the days set in its billing settings, and the customer has 7 days until captures stop.
+
+What the email can say about a bill:
+
+| Line | What to do |
+|---|---|
+| "Stripe counted 20 captures, WRL 230." | Don't send it. Stripe's meters and WRL's `usage_counters` have to agree. Look for `meter.report_fail` in Coralogix for that account. The hourly job reports what is missing for the last month by itself, and the line is gone the next day |
+| "The plan has ended, so there is no next bill." | The last bill of a customer who cancelled. It can be under EUR 5. Send it like the others. To let it go, finalize it without charging, then ⋯, **Change invoice status**, **Void** |
+| "Stripe refused a step" | WRL tries again the next day. Until then the amount can be on two bills or on none |
+
+If you don't send a bill, nobody pays it, and nothing else happens: the account keeps working, and the email lists the bill again the next day.
+
+Bills under EUR 5 don't need you. The amount moves to the next bill, and the old one is closed at EUR 0.00. So are bills of accounts that stayed within the free captures.
 
 ---
 

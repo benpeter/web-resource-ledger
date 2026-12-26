@@ -517,11 +517,13 @@ export async function handleAccountGetUsage(request, env, ctx, _match) {
   const eidasCharge = hasPaymentMethod ? calculateEidasCharge(eidasCaptureCount) : 0;
   // Amounts from earlier bills and credits, which only Stripe knows
   const extraCents = hasPaymentMethod ? await getNextBillExtras(env.DB, tenantId, period) : null;
-  const chargeAmount = Math.round((charges.amount + eidasCharge) * 100 + (extraCents ?? 0)) / 100;
+  const usageCents = Math.round((charges.amount + eidasCharge) * 100);
+  const chargeAmount = (usageCents + (extraCents ?? 0)) / 100;
 
   const billing = {
     currentCharges: {
       amount:   chargeAmount,
+      usage:    usageCents / 100,
       currency: charges.currency,
       source:   extraCents === null ? 'local' : 'stripe',
     },

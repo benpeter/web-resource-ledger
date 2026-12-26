@@ -12,7 +12,7 @@ import { log } from './log.js';
  * @param {string} customerId
  * @returns {Promise<boolean>}  false: there is no next bill, or Stripe still has the one of last month
  */
-async function saveNextBill(env, tenantId, customerId) {
+export async function saveNextBill(env, tenantId, customerId) {
   const invoice = await getUpcomingInvoice(env, customerId);
   if (!invoice) {
     await clearStripeInvoiceCache(env.DB, tenantId);

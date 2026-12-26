@@ -4278,14 +4278,19 @@ components:
           properties:
             currentCharges:
               type: object
-              required: [amount, currency, source]
+              required: [amount, usage, currency, source]
               properties:
                 amount:
                   type: number
                   description: >
-                    What the next bill comes to so far: the captures and qualified
-                    timestamps of this period, and what Stripe has on the bill
-                    besides them, such as a credit.
+                    What the next bill comes to so far: `usage`, and what else is
+                    on that bill. That is an amount that moved there from the bill
+                    before because it was less than `invoiceThreshold`, or a credit.
+                  example: 4
+                usage:
+                  type: number
+                  description: The part for the captures and qualified timestamps of this period.
+                  example: 1.5
                 currency:
                   type: string
                   example: EUR
@@ -4311,7 +4316,7 @@ components:
                   example: EUR
                 met:
                   type: boolean
-                  description: Whether this period's charges reached the amount at which an invoice is sent.
+                  description: Whether `currentCharges.amount` has reached it. Less than that is not charged and moves to the next bill.
             monthlyLimit:
               type: ['object', 'null']
               description: >
@@ -11467,7 +11472,7 @@ paths:
                     qualifiedTimestamps: { used: 12, free: 50, amount: 0, currency: EUR }
                     resetsAt: "2026-04-01T00:00:00.000Z"
                     billing:
-                      currentCharges: { amount: 0, currency: EUR, source: local }
+                      currentCharges: { amount: 0, usage: 0, currency: EUR, source: local }
                       tier: { id: tier_0, name: Free, unitPrice: 0, from: 1, to: 200 }
                       tiers:
                         - { id: tier_0, name: Free, unitPrice: 0, from: 1, to: 200 }
@@ -11498,7 +11503,7 @@ paths:
                     qualifiedTimestamps: { used: 0, free: 50, amount: 0, currency: EUR }
                     resetsAt: "2026-04-01T00:00:00.000Z"
                     billing:
-                      currentCharges: { amount: 0, currency: EUR, source: local }
+                      currentCharges: { amount: 0, usage: 0, currency: EUR, source: local }
                       tier: { id: tier_0, name: Free, unitPrice: 0, from: 1, to: 200 }
                       tiers:
                         - { id: tier_0, name: Free, unitPrice: 0, from: 1, to: 200 }
@@ -11529,7 +11534,7 @@ paths:
                     qualifiedTimestamps: { used: 0, free: 50, amount: 0, currency: EUR }
                     resetsAt: "2026-04-01T00:00:00.000Z"
                     billing:
-                      currentCharges: { amount: 0, currency: EUR, source: local }
+                      currentCharges: { amount: 0, usage: 0, currency: EUR, source: local }
                       tier: { id: tier_0, name: Free, unitPrice: 0, from: 1, to: 200 }
                       tiers:
                         - { id: tier_0, name: Free, unitPrice: 0, from: 1, to: 200 }

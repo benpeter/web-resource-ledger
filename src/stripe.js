@@ -49,14 +49,16 @@ export function flattenParams(obj, prefix = '') {
  * @param {'GET'|'POST'|'DELETE'} method
  * @param {string} path  e.g. '/v1/customers'
  * @param {object} [params]
+ * @param {string} [idempotencyKey]  Stripe answers a repeated request with the first result, for a day
  * @returns {Promise<object>}
  */
-export async function stripeRequest(env, method, path, params) {
+export async function stripeRequest(env, method, path, params, idempotencyKey) {
   let url = `${STRIPE_BASE}${path}`;
   const headers = {
     'Authorization': `Bearer ${env.STRIPE_SECRET_KEY}`,
     'Stripe-Version': STRIPE_API_VERSION,
   };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
 
   let body;
   if (params && Object.keys(params).length > 0) {
@@ -140,6 +142,92 @@ export function createSubscription(env, params) {
  */
 export function updateInvoice(env, invoiceId, params) {
   return stripeRequest(env, 'POST', `/v1/invoices/${invoiceId}`, params);
+}
+
+/**
+ * GET /v1/invoices: all drafts of the account.
+ *
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @returns {Promise<object[]>}
+ */
+export async function listDraftInvoices(env) {
+  const drafts = [];
+  let page;
+  do {
+    page = await stripeRequest(env, 'GET', '/v1/invoices', { status: 'draft', limit: 100, starting_after: drafts.at(-1)?.id });
+    drafts.push(...page.data);
+  } while (page.has_more);
+  return drafts;
+}
+
+/**
+ * POST /v1/invoices/:id/finalize, without charging anybody. At EUR 0.00 the invoice is paid then.
+ *
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @param {string} invoiceId
+ */
+export function finalizeInvoice(env, invoiceId) {
+  return stripeRequest(env, 'POST', `/v1/invoices/${invoiceId}/finalize`, { auto_advance: false });
+}
+
+/**
+ * POST /v1/invoiceitems: a line on a draft (`invoice`), or on the next bill (`subscription`).
+ *
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @param {object} params
+ * @param {string} idempotencyKey
+ */
+export function createInvoiceItem(env, params, idempotencyKey) {
+  return stripeRequest(env, 'POST', '/v1/invoiceitems', params, idempotencyKey);
+}
+
+/**
+ * GET /v1/invoiceitems: what waits for the next bill of a customer.
+ *
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @param {string} customer
+ * @returns {Promise<object[]>}
+ */
+export async function listPendingItems(env, customer) {
+  return (await stripeRequest(env, 'GET', '/v1/invoiceitems', { customer, pending: true, limit: 100 })).data;
+}
+
+/**
+ * GET /v1/subscriptions/:id
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @param {string} subscriptionId
+ */
+export function getSubscription(env, subscriptionId) {
+  return stripeRequest(env, 'GET', `/v1/subscriptions/${subscriptionId}`);
+}
+
+/**
+ * GET /v1/billing/meters: the ids of the active meters by event name.
+ *
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @returns {Promise<Record<string, string>>}
+ */
+export async function listMeters(env) {
+  const { data } = await stripeRequest(env, 'GET', '/v1/billing/meters', { status: 'active', limit: 100 });
+  return Object.fromEntries(data.map((m) => [m.event_name, m.id]));
+}
+
+/**
+ * What a meter counted for the customer and the period of an invoice. Stripe takes
+ * full minutes only.
+ *
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @param {string} meterId
+ * @param {{ customer: string, period_start: number, period_end: number }} invoice
+ * @returns {Promise<number>}
+ */
+export async function countedByMeter(env, meterId, invoice) {
+  const { data } = await stripeRequest(env, 'GET', `/v1/billing/meters/${meterId}/event_summaries`, {
+    customer: invoice.customer,
+    start_time: Math.floor(invoice.period_start / 60) * 60,
+    end_time: Math.ceil(invoice.period_end / 60) * 60,
+  });
+  return data.reduce((sum, s) => sum + s.aggregated_value, 0);
 }
 
 /**
