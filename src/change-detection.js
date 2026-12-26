@@ -22,6 +22,7 @@
 import { textChange } from './changed-places.js';
 import { CONSENT_BOXES, selectorRemover } from './consent-boxes.js';
 import { diffHtml, diffHeaders, diffScreenshot, computeChangeSummary } from './diff.js';
+import { markHidden, withoutMarks } from './hidden-text.js';
 import { decodeEntities } from './html-entities.js';
 import { indexText } from './search-index.js';
 import { windowSql, showsPageSql } from './page-version.js';
@@ -67,19 +68,31 @@ const LONG_VALUE = /="[^"]{10000,}"/g;
 
 /**
  * The text of a stored page that counts for a change: pageText without the notices of
- * consent tools, and without the elements a setting ignores. Null for a file capture,
- * and when the HTML is gone.
+ * consent tools, and without the elements a setting ignores. `marked` is the same text
+ * with marks around what the page hides (src/hidden-text.js), or null when WRL doesn't
+ * know that: for a capture from before phase 0379, and when the note doesn't fit.
+ * Null for a file capture, and when the HTML is gone.
  *
  * @param {object} env  Worker env with BUCKET
  * @param {object|null} artifacts  the capture's R2 keys
  * @param {string[]} [ignoreSelectors]
- * @returns {Promise<string|null>}
+ * @returns {Promise<{ text: string, marked: string|null }|null>}
  */
 export async function comparedText(env, artifacts, ignoreSelectors = []) {
-  const stored = artifacts?.html ? await env.BUCKET.get(artifacts.html) : null;
+  const [stored, note] = await Promise.all([artifacts?.html, artifacts?.hidden].map((key) => (key ? env.BUCKET.get(key) : null)));
   if (!stored) return null;
   const html = (await stored.text()).replace(LONG_VALUE, '=""');
-  return pageText(await selectorRemover([...CONSENT_BOXES, ...ignoreSelectors]).transform(new Response(html)).text());
+  const rewriter = selectorRemover([...CONSENT_BOXES, ...ignoreSelectors]);
+  const fits = note ? markHidden(rewriter, await note.json()) : () => false;
+  const marked = pageText(await rewriter.transform(new Response(html)).text());
+  if (note && !fits()) await log(env, 4, 'change', { event: 'change.hidden_note_misfit', key: artifacts.hidden });
+  return { text: withoutMarks(marked), marked: fits() ? marked : null };
+}
+
+/** How the texts of two pages differ (textChange), both from comparedText. */
+export function compareTexts(base, target, rules) {
+  const marked = base.marked !== null && target.marked !== null ? { base: base.marked, target: target.marked } : null;
+  return textChange(base.text, target.text, { ...rules, marked });
 }
 
 async function sha256Hex(bytes) {
@@ -212,7 +225,7 @@ export async function detectChange(env, captureId) {
   if (textChanged) {
     const [before, now] = await Promise.all([previousArtifacts, currentArtifacts].map((artifacts) => comparedText(env, artifacts)));
     if (before !== null && now !== null) {
-      const change = textChange(before, now);
+      const change = compareTexts(before, now);
       textChanged = change !== null;
       const isError = current.http_status >= 400 || previous.http_status >= 400;
       if (change && !isError) places = JSON.stringify({ previousCaptureId: previous.id, ...change });
@@ -228,8 +241,10 @@ export async function detectChange(env, captureId) {
 }
 
 /**
- * Whether two stored captures show the same text, apart from the notices of consent
- * tools. False when one of them has no text hash.
+ * Whether two stored captures have the same text, apart from the notices of consent
+ * tools. The settings for change notifications have no say in this, not even ignoreHidden:
+ * it decides what goes into a case, and that keeps each version of a page. False when
+ * one of them has no text hash.
  *
  * @param {object} env
  * @param {string} baseId
@@ -242,7 +257,7 @@ export async function sameText(env, baseId, targetId) {
   if (!base?.text_hash || !target?.text_hash) return false;
   if (base.text_hash === target.text_hash) return true;
   const [before, now] = await Promise.all([base, target].map(({ artifacts }) => comparedText(env, parse(artifacts))));
-  return before !== null && before === now;
+  return before !== null && before.text === now?.text;
 }
 
 /**

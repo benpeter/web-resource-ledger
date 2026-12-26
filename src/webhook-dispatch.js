@@ -584,7 +584,7 @@ export async function enqueueWebhooks(env, tenantId, webhooks, eventType, payloa
  * @param {object} env
  * @returns {string}
  */
-export function buildChangePayload(capture, { kind, previousCaptureId, previousHttpStatus, addedWords, removedWords, before, after, places, placeCount }, env) {
+export function buildChangePayload(capture, { kind, previousCaptureId, previousHttpStatus, addedWords, removedWords, before, after, places, placeCount, hiddenOnly }, env) {
   const base = env?.VERIFICATION_BASE_URL
     ? env.VERIFICATION_BASE_URL.replace(/\/$/, '')
     : 'https://api.webresourceledger.com';
@@ -605,6 +605,7 @@ export function buildChangePayload(capture, { kind, previousCaptureId, previousH
       after,
       places,
       placeCount,
+      hiddenOnly,
       diffUrl: `${base}/v1/captures/${previousCaptureId}/diff/${capture.id}`,
       verificationUrl: `${base}/v1/verify/${capture.id}`,
       scheduleId: capture.schedule_id,

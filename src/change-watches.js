@@ -26,7 +26,7 @@ const MAX_SELECTOR_CHARS = 200;
 const MAX_BODY_BYTES = 16 * 1024;
 /** How often the emails come. 'weekly' is stored as 'daily' with weekly = 1 (migration 0046). */
 export const EMAIL_CHOICES = ['off', 'weekly', 'daily', 'immediate'];
-const FIELDS = ['email', 'minWords', 'ignoreNumbers', 'ignoreSelectors', 'muted'];
+const FIELDS = ['email', 'minWords', 'ignoreNumbers', 'ignoreHidden', 'ignoreSelectors', 'muted'];
 
 function isSupported(selector) {
   try {
@@ -52,12 +52,12 @@ export function validateWatch(body, scope, prefix = '') {
   if (unknown.length > 0) {
     return fail(`Unknown field(s): ${unknown.map((field) => `'${prefix}${field}'`).join(', ')}. Allowed fields: ${FIELDS.join(', ')}`);
   }
-  const { email, minWords, ignoreNumbers, ignoreSelectors, muted } = body;
+  const { email, minWords, ignoreNumbers, ignoreHidden, ignoreSelectors, muted } = body;
   if (email !== undefined && !EMAIL_CHOICES.includes(email)) return fail(`Field '${prefix}email' must be 'off', 'weekly', 'daily' or 'immediate'`);
   if (minWords !== undefined && !(Number.isInteger(minWords) && minWords >= 1 && minWords <= MAX_MIN_WORDS)) {
     return fail(`Field '${prefix}minWords' must be a whole number from 1 to ${MAX_MIN_WORDS}`);
   }
-  for (const [field, value] of Object.entries({ ignoreNumbers, muted })) {
+  for (const [field, value] of Object.entries({ ignoreNumbers, ignoreHidden, muted })) {
     if (value !== undefined && typeof value !== 'boolean') return fail(`Field '${prefix}${field}' must be true or false`);
   }
   if (muted && scope !== 'page') return fail(`Field '${prefix}muted' applies to a page only`);
@@ -84,6 +84,7 @@ function rowToWatch(row) {
     email: row.email === 'daily' && row.weekly ? 'weekly' : row.email,
     minWords: row.min_words,
     ignoreNumbers: Boolean(row.ignore_numbers),
+    ignoreHidden: Boolean(row.ignore_hidden),
     ignoreSelectors: JSON.parse(row.ignore_selectors ?? '[]'),
     muted: Boolean(row.muted),
     lastChangeAt: row.last_change_at,
@@ -113,8 +114,8 @@ function publicWatch({ id, lastChangeAt, createdAt, ...watch }, blocked) {
 /** The watch of a schedule as the schedule shows it; null when it has none. */
 export function scheduleWatch(watch, blocked) {
   if (!watch) return null;
-  const { email, minWords, ignoreNumbers, ignoreSelectors } = watch;
-  return { email, minWords, ignoreNumbers, ignoreSelectors, emailBlocked: blocked };
+  const { email, minWords, ignoreNumbers, ignoreHidden, ignoreSelectors } = watch;
+  return { email, minWords, ignoreNumbers, ignoreHidden, ignoreSelectors, emailBlocked: blocked };
 }
 
 /**
@@ -133,7 +134,7 @@ export function scheduleWatch(watch, blocked) {
  * @returns {Promise<object|null>} the watch, or null when the account has MAX_WATCHES others
  */
 export async function saveWatch(db, tenantId, scope, target, fields, now = new Date()) {
-  const columns = { email: 'email', weekly: 'weekly', minWords: 'min_words', ignoreNumbers: 'ignore_numbers', ignoreSelectors: 'ignore_selectors', muted: 'muted' };
+  const columns = { email: 'email', weekly: 'weekly', minWords: 'min_words', ignoreNumbers: 'ignore_numbers', ignoreHidden: 'ignore_hidden', ignoreSelectors: 'ignore_selectors', muted: 'muted' };
   const weekly = fields.email === 'weekly';
   const stored = { ...fields, ...(fields.email && { email: weekly ? 'daily' : fields.email, weekly }) };
   const names = Object.keys(stored).map((field) => columns[field]);

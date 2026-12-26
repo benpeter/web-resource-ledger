@@ -1143,6 +1143,7 @@ Turn emails about page changes on or off for a schedule, a site or one page, and
 | `email` | string | no | `weekly` for one email every Monday at 07:00 UTC, also when nothing changed, `daily` for one email a day at 07:00 UTC, `immediate` for an email when a run is finished, at most one an hour, `off` for none. A new setting starts with `off` |
 | `min_words` | number | no | Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1 |
 | `ignore_numbers` | boolean | no | `true` leaves numbers out, for counters, clocks and dates. Price changes are then ignored too |
+| `ignore_hidden` | boolean | no | `true` leaves out text that the page hides, such as yearly prices behind a switch or the answers of an FAQ. It counts by default |
 | `ignore_selectors` | string[] | no | Up to 10 CSS selectors of parts of the page to leave out. Replaces the list there is |
 | `muted` | boolean | no | For a page only: no emails and no webhook events about it |
 
@@ -1155,6 +1156,7 @@ Schedule:        Competitor pricing (sch_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6)
 Emails:          once a day
 Smallest change: 1 word
 Ignore numbers:  no
+Hidden text:     counts
 Ignored parts:   none
 ```
 

@@ -14,15 +14,16 @@ const ui = new Function(`${CHANGES_JS}\n${SCHEDULES_JS}\n${SUBMIT_VIEW_JS}\nretu
 
 const URL_ = 'https://example.com/news?page=2';
 const SCHEDULE = 'sch_' + 'a'.repeat(32);
-const watch = (fields) => ({ scope: 'page', target: URL_, scheduleName: null, email: 'off', minWords: 1, ignoreNumbers: false, ignoreSelectors: [], muted: false, ...fields });
+const watch = (fields) => ({ scope: 'page', target: URL_, scheduleName: null, email: 'off', minWords: 1, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: [], muted: false, ...fields });
 const bySchedule = watch({ scope: 'schedule', target: SCHEDULE, scheduleName: 'Competitor pricing', email: 'daily' });
 const bySite = watch({ scope: 'site', target: 'example.com', email: 'immediate' });
-const values = (fields) => ({ email: 'daily', minWords: '1', ignoreNumbers: false, selectors: '', ...fields });
+const values = (fields) => ({ email: 'daily', minWords: '1', ignoreNumbers: false, countHidden: true, selectors: '', ...fields });
 
 describe('what the form sends', () => {
   it('sends the choice and the rules', () => {
     expect(ui.changes_body(values({ minWords: ' 5 ', ignoreNumbers: true, selectors: ' .clock \n\n#news > p\n' })))
-      .toEqual({ body: { email: 'daily', minWords: 5, ignoreNumbers: true, ignoreSelectors: ['.clock', '#news > p'] } });
+      .toEqual({ body: { email: 'daily', minWords: 5, ignoreNumbers: true, ignoreHidden: false, ignoreSelectors: ['.clock', '#news > p'] } });
+    expect(ui.changes_body(values({ countHidden: false })).body).toMatchObject({ ignoreHidden: true });
   });
 
   it('sends only the choice for Off, whose rules are hidden', () => {
@@ -45,13 +46,13 @@ describe('what the form sends', () => {
     const schedule = { id: SCHEDULE, name: 'Homepage', url: 'https://example.com/', cron: '0 0 * * *', changeNotifications: null };
     const edit = (changeNotifications) => ui.scheduleUpdateBody(schedule, { name: 'Homepage', url: 'https://example.com/', cron: '0 0 * * *', changeNotifications });
     expect(edit({ email: 'off' })).toEqual({});
-    expect(edit({ email: 'daily', minWords: 1, ignoreNumbers: false, ignoreSelectors: [] }))
-      .toEqual({ changeNotifications: { email: 'daily', minWords: 1, ignoreNumbers: false, ignoreSelectors: [] } });
+    expect(edit({ email: 'daily', minWords: 1, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: [] }))
+      .toEqual({ changeNotifications: { email: 'daily', minWords: 1, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: [] } });
   });
 
   it('removes a setting that would say nothing', () => {
     expect(ui.changes_isEmpty(watch())).toBe(true);
-    for (const fields of [{ email: 'daily' }, { minWords: 2 }, { ignoreNumbers: true }, { ignoreSelectors: ['.a'] }, { muted: true }]) {
+    for (const fields of [{ email: 'daily' }, { minWords: 2 }, { ignoreNumbers: true }, { ignoreHidden: true }, { ignoreSelectors: ['.a'] }, { muted: true }]) {
       expect(ui.changes_isEmpty(watch(fields))).toBe(false);
     }
   });

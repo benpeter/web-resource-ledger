@@ -95,6 +95,7 @@ import { findBlankStretches } from './blank-stretches.js';
 import { softwareId } from './build-info.js';
 import { DEFAULT_VIEWPORT } from './viewport.js';
 import { answerWithin } from './answer-within.js';
+import { findHidden } from './hidden-text.js';
 import { mayBeFile, responseRecord, withoutCookieValues } from './page-response.js';
 import { watchPageLoad } from './page-load.js';
 import { validateUrl } from './url-validation.js';
@@ -191,6 +192,9 @@ const PAGE_CHECK_MAX_MS = 15000;
 // seconds, so these get twice that. An idle browser session is closed after
 // KEEP_ALIVE_MS, which is what a read without a limit ran into.
 const PAGE_READ_MAX_MS = 30000;
+// How long the page may be searched for hidden text (phase 0379). It took 1 to 5 ms on
+// seven pages of up to 8,200 elements. Without the note the capture is as good.
+const HIDDEN_TEXT_MAX_MS = 500;
 
 // A page can crash the browser at the screenshot (de.wikipedia.org, phase 0375), and it does
 // so again when nothing changes. So each attempt begins one step further down this list,
@@ -344,7 +348,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       });
     }
 
-    const { screenshot, html, partial, render, consent, screenshotBefore, browserLocation, browserVersion, headers, pageLoad } = renderResult.value;
+    const { screenshot, html, hidden, partial, render, consent, screenshotBefore, browserLocation, browserVersion, headers, pageLoad } = renderResult.value;
     const renderQuality = partial ? 'partial' : 'full';
     if (!headers) {
       await log(env, 4, 'capture', { event: 'capture.header_fail', captureId, tenantId, cip });
@@ -363,6 +367,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
         },
       }),
       env.BUCKET.put(`${prefix}/text.txt`, text, { httpMetadata: { contentType: 'text/plain; charset=utf-8' } }),
+      hidden ? env.BUCKET.put(`${prefix}/hidden.json`, JSON.stringify(hidden)) : Promise.resolve(),
       headers ? env.BUCKET.put(`${prefix}/headers.json`, JSON.stringify(headers)) : Promise.resolve(),
     ]);
 
@@ -372,6 +377,8 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       ...(screenshotBefore ? { screenshotBefore: `${prefix}/screenshot-before.png` } : {}),
       html: `${prefix}/rendered.html`,
       text: `${prefix}/text.txt`,
+      // For the comparison only: not signed, and in no answer (src/hidden-text.js)
+      ...(hidden ? { hidden: `${prefix}/hidden.json` } : {}),
       ...(headers ? { headers: `${prefix}/headers.json` } : {}),
     };
 
@@ -495,6 +502,7 @@ export async function performCapture(env, url, ip, captureId, tenantId, cip, ren
       + new TextEncoder().encode(html).byteLength
       + new TextEncoder().encode(text).byteLength
       + (headers ? new TextEncoder().encode(JSON.stringify(headers)).byteLength : 0)
+      + (hidden ? JSON.stringify(hidden).length : 0)
       + (waczInfo?.size ?? 0);
     return { ok: true, storedBytes, qualifiedTimestampStatus: waczInfo?.qualifiedTimestampStatus ?? 'skipped' };
   } catch (err) {
@@ -1072,7 +1080,7 @@ function waitForSettle(page, maxMs = SETTLE_MAX_MS, pending = []) {
  *   may go to another host (injectable, because a test server has private
  *   addresses only)
  * @returns {Promise<{ screenshot: Uint8Array, screenshotBefore: Uint8Array|null,
- *   html: string, headers: object|null, pageLoad: object|null, browserVersion: string, partial: boolean, render: object, consent: object|null }>}
+ *   html: string, hidden: { elements: number, flips: number[] }|null, headers: object|null, pageLoad: object|null, browserVersion: string, partial: boolean, render: object, consent: object|null }>}
  */
 export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_VIEWPORT, deviceScaleFactor = DEVICE_SCALE_FACTOR, pieceHeight, keepScreenshot, checkMove = checkMoveTarget } = {}) {
   const renderStart = Date.now();
@@ -1394,7 +1402,19 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // A page that is still loading can hold page.content() back, so the
     // timed-out path gives it one second. The length is read in the page
     // first, so HTML too large for the Worker never gets there. The marks of the
-    // cookie wall step (src/consent-wall.js) are WRL's and not the page's.
+    // cookie wall step (src/consent-wall.js) are WRL's and not the page's. What the page
+    // hides is noted right before the HTML is read (src/hidden-text.js), not on the
+    // timed-out path: such a capture is not compared.
+    const noteHidden = async () => {
+      try {
+        const { reason, ms, ...note } = await page.evaluate(findHidden, HIDDEN_TEXT_MAX_MS);
+        logLine(3, { event: 'render.default.hidden_text', url, captureId, hiddenTextMs: ms, ...(reason ? { reason } : { elements: note.elements, flips: note.flips.length }) });
+        return reason ? null : note;
+      } catch (err) {
+        logLine(4, { event: 'render.default.hidden_text_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
+        return null;
+      }
+    };
     const checkedContent = async () => {
       const htmlChars = await page.evaluate(() => {
         document.querySelectorAll('[data-wrl-wall]').forEach((el) => el.removeAttribute('data-wrl-wall'));
@@ -1404,7 +1424,8 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
         logLine(3, { event: 'render.default.html_limit', url, captureId, htmlChars });
         throw new Error('Page HTML exceeded 15 MB size limit');
       }
-      return page.content();
+      const [hidden, html] = await Promise.all([timedOut ? null : noteHidden(), page.content()]);
+      return { html, hidden };
     };
     const readHtml = () => {
       if (!timedOut) return answerWithin(checkedContent(), PAGE_READ_MAX_MS, 'The page stopped answering while it was checked');
@@ -1445,13 +1466,13 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     // changes nothing, and what the capture falls back to when the page stops
     // answering afterwards (phase 0308). When it can't be read now, it is read
     // after the consent step.
-    let htmlBefore = null;
+    let contentBefore = { html: null, hidden: null };
     try {
-      htmlBefore = await readHtml();
+      contentBefore = await readHtml();
     } catch (err) {
       logLine(3, { event: 'render.default.html_before_fail', url, captureId, errorMessage: String(err?.message ?? '').slice(0, 256) });
     }
-    const pageBefore = { shot: shotBefore, html: htmlBefore, pageUrl: page.url(), httpStatus, response: mainResponse };
+    const pageBefore = { shot: shotBefore, ...contentBefore, pageUrl: page.url(), httpStatus, response: mainResponse };
     const tHtmlBefore = Date.now();
     await resetWindow();
     // The consent step may load what it needs, and a site may reload
@@ -1512,7 +1533,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     if (!tookAfterScreenshot && mainResponse === documentInShot && result.html === null) {
       const tRead = Date.now();
       try {
-        result = { ...pageBefore, html: await readHtml() };
+        result = { ...pageBefore, ...await readHtml() };
       } catch (err) {
         if (!isNavigating(err)) throw err;
       }
@@ -1549,9 +1570,9 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       try {
         const shot = await takeScreenshot();
         tShot = Date.now();
-        const html = await readHtml();
+        const content = await readHtml();
         // Read with nothing awaited since the HTML, so it is that document's address
-        result = { shot, html, pageUrl: page.url(), httpStatus, response: mainResponse };
+        result = { shot, ...content, pageUrl: page.url(), httpStatus, response: mainResponse };
       } catch (err) {
         failure = err;
       }
@@ -1570,7 +1591,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
       break;
     }
     page.off('framenavigated', countNavigation);
-    const { shot, html, pageUrl } = result;
+    const { shot, html, hidden, pageUrl } = result;
     const { screenshot } = shot;
     const keptEarlier = shot.fallback === 'earlier';
     const finalUrl = finalAddress(url, pageUrl);
@@ -1657,6 +1678,7 @@ export async function defaultRenderer(env, url, captureId, { viewport = DEFAULT_
     return {
       screenshot,
       html,
+      hidden,
       headers,
       pageLoad: pageLoad.record(result.response),
       browserVersion: browser.version(),

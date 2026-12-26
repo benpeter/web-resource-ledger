@@ -126,7 +126,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `error` | TEXT | nullable | Error message string |
 | `retryable` | INTEGER | nullable, CHECK IN `(0,1)` | Whether failure is retryable |
 | `render_quality` | TEXT | nullable, CHECK IN `('full','partial')` | |
-| `artifacts` | TEXT | nullable | JSON: `{ screenshot, screenshotBefore?, html, headers? }` — R2 key paths |
+| `artifacts` | TEXT | nullable | JSON: `{ screenshot, screenshotBefore?, html, headers?, hidden? }` — R2 key paths. `hidden` (phase 0379) is the note of `src/hidden-text.js` about what the page hides, `{ elements, flips }`. It is not signed and in no answer |
 | `wacz` | TEXT | nullable | JSON: `{ key, bundleHash, publicKeyBase64, keyId, timestampStatus, qualifiedTimestampStatus }`. Null without `SIGNING_KEY`, and on partial captures made before phase 0138 |
 | `render` | TEXT | nullable | JSON: browser render metadata (`waitUntilReached`, `timedOut`, timings, and since phase 0141 `pageHeight`, `screenshotHeight`, `screenshotClipped`, since 0178 `subresourceLimitReached`, since 0180 `httpStatus`, since 0202 `sizeLimitReached`, since 0308 `windowHeight` and `screenshotFallback`, since 0329 `screenshotBlank`, since 0330 `moreScreenshots`, since 0331 `popup`, since 0373 `scrollBox`, since 0375 `screenshotScale`) |
 | `capture_settings` | TEXT | nullable | JSON: `{ version, consent?: { library, libraryVersion, action, result, cmpDetected? }, browserLocation?: { colo, country }, headersSource?: 'browser', browserVersion?, pageLoad?: { steps: [{ url, status }] } }`. `pageLoad` (since phase 0343, `src/page-load.js`) has the addresses the browser went through; `status` is null when the browser went to https by itself. Without `headersSource` the headers of a page are from a request of the Worker (before phase 0342). `browserLocation` (since phase 0197) is where the browser session went out to the web, read once per session from `https://www.cloudflare.com/cdn-cgi/trace` |
@@ -140,7 +140,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `change_summary` | TEXT | nullable | JSON: change detection vs. the previous complete capture of the same URL in the account (any source since phase 0221; scheduled only before). NULL for a first capture. `text.changed` since 0221 |
 | `text_hash` | TEXT | nullable | Added in 0022 (phase 0221). `sha256:` + hex SHA-256 of the page text (`pageText` in `src/change-detection.js`) or of the file. Older captures get it when compared |
 | `text_changed` | INTEGER | nullable, 0/1 | Added in 0022. 1 when `text_hash` differs from the previous capture of the URL, NULL for a first capture |
-| `changed_places` | TEXT | nullable | Added in 0046. JSON: `{ previousCaptureId, addedWords, removedWords, before, after, places, placeCount }`, how the text differs from that capture. Written once by `detectChange`, read by the reports and the list of changes. Has words of another capture, so it is not in the public record, and it goes when that capture is deleted |
+| `changed_places` | TEXT | nullable | Added in 0046. JSON: `{ previousCaptureId, addedWords, removedWords, before, after, places, placeCount, hiddenOnly }`, how the text differs from that capture. Written once by `detectChange`, read by the reports and the list of changes. Has words of another capture, so it is not in the public record, and it goes when that capture is deleted |
 | `host` | TEXT | nullable | Added in 0021 (phase 0220). The URL's host for sites: lower case, punycode, port only when not the default, no trailing dot (`hostOf` in `src/sites.js`). Index `(tenant_id, host, url, created_at)` |
 
 #### `api_keys`
@@ -379,6 +379,7 @@ What an account set for the changes of a schedule, a site or a page (added in 00
 | `weekly` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Added in 0046. `1` with `email = 'daily'` is the choice `weekly` of the API. The Worker from before 0046 then sends a daily email |
 | `min_words` | INTEGER | NOT NULL, default `1`, 1 to 10000 | |
 | `ignore_numbers`, `muted` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | `muted` only for a page |
+| `ignore_hidden` | INTEGER | NOT NULL, default `0`, CHECK IN `(0,1)` | Added in 0048. `1` leaves out text that the page hides |
 | `ignore_selectors` | TEXT | nullable | JSON array of CSS selectors, checked with `HTMLRewriter` when saved |
 | `last_change_at` | TEXT | nullable | ISO 8601, the newest row in `change_events` |
 | `last_email_at` | TEXT | nullable | ISO 8601. When the last email of `email = 'immediate'` went out; the next one waits an hour. With `weekly = 1` the end of the last week that was reported, at first the time of the choice |

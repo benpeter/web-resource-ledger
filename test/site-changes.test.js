@@ -66,6 +66,7 @@ describe('GET /v1/sites/{host}/changes', () => {
       previousCaptureId: id(4),
       places: [],
       placeCount: null,
+      hiddenOnly: null,
       diffUrl: `https://worker.test/v1/captures/${id(4)}/diff/${id(6)}`,
       verifyUrl: `https://worker.test/v1/verify/${id(6)}`,
       httpStatus: 200,

@@ -59,6 +59,7 @@ import { sendLimitEmail } from './limit-emails.js';
 import { checkUrl, checkUrls } from './threat-check.js';
 import { compareCaptures, whyNotCompared } from './compare.js';
 import { storedText } from './change-detection.js';
+import { ONLY_HIDDEN } from './hidden-text.js';
 import { MAX_QUOTE, findQuote, isEmptyQuote, quoteUrl } from './quote.js';
 import { MAX_SEARCH, searchCase, snippets } from './search.js';
 import { MAX_REUSE_SECONDS, reuseCapture } from './reuse.js';
@@ -1899,7 +1900,7 @@ function createMcpServer(env, ctx, auth, origin) {
     {
       title: 'List the changes on a website',
       annotations: READS,
-      description: "What changed on one of your sites (host) lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages. Each has the page, when WRL captured it, its version number (as in get_page_history), the capture ID, a comparison link (diffUrl, add ?include=text for a word-by-word text diff), and up to three places of the page that differ, before and after, those with a price first. Give since (a date such as '2026-03-01', meaning the start of that day in UTC, or a time) to see only recent changes.",
+      description: "What changed on one of your sites (host) lately: the captures whose page text differs from the capture of the same page before, newest first, across all pages. Each has the page, when WRL captured it, its version number (as in get_page_history), the capture ID, a comparison link (diffUrl, add ?include=text for a word-by-word text diff), and up to three places of the page that differ, before and after, those with a price first. It says so when only text that the page hides has changed. Give since (a date such as '2026-03-01', meaning the start of that day in UTC, or a time) to see only recent changes.",
       inputSchema: z.strictObject({
         host: z.string().describe("The site's host, such as 'example.com'."),
         since: z.string().optional().describe('A date (2026-03-01) or ISO 8601 time: only changes from then on.'),
@@ -1928,7 +1929,11 @@ function createMcpServer(env, ctx, auth, origin) {
       // An error answer is the site failing, not an edit (as in the dashboard).
       for (const c of b.changes) {
         lines.push(`${c.at}  ${c.path}  version ${c.version}${inWindow(c.viewport, ' (', ')')}${c.httpStatus >= 400 ? `  HTTP ${c.httpStatus}` : ''}  ${c.captureId}  ${c.diffUrl}`);
-        for (const { before, after } of c.places) lines.push(`  Before: ${before || '(no text)'}`, `  Now: ${after || '(no text)'}`);
+        if (c.hiddenOnly) lines.push(`  ${ONLY_HIDDEN}`);
+        for (const { before, after, hidden } of c.places) {
+          if (hidden && !c.hiddenOnly) lines.push('  Hidden on the page:');
+          lines.push(`  Before: ${before || '(no text)'}`, `  Now: ${after || '(no text)'}`);
+        }
         if (c.placeCount > c.places.length) lines.push(`  And ${c.placeCount - c.places.length} more place(s)`);
       }
       if (b.nextBefore) lines.push(`More: pass before=${b.nextBefore} to list_site_changes.`);
@@ -2422,16 +2427,17 @@ function createMcpServer(env, ctx, auth, origin) {
         email: z.enum(EMAIL_CHOICES).optional().describe('"weekly": one email every Monday at 07:00 UTC with all changes, also when nothing changed. "daily": one email a day at 07:00 UTC with all changes, on days with changes. "immediate": when a run is finished, at most one email an hour. "off": none. A new setting starts with off.'),
         min_words: z.number().int().min(1).max(10_000).optional().describe('Report a change only when at least this many words were added or removed, 1 to 10,000. Default 1.'),
         ignore_numbers: z.boolean().optional().describe('true: numbers do not count, for counters, clocks and dates. Price changes are then ignored too.'),
+        ignore_hidden: z.boolean().optional().describe('true: text that the page hides does not count, such as yearly prices behind a switch or the answers of an FAQ. It counts by default, because a visitor sees it after a click.'),
         ignore_selectors: z.array(z.string()).optional().describe('Up to 10 CSS selectors of parts of the page to leave out, such as ".cookie-banner". Replaces the list there is.'),
         muted: z.boolean().optional().describe('For a page only. true: no emails and no webhook events about this page, whatever its schedule or site says.'),
       }),
     },
-    async ({ scope, target: rawTarget, email, min_words: minWords, ignore_numbers: ignoreNumbers, ignore_selectors: ignoreSelectors, muted }) => {
+    async ({ scope, target: rawTarget, email, min_words: minWords, ignore_numbers: ignoreNumbers, ignore_hidden: ignoreHidden, ignore_selectors: ignoreSelectors, muted }) => {
       const fail = (text) => ({ isError: true, content: [{ type: 'text', text }] });
       if (!hasScope(auth.scopes, 'capture')) return fail("Insufficient scope: API key does not grant 'capture' scope.");
       const { target, detail } = normalizeTarget(scope, rawTarget);
       if (detail) return fail(detail);
-      const body = Object.fromEntries(Object.entries({ email, minWords, ignoreNumbers, ignoreSelectors, muted }).filter(([, v]) => v !== undefined));
+      const body = Object.fromEntries(Object.entries({ email, minWords, ignoreNumbers, ignoreHidden, ignoreSelectors, muted }).filter(([, v]) => v !== undefined));
       const saved = await putWatch(env.DB, auth.tenantId, scope, target, body);
       if (!saved.ok) return fail(saved.detail);
       const { watch, blocked } = saved;
@@ -2444,6 +2450,7 @@ function createMcpServer(env, ctx, auth, origin) {
         ['Emails', changeEmailsText(watch)],
         ['Smallest change', `${count(watch.minWords)} word${watch.minWords === 1 ? '' : 's'}`],
         ['Ignore numbers', watch.ignoreNumbers ? 'yes' : 'no'],
+        ['Hidden text', watch.ignoreHidden ? 'ignored' : 'counts'],
         ['Ignored parts', watch.ignoreSelectors.join(', ') || 'none'],
         ...(watch.muted ? [['Muted', 'yes, no emails and no webhook events about this page']] : []),
       ];
