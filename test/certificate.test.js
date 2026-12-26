@@ -560,7 +560,20 @@ describe('certificate generation -- the declaration of the person who ordered th
     for (const words of [schedule, crawl, ...sites]) {
       expect(words).toContain("WRL's record gives 2026-01-15 10:00:00 UTC as the time at which it put this capture in its queue.");
       expect(words).not.toContain('I ordered');
+      expect(words).toContain('Put in the queue: 2026-01-15 10:00:00 UTC');
+      expect(words).not.toContain('The person who orders a capture');
     }
+    expect(schedule).toContain('WRL started this capture by itself, because somebody had set up a schedule before.');
+    expect(crawl).toContain('because somebody had set up a crawl of a website before.');
+    for (const site of sites) expect(site).toContain('because somebody had set up a website in WRL before.');
+    expect(await pdfWords(mockCapture())).toContain('Ordered: 2026-01-15 10:00:00 UTC');
+  });
+
+  it('speaks of timestamps for the manifest hash only when there is one', async () => {
+    const none = mockCapture();
+    none.wacz = { ...none.wacz, timestampStatus: 'error' };
+    expect(await pdfWords(none)).toContain('WRL signed this hash. The API and');
+    expect(await pdfWords(mockCapture())).toContain('WRL signed this hash, and the timestamps in part 5 are for it. The API and');
   });
 
   it('compares the capture with the page in a browser of the signer', async () => {
@@ -626,7 +639,7 @@ describe('certificate generation -- the certification by a qualified person (pha
     const words = await qualified(mockCapture({ wacz: { ...WACZ_WITH_TS, qualifiedTimestampStatus: 'present' } }), {
       ...BUNDLE, qualifiedTimestamp: { genTime: '2026-01-15T10:04:56.000Z', tsa: 'https://timestamp.sectigo.com/qualified' },
     });
-    expect(words).toContain('I also checked the qualified timestamp in the file. It is valid. It is for the same hash and gives the time 2026-01-15 10:04:56 UTC. The file says that it comes from the authority at https://timestamp.sectigo.com/qualified.');
+    expect(words).toContain('I also checked the qualified timestamp in the file. It is valid. It is for the manifest hash above and gives the time 2026-01-15 10:04:56 UTC. The file says that it comes from the authority at https://timestamp.sectigo.com/qualified.');
     expect(await qualified(mockCapture())).not.toContain('qualified timestamp');
   });
 
@@ -734,6 +747,14 @@ describe('certificate generation -- Attachment A describes this capture (phase 0
     expect(await step('present')).toContain('It then sends the hash to an independent timestamp authority, which signs the hash with the time (RFC 3161).');
     expect(await step('error')).toContain('It then asked an independent timestamp authority to sign the hash with the time, and got no usable answer.');
     expect(await step('skipped')).not.toContain('timestamp authority');
+  });
+
+  it('says that the address was checked only when the record does, or WRL started the capture itself', async () => {
+    const checked = 'It asks Google Web Risk whether the address is on a list of dangerous sites.';
+    expect(await pdfWords(mockCapture({ threatCheck: 'pass' }))).toContain(checked);
+    expect(await pdfWords(mockCapture({ source: 'check' }))).toContain(checked);
+    expect(await pdfWords(mockCapture({ threatCheck: 'unavailable' }))).not.toContain(checked);
+    expect(await pdfWords(mockCapture())).not.toContain(checked);
   });
 
   it('names the screenshot from before the cookie banner when there is one', async () => {
@@ -881,6 +902,20 @@ describe('certificate generation -- layout (phase 0326)', () => {
     }
   });
 
+  it('keeps a question and its lines to write on on one page', async () => {
+    // Addresses of different lengths move the page break through the form
+    for (const form of ['requester', 'qualified-person']) {
+      for (const length of [0, 400, 900]) {
+        const { pdfBytes } = await generateCertificate(mockCapture({ url: `https://example.com/${'a'.repeat(length)}` }), await getSigningKeys(env), 'https://worker.test', { form });
+        for (const page of pdfPages(pdfBytes)) {
+          // A page that starts with an empty line has lost its question
+          const firstLine = page.search(/[\d.]+ [\d.]+ l\b/);
+          expect(firstLine === -1 || page.indexOf(' Tj') < firstLine, `${form}, ${length}`).toBe(true);
+        }
+      }
+    }
+  });
+
   it('links the verification address', async () => {
     const { pdfBytes } = await generateCertificate(mockCapture(), await getSigningKeys(env), 'https://worker.test');
     expect(new TextDecoder('latin1').decode(pdfBytes)).toContain(`/URI (https://worker.test/v1/verify/${CAP_COMPLETE})`);
@@ -961,8 +996,10 @@ describe('certificate generation -- timestamp variations', () => {
   });
 
   it('says what the person who orders a capture can choose, and that a capture can be deleted', async () => {
-    const words = await pdfWords(mockCapture());
+    const words = await pdfWords(mockCapture({ captureSettings: { version: 1, viewport: { width: 1280, height: 720 } } }));
     expect(words).toContain('chooses the address, the moment and, if they want, the size of the window');
+    // Before November 2026 nobody could choose the window
+    expect(await pdfWords(mockCapture())).toContain('chooses the address and the moment.');
     expect(words).toContain('Captures can be deleted, so keep a copy of the file.');
     expect(words).not.toMatch(/hardware|immutabl/i);
   });
