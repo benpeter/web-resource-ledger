@@ -350,11 +350,13 @@ describe('AUTH_JS -- docs link in nav', () => {
 // Regression: the address changes while the page still checks the sign-in
 // ---------------------------------------------------------------------------
 
-describe('DETAIL_VIEW_JS -- the two certification forms (phase 0326)', () => {
+describe('DETAIL_VIEW_JS -- the two forms for federal courts (phases 0326 and 0381)', () => {
   it('offers a form for the person who ordered the capture and one for another qualified person', () => {
     expect(DETAIL_VIEW_JS).toContain("'?form=requester'");
     expect(DETAIL_VIEW_JS).toContain("'?form=qualified-person'");
-    expect(DETAIL_VIEW_JS).toContain('Have a lawyer read a form before it is signed.');
+    expect(DETAIL_VIEW_JS).toContain('Two forms for federal courts in the United States (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed.');
+    expect(DETAIL_VIEW_JS).toContain("'Declaration of the person who ordered the capture'");
+    expect(DETAIL_VIEW_JS).toContain("'Certification by a qualified person'");
   });
 });
 

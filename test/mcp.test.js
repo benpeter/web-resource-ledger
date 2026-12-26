@@ -1752,6 +1752,9 @@ describe('tool: get_certificate -- happy path', () => {
     expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=requester`);
     expect(text).toContain(`/v1/captures/${CERT_ID}/certificate?form=qualified-person`);
     expect(text).toContain('Have a lawyer read');
+    // Only one of the two is a certification (phase 0381)
+    expect(text).toContain('Declaration of the person who ordered the capture. It says what that person did and saw. By itself it is not a certification under Federal Rule of Evidence 902(13):');
+    expect(text).toContain('Certification by a qualified person who has examined how WRL makes a capture, such as a forensic examiner, for Rules 902(13) and 902(14):');
   });
 });
 
