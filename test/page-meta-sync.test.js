@@ -81,4 +81,15 @@ describe('page titles and descriptions', () => {
         .toEqual({ page, description: true });
     }
   });
+
+  // Without this setting an unknown address got an empty 404, although the
+  // landing site had a 404.html (phase 0380).
+  it('an unknown address gets the page 404.html, on the landing site and in the docs', () => {
+    for (const config of ['landing/wrangler.toml', 'site/wrangler.toml']) {
+      const assets = readFileSync(join(root, config), 'utf8').match(/^\[assets\]\n([\s\S]*?)\n\n/m)[1];
+      expect(assets, config).toMatch(/^not_found_handling = "404-page"$/m);
+    }
+    expect(readFileSync(join(root, 'landing/public/404.html'), 'utf8')).toContain('Page not found');
+    expect(readFileSync(join(root, 'site/content/404.md'), 'utf8')).toMatch(/^permalink: \/404\.html$/m);
+  });
 });
