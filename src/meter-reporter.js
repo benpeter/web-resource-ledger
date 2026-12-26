@@ -4,6 +4,29 @@ import { reportMeterEvent, getUpcomingInvoice } from './stripe.js';
 import { log } from './log.js';
 
 /**
+ * Save what is on a customer's next bill besides the usage of this month: amounts from
+ * earlier bills, credits. WRL adds the usage itself, because Stripe's sum is behind.
+ *
+ * @param {object} env
+ * @param {string} tenantId
+ * @param {string} customerId
+ * @returns {Promise<boolean>}  false: there is no next bill, or Stripe still has the one of last month
+ */
+async function saveNextBill(env, tenantId, customerId) {
+  const invoice = await getUpcomingInvoice(env, customerId);
+  if (!invoice) {
+    await clearStripeInvoiceCache(env.DB, tenantId);
+    return false;
+  }
+  if (invoice.period_end * 1000 <= Date.now()) return false;
+  const usage = invoice.lines.data
+    .filter((line) => line.parent?.type === 'subscription_item_details')
+    .reduce((sum, line) => sum + line.amount, 0);
+  await cacheStripeInvoice(env.DB, tenantId, invoice.amount_due - usage, invoice.currency);
+  return true;
+}
+
+/**
  * Compute the previous billing period (YYYY-MM) from the current period string.
  *
  * @param {string} period  e.g. '2026-03'
@@ -16,10 +39,23 @@ function previousPeriod(period) {
 }
 
 /**
+ * The time of a report in Unix seconds. Stripe puts the usage on the bill of the month
+ * this time is in, so what is left of the month before gets that month's last second.
+ * Stripe adds it when the bill is finalized; until then the draft doesn't show it.
+ *
+ * @param {string} period
+ * @param {string} current  the current period
+ */
+function reportTime(period, current) {
+  return Math.floor((period === current ? Date.now() : Date.parse(`${current}-01T00:00:00Z`) - 1) / 1000);
+}
+
+/**
  * Query paid tenants that have unreported usage in the current or previous
  * billing period, then report each delta to Stripe as a meter event. Months
  * before the payment method were free and are left out: Stripe would count
- * them in the current month.
+ * them in the current month. The month before is also reported to the end when
+ * the paid plan ended with it: it was a paid month if Stripe has a part of it.
  *
  * Per-tenant errors are isolated: a failure for tenant A does not prevent
  * tenant B from being processed. The watermark (reported_capture_count) is
@@ -46,9 +82,9 @@ export async function reportPendingMeterEvents(env, ctx) {
     FROM usage_counters uc
     JOIN tenants t ON t.id = uc.tenant_id
     WHERE t.stripe_customer_id IS NOT NULL
-      AND uc.period >= substr(t.payment_method_added_at, 1, 7)
+      AND (uc.period >= substr(t.payment_method_added_at, 1, 7) OR (uc.period = ?2 AND uc.last_reported_at IS NOT NULL))
       AND (uc.capture_count > uc.reported_capture_count OR uc.eidas_capture_count > uc.reported_eidas_count)
-      AND uc.period IN (?, ?)
+      AND uc.period IN (?1, ?2)
   `).bind(current, prev).all();
 
   log(env, 3, 'meter', {
@@ -83,7 +119,7 @@ export async function reportPendingMeterEvents(env, ctx) {
             value: String(captureDelta),
           },
           identifier,
-          timestamp: Math.floor(Date.now() / 1000),
+          timestamp: reportTime(period, current),
         });
 
         const now = new Date().toISOString();
@@ -132,7 +168,7 @@ export async function reportPendingMeterEvents(env, ctx) {
             value: String(eidasDelta),
           },
           identifier,
-          timestamp: Math.floor(Date.now() / 1000),
+          timestamp: reportTime(period, current),
         });
 
         const now = new Date().toISOString();
@@ -170,7 +206,7 @@ export async function reportPendingMeterEvents(env, ctx) {
     }
   }
 
-  // --- Second pass: cache upcoming invoice amounts per customer ---
+  // --- Second pass: what else is on the next bill, per customer ---
   // Collect unique stripeCustomerId → tenantId pairs from processed rows
   const customerMap = new Map();
   for (const row of results) {
@@ -184,14 +220,7 @@ export async function reportPendingMeterEvents(env, ctx) {
 
   for (const [customerId, tenantId] of customerMap) {
     try {
-      const invoice = await getUpcomingInvoice(env, customerId);
-      if (invoice) {
-        await cacheStripeInvoice(env.DB, tenantId, invoice.amount_due, invoice.currency);
-        invoiceCachedCount++;
-      } else {
-        // No active subscription -- clear stale cache
-        await clearStripeInvoiceCache(env.DB, tenantId);
-      }
+      if (await saveNextBill(env, tenantId, customerId)) invoiceCachedCount++;
     } catch (err) {
       // Log warning, keep stale cache -- next hourly run retries
       log(env, 4, 'meter', {

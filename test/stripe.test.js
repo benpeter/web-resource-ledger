@@ -91,12 +91,12 @@ describe('stripeRequest', () => {
 
   it('puts params in query string for GET requests', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ id: 'inv_upcoming' }), { status: 200 }),
+      new Response(JSON.stringify({ id: 'sub_123' }), { status: 200 }),
     ));
 
-    await stripeRequest(env, 'GET', '/v1/invoices/upcoming', { customer: 'cus_123' });
+    await stripeRequest(env, 'GET', '/v1/subscriptions', { customer: 'cus_123' });
     const [url, opts] = fetch.mock.calls[0];
-    expect(url).toContain('/v1/invoices/upcoming?customer=cus_123');
+    expect(url).toContain('/v1/subscriptions?customer=cus_123');
     expect(opts.body).toBeUndefined();
     expect(opts.headers['Content-Type']).toBeUndefined();
   });

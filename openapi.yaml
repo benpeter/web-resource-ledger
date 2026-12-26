@@ -4282,14 +4282,17 @@ components:
               properties:
                 amount:
                   type: number
-                  description: Charges so far this period.
+                  description: >
+                    What the next bill comes to so far: the captures and qualified
+                    timestamps of this period, and what Stripe has on the bill
+                    besides them, such as a credit.
                 currency:
                   type: string
                   example: EUR
                 source:
                   type: string
                   enum: [local, stripe]
-                  description: "`stripe` when the amount comes from Stripe's upcoming invoice, `local` when WRL computed it."
+                  description: "`stripe` when Stripe's next bill was read this period, `local` when the amount is only what WRL counted."
             tier:
               $ref: '#/components/schemas/PricingTier'
             tiers:

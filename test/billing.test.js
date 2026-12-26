@@ -113,7 +113,12 @@ describe('POST /v1/billing/checkout', () => {
     // Verify checkout session includes billing_cycle_anchor_config
     const checkoutCall = stripeCalls.find(([u]) => String(u).includes('/v1/checkout/sessions'));
     const checkoutBody = checkoutCall[1]?.body;
-    expect(checkoutBody).toContain('subscription_data%5Bbilling_cycle_anchor_config%5D%5Bday_of_month%5D=1');
+    const form = new URLSearchParams(checkoutBody);
+    expect([form.get('line_items[0][price]'), form.get('line_items[1][price]')]).toEqual([env.STRIPE_CAPTURE_PRICE_ID, env.STRIPE_EIDAS_PRICE_ID]);
+    expect(form.get('line_items[1][price]')).toBeTruthy();
+    // Stripe's month is WRL's: from the 1st at midnight UTC
+    const anchor = ['day_of_month', 'hour', 'minute', 'second'].map((unit) => form.get(`subscription_data[billing_cycle_anchor_config][${unit}]`));
+    expect(anchor).toEqual(['1', '0', '0', '0']);
   });
 
   it('reuses existing Stripe customer ID', async () => {
@@ -753,6 +758,23 @@ describe('GET /v1/account/usage source field', () => {
     expect(body.billing.currentCharges.source).toBe('stripe');
     expect(body.billing.currentCharges.amount).toBe(7.5);
     expect(body.billing.currentCharges.currency).toBe('EUR');
+  });
+
+  it('adds what Stripe has on the next bill to the captures of this month', async () => {
+    const session = await setupSessionAndTenant(env.DB, env);
+    await setStripeCustomerId(env.DB, session.tenantId, 'cus_usage_both');
+    await setPaymentMethodAdded(env.DB, session.tenantId);
+    await env.DB.prepare('INSERT INTO usage_counters (tenant_id, period, capture_count) VALUES (?, ?, 230)').bind(session.tenantId, computePeriod()).run();
+    await cacheStripeInvoice(env.DB, session.tenantId, 250, 'eur');
+    const charges = async () => {
+      const res = await SELF.fetch('https://wrl.test/v1/account/usage', { headers: { Cookie: session.cookie, 'CF-Connecting-IP': ip } });
+      return (await res.json()).billing.currentCharges;
+    };
+    expect(await charges()).toEqual({ amount: 4, currency: 'EUR', source: 'stripe' });
+
+    // From last month: that was on another bill
+    await env.DB.prepare("UPDATE tenants SET stripe_invoice_cached_at = '2026-01-31T23:00:00.000Z' WHERE id = ?").bind(session.tenantId).run();
+    expect(await charges()).toEqual({ amount: 1.5, currency: 'EUR', source: 'local' });
   });
 
   it('returns source: local for free tenants', async () => {
