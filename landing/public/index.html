@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Web Resource Ledger — Cryptographic Evidence of Web Content</title>
-  <meta name="description" content="Forensic web capture with Ed25519 signatures and RFC 3161 timestamps. Defensible evidence bundles with chain of custody anyone can verify.">
+  <meta name="description" content="Forensic web capture with Ed25519 signatures and RFC 3161 timestamps. Signed and timestamped records of web pages that anyone can check.">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://webresourceledger.com/">
 
@@ -42,7 +42,7 @@
     "alternateName": "WRL",
     "url": "https://webresourceledger.com/",
     "logo": "https://webresourceledger.com/assets/logo-w-check.svg",
-    "description": "Cryptographic evidence of web content. Captures web pages with tamper-evident proof anyone can verify.",
+    "description": "Cryptographic evidence of web content. Signed, timestamped captures of web pages that anyone can check.",
     "sameAs": ["https://github.com/benpeter/web-resource-ledger"],
     "contactPoint": {
       "@type": "ContactPoint",
@@ -61,7 +61,7 @@
     "alternateName": "WRL",
     "applicationCategory": "DeveloperApplication",
     "operatingSystem": "Web",
-    "description": "Cryptographic evidence of web content. Capture what a page looked like, when, with proof anyone can verify.",
+    "description": "Cryptographic evidence of web content. Signed, timestamped captures of web pages that anyone can check.",
     "url": "https://webresourceledger.com/",
     "featureList": [
       "Ed25519 digital signatures",
@@ -158,7 +158,7 @@
         "@type": "HowToStep",
         "position": 3,
         "name": "Verify",
-        "text": "Share the verification link with anyone. They can confirm the content has not been altered and the timestamp is authentic. No account is needed; the cryptography proves it."
+        "text": "Share the verification link with anyone. They can check that the record has not changed and when an independent authority timestamped it. No account is needed; the cryptography proves it."
       }
     ]
   }
@@ -183,7 +183,7 @@
         "name": "Is web capture evidence admissible in court?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "WRL captures provide the technical foundation for authentication under FRE 901(b)(9). For authentication without a witness in court, FRE 902(13) covers records that an electronic process made, such as a web capture, and FRE 902(14) covers copies that are identified by their hash. Both need a certification signed by a qualified person, and written notice to the other side before the trial. WRL makes the form for a 902(13) certification; someone on your side signs it. With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. WRL provides the technical evidence foundation; consult qualified legal counsel for your matter."
+          "text": "Under FRE 901(b)(9) somebody has to describe the process and show that its result is accurate. WRL publishes a description and its source code, and doesn't testify. For authentication without a witness in court, FRE 902(13) covers records that an electronic process made, such as a web capture, and FRE 902(14) covers copies that are identified by their hash. Both need a certification signed by a qualified person, and written notice to the other side before the trial. WRL makes two forms, a declaration of the person who ordered the capture and a certification by a qualified person; someone on your side signs them. With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. Consult qualified legal counsel for your matter."
         }
       },
       {
@@ -207,7 +207,7 @@
         "name": "What is chain of custody for digital evidence?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Chain of custody tracks who handled evidence, when, and what they did with it. For digital evidence, it means proving data has not been altered between collection and presentation. WRL establishes a cryptographic chain of custody from capture through signing: the pipeline hashes every artifact, signs the bundle with Ed25519, and obtains an independent RFC 3161 timestamp, all in a single automated process with no human handling."
+          "text": "Chain of custody tracks who handled evidence, when, and what they did with it. For digital evidence, it means proving data has not been altered between collection and presentation. WRL documents the first part, from the capture to the signed file: it hashes every artifact, signs the bundle with Ed25519 and gets an independent RFC 3161 timestamp. After that, note who keeps the file. The hash shows whether it was changed."
         }
       },
       {
@@ -247,7 +247,7 @@
         "name": "How do I document online trademark infringement?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Trademark enforcement requires evidence that infringing content existed at a specific time on a specific page. Screenshots are easily challenged because they carry no proof of integrity or timing. WRL produces a signed, timestamped evidence bundle with cryptographic proof of what the page contained and when, verifiable by opposing counsel or the tribunal without special tools. Scheduled captures can document duration and evolution of infringement."
+          "text": "Trademark enforcement requires evidence that infringing content existed at a specific time on a specific page. Screenshots are easily challenged because they carry no proof of integrity or timing. WRL produces a signed, timestamped record of the page as its browser received it. Opposing counsel or the tribunal can check without special tools that it has not changed and how old it is. Scheduled captures can document duration and evolution of infringement."
         }
       },
       {
@@ -411,8 +411,8 @@
             <h3 id="use-case-legal">Legal Evidence</h3>
             <p>Screenshots get challenged. WRL captures produce signed, timestamped evidence bundles designed to support authentication under federal and EU evidence standards:</p>
             <ul class="use-case-details">
-              <li><strong>FRE 901(b)(9)</strong>: automated process producing verifiable results, no human in the chain of custody</li>
-              <li><strong>FRE 902(13)</strong>: a certification form for records an electronic process made, such as a capture. Someone on your side signs it</li>
+              <li><strong>FRE 901(b)(9)</strong>: an automated process, described step by step</li>
+              <li><strong>FRE 902(13)</strong>: a form for the certification by a qualified person, and a declaration of the person who ordered the capture. Someone on your side signs</li>
               <li><strong>FRE 902(14)</strong>: SHA-256 hashes that show a copy is identical to the file WRL made</li>
               <li><strong>eIDAS Art. 41(2)</strong>: optional qualified timestamps with legal presumption of accuracy across all EU member states</li>
             </ul>
@@ -433,7 +433,7 @@
 
           <article class="card use-case-card" aria-labelledby="use-case-journalism">
             <h3 id="use-case-journalism">Journalism and Research</h3>
-            <p>Sources go offline. Pages get edited. WRL preserves the original with cryptographic proof of when it was captured. Share the verification link with editors, fact-checkers, or readers; the evidence speaks for itself. Put the captures about one subject in a case, add notes, and share them with one link.</p>
+            <p>Sources go offline. Pages get edited. WRL keeps a signed, independently timestamped copy. Share the verification link with editors, fact-checkers, or readers; they can check the record themselves. Put the captures about one subject in a case, add notes, and share them with one link.</p>
             <p class="use-case-cta"><a href="https://docs.webresourceledger.com/cases/">How cases work &rarr;</a></p>
           </article>
 
@@ -577,7 +577,7 @@
             <div class="step__number" aria-hidden="true">3</div>
             <div class="step__body">
               <h3>Verify</h3>
-              <p>Share the verification link with anyone. They can confirm the content has not been altered and the timestamp is authentic. No account is needed; the cryptography proves it.</p>
+              <p>Share the verification link with anyone. They can check that the record has not changed and when an independent authority timestamped it. No account is needed; the cryptography proves it.</p>
             </div>
           </li>
         </ol>
@@ -689,7 +689,7 @@
           </article>
           <article class="card use-case-card">
             <h3>Court-ready evidence with expert testimony</h3>
-            <p>Need affidavits, expert witnesses, and established court precedent? <a href="https://page-vault.com">Page Vault</a> has had evidence admitted in 10+ federal court cases and provides expert witness services WRL does not offer.</p>
+            <p>Need affidavits, expert witnesses, and established court precedent? <a href="https://page-vault.com">Page Vault</a> provides expert witness services WRL does not offer, and <a href="https://blog.page-vault.com/page-vault-ip-case-successes">names federal cases</a> in which its captures were used.</p>
           </article>
         </div>
       </div>
@@ -791,7 +791,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">Is web capture evidence admissible in court?</summary>
-            <p class="faq__answer">WRL captures provide the technical foundation for authentication under FRE 901(b)(9). For authentication without a witness in court, FRE 902(13) covers records that an electronic process made, such as a web capture, and FRE 902(14) covers copies that are identified by their hash. Both need a certification signed by a qualified person, and written notice to the other side before the trial. WRL makes the form for a 902(13) certification; someone on your side signs it. With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. WRL provides the technical evidence foundation. <a href="https://docs.webresourceledger.com/legal-evidence/">Learn more about the legal framework</a>, and consult qualified legal counsel for your matter.</p>
+            <p class="faq__answer">Under FRE 901(b)(9) somebody has to describe the process and show that its result is accurate. WRL publishes a description and its source code, and doesn't testify. For authentication without a witness in court, FRE 902(13) covers records that an electronic process made, such as a web capture, and FRE 902(14) covers copies that are identified by their hash. Both need a certification signed by a qualified person, and written notice to the other side before the trial. WRL makes two forms, a declaration of the person who ordered the capture and a certification by a qualified person; someone on your side signs them. With the eIDAS qualified timestamp option, captures carry an EU-recognized qualified electronic timestamp under Article 41(2). Admissibility depends on jurisdiction and the specific proceeding. <a href="https://docs.webresourceledger.com/legal-evidence/">Learn more about the legal framework</a>, and consult qualified legal counsel for your matter.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">Can I verify a capture without an account?</summary>
@@ -803,7 +803,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">What is chain of custody for digital evidence?</summary>
-            <p class="faq__answer">Chain of custody tracks who handled evidence, when, and what they did with it. For digital evidence, it means proving data has not been altered between collection and presentation. WRL establishes a cryptographic chain of custody from capture through signing: the pipeline hashes every artifact, signs the bundle with Ed25519, and obtains an independent RFC 3161 timestamp, all in a single automated process with no human handling. <a href="https://docs.webresourceledger.com/legal-evidence/">Learn how WRL documents the evidence chain</a>.</p>
+            <p class="faq__answer">Chain of custody tracks who handled evidence, when, and what they did with it. For digital evidence, it means proving data has not been altered between collection and presentation. WRL documents the first part, from the capture to the signed file: it hashes every artifact, signs the bundle with Ed25519 and gets an independent RFC 3161 timestamp. After that, note who keeps the file. The hash shows whether it was changed. <a href="https://docs.webresourceledger.com/legal-evidence/">Learn how WRL documents the evidence chain</a>.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">What is defensible web collection?</summary>
@@ -823,7 +823,7 @@
           </details>
           <details class="faq__item">
             <summary class="faq__question">How do I document online trademark infringement?</summary>
-            <p class="faq__answer">Trademark enforcement requires evidence that infringing content existed at a specific time on a specific page. Screenshots are easily challenged because they carry no proof of integrity or timing. WRL produces a signed, timestamped evidence bundle with cryptographic proof of what the page contained and when, <a href="https://docs.webresourceledger.com/legal-evidence/">verifiable by opposing counsel or the tribunal</a> without special tools. Scheduled captures can document duration and evolution of infringement.</p>
+            <p class="faq__answer">Trademark enforcement requires evidence that infringing content existed at a specific time on a specific page. Screenshots are easily challenged because they carry no proof of integrity or timing. WRL produces a signed, timestamped record of the page as its browser received it. <a href="https://docs.webresourceledger.com/legal-evidence/">Opposing counsel or the tribunal can check</a> without special tools that it has not changed and how old it is. Scheduled captures can document duration and evolution of infringement.</p>
           </details>
           <details class="faq__item">
             <summary class="faq__question">What is an audit trail for web content?</summary>

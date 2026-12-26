@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.10.1 (2026-12-26)
+
+- The `--legal` report says about Federal Rule of Evidence 901(b)(9) that it describes how the capture, the file record or the case report was checked, and not how it was made. It said that it is structured to support authentication under that rule, which asks how the exhibit was made
+
 ## v0.10.0 (2026-12-25)
 
 **Check important files again with 0.10.0.** Versions 0.1.0 to 0.9.0 did not notice when somebody changed the time or the hash inside a timestamp. WRL's own timestamps are genuine, and no file has to be made again: a file that WRL made and nobody changed still passes. All versions noticed a change to the captured content, the manifest or WRL's signature.
@@ -60,7 +64,7 @@
 
 ## v0.3.0 (2026-03-26)
 
-- Add `--legal` flag for detailed, court-admissible verification reports
+- Add `--legal` flag for detailed verification reports
 - Legal reports include plain-language explanations of each cryptographic check, trust model disclosure, and examiner attestation sections
 - Supports both human-readable (`--legal`) and machine-readable (`--legal --json`) legal output formats
 - License changed from Apache 2.0 to PolyForm Shield 1.0.0

@@ -87,7 +87,7 @@ Run it for two captures of a page. When it prints the same hash twice, the two c
 
 For each page WRL gives the time of the first capture (`firstCaptureAt`), of the latest capture (`lastCaptureAt`) and of the last change (`lastChangeAt`). The current version was first seen at the last change and last seen at the latest capture. An earlier version was last seen at the capture before the one that showed a new text.
 
-These are the times WRL made the captures, the same time as on the verification page and the certificate. The request can be earlier: a capture usually takes about a minute, and longer when WRL has to try again. WRL doesn't know when you published a text or took it down. Between the last capture of one version and the first capture of the next, the text changed at a moment WRL didn't see, and a wording that was online only between two captures is not on record at all. That is the reason to capture [when you publish](/capture-on-publish/): each new text then has a capture from its first minutes.
+These are the times WRL made the captures, the same time as on the verification page. The request can be earlier: a capture usually takes about a minute, and longer when WRL has to try again. WRL doesn't know when you published a text or took it down. Between the last capture of one version and the first capture of the next, the text changed at a moment WRL didn't see, and a wording that was online only between two captures is not on record at all. That is the reason to capture [when you publish](/capture-on-publish/): each new text then has a capture from its first minutes.
 
 ### What a page said on a date
 

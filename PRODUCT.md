@@ -35,7 +35,7 @@
 - Change notifications: an email (off until turned on) and a webhook event when the text of a page changes, for a schedule, a site or one page
 
 ## Verification & retrieval
-- Public verification endpoint — third parties can independently confirm capture authenticity
+- Public verification endpoint — third parties can independently check that a capture has not changed and how old it is
 - Shareable proof links (no account required to verify)
 - This is the core value prop: proof that others can check
 

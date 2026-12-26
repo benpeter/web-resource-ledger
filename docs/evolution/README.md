@@ -381,3 +381,4 @@ software development.
 | [0379-hidden-text](0379-hidden-text/) | WRL notes what a page hides when it captures it. A change report says when only hidden text changed, and a setting leaves such text out |
 | [0380-not-found-page](0380-not-found-page/) | An unknown address on the landing site or in the docs gets a page with links instead of an empty answer |
 | [0381-court-forms](0381-court-forms/) | The two PDF forms for US federal courts print only what is true for the capture and what the signer can know. One is a declaration, the other a certification for Rules 902(13) and 902(14) |
+| [0382-court-claims](0382-court-claims/) | The website, the docs and the texts for machines name the two court forms and say what a capture shows, and no more. A deleted eIDAS article and a number without a source are gone |

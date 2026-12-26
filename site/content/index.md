@@ -6,7 +6,7 @@ description: Capture a web page with cryptographic proof in three steps. Ed25519
 
 # Getting Started
 
-WRL captures web pages with cryptographic proof of authenticity: Ed25519 signatures and RFC 3161 timestamps that anyone can independently verify.
+WRL captures web pages and signs each record. The Ed25519 signature and the RFC 3161 timestamp show that the record has not changed and how old it is, and anyone can check that.
 
 This guide walks you from your first API call to a verified capture in under five minutes.
 
@@ -127,7 +127,7 @@ Verified  https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0
 Verdict: All 5 cryptographic checks passed. This capture has not been modified since it was signed by the capture service.
 ```
 
-You just captured a web page with cryptographic proof. The Ed25519 signature and RFC 3161 timestamp prove this content existed at this moment, and anyone can verify it.
+You just captured a web page. The Ed25519 signature and the RFC 3161 timestamp show that this record existed at that time and has not changed since, and anyone can check that.
 
 ## What's next
 

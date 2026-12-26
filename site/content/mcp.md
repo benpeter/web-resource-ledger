@@ -146,7 +146,7 @@ Without a key, `initialize`, `ping` and `tools/list` still answer, so MCP direct
 | `update_schedule` | Rename, retarget, reschedule, pause or resume a schedule | `capture` |
 | `delete_schedule` | Delete a capture schedule | `capture` |
 | `set_change_notifications` | Turn emails about page changes on or off for a schedule, a site or a page | `capture` |
-| `get_certificate` | Get the certification forms of a capture | `read` |
+| `get_certificate` | Get the two forms of a capture for US federal courts | `read` |
 | `list_sites` | List the websites you have captures of | `read` |
 | `list_site_pages` | List the pages of one site, with versions and state | `read` |
 | `get_page_history` | The versions of one page, and what it said on a date | `read` |
@@ -764,7 +764,7 @@ The text section compares what a reader sees: markup, scripts and styles are lef
 
 #### `get_certificate`
 
-Get the links to the two [certification forms](/legal-evidence/#rule-902-13-certified-records) of a complete capture (FRE 902(13)), with what the capture shows and does not show, its hashes, the key ID and the timestamp status. Returns text; the forms are PDFs. Have a lawyer read a form before it is signed.
+Get the links to the [two forms](/legal-evidence/#rule-902-13-certified-records) of a complete capture for federal courts in the United States: the declaration of the person who ordered the capture, and the certification by a qualified person under Rules 902(13) and 902(14). Also gives what the capture shows and does not show, its hashes, the key ID and the timestamp status. Returns text; the forms are PDFs. Have a lawyer read a form before it is signed.
 
 **Requires:** `read` scope
 
@@ -782,7 +782,7 @@ Captured at:    2026-03-22T10:30:12.481Z
 Render quality: full
 
 What this capture shows:
-  - The screenshot shows the top 40,000 px of a 62,902 px page. The HTML in the file has the whole page.
+  - The screenshot shows the top 40,000 px of a 62,902 px page. The file also has the HTML of the whole page, with its text.
   - WRL declined a cookie banner (Onetrust). The screenshot shows the page after that.
 
 Integrity evidence:
@@ -793,9 +793,11 @@ Integrity evidence:
   RFC 3161 timestamp:    present
   eIDAS qualified ts:    skipped
 
-Forms to sign (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.
-  For the person who ordered the capture: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=requester
-  For another qualified person, such as an examiner: https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=qualified-person
+Two forms for federal courts in the United States (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.
+  Declaration of the person who ordered the capture. It says what that person did and saw. By itself it is not a certification under Federal Rule of Evidence 902(13):
+    https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=requester
+  Certification by a qualified person who has examined how WRL makes a capture, such as a forensic examiner, for Rules 902(13) and 902(14):
+    https://api.webresourceledger.com/v1/captures/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/certificate?form=qualified-person
 
 Verification URL:
   https://api.webresourceledger.com/v1/verify/cap_a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6

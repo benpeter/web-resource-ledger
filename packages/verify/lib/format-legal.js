@@ -274,6 +274,7 @@ const TRUST_MODELS = {
 const CAPTURE_TERMS = {
   title: 'WEB RESOURCE CAPTURE',
   noun: 'capture',
+  notDescribed: 'how the capture was made',
   container: 'archive',
   explanations: EXPLANATIONS,
   embeddedTrust: TRUST_MODELS.embedded,
@@ -296,6 +297,7 @@ const CAPTURE_TERMS = {
 const RECORD_TERMS = {
   title: 'FILE RECORD',
   noun: 'record',
+  notDescribed: 'how the files were made',
   container: 'record',
   explanations: RECORD_EXPLANATIONS,
   embeddedTrust: TRUST_MODELS.embedded.replaceAll('archive', 'record'),
@@ -317,6 +319,7 @@ const RECORD_TERMS = {
 const REPORT_TERMS = {
   title: 'CASE REPORT',
   noun: 'report',
+  notDescribed: 'how the captures in the case were made',
   container: 'report',
   explanations: REPORT_EXPLANATIONS,
   embeddedTrust: TRUST_MODELS.embedded.replaceAll('archive', 'report'),
@@ -697,10 +700,8 @@ export function formatLegal(result, opts = {}) {
     'United States -- Federal Rule of Evidence 901(b)(9): This rule ' +
     'provides for authentication of evidence through "evidence ' +
     'describing a process or system and showing that it produces an ' +
-    'accurate result." This report is structured to support ' +
-    'authentication under this provision by describing the ' +
-    'verification process, the cryptographic algorithms employed, ' +
-    'and the results obtained.'
+    `accurate result." This verification report describes how the ${terms.noun} ` +
+    `was checked. It does not describe ${terms.notDescribed}.`
   ));
   out.push('');
 

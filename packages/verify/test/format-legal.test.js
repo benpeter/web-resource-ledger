@@ -460,6 +460,12 @@ describe('formatLegal -- legal references', () => {
   beforeEach(captureStdout);
   afterEach(restoreStdout);
 
+  it('says that it describes the check and not how the capture was made', () => {
+    formatLegal(makeBaseResult());
+    assert.match(stdoutOutput.replace(/\s+/g, ' '), /This verification report describes how the capture was checked\. It does not describe how the capture was made\./);
+    assert.doesNotMatch(stdoutOutput, /structured to support/);
+  });
+
   it('FRE 901(b)(9) is referenced', () => {
     formatLegal(makeBaseResult());
     assert.match(stdoutOutput, /901\(b\)\(9\)/);

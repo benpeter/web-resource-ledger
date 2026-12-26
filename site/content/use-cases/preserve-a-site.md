@@ -6,7 +6,7 @@ description: Capture every page of a website as signed, timestamped WACZ evidenc
 
 # Preserve a website before it goes offline
 
-A domain is about to expire, a project is ending, or a site will be taken down. You want a copy of each page, and proof of what the page showed on the day you saved it.
+A domain is about to expire, a project is ending, or a site will be taken down. You want a copy of each page, and a record of the day you saved it.
 
 Each WRL capture stores a screenshot, the rendered HTML and the HTTP response headers in a WACZ bundle. WRL signs the bundle with Ed25519 and has an independent RFC 3161 authority timestamp it, so anyone can later check that the capture wasn't changed and when it was made. Every capture also has a verification page you can link to.
 

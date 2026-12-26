@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/benpeter/web-resource-ledger/actions/workflows/ci.yml/badge.svg)](https://github.com/benpeter/web-resource-ledger/actions/workflows/ci.yml) [![License: PolyForm Shield 1.0.0](https://img.shields.io/badge/License-PolyForm%20Shield%201.0.0-blue.svg)](LICENSE) [![98% Vibe Coded](https://img.shields.io/badge/98%25-Vibe_Coded-ff69b4?style=flat&logo=claude&logoColor=white)](https://github.com/ai-ecoverse/vibe-coded-badge-action) [![Web Resource Ledger MCP connector](https://glama.ai/mcp/connectors/io.github.benpeter/web-resource-ledger/badges/score.svg)](https://glama.ai/mcp/connectors/io.github.benpeter/web-resource-ledger)
 
-Cryptographic evidence of web content: capture what a page looked like, when, with proof anyone can verify.
+Cryptographic evidence of web content: signed, timestamped captures of web pages that anyone can check.
 
 Submit a URL, get back a screenshot, rendered HTML, HTTP headers, and an Ed25519-signed WACZ bundle. The verification URL works for anyone, without an account. Deploy on your own infrastructure; your captures, your keys, your evidence.
 
@@ -24,8 +24,8 @@ A single API call produces:
 - **Page text**: the words of the page without markup, for quoting and searching
 - **HTTP response headers**: the server's response at capture time
 - **Signed WACZ bundle**: all artifacts packaged, hashed, and signed with Ed25519
-- **Verification URL**: a shareable link anyone can use to confirm authenticity
-- **FRE 902(13) certification forms**: `GET /v1/captures/{captureId}/certificate` returns a PDF form to sign, for the person who ordered the capture or, with `?form=qualified-person`, for another qualified person. WRL's description of the process and of the capture is attached
+- **Verification URL**: a shareable link anyone can use to check that the capture has not changed and how old it is
+- **Forms for US federal courts**: `GET /v1/captures/{captureId}/certificate` returns a PDF to sign, the declaration of the person who ordered the capture or, with `?form=qualified-person`, the certification by a qualified person under Rules 902(13) and 902(14). WRL's description of the process and of the capture is attached
 
 ## Content Security
 
@@ -92,7 +92,7 @@ Returns a JSON verification result with up to five checks: `artifactHashes`, `bu
 
 Capture URLs are directly shareable: anyone with the capture ID can access the capture and its artifacts. No tokens needed.
 
-> **Sharing:** Capture URLs are inherently shareable. Anyone with the URL can access the capture record and all artifacts. For proof-of-authenticity, share the `verifyUrl` which renders as a human-readable verification page.
+> **Sharing:** Capture URLs are inherently shareable. Anyone with the URL can access the capture record and all artifacts. To let somebody check a capture, share the `verifyUrl`, which opens as a readable verification page.
 
 #### Offline verification
 

@@ -173,7 +173,7 @@ function buildMetadataSection(data) {
     addDataRow(grid, 'Warnings', warningList);
   }
 
-  // The time on the verification page and the certificate (phase 0320)
+  // The time on the verification page (phase 0320)
   if (data.completedAt) {
     addDataRow(grid, 'Captured', formatDatetime(data.completedAt));
   }
