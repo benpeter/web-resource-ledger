@@ -289,6 +289,36 @@ describe('the email', () => {
   });
 });
 
+describe('a bill that tax law wants more from (phase 0378)', () => {
+  const FOREIGN = 'The customer gave a VAT ID from another EU country (FR40303265045). This bill needs a look with your tax adviser before it goes out.';
+  const NUMBER = 'Over EUR 250.00 a bill needs your tax number, and this one has none. Add it in Stripe before you send it.';
+
+  it.each([
+    ['a VAT ID from France', { customer_tax_ids: [{ type: 'eu_vat', value: 'FR40303265045' }] }, FOREIGN],
+    ['a German VAT ID', { customer_tax_ids: [{ type: 'eu_vat', value: 'DE123456789' }] }, null],
+    ['a number from outside the EU', { customer_tax_ids: [{ type: 'ch_vat', value: 'CHE-123.456.788 MWST' }] }, null],
+  ])('%s', async (_name, fields, line) => {
+    const { customer } = await payer(1, 'company', { captures: 1000 });
+    draft(customer, { shown: 4000, ...fields });
+    await run();
+    expect(mails[0].subject).toBe(line ? 'WRL bills: none to send, 1 to check' : 'WRL bills: 1 to send, EUR 40.00');
+    if (line) expect(text()).toContain(line);
+    else expect(text()).not.toContain('VAT ID');
+  });
+
+  it.each([
+    ['EUR 250.00', 5200, {}, false],
+    ['EUR 250.05', 5201, {}, true],
+    ["EUR 250.05 with the seller's number", 5201, { account_tax_ids: ['atxi_1'] }, false],
+  ])('%s', async (_name, captures, fields, missing) => {
+    const { customer } = await payer(1, 'much', { captures });
+    draft(customer, { shown: (captures - 200) * 5, ...fields });
+    await run();
+    expect(text().includes(NUMBER)).toBe(missing);
+    expect(mails[0].subject).toBe(missing ? 'WRL bills: none to send, 1 to check' : `WRL bills: 1 to send, EUR ${(captures - 200) / 20 === 250 ? '250.00' : '250.05'}`);
+  });
+});
+
 describe('drafts that are not a month of an account', () => {
   it('leaves the bill of a customer WRL does not know alone', async () => {
     const invoice = draft('cus_other_business', { shown: 300 });
