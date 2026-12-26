@@ -35,11 +35,11 @@ function changes_body(values) {
     return { error: 'The smallest change is a whole number of words, from 1 to 10,000.' };
   }
   var selectors = values.selectors.split('\\n').map(function(line) { return line.trim(); }).filter(Boolean);
-  return { body: { email: values.email, minWords: minWords, ignoreNumbers: values.ignoreNumbers, ignoreSelectors: selectors } };
+  return { body: { email: values.email, minWords: minWords, ignoreNumbers: values.ignoreNumbers, ignoreHidden: !values.countHidden, ignoreSelectors: selectors } };
 }
 
 function changes_defaults() {
-  return { email: 'off', minWords: 1, ignoreNumbers: false, ignoreSelectors: [], muted: false };
+  return { email: 'off', minWords: 1, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: [], muted: false };
 }
 
 function changes_differs(watch, body) {
@@ -216,6 +216,14 @@ function changes_fields(id, watch, options) {
   numbersLabel.appendChild(document.createTextNode(' Ignore numbers. For counters, clocks and dates. Price changes are ignored too.'));
   rules.appendChild(numbersLabel);
 
+  var hiddenText = document.createElement('input');
+  hiddenText.type = 'checkbox';
+  var hiddenLabel = document.createElement('label');
+  hiddenLabel.className = 'changes-rule';
+  hiddenLabel.appendChild(hiddenText);
+  hiddenLabel.appendChild(document.createTextNode(' Count text that the page hides until a click, such as yearly prices behind a switch or the answers of an FAQ.'));
+  rules.appendChild(hiddenLabel);
+
   var selectors = document.createElement('textarea');
   selectors.id = id + '-selectors';
   selectors.className = 'input';
@@ -245,8 +253,9 @@ function changes_fields(id, watch, options) {
     radios.forEach(function(radio) { radio.checked = radio.value === values.email; });
     words.value = String(values.minWords);
     numbers.checked = values.ignoreNumbers;
+    hiddenText.checked = !values.ignoreHidden;
     selectors.value = values.ignoreSelectors.join('\\n');
-    rules.open = Boolean(options && options.restless) || changes_differs(values, { minWords: 1, ignoreNumbers: false, ignoreSelectors: [] });
+    rules.open = Boolean(options && options.restless) || changes_differs(values, { minWords: 1, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: [] });
     update();
   }
   set(watch);
@@ -256,7 +265,7 @@ function changes_fields(id, watch, options) {
     el: el,
     set: set,
     read: function() {
-      return changes_body({ email: email(), minWords: words.value, ignoreNumbers: numbers.checked, selectors: selectors.value });
+      return changes_body({ email: email(), minWords: words.value, ignoreNumbers: numbers.checked, countHidden: hiddenText.checked, selectors: selectors.value });
     },
     focus: function() {
       radios.filter(function(radio) { return radio.checked; })[0].focus();

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vis-title</title>
+<style>.none { display: none } p { margin: 0 }</style>
+<!-- Each word says whether a visitor sees it without pressing anything (phase 0379) -->
+</head>
+<body>
+<h1>vis-heading</h1>
+<p class="none">hid-display <b>hid-display-child</b></p>
+<div style="visibility: hidden">hid-visibility <b style="visibility: visible">vis-again</b> hid-visibility-end</div>
+<div style="display: contents">vis-contents <b>vis-contents-child</b></div>
+<details><summary>vis-summary</summary>hid-answer <p>hid-answer-child</p></details>
+<details open><summary>vis-open-summary</summary>vis-open-answer</details>
+<dialog>hid-dialog</dialog>
+<div style="height: 0; overflow: hidden"><p>hid-folded</p></div>
+<div style="height: 0"><p style="height: 30px">vis-overflows</p></div>
+<div style="height: 0; overflow: hidden"><p style="position: absolute; left: 600px">vis-taken-out</p></div>
+<div style="opacity: 0"><p>vis-fades-in</p></div>
+<div style="height: 60px; overflow: auto"><div style="height: 400px">vis-in-the-box</div><p>vis-further-down-the-box</p></div>
+<select><option>hid-option</option><option selected>vis-option</option></select>
+<svg width="20" height="20"><title>hid-tooltip</title><g><text y="12">vis-drawing</text></g></svg>
+<template><p>template</p><p>template</p></template>
+<noscript><p>noscript</p></noscript>
+<p data-note="a > b" title="1 < 2">vis-after-odd-attributes</p>
+<div id="late"></div>
+<div style="height: 9000px"></div>
+<p>vis-below-the-fold</p>
+<script>
+  // noscript with real elements in it, as a framework leaves it that fills in a template
+  const kept = document.createElement('noscript');
+  kept.append(document.createElement('img'));
+  document.getElementById('late').append(kept, 'vis-late');
+  const mode = new URLSearchParams(location.search).get('mode');
+  if (mode === 'whole') {
+    document.querySelector('b[style]').removeAttribute('style');
+    document.body.style.visibility = 'hidden';
+  }
+  if (mode === 'breaks') Object.defineProperty(HTMLDetailsElement.prototype, 'open', { get() { throw new Error('not here'); } });
+  if (mode === 'slow') {
+    let now = 0;
+    performance.now = () => (now += 600);
+  }
+</script>
+</body>
+</html>

@@ -375,3 +375,5 @@ software development.
 | [0373-inner-scroll](0373-inner-scroll/) | A page that scrolls inside a box gets a window high enough to show all of the box, and what is still hidden is on the record |
 | [0374-how-it-fits](0374-how-it-fits/) | Page history after a deletion, change reports for a screenshot with a blank part, the verifier's note, the certificate without headers and a watched case follow the same rules as the rest of the queue |
 | [0375-crashed-screenshot](0375-crashed-screenshot/) | A page that crashes the browser at the screenshot is loaded again in the same attempt with a quarter of the pixels, then in pieces of 4,000 px, and the capture says so; no further screenshots that show nothing |
+| [0376-bill-counts](0376-bill-counts/) | The bill has every capture and every qualified timestamp of its month: Stripe's meters add up instead of counting reports, the checkout has a price for timestamps, and the last hour of a month is on the right bill |
+| [0379-hidden-text](0379-hidden-text/) | WRL notes what a page hides when it captures it. A change report says when only hidden text changed, and a setting leaves such text out |

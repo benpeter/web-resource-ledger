@@ -281,6 +281,7 @@ describe('the places that differ (phase 0360)', () => {
         { before: expect.stringContaining('Team plan $49 per month'), after: expect.stringContaining('Team plan $59 per month') },
         { before: expect.stringContaining('Sale ends in 8 days'), after: expect.stringContaining('Sale ends in 6 days') },
       ],
+      hiddenOnly: null,
     });
     expect(event.before_text).toContain('Sale ends in 8 days');
     const [{ data }] = payloads();
@@ -447,7 +448,7 @@ describe('capture.changed', () => {
         url: PAGE, kind: 'text', captureId: capId(2), previousCaptureId: capId(1), httpStatus: 200, previousHttpStatus: 200,
         addedWords: 1, removedWords: 1,
         before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly',
-        places: [{ before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly' }], placeCount: 1,
+        places: [{ before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly' }], placeCount: 1, hiddenOnly: null,
         diffUrl: `https://api.webresourceledger.com/v1/captures/${capId(1)}/diff/${capId(2)}`,
         verificationUrl: `https://api.webresourceledger.com/v1/verify/${capId(2)}`,
         scheduleId: null, crawlId: null,
@@ -510,7 +511,7 @@ describe('/v1/change-notifications', () => {
     const put = await api('PUT', pagePath(), { minWords: 5, ignoreSelectors: ['.clock'] });
     expect(put.status).toBe(200);
     expect(put.json).toEqual({
-      scope: 'page', target: PAGE, scheduleName: null, email: 'off', minWords: 5, ignoreNumbers: false, ignoreSelectors: ['.clock'], muted: false,
+      scope: 'page', target: PAGE, scheduleName: null, email: 'off', minWords: 5, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: ['.clock'], muted: false,
       emailBlocked: 'no_address', lastChangeAt: null, createdAt: expect.stringMatching(/Z$/),
     });
     expect((await api('PUT', '/v1/change-notifications/site/Example.com', { email: 'daily' })).json).toMatchObject({ scope: 'site', target: 'example.com', email: 'daily', minWords: 1 });
@@ -559,7 +560,7 @@ describe('/v1/change-notifications', () => {
     [{ ignoreSelectors: [' '] }, "Field 'ignoreSelectors[0]' is not a CSS selector WRL supports:  "],
     [{ ignoreSelectors: ['.' + 'a'.repeat(200)] }, "Field 'ignoreSelectors[0]' is longer than 200 characters"],
     [{ muted: 'yes' }, "Field 'muted' must be true or false"],
-    [{ regex: 'x' }, "Unknown field(s): 'regex'. Allowed fields: email, minWords, ignoreNumbers, ignoreSelectors, muted"],
+    [{ regex: 'x' }, "Unknown field(s): 'regex'. Allowed fields: email, minWords, ignoreNumbers, ignoreHidden, ignoreSelectors, muted"],
     [{ email: 'monthly' }, "Field 'email' must be 'off', 'weekly', 'daily' or 'immediate'"],
     [{ email: null }, "Field 'email' must be 'off', 'weekly', 'daily' or 'immediate'"],
     [[], 'Request body must be a JSON object'],
@@ -610,7 +611,7 @@ describe('/v1/change-notifications', () => {
 
 describe('changeNotifications of a schedule', () => {
   const schedule = { name: 'Competitor pricing', url: 'https://93.184.216.34/pricing', cron: '0 * * * *' };
-  const setting = { email: 'daily', minWords: 3, ignoreNumbers: false, ignoreSelectors: ['.clock'], emailBlocked: 'no_address' };
+  const setting = { email: 'daily', minWords: 3, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: ['.clock'], emailBlocked: 'no_address' };
 
   it('is set, read, changed and removed with the schedule', async () => {
     const created = await api('POST', '/v1/schedules', { ...schedule, changeNotifications: { email: 'daily', minWords: 3, ignoreSelectors: ['.clock'] } });
@@ -646,6 +647,8 @@ describe('changeNotifications of a schedule', () => {
 
   it('goes with the schedule, and its events too', async () => {
     const { json } = await api('POST', '/v1/schedules', { ...schedule, changeNotifications: {} });
+    // The API dates it now, and the captures below are on 26 December 2026
+    await env.DB.prepare('UPDATE change_watches SET created_at = ?').bind(at(0.5)).run();
     await version(1, 'one', { url: schedule.url, scheduleId: json.id });
     await version(2, 'two', { url: schedule.url, scheduleId: json.id });
     expect(await events()).toHaveLength(1);

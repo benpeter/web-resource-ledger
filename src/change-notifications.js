@@ -21,8 +21,8 @@
  */
 
 import { getActiveWebhooksForEvent } from './db.js';
-import { comparedText } from './change-detection.js';
-import { textChange, UNCOUNTED } from './changed-places.js';
+import { comparedText, compareTexts } from './change-detection.js';
+import { UNCOUNTED } from './changed-places.js';
 import { findWatch } from './change-watches.js';
 import { buildChangePayload, enqueueWebhooks } from './webhook-dispatch.js';
 import { hostOf } from './host.js';
@@ -30,7 +30,7 @@ import { windowSql, wholeTextSql } from './page-version.js';
 import { log } from './log.js';
 
 const EVENT = 'capture.changed';
-const NO_WATCH = { minWords: 1, ignoreNumbers: false, ignoreSelectors: [] };
+const NO_WATCH = { minWords: 1, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: [] };
 
 export const STATUS = "CAST(json_extract(render, '$.httpStatus') AS INTEGER)";
 const COLUMNS = `id, tenant_id, url, host, schedule_id, crawl_id, created_at, text_hash, changed_places, artifacts, ${STATUS} AS http_status, ${windowSql()} AS window_size`;
@@ -133,7 +133,7 @@ async function knownVersion(db, capture, watch, [previous, beforePrevious]) {
  * @param {object} env
  * @param {string} baseId
  * @param {string} targetId
- * @param {{ ignoreNumbers: boolean, ignoreSelectors: string[] }} rules
+ * @param {{ ignoreNumbers: boolean, ignoreHidden: boolean, ignoreSelectors: string[] }} rules
  * @returns {Promise<object|null|undefined>} null when the text is the same, undefined
  *   when there is no version to compare with: it was deleted, or the page showed an error
  */
@@ -172,16 +172,16 @@ export async function restlessPages(db, tenantId, pages) {
  * How the text of two captures differs (textChange), or null when it doesn't. The words
  * are null when they can't be counted: for a file, and for a text over 500 KB.
  */
-async function textDifference(env, base, target, { ignoreNumbers, ignoreSelectors }) {
+async function textDifference(env, base, target, { ignoreNumbers, ignoreHidden, ignoreSelectors }) {
   if (base.text_hash && base.text_hash === target.text_hash) return null;
-  if (!ignoreNumbers && ignoreSelectors.length === 0) {
+  if (!ignoreNumbers && !ignoreHidden && ignoreSelectors.length === 0) {
     // detectChange has compared the capture with the one before it
     const { previousCaptureId, ...difference } = JSON.parse(target.changed_places ?? '{}');
     if (previousCaptureId === base.id) return difference;
   }
   const [baseText, targetText] = await Promise.all([base, target].map(({ artifacts }) => comparedText(env, JSON.parse(artifacts ?? '{}'), ignoreSelectors)));
   if (baseText === null || targetText === null) return base.text_hash && target.text_hash ? UNCOUNTED : null;
-  return textChange(baseText, targetText, { ignoreNumbers });
+  return compareTexts(baseText, targetText, { ignoreNumbers, ignoreHidden });
 }
 
 /**
@@ -201,7 +201,7 @@ async function recordChange(db, watch, capture, change, now) {
     ).bind(
       `chg_${crypto.randomUUID().replace(/-/g, '')}`, watch.id, capture.id, change.previousCaptureId, capture.crawl_id, capture.url,
       change.kind, change.addedWords, change.removedWords, change.before, change.after,
-      change.places.length > 0 ? JSON.stringify({ count: change.placeCount, shown: change.places }) : null,
+      change.places.length > 0 ? JSON.stringify({ count: change.placeCount, shown: change.places, hiddenOnly: change.hiddenOnly }) : null,
       capture.http_status, change.previousHttpStatus, at,
     ),
     db.prepare('UPDATE change_watches SET last_change_at = ? WHERE id = ?').bind(at, watch.id),

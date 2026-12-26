@@ -346,10 +346,10 @@ function ofOneWindow(events, captures) {
 /** The places that differ. A change from before phase 0360 has the first one only. */
 function placesOf({ places, before_text: before, after_text: after }) {
   if (places) {
-    const { count, shown } = JSON.parse(places);
-    return { places: shown, placeCount: count };
+    const { count, shown, hiddenOnly = null } = JSON.parse(places);
+    return { places: shown, placeCount: count, hiddenOnly };
   }
-  return { places: before === null || after === null ? [] : [{ before, after }], placeCount: null };
+  return { places: before === null || after === null ? [] : [{ before, after }], placeCount: null, hiddenOnly: null };
 }
 
 /** What happened to a page, from its first change to its last. */
@@ -363,10 +363,10 @@ async function describePage(env, watch, events, captures) {
     if (difference) {
       Object.assign(change, {
         previous_capture_id: base, added_words: difference.addedWords, removed_words: difference.removedWords,
-        places: difference.places, placeCount: difference.placeCount,
+        places: difference.places, placeCount: difference.placeCount, hiddenOnly: difference.hiddenOnly,
       });
     } else if (difference === null) {
-      Object.assign(change, { sameTextAs: captures.get(base)?.captured_at ?? null, added_words: 0, removed_words: 0, places: [], placeCount: 0 });
+      Object.assign(change, { sameTextAs: captures.get(base)?.captured_at ?? null, added_words: 0, removed_words: 0, places: [], placeCount: 0, hiddenOnly: null });
     }
   }
   const capture = captures.get(last.capture_id);
@@ -380,6 +380,7 @@ async function describePage(env, watch, events, captures) {
     removedWords: change.removed_words,
     places: change.places,
     placeCount: change.placeCount,
+    hiddenOnly: change.hiddenOnly,
     isFile: Boolean(capture?.is_file),
     window: capture ? unusualWindow(windowSize(capture.window_size)) : '',
     sameTextAs: change.sameTextAs,

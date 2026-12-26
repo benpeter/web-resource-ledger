@@ -459,22 +459,26 @@ function sites_changeItem(c, host) {
   };
 }
 
-// The places of the page that differ, before and after; null when none are known (phase 0360).
+// The places of the page that differ, before and after; null when none are known (phase
+// 0360). The sentence about hidden text is the one of src/hidden-text.js.
 function sites_changePlaces(c) {
   if (c.places.length === 0) return null;
   var box = document.createElement('div');
   box.className = 'sites-change__places';
-  function line(text) {
+  function line(text, first) {
     var p = document.createElement('p');
+    if (first) p.className = 'sites-change__first';
     p.textContent = text;
     box.appendChild(p);
   }
+  if (c.hiddenOnly) line('Only text that the page hides has changed. A visitor sees it after a click, or not at all.');
   c.places.forEach(function(place) {
-    line('Before: ' + (place.before || '(no text)'));
+    if (place.hidden && !c.hiddenOnly) line('Hidden on the page:', true);
+    line('Before: ' + (place.before || '(no text)'), true);
     line('Now: ' + (place.after || '(no text)'));
   });
   var more = c.placeCount - c.places.length;
-  if (more > 0) line('And ' + more + ' more place' + (more === 1 ? '' : 's'));
+  if (more > 0) line('And ' + more + ' more place' + (more === 1 ? '' : 's'), true);
   return box;
 }
 
