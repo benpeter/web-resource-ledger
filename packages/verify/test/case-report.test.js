@@ -126,6 +126,7 @@ describe('output for a case report', () => {
   it('has its own words in the legal report', async () => {
     const { zipBytes } = await buildTestCaseReport(priv, pub, { captures: [item(1)], token: buildValidToken });
     const { flat } = runCli(zipBytes, '--legal');
+    assert.ok(flat.includes('describes how the report was checked. It does not describe how the captures in the case were made.'));
     assert.ok(flat.includes('VERIFICATION REPORT: CASE REPORT'));
     assert.ok(flat.includes('Case: Northwind Ltd'));
     assert.ok(flat.includes(`1 https://example.com/1 ${bundles[1].bundleHash} not checked`));

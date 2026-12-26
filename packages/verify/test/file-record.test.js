@@ -309,6 +309,7 @@ describe('CLI -- file record, legal report', () => {
     }
     assert.ok(stdout.includes(bundleHash));
     assert.match(text, /does not show who wrote/);
+    assert.match(text, /describes how the record was checked\. It does not describe how the files were made\./);
     assert.doesNotMatch(stdout, /capture|web archive|WACZ/i);
   });
 
