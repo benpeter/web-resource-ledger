@@ -77,6 +77,12 @@ describe('VAT (phase 0378)', () => {
     expect(notes[0]).toContain('Kleinunternehmer');
     expect(notes[0].match(/§ 19 UStG/g)).toHaveLength(2);
   });
+
+  it('comes after the name and address of the seller, which Stripe leaves out of the live account', () => {
+    const [, seller] = read('src/certificate.js').match(/address: '(.*?)'/);
+    const start = `INVOICE_FOOTER = "Gerhard Benjamin Peter, ${seller.replace('ae', 'ä')}\\n`;
+    expect(read('wrangler.toml').split(start), start).toHaveLength(3);
+  });
 });
 
 describe('the Stripe prices', () => {
