@@ -11,7 +11,7 @@ const under = (dir) => readdirSync(join(root, dir), { recursive: true })
   .filter((file) => /\.(md|njk|html|txt)$/.test(file)).map((file) => join(dir, file));
 const pages = [
   ...under('site/content'), ...under('landing/public'), ...under('docs/product-management'),
-  'README.md', 'openapi.yaml', 'server.json', 'src/mcp.js', 'src/ui/ui-detail.js', 'packages/verify/README.md', 'packages/verify/lib/format-legal.js',
+  'README.md', 'PRODUCT.md', 'openapi.yaml', 'server.json', 'src/mcp.js', 'src/ui/ui-detail.js', 'packages/verify/README.md', 'packages/verify/lib/format-legal.js',
 ].map((path) => ({ path, text: readFileSync(join(root, path), 'utf8').replace(/\s+/g, ' ') }));
 const read = (path) => pages.find((page) => page.path === path).text;
 
@@ -19,7 +19,7 @@ const WRONG = {
   'one form for a Rule 902(13) certification: the default one is a declaration': /certification forms?\b(?! or testimony)|form for (a )?902\(13\)|902\(13\) certification (form|document|PDF)/i,
   'Article 41(3) of Regulation 910/2014, which was deleted: it is Article 24a(6)': /41\(3\)/,
   'a number of court cases that Page Vault does not name': /(10\+|more than ten) (documented )?(federal |court )/i,
-  'a process that always gives the same result': /\bdeterministic (configuration|config|output)|(is|automated,) deterministic\b/i,
+  'a process that always gives the same result': /\bdeterministic (configuration|config|output)|((?<!verification )is|automated,) deterministic\b/i,
   'proof that a page is authentic': /proof[- ]of[- ]authenticity|(confirm|verify)( capture)? authenticity|prove this content existed/i,
   'a chain of custody without people': /no human (in|handling)/i,
   'a main frame that stays on its site': /cannot take its main frame/i,

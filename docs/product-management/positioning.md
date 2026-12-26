@@ -67,13 +67,14 @@ Phase 0062 accidentally broke this by adding auth to individual capture
 endpoints. Phase 0075 fixed the regression by recognizing that the ID
 itself is the access control.
 
-## FRE 902(13) Certification Document (Phase 0073)
+## Forms for US Federal Courts (Phases 0073, 0326 and 0381)
 
-**Differentiator**: WRL generates a downloadable FRE 902(13) certification PDF
-for every capture — a structured document describing the automated capture process,
-integrity hashes, signature evidence, and operator identity. This directly supports
-self-authentication under Federal Rules of Evidence 902(13), potentially eliminating
-the need for live expert testimony to admit web capture evidence in US courts.
+**Differentiator**: WRL makes two PDF forms for every capture that somebody on the
+customer's side signs: a declaration of the person who ordered the capture, and a
+certification by a qualified person under Federal Rules of Evidence 902(13) and
+902(14). Both have WRL's description of the process, the integrity hashes, the
+signature evidence and the operator's identity attached. Whether they replace a
+witness is for the court.
 
 **Competitive landscape**:
 - **Wayback Machine / archive.org**: Offers an affidavit service (manual, per-request,
@@ -83,16 +84,15 @@ the need for live expert testimony to admit web capture evidence in US courts.
 - **Pagefreezer**: Enterprise evidence packages, but certification is typically part
   of expensive plans rather than available per-capture.
 
-**WRL advantage**: Automated, deterministic, on-demand certification for every capture
-at no additional cost. The document is itself signed (Ed25519 via response headers),
-making it self-verifying. Combined with the open WACZ format and RFC 3161 timestamps,
-WRL provides the complete evidentiary package a litigation team needs.
+**WRL advantage**: The forms are there for every capture, on demand and at no
+additional cost. The PDF is signed (Ed25519 via response headers). With the open WACZ
+format and RFC 3161 timestamps, the other side can check the record itself.
 
 **Personas served**: Litigation paralegals preparing evidence packages, IP attorneys
 handling trademark/copyright evidence, compliance teams documenting regulatory snapshots.
 
-**Pricing implications**: Certificate generation is included in the base capture price —
-no separate charge. This is a deliberate choice: the certificate adds legal value to
+**Pricing implications**: Making the forms is included in the base capture price —
+no separate charge. This is a deliberate choice: the forms add value to
 every capture and strengthens the core value proposition. Charging separately would
 discourage usage and weaken the "evidence-grade by default" story.
 

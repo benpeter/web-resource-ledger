@@ -20,7 +20,7 @@ This page says what works in WRL if you don't use a mouse, can't see the screen 
 
 ## What doesn't work yet
 
-- **The certificate.** The PDF has no tags and no headings, and its lines for name, occupation, date and signature aren't form fields. Its text is in the right order.
+- **The forms for US courts.** The PDFs have no tags and no headings, and their lines for answers, date and signature aren't form fields. Their text is in the right order.
 - **PDF exhibits.** They have the screenshots as pictures, without the text of the page. The text is at the verification address that each exhibit names.
 - **The structure of a captured page.** Text of this page is one block without headings, paragraphs or links, and words in pictures are missing. For the structure, download **HTML snapshot** from the capture in the dashboard and open it in your browser.
 - **Other languages.** WRL doesn't mark the language of the captured text. A screen reader may read a German page with an English voice.

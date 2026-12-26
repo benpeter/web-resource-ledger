@@ -6,7 +6,7 @@ description: How WRL and Page Vault differ for capturing web pages as evidence, 
 
 # WRL and Page Vault
 
-[Page Vault](https://page-vault.com) is built for US litigation. A legal team browses with Page Vault Browser, a remote browsing application, or sends pages to Page Vault On Demand, a managed capture service, and gets back documents ready for a case. Page Vault also provides affidavits and expert witness testimony, and its captures have been admitted in more than ten documented federal cases.
+[Page Vault](https://page-vault.com) is built for US litigation. A legal team browses with Page Vault Browser, a remote browsing application, or sends pages to Page Vault On Demand, a managed capture service, and gets back documents ready for a case. Page Vault also provides affidavits and expert witness testimony. It says its captures have been used in federal courts and [names the cases](https://blog.page-vault.com/page-vault-ip-case-successes).
 
 WRL (Web Resource Ledger) is a capture service for people and software. You paste an address into the dashboard, or a script or an AI agent sends it; WRL captures the page in a browser on its servers, signs the result and has it timestamped by an independent authority, and anyone can check later that the record hasn't changed. This page sets the two side by side.
 
@@ -20,7 +20,7 @@ WRL (Web Resource Ledger) is a capture service for people and software. You past
 | Checking a capture | Public verification page, or `npx @w-r-l/verify` on your own machine | Page Vault's expert witness service |
 | Grouping | [Cases](/cases/): captures from any website with notes, a signed report and a shared page | Folders in the portal, exported as one merged PDF and shared by email or public link; cases in Page Vault Review |
 | Affidavit or testimony | No | Yes |
-| Court track record | New | More than ten documented federal cases |
+| Court track record | New | Used in federal courts, says Page Vault, and [names cases](https://blog.page-vault.com/page-vault-ip-case-successes) |
 | Format | WACZ (WARC inside), an open web archive format | Proprietary, PDF |
 | Social media | [Public pages only](/limits/#sites-that-refuse-wrl-or-ask-for-a-login), not X, Instagram, Facebook or TikTok | Six platforms |
 | Recurring captures | Schedules, up to every minute, with lists of up to 10,000 URLs or a crawl of a whole site | Recurring captures (since 2025) |
@@ -30,9 +30,9 @@ Facts about Page Vault were checked against its public pages in November 2026, t
 
 ## Where Page Vault is the better choice
 
-You need a person to stand behind the evidence. Page Vault provides affidavits and expert witnesses who can explain its process to a court. WRL makes a certification form with a description of its process attached, but someone on your side has to sign it, and WRL does not testify.
+You need a person to stand behind the evidence. Page Vault provides affidavits and expert witnesses who can explain its process to a court. WRL makes two forms with a description of its process attached, but someone on your side has to sign, and WRL does not testify.
 
-The case is in a US court and the other side is likely to fight the evidence. Page Vault's captures have been through that in federal cases; WRL's are new to it. A cryptographic proof is strong, but a judge has to be shown what it means, and Page Vault's people do that for you.
+The case is in a US court and the other side is likely to fight the evidence. Page Vault says its captures have been through that in federal courts; WRL's are new to it. A cryptographic proof is strong, but a judge has to be shown what it means, and Page Vault's people do that for you.
 
 You want a capture service rather than a tool. With Page Vault On Demand, Page Vault's team captures the pages for you. WRL expects you, or your software, to send the URLs.
 
@@ -52,7 +52,7 @@ The price is public. 200 captures a month are free; after that a capture costs â
 
 ## Using both
 
-Capturing with WRL does not rule out Page Vault later. If pages you captured with WRL become part of US litigation and you want a witness, Page Vault can capture the ones still online with its own process. For pages that have changed or gone since, the signed WACZ files and their certification forms are the record, and a lawyer or expert can work from them.
+Capturing with WRL does not rule out Page Vault later. If pages you captured with WRL become part of US litigation and you want a witness, Page Vault can capture the ones still online with its own process. For pages that have changed or gone since, the signed WACZ files are the record, and a lawyer or expert can work from them.
 
 ## Further reading
 

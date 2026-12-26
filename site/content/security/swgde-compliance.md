@@ -16,7 +16,7 @@ SWGDE (Scientific Working Group on Digital Evidence) is a professional body that
 
 SWGDE 21-F-001 was written for a human examiner manually operating tools on a forensic workstation. The document's recurring subject is "the examiner", a qualified individual making real-time judgments about configuration, scope, documentation, and preservation. WRL is an automated capture service. No human examiner operates the capture pipeline; a tenant sends a URL, from the dashboard, the API or a schedule, and receives a signed, timestamped WACZ bundle in return.
 
-This architectural difference matters for how the mapping works. Where the document says "the examiner should configure the device," the equivalent in WRL is the automated pipeline design itself: a fixed, documented, deterministic configuration applied to every capture. Where SWGDE describes examiner judgment (legal authority, investigation scope, supplemental preservation decisions), no automated tool can substitute for that judgment, and WRL makes no claim to do so.
+This architectural difference matters for how the mapping works. Where the document says "the examiner should configure the device," the equivalent in WRL is the automated pipeline design itself: a fixed, documented configuration applied to every capture. Where SWGDE describes examiner judgment (legal authority, investigation scope, supplemental preservation decisions), no automated tool can substitute for that judgment, and WRL makes no claim to do so.
 
 WRL opens the page in a browser and takes screenshots. In the document's terms that is the method of sections 8.1.2 and 8.1.3, which it ranks below the API of the captured platform (section 8.1.1). See [Section 8.1](#section-8-1-methods-of-acquisition).
 
@@ -36,12 +36,12 @@ These postures appear in the mapping below:
 |---|---|---|---|
 | 3.1 | Principles of Digital Evidence | Partly addressed | Auditable and repeatable pipeline; relevance and sufficiency are the examiner's judgment |
 | 3.4 | Evidence Contamination | Fully addressed | Fresh ephemeral browser per capture; no plugins, cache, or history |
-| 4.1 | Configuration | Addressed differently | Fixed deterministic config; no configurable geolocation or user agent |
+| 4.1 | Configuration | Addressed differently | Fixed config except for the window size; no configurable geolocation or user agent |
 | 4.2 | Content Volatility | Addressed differently | Scheduled captures and batch API enable multiple acquisitions |
 | 4.3 | Tool Validation | Addressed differently | Source-available verifier; CI test suite; documented pipeline |
 | 7.2 | Format | Partly addressed | WACZ (open-standard ZIP/WARC) with the rendered HTML, the response headers and the screenshots; the page's images, style sheets and scripts are not in it as files |
 | 7.3 | Hashing | Fully addressed | SHA-256 (NIST-approved) per artifact and bundle |
-| 7.5 | Collection Documentation | Partly addressed | URL, times, place and process description in every capture; no browser version, no access IP address and no domain registration |
+| 7.5 | Collection Documentation | Partly addressed | URL, times, place, browser version and process description in every capture; no access IP address and no domain registration |
 | 8.1.1 | Utilities | Not applicable | About the API of the captured platform, which WRL doesn't use |
 | 8.1.2 | Web Browser / Plug-ins / Extensions | Addressed differently | WRL's own browser opens the page and keeps its HTML |
 | 8.1.3 | Screenshots | Partly addressed | A screenshot next to the HTML, down to a height limit |
@@ -65,11 +65,11 @@ SWGDE 21-F-001 Section 3.1 states that digital evidence is governed by three bas
 
 **Relevance and sufficiency** are investigator judgments that precede tool use. The examiner decides which URLs to capture and whether the captured content is sufficient for the investigation. WRL does not assess relevance or sufficiency; those determinations belong to the tenant or examiner submitting the capture request.
 
-**Reliability and repeatability** are where WRL's automated design is directly applicable. Every WRL capture runs through the same documented pipeline: URL validation and threat screening, headless Chromium rendering with a fixed configuration, WACZ assembly with SHA-256 hashing of each artifact, Ed25519 signing, and RFC 3161 timestamping. This process is identical for every capture; no examiner configures it differently between runs.
+**Reliability and repeatability** are where WRL's automated design is directly applicable. Every WRL capture runs through the same documented pipeline: URL validation and threat screening, headless Chromium rendering with a fixed configuration, WACZ assembly with SHA-256 hashing of each artifact, Ed25519 signing, and RFC 3161 timestamping. The steps are the same for every capture. The person who orders one can choose the size of the window and a qualified timestamp, and nothing else about how it is made.
 
 The pipeline is **auditable** in two senses. First, the source code is publicly available and the capture process is described in [Architecture](/architecture/) and the [Security Whitepaper](/security/whitepaper/). Second, the output of every capture is independently verifiable: any party can run `npx @w-r-l/verify` against the capture bundle and confirm all integrity checks without contacting WRL. The verification decision is made by the verifier, not by WRL's infrastructure.
 
-The pipeline produces **repeatable** results in the sense that the same URL captured at the same time through the same process produces the same deterministic output structure, with all artifacts hashed and the bundle signed and timestamped. Independent re-capture of a live URL at a later time will produce a different result if the content has changed, which is the point: captures are point-in-time records. The process that produced them is verifiably consistent.
+The pipeline produces **repeatable** results in the sense that the same URL captured at the same time through the same process produces the same output structure, with all artifacts hashed and the bundle signed and timestamped. Independent re-capture of a live URL at a later time will produce a different result if the content has changed, which is the point: captures are point-in-time records. The signed file names the version of the software that made it.
 
 For how these reliability properties map to legal authentication standards, see [Legal Evidence](/legal-evidence/).
 
@@ -81,7 +81,7 @@ SWGDE 21-F-001 Section 3.4 requires examiners to understand how their collection
 
 WRL's capture pipeline addresses this through its isolated browser architecture. Each capture runs in a fresh browser context with no plugins, no cache, no cookies, and no browsing history. The headless Chromium process itself keeps running between captures so it doesn't have to start for each one, but browser contexts share no state: the `BrowserContext` is opened per capture and closed in a `try/finally` block that discards its cookies, cache, local storage, and session storage when the capture completes. No state carries over between captures.
 
-The pipeline uses headless Chromium with no extensions installed. There is no translator plugin to modify displayed text, no ad blocker to hide page elements, and no password manager to inject credentials. The browser presents the target URL as an unauthenticated visitor with a standard Chromium user agent.
+The pipeline uses headless Chromium with no extensions installed. There is no translator plugin to modify displayed text, no ad blocker to hide page elements, and no password manager to inject credentials. The browser presents the target URL as a visitor who isn't signed in. It tells the site that it is Chrome on Windows, with the version that ran, and a header that Cloudflare adds says that it is automated.
 
 WRL does act on the page in six ways, and each one shows in the capture:
 
@@ -94,9 +94,9 @@ WRL does act on the page in six ways, and each one shows in the capture:
 
 WRL accepts cookies only on a wall that offers no way to decline, and then records `"result": "accepted"` in `captureSettings.consent` and says so on the verification page. It never fills in a form or clicks anything outside the cookie banner, and does not answer a bot check: a page that shows one fails. The first screenshot is the page after the scroll and before the cookie step.
 
-WRL also holds the page back in four ways. Service workers are blocked. The page cannot take its main frame to another site. Requests past the first 2000 are blocked, in which case the capture is marked partial (see [Partial captures](/verification/#partial-captures)). And while WRL takes the screenshots, after the page has loaded, settled and been scrolled, requests the page starts then are held back, except a reload of the page itself; the cookie-banner step in between may load. On ad-heavy pages a screenshot set off hundreds of new requests, mostly ads, and waited for them; an ad slot that would only have filled then stays empty in the screenshot. The capture records how many requests were held back as `requestsHeldBack` (since November 2026).
+WRL also holds the page back in four ways. Service workers are blocked. When the page wants to move to another host by itself, WRL checks that address first, and stays on the page if the check fails. Requests past the first 2000 are blocked, in which case the capture is marked partial (see [Partial captures](/verification/#partial-captures)). And while WRL takes the screenshots, after the page has loaded, settled and been scrolled, requests the page starts then are held back, except a reload of the page itself; the cookie-banner step in between may load. On ad-heavy pages a screenshot set off hundreds of new requests, mostly ads, and waited for them; an ad slot that would only have filled then stays empty in the screenshot. The capture records how many requests were held back as `requestsHeldBack` (since November 2026).
 
-WRL captures originate from Cloudflare's network, from a data center that Cloudflare picks, usually in the United States and sometimes in another country. WRL doesn't choose the place. Each capture records it in `captureSettings.browserLocation`. The capture does not originate from the tenant's IP address or the examiner's workstation. This architectural separation means the examiner's own network presence is not exposed to the target site during capture. However, the capture does originate from Cloudflare infrastructure with a standard Chromium user agent; the target site may log the request with Cloudflare egress IP addresses. This should be understood and accounted for in the investigation.
+WRL captures originate from Cloudflare's network, from a data center that Cloudflare picks, usually in the United States and sometimes in another country. WRL doesn't choose the place. Each capture records it in `captureSettings.browserLocation`. The capture does not originate from the tenant's IP address or the examiner's workstation. This architectural separation means the examiner's own network presence is not exposed to the target site during capture. However, the capture does originate from Cloudflare infrastructure, with a user agent that says Chrome on Windows; the target site may log the request with Cloudflare egress IP addresses. This should be understood and accounted for in the investigation.
 
 WRL does not support configuring the browser to present specific geolocation signals or custom user agent strings. For investigations where the target site serves different content based on visitor location or identity, the examiner should assess whether WRL's standard capture configuration is appropriate for that specific collection goal.
 
@@ -111,13 +111,13 @@ WRL's pipeline provides a standardized, fixed configuration for every capture:
 - Headless Chromium with no extensions, no plugins, and no user data directory
 - A 1280 × 720 viewport at device scale factor 2, unless the request names another size; the capture records the size it used, signed, as `captureSettings.viewport`. For the screenshot the window can be higher, see Section 3.4 above
 - No cookies or cached data from prior sessions
-- Standard Chromium user agent string, with the version of the browser that ran. Until December 2026 it named Chrome 119 whatever version ran
+- A user agent string that says Chrome on Windows, with the version of the browser that ran. Until December 2026 it named Chrome 119 whatever version ran
 - Google Web Risk threat screening before each capture
 - Capture originates from Cloudflare's network
 
 This configuration satisfies the "sanitized environment" requirement: there is no pre-existing data, extraneous software, or cross-capture contamination. The `BrowserContext` isolation described in Section 3.4 above applies here as well.
 
-The SWGDE document's recommendation to mimic the target audience (presenting a specific location, user agent, or IP profile) is a configurable behavior in manual forensic workflows. WRL currently does not support configurable geolocation, custom user agent overrides, or proxy routing to present a specific geographic origin. Captures present Cloudflare egress IPs with a standard Chromium user agent, and each records the Cloudflare data center and country it went out from, so an examiner can tell afterwards which regional version of a page the capture shows.
+The SWGDE document's recommendation to mimic the target audience (presenting a specific location, user agent, or IP profile) is a configurable behavior in manual forensic workflows. WRL currently does not support configurable geolocation, custom user agent overrides, or proxy routing to present a specific geographic origin. Captures present Cloudflare egress IPs with a user agent that says Chrome on Windows, and each records the Cloudflare data center and country it went out from, so an examiner can tell afterwards which regional version of a page the capture shows.
 
 For investigations where the target content is gated behind geographic or identity signals, this limitation is material and the examiner should assess whether alternative acquisition methods are appropriate.
 
@@ -209,12 +209,12 @@ WRL records the following documentation automatically for every capture:
 | Access IP address | Originates from Cloudflare egress; Cloudflare egress IPs are publicly documented |
 | Redirects | Each address the browser went through, with the HTTP status of its answer: `captureSettings.pageLoad`, signed into the WACZ. Captures made before late December 2026 don't have it |
 | Server that answered | Not recorded. The browser on Cloudflare Browser Rendering reports neither the server's IP address nor its certificate, and WRL does not record DNS answers. An examiner who needs them looks them up at the time of the capture |
-| Physical location of access | The Cloudflare data center and country WRL's browser went out to the web from, as Cloudflare's trace page reported it to that browser: `captureSettings.browserLocation`, for example `LAX` and `US`. Signed into the WACZ, shown on the verification page, the dashboard, the certification form and in MCP. Captures made before 25 November 2026 don't have it |
-| Process description | Automated capture pipeline described in certification form and [Architecture](/architecture/) |
+| Physical location of access | The Cloudflare data center and country WRL's browser went out to the web from, as Cloudflare's trace page reported it to that browser: `captureSettings.browserLocation`, for example `LAX` and `US`. Signed into the WACZ, shown on the verification page, the dashboard, in the forms for US courts and in MCP. Captures made before 25 November 2026 don't have it |
+| Process description | Automated capture pipeline described in Attachment A of the forms for US courts and in [Architecture](/architecture/) |
 
 Domain registration information and archival history (WHOIS, archive.org) are investigator-side documentation tasks that fall outside automated capture scope. The tenant or examiner is responsible for those records.
 
-For every signed capture WRL makes a certification form (`GET /v1/captures/{captureId}/certificate`). Its Attachment A has the process description, the operator's name and address, the SHA-256 of the WACZ file, the manifest hash, the key ID and the timestamps in one document, for the collection documentation. See [Legal Evidence](/legal-evidence/) for how these documentation elements map to legal authentication standards.
+For every signed capture WRL makes two forms for US federal courts (`GET /v1/captures/{captureId}/certificate`). Their Attachment A has the process description, the operator's name and address, the SHA-256 of the WACZ file, the manifest hash, the public key and the timestamps in one document, for the collection documentation. See [Legal Evidence](/legal-evidence/) for how these documentation elements map to legal authentication standards.
 
 ---
 
@@ -242,7 +242,7 @@ WRL's preservation format is the WACZ bundle. WACZ is a ZIP-based archive satisf
 - The captured URL and the capture time in UTC (`mainPageUrl`, `mainPageDate`) and per-artifact SHA-256 hashes in `datapackage.json`, whose hash is the bundle hash
 - Ed25519 signature and RFC 3161 timestamp in `datapackage-digest.json`
 
-The operator identity is in the certification form (`GET /v1/captures/{captureId}/certificate`), and the submitted-at and completed-at times are in the capture record (`GET /v1/captures/{captureId}`); neither is inside the bundle.
+The operator identity is in Attachment A of the forms for US courts (`GET /v1/captures/{captureId}/certificate`), and the submitted-at and completed-at times are in the capture record (`GET /v1/captures/{captureId}`); neither is inside the bundle.
 
 The WACZ bundle is stored in R2 object storage. Anyone with the capture ID can download it without an API key, unless the capture was quarantined (its artifacts then answer `451`). Tenants can download the bundle to long-term storage under their own custody. For preservation beyond WRL's infrastructure, tenants are responsible for downloading and archiving the bundle according to their evidence management procedures. See [Data Retention](/security/data-retention/) for WRL's retention policies.
 

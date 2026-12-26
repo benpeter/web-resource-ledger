@@ -139,7 +139,7 @@ Send two captures: the last one before the date and the first one after it. None
 
 - The verification link, `https://api.webresourceledger.com/v1/verify/{id}`. It opens in a browser and shows the result of the checks, the capture time and the screenshot.
 - The bundle, `https://api.webresourceledger.com/v1/captures/{id}/artifacts/wacz`. It is a WACZ file with the page's HTML, the response headers, the screenshots, a hash of each file, WRL's signature and the timestamp. The recipient can check it on their own machine with `npx @w-r-l/verify capture.wacz --origin https://api.webresourceledger.com`, and with `--legal` it writes a plain-text report to go with the capture.
-- The certification form, `https://api.webresourceledger.com/v1/captures/{id}/certificate`, for US Federal Rule of Evidence 902(13). The person who ordered the capture fills it in and signs it. WRL's description of how the capture was made is attached.
+- For a federal court in the United States, the declaration of the person who ordered the capture, `https://api.webresourceledger.com/v1/captures/{id}/certificate`. That person fills it in and signs it. WRL's description of how the capture was made is attached.
 
 Terms are long. The screenshots of a capture cover the top 40,000 CSS pixels of a page, in up to five pictures of 8,000 each. On a page that crashes the browser it can be the top 20,000. Captures made before 26 December 2026 have only the first. Wording below that point is in the rendered HTML, which is in the bundle and at `/v1/captures/{id}/artifacts/html`. Send the HTML along with the pictures.
 
