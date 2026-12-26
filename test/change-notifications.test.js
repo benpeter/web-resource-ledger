@@ -510,7 +510,7 @@ describe('/v1/change-notifications', () => {
     const put = await api('PUT', pagePath(), { minWords: 5, ignoreSelectors: ['.clock'] });
     expect(put.status).toBe(200);
     expect(put.json).toEqual({
-      scope: 'page', target: PAGE, scheduleName: null, email: 'off', minWords: 5, ignoreNumbers: false, ignoreSelectors: ['.clock'], muted: false,
+      scope: 'page', target: PAGE, scheduleName: null, email: 'off', minWords: 5, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: ['.clock'], muted: false,
       emailBlocked: 'no_address', lastChangeAt: null, createdAt: expect.stringMatching(/Z$/),
     });
     expect((await api('PUT', '/v1/change-notifications/site/Example.com', { email: 'daily' })).json).toMatchObject({ scope: 'site', target: 'example.com', email: 'daily', minWords: 1 });
@@ -559,7 +559,7 @@ describe('/v1/change-notifications', () => {
     [{ ignoreSelectors: [' '] }, "Field 'ignoreSelectors[0]' is not a CSS selector WRL supports:  "],
     [{ ignoreSelectors: ['.' + 'a'.repeat(200)] }, "Field 'ignoreSelectors[0]' is longer than 200 characters"],
     [{ muted: 'yes' }, "Field 'muted' must be true or false"],
-    [{ regex: 'x' }, "Unknown field(s): 'regex'. Allowed fields: email, minWords, ignoreNumbers, ignoreSelectors, muted"],
+    [{ regex: 'x' }, "Unknown field(s): 'regex'. Allowed fields: email, minWords, ignoreNumbers, ignoreHidden, ignoreSelectors, muted"],
     [{ email: 'monthly' }, "Field 'email' must be 'off', 'weekly', 'daily' or 'immediate'"],
     [{ email: null }, "Field 'email' must be 'off', 'weekly', 'daily' or 'immediate'"],
     [[], 'Request body must be a JSON object'],
@@ -610,7 +610,7 @@ describe('/v1/change-notifications', () => {
 
 describe('changeNotifications of a schedule', () => {
   const schedule = { name: 'Competitor pricing', url: 'https://93.184.216.34/pricing', cron: '0 * * * *' };
-  const setting = { email: 'daily', minWords: 3, ignoreNumbers: false, ignoreSelectors: ['.clock'], emailBlocked: 'no_address' };
+  const setting = { email: 'daily', minWords: 3, ignoreNumbers: false, ignoreHidden: false, ignoreSelectors: ['.clock'], emailBlocked: 'no_address' };
 
   it('is set, read, changed and removed with the schedule', async () => {
     const created = await api('POST', '/v1/schedules', { ...schedule, changeNotifications: { email: 'daily', minWords: 3, ignoreSelectors: ['.clock'] } });
