@@ -2470,9 +2470,9 @@ function createMcpServer(env, ctx, auth, origin) {
   server.registerTool(
     'get_certificate',
     {
-      title: 'Get the certification forms',
+      title: 'Get the forms for US federal courts',
       annotations: READS,
-      description: 'Get the links to the two forms of a certification under US Federal Rule of Evidence 902(13) for a complete capture, one for the person who ordered the capture and one for another qualified person, with what the capture shows and does not show, its hashes, key ID and timestamp status. Returns text; the forms are PDFs. Tell the user to have a lawyer read a form before it is signed.',
+      description: 'Get the links to the two forms for federal courts in the United States for a complete capture: a declaration of the person who ordered the capture, and a certification under Federal Rules of Evidence 902(13) and 902(14) by a qualified person who has examined how WRL makes a capture. Also returns what the capture shows and does not show, its hashes, key ID and timestamp status. Returns text; the forms are PDFs. Tell the user to have a lawyer read a form before it is signed. Do not tell the user which of the two forms a case needs: that is a question for the lawyer.',
       inputSchema: z.strictObject({ capture_id: z.string().describe('The capture ID (format: cap_ followed by 32 hex characters).') }),
     },
     async ({ capture_id: captureId }) => {
@@ -2543,9 +2543,11 @@ function createMcpServer(env, ctx, auth, origin) {
         `  RFC 3161 timestamp:    ${tsStatus}`,
         `  eIDAS qualified ts:    ${qualifiedStatus}`,
         '',
-        'Forms to sign (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.',
-        `  For the person who ordered the capture: ${origin}/v1/captures/${captureId}/certificate?form=requester`,
-        `  For another qualified person, such as an examiner: ${origin}/v1/captures/${captureId}/certificate?form=qualified-person`,
+        'Two forms for federal courts in the United States (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed. WRL gives no legal advice.',
+        '  Declaration of the person who ordered the capture. It says what that person did and saw. By itself it is not a certification under Federal Rule of Evidence 902(13):',
+        `    ${origin}/v1/captures/${captureId}/certificate?form=requester`,
+        '  Certification by a qualified person who has examined how WRL makes a capture, such as a forensic examiner, for Rules 902(13) and 902(14):',
+        `    ${origin}/v1/captures/${captureId}/certificate?form=qualified-person`,
         '',
         'Verification URL:',
         `  ${origin}/v1/verify/${captureId}`,

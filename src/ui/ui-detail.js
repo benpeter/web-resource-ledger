@@ -764,16 +764,16 @@ function detail_renderDeleted(view, kept) {
   heading.focus();
 }
 
-// The two forms of a certification for a US court (phase 0326): who signs decides
+// The two forms for US federal courts (phase 0326). Only the second is a certification
 function detail_certificateForms(id) {
   var li = document.createElement('li');
   li.className = 'detail-artifact-cert';
   var intro = document.createElement('p');
-  intro.textContent = 'Certification forms for US courts (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed.';
+  intro.textContent = 'Two forms for federal courts in the United States (PDF). Someone on your side signs, not WRL. Have a lawyer read a form before it is signed.';
   li.appendChild(intro);
   [
-    ['?form=requester', 'Form for the person who ordered the capture'],
-    ['?form=qualified-person', 'Form for another qualified person'],
+    ['?form=requester', 'Declaration of the person who ordered the capture'],
+    ['?form=qualified-person', 'Certification by a qualified person'],
   ].forEach(function(form) {
     var link = document.createElement('a');
     link.href = '/v1/captures/' + id + '/certificate' + form[0];

@@ -168,13 +168,13 @@ function mockCapture(overrides = {}) {
 
 /**
  * Scan pdfBytes for FlateDecode stream blocks, decompress each with unzlibSync,
- * and return the concatenated decompressed stream text.
+ * and return the decompressed stream text of each page.
  *
  * PDF stream layout: ...>> \n stream \n <zlib-data> \n endstream ...
  * Working directly with the Uint8Array avoids latin1 encode/decode round-trips
  * that can corrupt high bytes in the workers runtime.
  */
-function pdfAllText(pdfBytes) {
+function pdfPages(pdfBytes) {
   // Use TextEncoder to get byte sequences for the markers
   const enc = new TextEncoder();
   const STREAM_MARK  = enc.encode('stream\n');
@@ -190,7 +190,7 @@ function pdfAllText(pdfBytes) {
     return -1;
   }
 
-  let decompressed = '';
+  const pages = [];
   let pos = 0;
   while (true) {
     const streamPos = findBytes(pdfBytes, STREAM_MARK, pos);
@@ -201,13 +201,18 @@ function pdfAllText(pdfBytes) {
     try {
       const streamData = pdfBytes.slice(dataStart, endPos);
       const inflated = unzlibSync(streamData);
-      decompressed += new TextDecoder('latin1').decode(inflated);
+      pages.push(new TextDecoder('latin1').decode(inflated));
     } catch (_) {
       // Not all streams are FlateDecode; skip on error
     }
     pos = endPos + ENDSTREAM_MARK.length;
   }
-  return decompressed;
+  return pages;
+}
+
+/** The decompressed text of all pages in one string. */
+function pdfAllText(pdfBytes) {
+  return pdfPages(pdfBytes).join('');
 }
 
 /**
@@ -237,11 +242,20 @@ function pdfLines(streamText) {
   }));
 }
 
+const wordsOf = (streamText) => pdfLines(streamText).map((line) => line.text).join(' ').replace(/\s+/g, ' ');
+
 /** The words of the document in one line, so a test doesn't depend on where a line ends. */
-async function pdfWords(capture, form) {
-  const streams = await pdfStreams(capture, await getSigningKeys(env), form);
-  return pdfLines(streams).map((line) => line.text).join(' ').replace(/\s+/g, ' ');
+async function pdfWords(capture, form, bundle) {
+  return (await pdfPageWords(capture, form, bundle)).join(' ');
 }
+
+/** The same for each page. Page 1 is "Read this first". */
+async function pdfPageWords(capture, form, bundle) {
+  const { pdfBytes } = await generateCertificate(capture, await getSigningKeys(env), 'https://worker.test', { form, bundle });
+  return pdfPages(pdfBytes).map(wordsOf);
+}
+
+const FORMS = ['requester', 'qualified-person'];
 
 // ---------------------------------------------------------------------------
 // describe('certificate generation -- determinism')
@@ -315,10 +329,6 @@ describe('certificate generation -- content verification', () => {
     expect(pdfContains(streams, BUNDLE_HASH)).toBe(true);
   });
 
-  it('PDF names Rule 902(13)', () => {
-    expect(pdfContains(streams, '902(13)')).toBe(true);
-  });
-
   it('PDF contains operator name (Gerhard Benjamin Peter)', () => {
     expect(pdfContains(streams, 'Gerhard Benjamin Peter')).toBe(true);
   });
@@ -380,7 +390,7 @@ describe('certificate generation -- where the response headers come from (phase 
 
   it('says that they were not recorded for a capture without them', async () => {
     const words = await pdfWords(mockCapture({ artifacts: { html: 'captures/x/rendered.html' }, captureSettings: { version: 1 } }));
-    expect(words).toContain('WRL also records the HTML of the page as the browser had it. The HTTP response headers were not recorded for this capture.');
+    expect(words).toContain('Then WRL records the HTML of the page as the browser has it at that moment. The HTTP response headers were not recorded for this capture.');
     expect(words).not.toContain('headers the browser received');
   });
 });
@@ -390,7 +400,8 @@ describe('certificate generation -- further screenshots (phase 0330)', () => {
 
   it('says how a long page was recorded', async () => {
     const streams = await pdfStreams(mockCapture({ render: { httpStatus: 200, screenshotClipped: false, pageHeight: 18200, screenshotHeight: 18200, moreScreenshots } }), await getSigningKeys(env));
-    expect(pdfContains(streams, 'scrolled down and took 2')).toBe(true);
+    const words = wordsOf(streams);
+    expect(words).toContain('The page is longer than the first screenshot, which ends at 8,000 px. WRL scrolled down and took 2 further screenshots. Each begins where the one before ends. For these it moved what is fixed to the window out of the picture');
   });
 
   it('says nothing about them for a page that fits into one', async () => {
@@ -401,7 +412,7 @@ describe('certificate generation -- further screenshots (phase 0330)', () => {
 
 describe('certificate generation -- a popup over the page (phase 0331)', () => {
   const words = (popup) => pdfWords(mockCapture({ render: { httpStatus: 200, overlayCoverage: 1, popup } }));
-  const PRESSED = 'After the first screenshot and the HTML were recorded, WRL pressed the Escape key once.';
+  const PRESSED = 'After the screenshot and the HTML were recorded, WRL pressed the Escape key once.';
 
   it('says that WRL pressed Escape, and what came of it', async () => {
     expect(await words({ pressed: 'Escape', closed: true, screenshotHeight: 8000 })).toContain(`${PRESSED} It closed, and WRL took another screenshot of the top of the page.`);
@@ -418,7 +429,7 @@ describe('certificate generation -- fetch capture (backlog #58)', () => {
     const signingKeys = await getSigningKeys(env);
     const streams = await pdfStreams(mockCapture({ captureSettings: { version: 1, method: 'fetch' } }), signingKeys);
     expect(pdfContains(streams, 'answered with a file')).toBe(true);
-    expect(pdfContains(streams, 'WRL scrolls the page')).toBe(false);
+    expect(pdfContains(streams, 'WRL scrolls')).toBe(false);
   });
 
   it('says the browser received the file when it loaded it', async () => {
@@ -465,61 +476,123 @@ describe('certificate generation -- another screenshot in place of the last one 
   });
 });
 
-describe('certificate generation -- who signs (phase 0326)', () => {
-  it('is for the person who ordered the capture, unless another form is asked for', async () => {
+const BUNDLE = {
+  signedAt: '2026-01-15T10:04:52.300Z',
+  software: 'WRL/1.7.0+f2e7787',
+  publicKey: 'IAcEWET1CuY7TTU7lWW+pDwOw8YqDbq9UfNOeMBqW4M=',
+  timestamp: { genTime: '2026-01-15T10:04:55.000Z', tsa: 'http://timestamp.digicert.com' },
+};
+
+const FILE_HASH = 'sha256:' + 'd'.repeat(64);
+const WACZ_WITH_FILE_HASH = { ...WACZ_WITH_TS, key: `captures/${FILE_HASH}.wacz` };
+
+describe('certificate generation -- the page to read first (phase 0381)', () => {
+  it('is a page of its own that says it is not part of the form', async () => {
+    for (const form of FORMS) {
+      const [first, ...filed] = await pdfPageWords(mockCapture(), form, BUNDLE);
+      expect(first).toContain('READ THIS FIRST');
+      expect(first).toContain("It is not part of the form. Don't sign it and don't hand it in.");
+      expect(first).toContain('Have a lawyer read the form before you sign. WRL gives no legal advice, and this form is not a substitute for the advice of an attorney.');
+      expect(first).toContain('This form is for federal courts in the United States. State courts can ask for other words above the signature. California, New York, Texas and Florida do.');
+      expect(first).toContain('Sign by hand');
+      for (const page of filed) {
+        expect(page).not.toMatch(/lawyer|legal advice|strike out|READ THIS FIRST/i);
+      }
+    }
+  });
+
+  it('says that the declaration by itself is no certification under Rule 902(13)', async () => {
+    const [first, ...filed] = await pdfPageWords(mockCapture(), 'requester', BUNDLE);
+    expect(first).toContain('By itself it is not a certification under Federal Rule of Evidence 902(13)');
+    expect(filed.join(' ')).not.toContain('902');
+    expect(filed.join(' ')).not.toMatch(/certification/i);
+  });
+
+  it('tells a qualified person about reasons, notice and signing abroad', async () => {
+    const [first] = await pdfPageWords(mockCapture(), 'qualified-person', BUNDLE);
+    expect(first).toContain('The court decides whether you are qualified and whether your reasons are enough.');
+    expect(first).toContain('The other side must get written notice');
+    expect(first).toContain('If you sign outside the United States, or if it is a criminal case, ask the lawyer in the case first. Federal Rule of Evidence 902(12) has its own condition for certifications signed abroad.');
+  });
+
+  it('counts the pages from the form on, with the capture ID on each', async () => {
+    for (const form of FORMS) {
+      const [first, ...filed] = await pdfPageWords(mockCapture(), form, BUNDLE);
+      expect(first).not.toMatch(/Page \d/);
+      filed.forEach((page, i) => {
+        expect(page).toContain(`Page ${i + 1} of ${filed.length}`);
+        expect(page).toContain(`Capture ${CAP_COMPLETE}`);
+      });
+    }
+  });
+
+  it('claims nowhere that a lawyer has reviewed the form', async () => {
+    for (const form of FORMS) {
+      expect(await pdfWords(mockCapture(), form, BUNDLE)).not.toMatch(/(lawyer|attorney)[^.]*(reviewed|approved|checked|wrote)|(reviewed|approved|checked|written) by (a|an|our) (lawyer|attorney)/i);
+    }
+  });
+});
+
+describe('certificate generation -- the declaration of the person who ordered the capture (phase 0381)', () => {
+  it('is the form unless another one is asked for', async () => {
     const words = await pdfWords(mockCapture());
     expect(words).toContain('DECLARATION OF THE PERSON WHO ORDERED THE CAPTURE');
-    expect(words).toContain('On 2026-01-15 10:00:00 UTC I entered this address in Web Resource Ledger (WRL)');
-    expect(words).toContain('fairly shows what I saw');
+    expect(words).toContain('Declaration under 28 U.S.C. 1746');
     expect(words).toBe(await pdfWords(mockCapture(), 'requester'));
   });
 
-  it('marks the description of the process as written by WRL', async () => {
-    for (const form of ['requester', 'qualified-person']) {
-      const words = await pdfWords(mockCapture(), form);
-      expect(words).toContain('ATTACHMENT A: DESCRIPTION BY WEB RESOURCE LEDGER');
-      expect(words).toContain('WRL wrote this attachment. The person who signs did not.');
-    }
-  });
-
-  it('has a form for another qualified person', async () => {
-    const words = await pdfWords(mockCapture(), 'qualified-person');
-    expect(words).toContain('CERTIFICATION BY A QUALIFIED PERSON');
-    expect(words).toContain('produces an accurate result');
+  it('leaves it to the signer how the capture was ordered', async () => {
+    const words = await pdfWords(mockCapture(), 'requester', BUNDLE);
+    expect(words).toContain('On or about January 15, 2026 I ordered a capture of this web address from Web Resource Ledger (WRL)');
+    expect(words).toContain('I ordered it in this way');
+    expect(words).toContain("WRL's record gives 2026-01-15 10:00:00 UTC as the time of the order.");
     expect(words).not.toContain('I entered this address');
+    expect(words).not.toContain('from my own knowledge');
   });
 
-  it('makes nobody an officer of Web Resource Ledger', async () => {
-    for (const form of ['requester', 'qualified-person']) {
-      const words = await pdfWords(mockCapture(), form);
-      expect(words).not.toMatch(/I am [^.]*of Web Resource Ledger/);
+  it('says what the signer set up when WRL made the capture by itself', async () => {
+    const schedule = await pdfWords(mockCapture({ scheduleId: 'sch_' + '1'.repeat(32), crawlId: 'crl_' + '1'.repeat(32), source: 'crawl' }));
+    expect(schedule).toContain('I set up a schedule in Web Resource Ledger (WRL), an online service that captures web pages. As part of it WRL captured this address on or about January 15, 2026:');
+    const crawl = await pdfWords(mockCapture({ crawlId: 'crl_' + '1'.repeat(32), source: 'crawl' }));
+    expect(crawl).toContain('I started a crawl of a website in Web Resource Ledger (WRL), an online service that captures web pages. As part of it WRL captured this address on or about January 15, 2026:');
+    const sites = await Promise.all(['check', 'publish'].map((source) => pdfWords(mockCapture({ source }))));
+    for (const site of sites) expect(site).toContain('I set up a website in Web Resource Ledger (WRL), an online service that captures web pages. WRL captured this address as a page of that website on or about January 15, 2026:');
+    for (const words of [schedule, crawl, ...sites]) {
+      expect(words).toContain("WRL's record gives 2026-01-15 10:00:00 UTC as the time at which it put this capture in its queue.");
+      expect(words).not.toContain('I ordered');
+      expect(words).toContain('Put in the queue: 2026-01-15 10:00:00 UTC');
+      expect(words).not.toContain('The person who orders a capture');
     }
+    expect(schedule).toContain('WRL started this capture by itself, because somebody had set up a schedule before.');
+    expect(crawl).toContain('because somebody had set up a crawl of a website before.');
+    for (const site of sites) expect(site).toContain('because somebody had set up a website in WRL before.');
+    expect(await pdfWords(mockCapture())).toContain('Ordered: 2026-01-15 10:00:00 UTC');
   });
 
-  it('has the wording of 28 U.S.C. 1746 for signers inside and outside the United States', async () => {
-    for (const form of ['requester', 'qualified-person']) {
-      const words = await pdfWords(mockCapture(), form);
-      expect(words).toContain('I declare under penalty of perjury that the foregoing is true and correct. Executed on');
-      expect(words).toContain('I declare under penalty of perjury under the laws of the United States of America that the foregoing is true and correct. Executed on');
-    }
+  it('speaks of timestamps for the manifest hash only when there is one', async () => {
+    const none = mockCapture();
+    none.wacz = { ...none.wacz, timestampStatus: 'error' };
+    expect(await pdfWords(none)).toContain('WRL signed this hash. The API and');
+    expect(await pdfWords(mockCapture())).toContain('WRL signed this hash, and the timestamps in part 5 are for it. The API and');
   });
 
-  it('says that a lawyer should read it first and that WRL gives no legal advice', async () => {
-    for (const form of ['requester', 'qualified-person']) {
-      const words = await pdfWords(mockCapture(), form);
-      expect(words).toContain('Have a lawyer read it');
-      expect(words).toContain('WRL gives no legal advice');
-    }
+  it('compares the capture with the page in a browser of the signer', async () => {
+    const words = await pdfWords(mockCapture());
+    expect(words).toContain('I also opened the same address myself, in a browser on my own device, on');
+    expect(words).toContain('I compared what I saw there with Exhibit');
+    expect(words).toContain('These parts were the same:');
+    expect(words).toContain('These parts were different ("none" if I saw no difference):');
   });
 
-  it('says how the capture was ordered when nobody entered the address', async () => {
-    const schedule = await pdfWords(mockCapture({ scheduleId: 'sch_' + '1'.repeat(32), crawlId: 'crl_' + '1'.repeat(32) }));
-    expect(schedule).toContain('I set up a schedule in Web Resource Ledger (WRL)');
-    const crawl = await pdfWords(mockCapture({ crawlId: 'crl_' + '1'.repeat(32) }));
-    expect(crawl).toContain('I started a crawl of a website in Web Resource Ledger (WRL)');
-    const site = await pdfWords(mockCapture({ source: 'check' }));
-    expect(site).toContain('I set up Web Resource Ledger (WRL) to capture pages of a website by itself');
-    for (const words of [schedule, crawl, site]) expect(words).not.toContain('I entered this address');
+  it('is about the file when the address answered with one', async () => {
+    const words = await pdfWords(mockCapture({ captureSettings: { version: 1, method: 'fetch' } }));
+    expect(words).toContain('is a true copy of the file in that result.');
+    expect(words).not.toContain('true copy of the screenshots');
+    expect(await pdfWords(mockCapture())).toContain('are a true copy of the screenshots in that result.');
+  });
+
+  it('does not swear to the description of WRL', async () => {
+    expect(await pdfWords(mockCapture())).toContain("Attachment A is WRL's own description of its process and of this capture. I did not write it and I do not swear to it.");
   });
 
   it('reads the crawl and the site setting of a capture from its row', async () => {
@@ -528,12 +601,179 @@ describe('certificate generation -- who signs (phase 0326)', () => {
   });
 });
 
+describe('certificate generation -- the certification by a qualified person (phase 0381)', () => {
+  const qualified = (capture, bundle = BUNDLE) => pdfWords(capture, 'qualified-person', bundle);
+
+  it('names both rules and asks for training, tests, reasons and known errors', async () => {
+    const words = await qualified(mockCapture());
+    expect(words).toContain('CERTIFICATION BY A QUALIFIED PERSON');
+    expect(words).toContain('Federal Rules of Evidence 902(13) and 902(14). Signed under 28 U.S.C. 1746');
+    expect(words).toContain('My training and experience that qualify me to judge this process');
+    expect(words).toContain('test captures on');
+    expect(words).toContain('These are my reasons:');
+    expect(words).toContain('I know of these other errors and limits:');
+    expect(words).toContain('These steps are described correctly:');
+  });
+
+  it('gives the time that is in the signed file, and never the one from the database', async () => {
+    for (const form of FORMS) {
+      expect(await pdfWords(mockCapture(), form, BUNDLE)).not.toContain('10:05:00');
+    }
+    expect(await qualified(mockCapture())).toContain('The file names the address above as the page it captured. It gives 2026-01-15 10:04:52 UTC as the time at which it was made.');
+  });
+
+  it('leaves the time blank when the file could not be read', async () => {
+    expect(await qualified(mockCapture(), {})).toMatch(/It gives _{10,} as the time at which it was made\./);
+  });
+
+  it('swears to the timestamp only when there is one', async () => {
+    expect(await qualified(mockCapture())).toContain('I checked the RFC 3161 timestamp in the file. It is valid. It is for the manifest hash above and gives the time 2026-01-15 10:04:55 UTC. The file says that it comes from the authority at http://timestamp.digicert.com.');
+    for (const timestampStatus of ['error', 'skipped']) {
+      const words = await qualified(mockCapture({ wacz: { ...WACZ_WITH_TS, timestampStatus } }), { signedAt: BUNDLE.signedAt });
+      expect(words).toContain('The file has no independent timestamp. The time in paragraph 9 comes from WRL alone.');
+      expect(words).not.toContain('I checked the RFC 3161 timestamp');
+    }
+  });
+
+  it('adds the qualified timestamp', async () => {
+    const words = await qualified(mockCapture({ wacz: { ...WACZ_WITH_TS, qualifiedTimestampStatus: 'present' } }), {
+      ...BUNDLE, qualifiedTimestamp: { genTime: '2026-01-15T10:04:56.000Z', tsa: 'https://timestamp.sectigo.com/qualified' },
+    });
+    expect(words).toContain('I also checked the qualified timestamp in the file. It is valid. It is for the manifest hash above and gives the time 2026-01-15 10:04:56 UTC. The file says that it comes from the authority at https://timestamp.sectigo.com/qualified.');
+    expect(await qualified(mockCapture())).not.toContain('qualified timestamp');
+  });
+
+  it('compares the exhibit with the file by its hash', async () => {
+    const words = await qualified(mockCapture({ wacz: WACZ_WITH_FILE_HASH }));
+    expect(words).toContain(`SHA-256 of the WACZ file: ${FILE_HASH}`);
+    expect(words).toContain('It is the one printed above.');
+    expect(words).toContain('so the two files are identical.');
+    const old = await qualified(mockCapture());
+    expect(old).not.toContain('It is the one printed above.');
+    expect(old).toMatch(/It is: _{10,} The manifest hash in the file is the one printed above\./);
+  });
+
+  it('says nothing about screenshots when the address answered with a file', async () => {
+    const words = await qualified(mockCapture({ captureSettings: { version: 1, method: 'fetch' } }));
+    expect(words).toContain("the process produces an accurate result: the bytes in the file are the ones WRL received");
+    expect(words).not.toContain('were made from the screenshots');
+    expect(words).toContain('13. WRL wrote Attachment A. I rely on it only as far as paragraph 5 says.');
+    expect(await qualified(mockCapture())).toContain('14. WRL wrote Attachment A. I rely on it only as far as paragraph 5 says.');
+  });
+});
+
+describe('certificate generation -- the signature (phase 0381)', () => {
+  it('has one block that works inside and outside the United States, on one page', async () => {
+    for (const form of FORMS) {
+      const pages = await pdfPageWords(mockCapture(), form, BUNDLE);
+      const signed = pages.filter((page) => page.includes('I declare under penalty of perjury under the laws of the United States of America that the foregoing is true and correct.'));
+      expect(signed).toHaveLength(1);
+      expect(signed[0]).toContain('Executed on');
+      expect(signed[0]).toContain('(city, and state or country)');
+      expect(signed[0]).toContain('Signature:');
+      expect(pages.join(' ').match(/I declare under penalty of perjury/g)).toHaveLength(1);
+    }
+  });
+
+  it('makes nobody an officer of Web Resource Ledger', async () => {
+    for (const form of FORMS) {
+      expect(await pdfWords(mockCapture(), form)).not.toMatch(/I am [^.]*of Web Resource Ledger/);
+    }
+  });
+});
+
+describe('certificate generation -- Attachment A describes this capture (phase 0381)', () => {
+  const settings = { version: 1, viewport: { width: 1280, height: 720 }, consent: { result: 'notDetected' }, browserVersion: '159.0.8154.112', headersSource: 'browser' };
+  const render = { httpStatus: 200, windowHeight: 8000, lazyLoad: { imagesFilled: 0 }, stages: { scrollMs: 900 } };
+  const recent = (more = {}) => mockCapture({ captureSettings: settings, render: { ...render, ...more } });
+  // As WRL recorded one in September 2026
+  const old = () => mockCapture({ captureSettings: { version: 1, consent: { result: 'notDetected' } }, render: { timedOut: false, stages: { scrollMs: 900 } } });
+
+  it('is marked as written by WRL and not sworn to', async () => {
+    for (const form of FORMS) {
+      const words = await pdfWords(mockCapture(), form);
+      expect(words).toContain('ATTACHMENT A: DESCRIPTION BY WEB RESOURCE LEDGER');
+      expect(words).toContain('WRL wrote this attachment. The person who signs did not. It is information about the process, not a sworn statement.');
+    }
+  });
+
+  it('has the versions, the window and the times of the record', async () => {
+    const words = await pdfWords(recent(), 'requester', BUNDLE);
+    expect(words).toContain('File made: 2026-01-15 10:04:52 UTC');
+    expect(words).not.toContain('Finished:');
+    expect(words).toContain('Window: 1280 x 720 CSS pixels to load the page, 1280 x 8,000 for the screenshot');
+    expect(words).toContain('Browser: Chromium 159.0.8154.112');
+    expect(words).toContain('WRL version: 1.7.0, source code f2e7787');
+    expect(words).toContain(`Public key: ${BUNDLE.publicKey}`);
+  });
+
+  it('says what WRL does to a page', async () => {
+    const words = await pdfWords(recent());
+    expect(words).toContain('It tells the site that it is Chrome on Windows.');
+    expect(words).toContain('WRL blocks service workers');
+    expect(words).toContain('When the page wants to move to another host by itself, WRL checks that address first.');
+    expect(words).toContain('images marked to load later are told to load at once, and an address that a script would fill in later is filled in (the attributes loading, src and srcset).');
+    expect(words).toContain('For the screenshot WRL made the window 8,000 CSS pixels high. Parts of a page that depend on the height of the window can look different from what a visitor sees.');
+    expect(words).toContain('Files the page loads from other addresses, such as pictures, style sheets and scripts, are not in the file.');
+    expect(words).toContain("That person can change WRL's software and can reach the stored files and the signing key.");
+  });
+
+  it('says nothing about a higher window when the page kept the usual one', async () => {
+    const words = await pdfWords(recent({ windowHeight: 720 }));
+    expect(words).toContain('Window: 1280 x 720 CSS pixels');
+    expect(words).not.toContain('for the screenshot');
+    expect(words).not.toContain('made the window');
+  });
+
+  it('describes an old capture only with what its record says', async () => {
+    const words = await pdfWords(old(), 'requester', { ...BUNDLE, software: 'WRL/0.1' });
+    for (const absent of ['WRL version', 'Browser:', 'Window:', '1280', '8,000', 'made the window', 'src and srcset', 'accepts it only when', 'checks that address first', 'Cloudflare also adds']) {
+      expect(words, absent).not.toContain(absent);
+    }
+    expect(words).toContain('images marked to load later are told to load at once (the attribute loading).');
+    expect(words).toContain('This is an older capture, and its record has fewer details than newer ones.');
+    expect(await pdfWords(recent())).not.toContain('This is an older capture');
+  });
+
+  it('leaves out steps that the record does not show', async () => {
+    // Partial captures of November 2026 were not scrolled and got no answer to a banner
+    const words = await pdfWords(mockCapture({ renderQuality: 'partial', captureSettings: { version: 1 }, render: { timedOut: true } }));
+    expect(words).not.toContain('WRL scrolls');
+    expect(words).not.toContain('WRL declines it');
+  });
+
+  it('does not say that an authority signed when it did not', async () => {
+    const step = async (timestampStatus) => pdfWords(mockCapture({ wacz: { ...WACZ_WITH_TS, timestampStatus } }));
+    expect(await step('present')).toContain('It then sends the hash to an independent timestamp authority, which signs the hash with the time (RFC 3161).');
+    expect(await step('error')).toContain('It then asked an independent timestamp authority to sign the hash with the time, and got no usable answer.');
+    expect(await step('skipped')).not.toContain('timestamp authority');
+  });
+
+  it('says that the address was checked only when the record does, or WRL started the capture itself', async () => {
+    const checked = 'It asks Google Web Risk whether the address is on a list of dangerous sites.';
+    expect(await pdfWords(mockCapture({ threatCheck: 'pass' }))).toContain(checked);
+    expect(await pdfWords(mockCapture({ source: 'check' }))).toContain(checked);
+    expect(await pdfWords(mockCapture({ threatCheck: 'unavailable' }))).not.toContain(checked);
+    expect(await pdfWords(mockCapture())).not.toContain(checked);
+  });
+
+  it('names the screenshot from before the cookie banner when there is one', async () => {
+    const sentence = 'There is also a screenshot from before WRL tried to close the cookie banner.';
+    expect(await pdfWords(mockCapture({ artifacts: { ...ARTIFACTS, screenshotBefore: 'captures/x/screenshot-before.png' } }))).toContain(sentence);
+    expect(await pdfWords(mockCapture({ artifacts: ARTIFACTS }))).not.toContain(sentence);
+  });
+
+  it('has no part that a browser throws away', async () => {
+    expect(await pdfWords(mockCapture())).not.toContain('X-Signature');
+  });
+});
+
 describe('certificate generation -- what the capture shows (phase 0326)', () => {
   const words = (render, more = {}) => pdfWords(mockCapture({ render, ...more }));
 
   it('says how much of the page the screenshot shows', async () => {
     expect(await words({ screenshotClipped: true, screenshotHeight: 8000, pageHeight: 20694 }))
-      .toContain('The screenshot shows the top 8,000 px of a 20,694 px page. The HTML in the file has the whole page.');
+      .toContain('The screenshot shows the top 8,000 px of a 20,694 px page. The file also has the HTML of the whole page, with its text.');
     expect(await words({ screenshotClipped: false, screenshotHeight: 3210, pageHeight: 3210 }))
       .toContain('The screenshot shows the whole height of the page, 3,210 px.');
     const old = await words(null);
@@ -580,7 +820,7 @@ describe('certificate generation -- what the capture shows (phase 0326)', () => 
     expect(await words({ screenshotScale: 1 })).toContain(note);
     expect(await words({})).not.toContain('one pixel per CSS pixel');
     const pieces = await words({ screenshotScale: 1, moreScreenshots: [{ from: 4000, to: 8000 }, { from: 8000, to: 9000 }] });
-    expect(pieces).toContain('from the top of the page down to a fixed limit, which was 4,000 CSS pixels for this capture. This page is longer, so WRL scrolled down and took 2 further screenshots.');
+    expect(pieces).toContain('The page is longer than the first screenshot, which ends at 4,000 px. WRL scrolled down and took 2 further screenshots.');
   });
 
   it('says why a capture is partial, and what WRL held back', async () => {
@@ -606,10 +846,8 @@ describe('certificate generation -- what the capture shows (phase 0326)', () => 
 });
 
 describe('certificate generation -- the two hashes (phase 0326)', () => {
-  const FILE_HASH = 'sha256:' + 'd'.repeat(64);
-
   it('names the manifest hash for what it is and adds the SHA-256 of the file', async () => {
-    const words = await pdfWords(mockCapture({ wacz: { ...WACZ_WITH_TS, key: `captures/${FILE_HASH}.wacz` } }));
+    const words = await pdfWords(mockCapture({ wacz: WACZ_WITH_FILE_HASH }));
     expect(words).not.toMatch(/hash of the complete/i);
     expect(words).toContain(`SHA-256 of the WACZ file: ${FILE_HASH}`);
     expect(words).toContain(`Manifest hash (SHA-256): ${BUNDLE_HASH}`);
@@ -661,6 +899,20 @@ describe('certificate generation -- layout (phase 0326)', () => {
       const all = lines.map((line) => line.text).join('');
       expect(all).toContain(long);
       expect(all).toContain(`https://verify-staging.webresourceledger.com/v1/verify/${CAP_COMPLETE}`);
+    }
+  });
+
+  it('keeps a question and its lines to write on on one page', async () => {
+    // Addresses of different lengths move the page break through the form
+    for (const form of ['requester', 'qualified-person']) {
+      for (const length of [0, 400, 900]) {
+        const { pdfBytes } = await generateCertificate(mockCapture({ url: `https://example.com/${'a'.repeat(length)}` }), await getSigningKeys(env), 'https://worker.test', { form });
+        for (const page of pdfPages(pdfBytes)) {
+          // A page that starts with an empty line has lost its question
+          const firstLine = page.search(/[\d.]+ [\d.]+ l\b/);
+          expect(firstLine === -1 || page.indexOf(' Tj') < firstLine, `${form}, ${length}`).toBe(true);
+        }
+      }
     }
   });
 
@@ -729,7 +981,7 @@ describe('certificate generation -- timestamp variations', () => {
   it('names the time and the authority of each timestamp', async () => {
     const capture = mockCapture({ wacz: { ...WACZ_WITH_TS, qualifiedTimestampStatus: 'present' } });
     const { pdfBytes } = await generateCertificate(capture, signingKeys, 'https://worker.test', {
-      timestamps: {
+      bundle: {
         timestamp: { genTime: '2026-01-15T10:05:03.000Z', tsa: 'http://timestamp.digicert.com' },
         qualifiedTimestamp: { genTime: '2026-01-15T10:05:04.000Z', tsa: 'https://timestamp.sectigo.com/qualified' },
       },
@@ -744,8 +996,10 @@ describe('certificate generation -- timestamp variations', () => {
   });
 
   it('says what the person who orders a capture can choose, and that a capture can be deleted', async () => {
-    const words = await pdfWords(mockCapture());
+    const words = await pdfWords(mockCapture({ captureSettings: { version: 1, viewport: { width: 1280, height: 720 } } }));
     expect(words).toContain('chooses the address, the moment and, if they want, the size of the window');
+    // Before November 2026 nobody could choose the window
+    expect(await pdfWords(mockCapture())).toContain('chooses the address and the moment.');
     expect(words).toContain('Captures can be deleted, so keep a copy of the file.');
     expect(words).not.toMatch(/hardware|immutabl/i);
   });
@@ -823,8 +1077,11 @@ describe('GET /v1/captures/{id}/certificate -- happy path', () => {
     const time = result.capture.timestamp.genTime.replace('T', ' ').slice(0, 19);
 
     const res = await SELF.fetch(`https://worker.test/v1/captures/${id}/certificate`);
-    const words = pdfLines(pdfAllText(new Uint8Array(await res.arrayBuffer()))).map((line) => line.text).join(' ').replace(/\s+/g, ' ');
+    const words = wordsOf(pdfAllText(new Uint8Array(await res.arrayBuffer())));
     expect(words).toContain(`the timestamp authority at ${env.TSA_URL} signed the manifest hash on ${time} UTC`);
+    // The time and the key of the file, not of the record (phase 0381)
+    expect(words).toContain('File made: 2026-01-15 10:05:00 UTC');
+    expect(words).toContain(`Public key: ${made.publicKeyBase64}`);
   });
 
   it('returns 200 for complete capture with WACZ', async () => {

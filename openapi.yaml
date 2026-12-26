@@ -897,7 +897,7 @@ components:
           pattern: '^sha256:[a-f0-9]{64}$'
           description: >
             SHA-256 hash of the canonical JSON of the WACZ datapackage.json, the
-            manifest, in the form "sha256:{hex}". The certification form and the
+            manifest, in the form "sha256:{hex}". The forms for US courts and the
             verification page call it the manifest hash. WRL signed this hash. It
             is not the hash of the WACZ file, which is `sha256`.
           examples:
@@ -1495,9 +1495,9 @@ components:
           type: string
           format: uri
           description: >
-            URL to the certification form (PDF, FRE 902(13)) for the person who
-            ordered this capture. Add `?form=qualified-person` for the form for
-            somebody else who knows the process. Present only when `wacz` is
+            URL to a form for US federal courts (PDF): the declaration of the person
+            who ordered this capture. Add `?form=qualified-person` for the
+            certification by a qualified person. Present only when `wacz` is
             present. The PDF is signed with the operator's Ed25519 key. Omitted when
             the capture has no WACZ bundle.
           examples:
@@ -8401,19 +8401,28 @@ paths:
   /v1/captures/{captureId}/certificate:
     get:
       operationId: getCaptureCertificate
-      summary: Download a certification form (FRE 902(13))
+      summary: Download a form for US federal courts
       description: |
-        Returns a PDF form for a completed capture, written to support a
-        certification under Federal Rule of Evidence 902(13). `form` chooses who
-        signs it, the person who ordered the capture or another qualified person.
-        Both forms have the wording of 28 U.S.C. 1746 for signing inside and outside
-        the United States, and the same Attachment A, WRL's own description of the
-        process and of this capture: what the screenshot shows and what it doesn't,
-        the SHA-256 of the WACZ file, the manifest hash, the signature and the
-        timestamps.
+        Returns a PDF form for a completed capture, for federal courts in the
+        United States. `form` chooses which one:
 
-        The form is empty until somebody signs it. Have a lawyer read it first;
-        WRL gives no legal advice.
+        - `requester`, the default: a declaration of the person who ordered the
+          capture, under 28 U.S.C. 1746. It says what that person did and saw. By
+          itself it is not a certification under Federal Rule of Evidence 902(13).
+        - `qualified-person`: a certification under Federal Rules of Evidence
+          902(13) and 902(14) by somebody who has examined how WRL makes a capture,
+          such as a forensic examiner. The court decides whether that person is
+          qualified and whether the reasons are enough.
+
+        The first page is for the person who signs and isn't filed. Both forms end
+        with the same Attachment A, WRL's own description of the process and of this
+        capture: what WRL did to the page, what the screenshot shows and what it
+        doesn't, the SHA-256 of the WACZ file, the manifest hash, the signature and
+        the timestamps.
+
+        Someone on your side signs, not WRL. Have a lawyer read the form first. WRL
+        gives no legal advice, and the form is not a substitute for the advice of an
+        attorney.
 
         No authentication required. The PDF is signed with the operator's Ed25519
         key; the signature is in the `X-Signature-Ed25519` response header.
@@ -8435,12 +8444,12 @@ paths:
             default: requester
           description: >
             Who signs. `requester` is the person who ordered the capture and looked
-            at the result. `qualified-person` is somebody else who knows the process
-            from training, experience or tests, such as a forensic examiner.
+            at the result. `qualified-person` is somebody who has examined how WRL
+            makes a capture, such as a forensic examiner.
       responses:
         '200':
           description: |
-            Certification form as PDF. Response headers include:
+            The form as PDF. Response headers include:
 
             - `Content-Disposition: attachment; filename="certificate-{captureId}.pdf"`: triggers download.
             - `Cache-Control: public, max-age=3600`: the text of the form can change with a release.
@@ -8514,7 +8523,7 @@ paths:
         '451':
           description: >
             Unavailable For Legal Reasons — this capture has been quarantined due to
-            content security screening. Certification is not available for quarantined captures.
+            content security screening. The forms are not available for quarantined captures.
           content:
             application/problem+json:
               schema:
