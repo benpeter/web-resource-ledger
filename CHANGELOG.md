@@ -112,6 +112,7 @@ versions per [SemVer convention](https://semver.org/spec/v2.0.0.html#spec-item-4
 
 ### Changed
 
+- An amount of less than EUR 5 really moves to the next bill now, with a line on both bills that says so. The Billing page shows how much of the amount is from earlier bills, and `billing.currentCharges` in `GET /v1/account/usage` has `usage`, the part of this month. A bill of EUR 0.00 sends no email any more. Self-hosters with `OPERATOR_REPORT_EMAIL` get an email every day at 06:00 UTC that lists the bills to send.
 - A failed capture says in plain words why, in the dashboard, the API, webhooks, emails and MCP. "The browser tab crashed on this page" replaces "Capture could not be completed" where that is what happened. When a page's files add up to more than 50 MB, the message says how large it is. A site that closes the connection and a fault at WRL have a message of their own. [All messages](https://docs.webresourceledger.com/limits/#why-captures-fail). If your code compares `error` with a text, check it.
 - MCP `get_capture` says what to do after a failed capture: try again when that can help, or sign a file the user saved.
 - The bundle of a new capture names the page by its title, or by its address when it has none, so ReplayWeb.page lists the pages by name. It said "WRL capture" for each. Bundles made before stay as they are.

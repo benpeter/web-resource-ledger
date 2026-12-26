@@ -14,9 +14,9 @@ To cap the bill, set a [monthly limit](/limits/#monthly-limit) on the same page.
 
 Stripe makes the bill on the 1st, for the month before. A month starts and ends at midnight UTC. WRL checks each one by hand before it goes out, so it can arrive some days later. You get an email with the amount, unless you have turned it off under [Notifications](/notifications/), and WRL charges your payment method.
 
-Amounts under €5 wait and are added to the next bill.
+Amounts under €5 wait and are added to the next bill. The first bill then has the line "Moved to the next bill" and ends at €0.00, and the next one has the line "From the bill for December 2026". After you have cancelled there is no next bill, so the last one can be under €5.
 
-During the month, the Billing page shows how many captures you have made and what they cost so far.
+During the month, the Billing page shows how many captures you have made and what the next bill comes to so far. If an amount moved there from the bill before, it says how much.
 
 ## When a payment fails
 

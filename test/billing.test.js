@@ -689,14 +689,14 @@ describe('a bill of EUR 0.00', () => {
   it("doesn't bring back an account whose other bill isn't paid (phase 0377)", async () => {
     const session = await setupSessionAndTenant(env.DB, env);
     await setStripeCustomerId(env.DB, session.tenantId, 'cus_zero');
-    await setBillingStatus(env.DB, session.tenantId, 'blocked');
+    await setBillingStatus(env.DB, session.tenantId, 'grace_period', '2027-02-10T00:00:00.000Z');
     const paid = async (total) => {
       const rawBody = JSON.stringify({ id: `evt_${crypto.randomUUID()}`, type: 'invoice.paid', data: { object: { customer: 'cus_zero', total } } });
       const { header } = await computeStripeSignature(rawBody, env.STRIPE_WEBHOOK_SECRET);
       await SELF.fetch('https://wrl.test/v1/stripe/webhook', { method: 'POST', headers: { 'Stripe-Signature': header }, body: rawBody });
       return env.DB.prepare('SELECT billing_status FROM tenants WHERE id = ?').bind(session.tenantId).first('billing_status');
     };
-    expect(await paid(0)).toBe('blocked');
+    expect(await paid(0)).toBe('grace_period');
     expect(await paid(600)).toBe('active');
   });
 });

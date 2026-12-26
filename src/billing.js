@@ -426,6 +426,9 @@ async function handleInvoiceFinalized(event, env, ctx) {
     return;
   }
 
+  // Nothing to pay: only free captures, or a small amount that moved to the next bill (src/bills.js)
+  if (invoice.total === 0) return;
+
   const amountDue = invoice?.amount_due ?? 0;
   const currency = (invoice?.currency ?? 'eur').toUpperCase();
   const amountFormatted = (amountDue / 100).toFixed(2);
@@ -494,11 +497,12 @@ async function handleInvoicePaymentFailed(event, env, ctx) {
 
 /**
  * invoice.paid: payment succeeded. Clear any grace period and reactivate.
+ * Stripe also sends it for a bill of EUR 0.00, which says nothing about an unpaid one.
  */
 async function handleInvoicePaid(event, env, ctx) {
   const invoice = event.data?.object;
   const customerId = invoice?.customer;
-  if (!customerId) return;
+  if (!customerId || invoice.total === 0) return;
 
   const tenant = await getTenantByStripeCustomerId(env.DB, customerId);
   if (!tenant) return;
