@@ -18,7 +18,7 @@ let mails;
 
 /** Stripe in memory: draft invoices, invoice items, what the meters counted. */
 function fakeStripe() {
-  const s = { invoices: [], items: [], counted: {}, subscriptions: {}, calls: [], fail: () => false };
+  const s = { invoices: [], items: [], counted: {}, subscriptions: {}, ownNumbers: null, calls: [], fail: () => false };
   const invoiceOf = (id) => s.invoices.find((i) => i.id === id);
   s.answer = async (url, init) => {
     const { pathname: path, searchParams: query } = new URL(url);
@@ -27,6 +27,7 @@ function fakeStripe() {
     s.calls.push(call);
     if (s.fail(call, body)) return Response.json({ error: { message: 'Stripe is down' } }, { status: 503 });
     if (call === 'GET /v1/invoices') return Response.json({ data: s.invoices.filter((i) => i.status === query.get('status')), has_more: false });
+    if (call === 'GET /v1/account') return Response.json({ settings: { invoices: { default_account_tax_ids: s.ownNumbers } } });
     if (call === 'GET /v1/billing/meters') return Response.json({ data: METERS });
     const [, meter] = path.match(/^\/v1\/billing\/meters\/(\w+)\/event_summaries$/) ?? [];
     if (meter) {
@@ -313,15 +314,18 @@ describe('a bill that tax law wants more from (phase 0378)', () => {
   });
 
   it.each([
-    ['EUR 250.00', 5200, {}, false],
-    ['EUR 250.05', 5201, {}, true],
-    ["EUR 250.05 with the seller's number", 5201, { account_tax_ids: ['atxi_1'] }, false],
-  ])('%s', async (_name, captures, fields, missing) => {
+    ['EUR 250.00', 5200, {}, null, false],
+    ['EUR 250.05', 5201, {}, null, true],
+    ["EUR 250.05 with the seller's number", 5201, { account_tax_ids: ['atxi_1'] }, null, false],
+    // Stripe puts the default of the account on a bill when it finalizes it, so the draft has none
+    ["EUR 250.05 when the account's settings have the number", 5201, {}, ['atxi_1'], false],
+  ])('%s', async (_name, captures, fields, ownNumbers, missing) => {
+    stripe.ownNumbers = ownNumbers;
     const { customer } = await payer(1, 'much', { captures });
     draft(customer, { shown: (captures - 200) * 5, ...fields });
     await run();
     expect(text().includes(NUMBER)).toBe(missing);
-    expect(mails[0].subject).toBe(missing ? 'WRL bills: none to send, 1 to check' : `WRL bills: 1 to send, EUR ${(captures - 200) / 20 === 250 ? '250.00' : '250.05'}`);
+    expect(mails[0].subject).toBe(missing ? 'WRL bills: none to send, 1 to check' : `WRL bills: 1 to send, EUR ${captures === 5200 ? '250.00' : '250.05'}`);
   });
 });
 
