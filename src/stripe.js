@@ -161,6 +161,18 @@ export async function listDraftInvoices(env) {
 }
 
 /**
+ * GET /v1/account: the tax ids of the seller that Stripe puts on a bill when it finalizes it.
+ * A draft doesn't have them yet.
+ *
+ * @param {{ STRIPE_SECRET_KEY: string }} env
+ * @returns {Promise<string[]>}
+ */
+export async function listDefaultTaxIds(env) {
+  const { settings } = await stripeRequest(env, 'GET', '/v1/account');
+  return settings.invoices.default_account_tax_ids ?? [];
+}
+
+/**
  * POST /v1/invoices/:id/finalize, without charging anybody. At EUR 0.00 the invoice is paid then.
  *
  * @param {{ STRIPE_SECRET_KEY: string }} env

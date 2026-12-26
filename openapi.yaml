@@ -5291,7 +5291,7 @@ components:
           description: Minutes until all pages have been started, at the pace of your account and of the hosts.
         cost:
           type: object
-          description: What the captures add to the bill of this month, before VAT.
+          description: What the captures add to the bill of this month.
           required: [currency, amount, qualifiedTimestamps]
           properties:
             currency:
