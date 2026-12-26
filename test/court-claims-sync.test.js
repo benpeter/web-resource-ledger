@@ -23,6 +23,7 @@ const WRONG = {
   'proof that a page is authentic': /proof[- ]of[- ]authenticity|(confirm|verify)( capture)? authenticity|prove this content existed/i,
   'a chain of custody without people': /no human (in|handling)/i,
   'a main frame that stays on its site': /cannot take its main frame/i,
+  'a copy that is the original, or a check of the authority that the page does not make': /preserves the original|timestamp is authentic/i,
   'a paper that replaces a witness': /eliminat\w+ the need for live/i,
 };
 
