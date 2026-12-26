@@ -285,6 +285,7 @@ export async function setup({ provide }) {
 
     const fixtureMap = {
       '/fast.html': 'fast.html',
+      '/hidden-text.html': 'hidden-text.html',
       '/never-settle.html': 'never-settle.html',
       '/cookie-banner.html': 'cookie-banner.html',
       '/consent-reload.html': 'consent-reload.html',

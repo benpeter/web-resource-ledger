@@ -281,6 +281,7 @@ describe('the places that differ (phase 0360)', () => {
         { before: expect.stringContaining('Team plan $49 per month'), after: expect.stringContaining('Team plan $59 per month') },
         { before: expect.stringContaining('Sale ends in 8 days'), after: expect.stringContaining('Sale ends in 6 days') },
       ],
+      hiddenOnly: null,
     });
     expect(event.before_text).toContain('Sale ends in 8 days');
     const [{ data }] = payloads();
@@ -447,7 +448,7 @@ describe('capture.changed', () => {
         url: PAGE, kind: 'text', captureId: capId(2), previousCaptureId: capId(1), httpStatus: 200, previousHttpStatus: 200,
         addedWords: 1, removedWords: 1,
         before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly',
-        places: [{ before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly' }], placeCount: 1,
+        places: [{ before: 'Team plan $49 per month, billed yearly', after: 'Team plan $59 per month, billed yearly' }], placeCount: 1, hiddenOnly: null,
         diffUrl: `https://api.webresourceledger.com/v1/captures/${capId(1)}/diff/${capId(2)}`,
         verificationUrl: `https://api.webresourceledger.com/v1/verify/${capId(2)}`,
         scheduleId: null, crawlId: null,

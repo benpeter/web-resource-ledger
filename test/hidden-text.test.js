@@ -107,6 +107,12 @@ describe('what a change report knows about hidden text', () => {
     expect(await capture(2, `${gap}<p>Team $59</p>`)).toMatchObject({ hiddenOnly: false });
   });
 
+  it('does not say so when a visible text is gone that is hidden right next to it too', async () => {
+    const sale = (hidden) => `<p${hidden}>Summer sale</p>`;
+    await capture(1, `${gap}${sale('')}${sale(' hidden')}${gap}`);
+    expect(await capture(2, `${gap}${sale(' hidden')}${gap}`)).toMatchObject({ hiddenOnly: false, removedWords: 2 });
+  });
+
   it('does not take a text for changed that is only shown or hidden now', async () => {
     const slides = (first, second) => `${gap}<p${first}>Summer sale</p><p${second}>New: teams</p>`;
     await capture(1, slides('', ' hidden'));

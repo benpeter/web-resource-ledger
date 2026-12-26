@@ -33,9 +33,15 @@
   kept.append(document.createElement('img'));
   document.getElementById('late').append(kept, 'vis-late');
   const mode = new URLSearchParams(location.search).get('mode');
-  if (mode === 'whole') document.body.style.visibility = 'hidden';
-  if (mode === 'breaks') Element.prototype.checkVisibility = () => { throw new Error('not here'); };
-  if (mode === 'slow') { let now = 0; performance.now = () => (now += 400); }
+  if (mode === 'whole') {
+    document.querySelector('b[style]').removeAttribute('style');
+    document.body.style.visibility = 'hidden';
+  }
+  if (mode === 'breaks') Object.defineProperty(HTMLDetailsElement.prototype, 'open', { get() { throw new Error('not here'); } });
+  if (mode === 'slow') {
+    let now = 0;
+    performance.now = () => (now += 600);
+  }
 </script>
 </body>
 </html>
