@@ -142,6 +142,8 @@ What the email can say about a bill:
 |---|---|
 | "Stripe counted 20 captures, WRL 230." | Don't send it. Stripe's meters and WRL's `usage_counters` have to agree. Look for `meter.report_fail` in Coralogix for that account. The hourly job reports what is missing for the last month by itself, and the line is gone the next day |
 | "The plan has ended, so there is no next bill." | The last bill of a customer who cancelled. It can be under EUR 5. Send it like the others. To let it go, finalize it without charging, then ⋯, **Change invoice status**, **Void** |
+| "The customer gave a VAT ID from another EU country" | WRL's note about the small business exemption (`INVOICE_FOOTER` in `wrangler.toml`) is for sales in Germany. A company in another EU country owes the VAT itself: its bill says "Steuerschuldnerschaft des Leistungsempfängers" and has the VAT IDs of both sides (§ 3a Abs. 2, § 14a Abs. 1 UStG). Ask the tax adviser, then change the footer and your tax ID on the draft |
+| "Over EUR 250.00 a bill needs your tax number" | Up to that amount a bill can go without it (§ 33 UStDV). Add the number in Stripe's [invoice settings](https://dashboard.stripe.com/settings/billing/invoices/general) under **Invoice tax information** and make it a default (⋯, **Add to defaults**). Stripe then puts it on each bill it finalizes, and the line is gone the next day |
 | "Stripe refused a step" | WRL tries again the next day. Until then the amount can be on two bills or on none |
 
 If you don't send a bill, nobody pays it, and nothing else happens: the account keeps working, and the email lists the bill again the next day.

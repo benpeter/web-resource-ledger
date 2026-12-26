@@ -28,11 +28,13 @@ import { saveNextBill } from './meter-reporter.js';
 import { sendMail } from './operator-report.js';
 import { calculateCharges, calculateEidasCharge, INVOICE_THRESHOLD_EUR } from './pricing.js';
 import { formatEur } from './quotas.js';
-import { countedByMeter, createInvoiceItem, finalizeInvoice, getSubscription, listDraftInvoices, listMeters, listPendingItems } from './stripe.js';
+import { countedByMeter, createInvoiceItem, finalizeInvoice, getSubscription, listDefaultTaxIds, listDraftInvoices, listMeters, listPendingItems, updateInvoice } from './stripe.js';
 
 const FIRST_HOUR = 6;
 const LAST_HOUR = 23;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Up to this amount a German bill needs no tax number of the seller (§ 33 UStDV)
+const SMALL_BILL_CENTS = 25000;
 
 // What the customer reads on the two bills
 const MOVED = 'Moved to the next bill: less than EUR 5.00';
@@ -89,6 +91,8 @@ async function moveToNextBill(env, bill, line) {
  */
 async function handleDraft(env, meters, bill) {
   const { invoice } = bill;
+  // From before WRL put it on each draft, or its webhook didn't get through
+  if (!invoice.footer && env.INVOICE_FOOTER) await updateInvoice(env, invoice.id, { footer: env.INVOICE_FOOTER });
   bill.period = computePeriod(new Date(invoice.period_end * 1000 - 1));
   Object.assign(bill, await readAccount(env, bill.tenantId, bill.period));
   bill.subscription = invoice.parent?.subscription_details?.subscription;
@@ -138,8 +142,12 @@ async function goThroughDrafts(env, state) {
     const bill = { invoice, tenantId: tenant.id, who: tenant.id, cents: invoice.total };
     try {
       const done = await handleDraft(env, meters, bill);
-      if (done === 'listed') left.push(bill);
-      else state[done] += 1;
+      if (done === 'listed') {
+        bill.needsTaxNumber = bill.cents > SMALL_BILL_CENTS && !invoice.account_tax_ids?.length && !(await listDefaultTaxIds(env)).length;
+        left.push(bill);
+      } else {
+        state[done] += 1;
+      }
     } catch (err) {
       bill.error = String(err?.message ?? err).slice(0, 200);
       left.push(bill);
@@ -150,12 +158,16 @@ async function goThroughDrafts(env, state) {
 }
 
 /** Reasons not to send a bill yet, each a sentence for the email. */
-function warnings({ error, counted, stripeCounted }) {
+function warnings({ invoice, needsTaxNumber, error, counted, stripeCounted }) {
   if (error) return [`Stripe refused a step: ${error.replace(/\.$/, '')}. WRL tries again tomorrow. Don't send this one before.`];
-  if (!stripeCounted) return [];
-  return [['captures', 'captures'], ['timestamps', 'qualified timestamps']]
-    .filter(([key]) => counted[key] !== stripeCounted[key])
+  const lines = [['captures', 'captures'], ['timestamps', 'qualified timestamps']]
+    .filter(([key]) => stripeCounted && counted[key] !== stripeCounted[key])
     .map(([key, name]) => `Stripe counted ${stripeCounted[key]} ${name}, WRL ${counted[key]}. Don't send this one before you know why.`);
+  // A company in another EU country owes the VAT itself, and its bill says so (§ 14a UStG). WRL has no rule for that.
+  const foreign = invoice.customer_tax_ids?.find((id) => id.type === 'eu_vat' && !id.value.startsWith('DE'));
+  if (foreign) lines.push(`The customer gave a VAT ID from another EU country (${foreign.value}). This bill needs a look with your tax adviser before it goes out.`);
+  if (needsTaxNumber) lines.push(`Over ${eur(SMALL_BILL_CENTS)} a bill needs your tax number, and this one has none. Add it in Stripe before you send it.`);
+  return lines;
 }
 
 /**

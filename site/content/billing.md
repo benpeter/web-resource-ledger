@@ -8,6 +8,8 @@ description: When the bill comes, what happens when a payment fails, how to canc
 
 Every account has 200 free captures a month. If you need more, open the [Billing page](https://api.webresourceledger.com/ui?from=docs#/billing) of the dashboard and click **Set up billing**. This starts a monthly subscription at Stripe. It has no basic fee: you pay for the captures and qualified timestamps of a month that go over the free ones. The [price table](https://webresourceledger.com/#pricing) has the prices. Captures that fail are free.
 
+Prices are final. No VAT is added, because WRL is a small business under German law (§ 19 UStG).
+
 To cap the bill, set a [monthly limit](/limits/#monthly-limit) on the same page.
 
 ## When the bill comes
@@ -45,6 +47,10 @@ After that day you are on the free plan:
 ## Find your invoices
 
 **Manage billing** opens your page at Stripe, where you can see and download every invoice. After you have cancelled, the button is called **See your invoices**.
+
+## Get the bill for your company
+
+When you set up billing, tick **I'm purchasing as a business** below the billing address and enter the company name and its VAT ID. To add or change them later, click **Manage billing** and edit your billing information on Stripe's page. The change is on every bill that goes out after that.
 
 ## With the API
 

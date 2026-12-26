@@ -61,6 +61,24 @@ describe('the X-Quota-* headers', () => {
   });
 });
 
+describe('VAT (phase 0378)', () => {
+  it('is not added, and no page or answer says something else', () => {
+    expect(plain(BILLING)).toContain('Prices are final.');
+    for (const path of ['openapi.yaml', 'landing/public/index.html', REFUNDS, 'landing/public/terms.html', BILLING, 'site/content/limits.md']) {
+      expect(read(path), path).not.toMatch(/(before|without|plus|excluding|excl\.) (VAT|tax)|net price/i);
+    }
+  });
+
+  it('the note on each bill names the law, in both languages, in production and on staging', () => {
+    const notes = [...read('wrangler.toml').matchAll(/^INVOICE_FOOTER = "(.*)"$/gm)].map((m) => m[1]);
+    expect(notes).toHaveLength(2);
+    expect(notes[1]).toBe(notes[0]);
+    expect(notes[0]).toContain('No VAT is charged');
+    expect(notes[0]).toContain('Kleinunternehmer');
+    expect(notes[0].match(/§ 19 UStG/g)).toHaveLength(2);
+  });
+});
+
 describe('the Stripe prices', () => {
   // Prices can't change their meter. These two are on the meters that counted reports
   // instead of captures, and stripe-setup.mjs archives them (phase 0376).

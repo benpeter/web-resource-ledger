@@ -6,7 +6,7 @@ description: Third-party subprocessors used by WRL — cloud infrastructure, sto
 
 # Subprocessors
 
-Last updated: 2026-12-25
+Last updated: 2026-12-26
 
 > **What this page is:** WRL runs on Cloudflare's infrastructure and integrates with a small set of external services to authenticate users, process payments, send email, screen URLs for threats, and issue cryptographic timestamps. This page lists every third-party service that processes data on behalf of WRL or its customers, what data each service receives, and the legal mechanism that governs the transfer. No service receives personal data beyond what is strictly necessary for its function.
 
@@ -46,7 +46,7 @@ If you object to a planned addition, contact [hello@webresourceledger.com](mailt
 
 **Entity:** Stripe, Inc. (USA)
 **Purpose:** Payment processing
-**Data processed:** Customer identifier, payment methods, invoices, and metered usage events. Payment card data is entered directly into Stripe's hosted fields and never passes through WRL's systems.
+**Data processed:** Customer identifier, name, billing address and VAT ID, payment methods, invoices, and metered usage events. Payment card data is entered directly into Stripe's hosted fields and never passes through WRL's systems.
 **Data location:** USA
 **Transfer mechanism:** EU-US Data Privacy Framework + Standard Contractual Clauses
 **DPA / Privacy:** [stripe.com/en-de/legal/dpa](https://stripe.com/en-de/legal/dpa)

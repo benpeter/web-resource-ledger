@@ -377,4 +377,5 @@ software development.
 | [0375-crashed-screenshot](0375-crashed-screenshot/) | A page that crashes the browser at the screenshot is loaded again in the same attempt with a quarter of the pixels, then in pieces of 4,000 px, and the capture says so; no further screenshots that show nothing |
 | [0376-bill-counts](0376-bill-counts/) | The bill has every capture and every qualified timestamp of its month: Stripe's meters add up instead of counting reports, the checkout has a price for timestamps, and the last hour of a month is on the right bill |
 | [0377-bills-email](0377-bills-email/) | Amounts under EUR 5 move to the next bill, and every day an email lists the drafts the operator has to send, each with Stripe's count against WRL's |
+| [0378-vat-id](0378-vat-id/) | A company gives its name, address and VAT ID at checkout and they are on its bills, each bill has the note of a small business, and the daily email names the bills that need the tax adviser or the seller's tax number |
 | [0379-hidden-text](0379-hidden-text/) | WRL notes what a page hides when it captures it. A change report says when only hidden text changed, and a setting leaves such text out |

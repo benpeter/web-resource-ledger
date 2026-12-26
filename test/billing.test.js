@@ -49,6 +49,13 @@ async function computeStripeSignature(rawBody, secret, timestampOverride) {
 // ---------------------------------------------------------------------------
 
 describe('POST /v1/billing/checkout', () => {
+  /** The form asks a company for its VAT ID, and the bill gets the name and the address (phase 0378). */
+  function expectBusinessFields(form) {
+    expect(form.get('tax_id_collection[enabled]')).toBe('true');
+    expect(form.get('billing_address_collection')).toBe('required');
+    expect([form.get('customer_update[name]'), form.get('customer_update[address]')]).toEqual(['auto', 'auto']);
+  }
+
   it('returns 401 without session', async () => {
     const res = await SELF.fetch('https://wrl.test/v1/billing/checkout', {
       method: 'POST',
@@ -119,6 +126,7 @@ describe('POST /v1/billing/checkout', () => {
     // Stripe's month is WRL's: from the 1st at midnight UTC
     const anchor = ['day_of_month', 'hour', 'minute', 'second'].map((unit) => form.get(`subscription_data[billing_cycle_anchor_config][${unit}]`));
     expect(anchor).toEqual(['1', '0', '0', '0']);
+    expectBusinessFields(form);
   });
 
   it('reuses existing Stripe customer ID', async () => {
@@ -184,6 +192,7 @@ describe('POST /v1/billing/checkout', () => {
     expect(checkoutBody).toContain('ui_mode=embedded');
     expect(checkoutBody).toContain('redirect_on_completion=if_required');
     expect(checkoutBody).toContain('return_url=https%3A%2F%2Fwrl.test%2Fui%23%2Fbilling');
+    expectBusinessFields(new URLSearchParams(checkoutBody));
     expect(checkoutBody).not.toContain('success_url');
     expect(checkoutBody).not.toContain('cancel_url');
   });
@@ -448,6 +457,8 @@ describe('POST /v1/stripe/webhook', () => {
     expect(invoiceCall).toBeDefined();
     const invoiceBody = invoiceCall[1]?.body;
     expect(invoiceBody).toContain('auto_advance=false');
+    // The note about VAT, from the configuration (phase 0378)
+    expect(new URLSearchParams(invoiceBody).get('footer')).toBe('Test footer');
   });
 
   it('silently acknowledges unhandled event types', async () => {

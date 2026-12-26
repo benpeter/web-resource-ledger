@@ -136,6 +136,11 @@ export async function handleBillingCheckout(request, env, ctx) {
       'subscription_data[billing_cycle_anchor_config][hour]': '0',
       'subscription_data[billing_cycle_anchor_config][minute]': '0',
       'subscription_data[billing_cycle_anchor_config][second]': '0',
+      // For the bill: the name and the address, and the VAT ID of a company
+      'tax_id_collection[enabled]': true,
+      billing_address_collection: 'required',
+      'customer_update[name]': 'auto',
+      'customer_update[address]': 'auto',
       ...pages,
     });
 
@@ -387,6 +392,7 @@ async function handleCheckoutCompleted(event, env, ctx) {
  * invoice.created: Stripe has created a draft invoice.
  * Disable auto_advance so the invoice stays in draft until manually finalized.
  * This gives us time to review usage and run a final meter flush before charging.
+ * It also gets the note about VAT (INVOICE_FOOTER). Stripe's API has no setting for it on the account.
  */
 async function handleInvoiceCreated(event, env, ctx) {
   const invoice = event.data?.object;
@@ -398,7 +404,7 @@ async function handleInvoiceCreated(event, env, ctx) {
   const tenant = await getTenantByStripeCustomerId(env.DB, customerId);
   if (!tenant) return;
 
-  await updateInvoice(env, invoice.id, { auto_advance: false });
+  await updateInvoice(env, invoice.id, { auto_advance: false, footer: env.INVOICE_FOOTER });
 
   ctx.waitUntil(log(env, 3, 'billing', {
     event: 'billing.invoice_draft_held',
