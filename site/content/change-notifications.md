@@ -39,6 +39,7 @@ curl -X PUT "https://api.webresourceledger.com/v1/change-notifications/schedule/
   "email": "daily",
   "minWords": 1,
   "ignoreNumbers": false,
+  "ignoreHidden": false,
   "ignoreSelectors": [],
   "muted": false,
   "emailBlocked": null,
@@ -72,9 +73,21 @@ The first capture of a page is never a change, and neither is a capture that fai
 
 A capture is compared with the version WRL reported last, not with the capture before it. For a new setting that is the last capture from before you turned it on. So small changes add up: if a page changes by two words a day and you asked for changes of five words, you hear about it on the third day. A page that goes back to the reported version is not reported.
 
-The email, the webhook event and [Recent changes](/sites/#recent-changes) show up to three places of the page that differ, each with up to 160 characters before and after, and say how many more there are. Places with a price come first, meaning a currency sign or code next to a number. The others follow in the order of the page. So a new price is shown even when a countdown at the top of the page changed too.
+The email, the webhook event and [Recent changes](/sites/#recent-changes) show up to three places of the page that differ, each with up to 160 characters before and after, and say how many more there are. Places with a price come first, meaning a currency sign or code next to a number. The others follow in the order of the page. So a new price is shown even when a countdown at the top of the page changed too. Places that the page hides come after all the others and are marked "Hidden on the page".
 
 For a file, such as a PDF, WRL says only that it changed. The same goes for a page with more than 500 KB of text.
+
+### Text that the page hides
+
+On many pages most of the words are hidden until a click: the answers of an FAQ, the yearly prices behind a switch, a second menu for phones. Such text counts as a change like any other. When nothing else changed, the email says so in the subject and in the text:
+
+> Only text that the page hides has changed. A visitor sees it after a click, or not at all.
+
+[Recent changes](/sites/#recent-changes) says the same, and the webhook event has `hiddenOnly`. If you don't want to hear about hidden text, [turn it off](#ignore-small-changes).
+
+Hidden is what a visitor can't see on the open page without pressing something: elements with `display: none` or `visibility: hidden`, a closed `<details>`, a list or an answer that is folded up. Text further down the page or in a box that scrolls is not hidden, and neither is a section that fades in while you scroll. The same words shown or hidden now are no change.
+
+WRL notes what a page hides when it captures it, next to the capture and not in the signed file. Captures from before WRL did so have no note, and neither has a page that was hidden as a whole at that moment. A comparison with one of them counts all text and says nothing about hidden text.
 
 ### New and gone pages of a website
 
@@ -90,6 +103,7 @@ By default each changed word counts. For a page with a clock, a counter or rotat
 |---|---|---|---|
 | Report a change of at least N words | `minWords` | `1` | Report a change when at least this many words were added or removed, whichever is more. Up to 10,000. |
 | Ignore numbers | `ignoreNumbers` | `false` | Leave numbers out of the comparison. Price changes are ignored too. |
+| Count text that the page hides until a click | `ignoreHidden` | `false` | [Hidden text](#text-that-the-page-hides) counts, such as yearly prices behind a switch. Turn this off, or send `true`, and only text counts that a visitor sees without pressing something. |
 | Ignore these parts of the page | `ignoreSelectors` | `[]` | Up to 10 CSS selectors. WRL removes the elements they match before it compares. `+`, `~`, `:has()` and pseudo-elements are not supported. |
 
 ```bash
@@ -99,7 +113,7 @@ curl -X PUT "https://api.webresourceledger.com/v1/change-notifications/page/http
   -d '{"minWords": 5, "ignoreSelectors": [".clock", "#latest-news"]}'
 ```
 
-These settings don't touch the captures. A capture always records the HTML of the whole page.
+These settings don't touch the captures. A capture always records the HTML of the whole page. A schedule that [puts captures into a case](/schedules/#collect-the-changes-in-a-case) when a page changed doesn't use them either: the case gets each version of the text, also when only hidden text changed.
 
 When a page changed in each of its last five captures, the email says so and links to the page's history, where you can change these settings for the page. To find the part that keeps changing, compare two captures and look up its CSS selector in your browser's developer tools.
 

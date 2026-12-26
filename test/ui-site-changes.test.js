@@ -49,6 +49,15 @@ describe('sites_changePlaces (phase 0360)', () => {
     expect(el.querySelectorAll('p').map((p) => p.textContent)).toEqual(['Before: Team $49', 'Now: Team $59', 'Before: (no text)', 'Now: New <b>plan</b>', 'And 2 more places']);
   });
 
+  it('says what the page hides (phase 0379)', () => {
+    const texts = (change) => placesOf(change).querySelectorAll('p').map((p) => p.textContent);
+    const hidden = { before: 'Team $490', after: 'Team $590', hidden: true };
+    expect(texts({ places: [hidden], placeCount: 1, hiddenOnly: true }))
+      .toEqual(['Only text that the page hides has changed. A visitor sees it after a click, or not at all.', 'Before: Team $490', 'Now: Team $590']);
+    expect(texts({ places: [{ before: 'Team $49', after: 'Team $59' }, hidden], placeCount: 2, hiddenOnly: false }))
+      .toEqual(['Before: Team $49', 'Now: Team $59', 'Hidden on the page:', 'Before: Team $490', 'Now: Team $590']);
+  });
+
   it('is nothing for a change without them', () => {
     expect(placesOf({ places: [], placeCount: null })).toBeNull();
   });

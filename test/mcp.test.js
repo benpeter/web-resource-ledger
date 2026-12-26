@@ -1938,9 +1938,15 @@ describe('tool: set_change_notifications', () => {
       'Emails:          once a day',
       'Smallest change: 5 words',
       'Ignore numbers:  no',
+      'Hidden text:     counts',
       'Ignored parts:   .clock',
     ].join('\n'));
     expect(await getWatch(env.DB, 'default', 'page', PAGE)).toMatchObject({ email: 'daily', minWords: 5, ignoreSelectors: ['.clock'], muted: false });
+  });
+
+  it('leaves out hidden text when asked (phase 0379)', async () => {
+    expect((await call({ scope: 'page', target: PAGE, ignore_hidden: true })).content[0].text).toContain('Hidden text:     ignored');
+    expect(await getWatch(env.DB, 'default', 'page', PAGE)).toMatchObject({ ignoreHidden: true });
   });
 
   it('says why no email comes', async () => {

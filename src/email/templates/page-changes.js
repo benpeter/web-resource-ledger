@@ -15,9 +15,10 @@
  *             schedule and site
  *     run     { startedAt, captured } when all changes are from one run, else null
  *     pages   [{ url, times, kind, httpStatus, previousStatus, addedWords, removedWords, places,
- *                placeCount, isFile, window, sameTextAs, changesEachTime, capturedAt, comparedAt,
- *                compareUrl, verifyUrl, settingsUrl }]. window: '390 x 844', '' for the usual one.
- *             places: [{ before, after }], the first ones of placeCount
+ *                placeCount, hiddenOnly, isFile, window, sameTextAs, changesEachTime, capturedAt,
+ *                comparedAt, compareUrl, verifyUrl, settingsUrl }]. window: '390 x 844', '' for the
+ *             usual one. places: [{ before, after, hidden }], the first ones of placeCount.
+ *             hiddenOnly: only text that the page hides has changed
  *     added, gone   New and gone pages of a crawl: { total, pages: [{ url, httpStatus }] }, or null.
  *             httpStatus of a gone page: null when no link leads to it any more
  *     runUrl  The crawl with these pages
@@ -27,6 +28,7 @@
  */
 
 import { escapeHtml } from '../../verify-page.js';
+import { ONLY_HIDDEN } from '../../hidden-text.js';
 import { emailLayout } from '../email-layout.js';
 import { tokens } from '../email-tokens.js';
 
@@ -60,6 +62,7 @@ function statements(page) {
   if (page.kind === 'back') lines.push(`The page is back.${page.httpStatus ? ` It answers HTTP ${page.httpStatus} again.` : ''}`);
   if (page.sameTextAs) lines.push(`The page has the text of ${dateTime(page.sameTextAs)} again.`);
   else if (page.addedWords === null) lines.push(page.isFile ? 'The file changed.' : 'The page is too long to show the difference here.');
+  if (page.hiddenOnly) lines.push(ONLY_HIDDEN);
   return lines;
 }
 
@@ -67,8 +70,8 @@ const difference = ({ addedWords, removedWords }) => (addedWords || removedWords
   ? `${count(addedWords, 'word')} added, ${count(removedWords, 'word')} removed` : null);
 
 /** The lines for each place that differs, and for those that are not shown. */
-const placeLines = ({ places, placeCount }) => [
-  ...places.map(({ before, after }) => [`Before: ${before || '(no text)'}`, `Now:    ${after || '(no text)'}`]),
+const placeLines = ({ places, placeCount, hiddenOnly }) => [
+  ...places.map(({ before, after, hidden }) => [...(hidden && !hiddenOnly ? ['Hidden on the page:'] : []), `Before: ${before || '(no text)'}`, `Now:    ${after || '(no text)'}`]),
   ...(placeCount > places.length ? [[`And ${count(placeCount - places.length, 'more place')}`]] : []),
 ];
 const excerpts = (page) => placeLines(page).flat();
@@ -80,8 +83,8 @@ const ignoreLink = (page) => (page.changesEachTime
 function singlePage({ settingsUrl, sections: [{ scope, name, pages: [page] }] }) {
   const words = difference(page);
   return {
-    subject: { error: `${label(page.url)} now answers HTTP ${page.httpStatus}`, back: `${label(page.url)} is back` }[page.kind] ?? `${label(page.url)} changed`,
-    preheader: words ?? statements(page)[0],
+    subject: { error: `${label(page.url)} now answers HTTP ${page.httpStatus}`, back: `${label(page.url)} is back` }[page.kind] ?? `${label(page.url)} changed${page.hiddenOnly ? ', only in hidden text' : ''}`,
+    preheader: page.hiddenOnly ? ONLY_HIDDEN : words ?? statements(page)[0],
     blocks: [
       { title: 'Page changed' },
       {

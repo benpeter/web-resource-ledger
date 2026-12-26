@@ -3243,9 +3243,13 @@ a.compare-picker-item:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.sites-change__places p:nth-child(odd) {
+.sites-change__places .sites-change__first {
   margin-top: var(--space-1);
   color: var(--color-text-muted);
+}
+
+.sites-change__first + .sites-change__first {
+  margin-top: 0;
 }
 
 /* Ownership on the Settings page (sites PR 15) */

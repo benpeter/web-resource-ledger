@@ -58,7 +58,7 @@ describe('the places of a change', () => {
 
   it('is null for the same text, and has no words for a text over 500 KB', () => {
     expect(textChange('same', 'same')).toBeNull();
-    expect(textChange('x '.repeat(260 * 1024), 'y')).toEqual({ addedWords: null, removedWords: null, before: null, after: null, places: [], placeCount: null });
+    expect(textChange('x '.repeat(260 * 1024), 'y')).toEqual({ addedWords: null, removedWords: null, before: null, after: null, places: [], placeCount: null, hiddenOnly: null });
   });
 
   it('compares without the numbers when asked, and shows the real ones', () => {
