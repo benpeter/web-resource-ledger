@@ -204,10 +204,10 @@ TSA_URL = "http://timestamp.digicert.com"
 # pre-encoded base64 user:pass) is only sent if set, for TSAs that require it.
 QUALIFIED_TSA_URL = "https://timestamp.sectigo.com/qualified"
 GITHUB_CLIENT_ID = "Ov23liIG5Of9wSbgcFqW"
-# The prices of the checkout, one per meter. A price can't change its meter or its amounts:
-# stripe-setup.mjs makes new ones (phase 0376) and prints these two lines.
-STRIPE_CAPTURE_PRICE_ID = "price_1TE4aAR6ZdLyu7lGVLN895yU"
-STRIPE_EIDAS_PRICE_ID = "fill in: node stripe-setup.mjs --live"
+# The prices of the checkout, one per meter. A price can't change its meter or its amounts,
+# so another amount means a new price at Stripe and its id here.
+STRIPE_CAPTURE_PRICE_ID = "price_1UqsY4R6ZdLyu7lGBjJvjitJ"
+STRIPE_EIDAS_PRICE_ID = "price_1UqsY5R6ZdLyu7lGzdTQcxzu"
 # Publishable (public) key for Stripe Embedded Checkout in the dashboard (backlog #60).
 STRIPE_PUBLISHABLE_KEY = "pk_live_51TDsOBR6ZdLyu7lGn7qg5KGMLs2mcYvkV4GHrYvGymIMxABXUEJjVOdl8BHnUrLoHMvM9HH8FNenohLPZABdRA3X002Ajerxi0"
 # Cron expression for the nightly URL re-scan job. Must match the value in [triggers].crons.
