@@ -75,7 +75,7 @@ WRL is a single Cloudflare Worker (`src/index.js`) that captures web pages via a
 | `STRIPE_CAPTURE_PRICE_ID` | see `wrangler.toml` | Stripe price for captures, on the meter `captures` |
 | `STRIPE_EIDAS_PRICE_ID` | see `wrangler.toml` | Stripe price for qualified timestamps, on the meter `eidas_timestamps`. Both meters add up the reported values (formula `sum`) |
 | `STRIPE_PUBLISHABLE_KEY` | `pk_live_51TDsOBR...` | Stripe publishable key (public) for Embedded Checkout in the dashboard; without it the dashboard redirects to Stripe's hosted page |
-| `INVOICE_FOOTER` | see `wrangler.toml` | At the bottom of each bill: WRL charges no VAT, and why. `src/billing.js` puts it on a new draft, `src/bills.js` on a draft without it. Unset = no note |
+| `INVOICE_FOOTER` | see `wrangler.toml` | At the bottom of each bill: the seller's name and address, that WRL charges no VAT, and why. `src/billing.js` puts it on a new draft, `src/bills.js` on a draft without it. Unset = no note |
 | `RESCAN_CRON` | `"0 3 * * *"` | Cron expression for nightly URL re-scan (must match `[triggers].crons`) |
 | `CORS_ORIGINS` | _(unset)_ | Comma-separated allowed origins for CORS preflight; empty = CORS disabled |
 | `VERIFICATION_BASE_URL` | _(unset)_ | Origin of the links in emails and webhook payloads (verification, email confirmation, unsubscribe, billing); unset = `https://api.webresourceledger.com` |

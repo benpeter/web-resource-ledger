@@ -26,6 +26,13 @@ Built 2026-12-26 on `feat/vat-id`, on top of `feat/bills-email`. Tests first, in
 Not checked: a tax number set as the account's default. Stripe allows that only in its dashboard. That
 it is added at the end and missing on the draft is from Stripe's API description.
 
+## After the merge
+
+The live Stripe account has no address for the seller (`business_profile.support_address` is null), the
+test account has a made-up one. A German bill needs the full name and address (§ 34a UStDV), so
+`INVOICE_FOOTER` starts with them now, and `test/billing-docs-sync.test.js` compares them with the
+certificate's.
+
 ## Surprises
 
 The first clock run signed its webhook with a function that only Workers have, so the handler refused

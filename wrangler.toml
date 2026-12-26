@@ -195,8 +195,9 @@ ENABLE_EDGE_CACHE = "true"
 ANALYTICS_EXCLUDE_TENANTS = "gh-398734,default"
 # Weekly operator report (src/operator-report.js, Monday cron). Staging leaves it unset, so it sends nothing there.
 OPERATOR_REPORT_EMAIL = "bp@ben-peter.com"
-# At the bottom of each bill: WRL is a small business under German law, and its bills have to say so (§ 34a Nr. 5 UStDV).
-INVOICE_FOOTER = "No VAT is charged: small business exemption, § 19 UStG (Kleinunternehmer).\nEs gilt die Steuerbefreiung für Kleinunternehmer, § 19 UStG."
+# At the bottom of each bill, both needed in Germany (§ 34a UStDV): the seller's name and address, which Stripe's
+# live account doesn't have, and that WRL is a small business and charges no VAT.
+INVOICE_FOOTER = "Gerhard Benjamin Peter, Weidenhäuser Str. 73, 35037 Marburg, Germany\nNo VAT is charged: small business exemption, § 19 UStG (Kleinunternehmer).\nEs gilt die Steuerbefreiung für Kleinunternehmer, § 19 UStG."
 CLOUDFLARE_ZONE_ID = "9b1b321a3921da4741063f25d6935a74"
 CORALOGIX_ENDPOINT = "https://ingress.eu2.coralogix.com/logs/v1/singles"
 APPLICATION_NAME = "wrl"
@@ -389,7 +390,7 @@ STRIPE_CAPTURE_PRICE_ID = "price_1Uqs3fJQK0cymoiEk02Q1g4Y"
 STRIPE_EIDAS_PRICE_ID = "price_1Uqs3gJQK0cymoiEXySqJl9t"
 STRIPE_PUBLISHABLE_KEY = "pk_test_51TDsOOJQK0cymoiEZrNp6PBKISzkLV3LCIxOIjQ2pkQdcDYtQRECpLiWUagaLe0PtE8Owu7x8bsu5gLemtHMj58G00PTk19u4B"
 RESCAN_CRON = "0 4 * * *"
-INVOICE_FOOTER = "No VAT is charged: small business exemption, § 19 UStG (Kleinunternehmer).\nEs gilt die Steuerbefreiung für Kleinunternehmer, § 19 UStG."
+INVOICE_FOOTER = "Gerhard Benjamin Peter, Weidenhäuser Str. 73, 35037 Marburg, Germany\nNo VAT is charged: small business exemption, § 19 UStG (Kleinunternehmer).\nEs gilt die Steuerbefreiung für Kleinunternehmer, § 19 UStG."
 # Captures created more than this many days ago are deleted hourly, with their
 # R2 objects (src/retention.js). Production leaves it unset and keeps captures.
 CAPTURE_RETENTION_DAYS = "30"
